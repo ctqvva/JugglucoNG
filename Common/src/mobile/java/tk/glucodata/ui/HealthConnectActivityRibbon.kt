@@ -4,6 +4,9 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -21,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
@@ -54,6 +58,7 @@ import tk.glucodata.data.journal.JournalIntensity
 import tk.glucodata.ui.symbols.Symbols
 
 private const val MINUTE_MS = 60_000L
+private const val ACTIVITY_DAY_MS = 86_400_000L
 internal val activityRibbonChipTop = 36.dp
 internal val activityRibbonCenter = 96.dp
 internal val activityRibbonBottom = activityRibbonCenter + 8.dp
@@ -185,26 +190,78 @@ internal fun activityChartRouteVisible(route: String?): Boolean =
     route == "dashboard" || route == "journal" || route == "settings/journal/history"
 
 @Composable
-internal fun rememberActivityChartHistory(enabled: Boolean, chartVisible: Boolean): ActivityChartHistory? {
+internal fun rememberActivityChartHistory(
+    enabled: Boolean,
+    chartVisible: Boolean,
+    heartRate: Boolean = false,
+): ActivityChartHistory? {
     if (!enabled) return null
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val history = remember { ActivityChartHistory() }
-    LaunchedEffect(context, owner, history, chartVisible) {
+    LaunchedEffect(context, owner, history, chartVisible, heartRate) {
         if (!chartVisible) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
                 coroutineScope {
                     launch { refreshChartSteps(context, history) }
                     launch { refreshChartExercises(context, history) }
+                    if (heartRate) launch { refreshChartHeartRate(context, history) }
                 }
             } finally {
                 history.stepsReadable.value = false
+                history.heartRateReadable.value = false
                 history.exercisesReadable.value = false
             }
         }
     }
     return history
+}
+
+@Composable
+private fun rememberActivityUtcDayNumber(owner: androidx.lifecycle.LifecycleOwner): State<Long> {
+    val dayState = remember { mutableLongStateOf(Math.floorDiv(System.currentTimeMillis(), ACTIVITY_DAY_MS)) }
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val now = System.currentTimeMillis()
+                val day = Math.floorDiv(now, ACTIVITY_DAY_MS)
+                dayState.longValue = day
+                val nextBoundaryMs = ((day + 1L) * ACTIVITY_DAY_MS - now).coerceAtLeast(1_000L)
+                delay(nextBoundaryMs)
+            }
+        }
+    }
+    return dayState
+}
+
+@Composable
+internal fun rememberHealthConnectSteps(
+    enabled: Boolean,
+    centerState: State<Long>,
+    durationState: State<Long>,
+): List<StepRibbonBucket> {
+    if (!enabled) return emptyList()
+    val history = LocalActivityChartHistory.current ?: return emptyList()
+    val owner = LocalLifecycleOwner.current
+    val currentDayState = rememberActivityUtcDayNumber(owner)
+    val days by remember(centerState, durationState, currentDayState) {
+        derivedStateOf {
+            // Observe day rollover so charts left open across UTC midnight refresh today's pages.
+            currentDayState.value
+            activityStepDays(centerState.value, durationState.value)
+        }
+    }
+    LaunchedEffect(history, owner, days) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            history.requestSteps(days)
+        }
+    }
+    val cached by history.steps.changes.collectAsStateWithLifecycle()
+    val readable by history.stepsReadable.collectAsStateWithLifecycle()
+    return remember(history, readable, days, cached) {
+        if (readable) history.steps.buckets(days, cached) else emptyList()
+    }
 }
 
 @Composable
@@ -225,6 +282,61 @@ internal fun rememberHealthConnectSteps(enabled: Boolean, center: Long, duration
     return remember(history, readable, days, cached) {
         if (readable) history.steps.buckets(days, cached) else emptyList()
     }
+}
+
+@Composable
+internal fun rememberHealthConnectHeartRate(
+    enabled: Boolean,
+    centerState: State<Long>,
+    durationState: State<Long>,
+): List<HeartRateBucket> {
+    if (!enabled) return emptyList()
+    val history = LocalActivityChartHistory.current ?: return emptyList()
+    val owner = LocalLifecycleOwner.current
+    val currentDayState = rememberActivityUtcDayNumber(owner)
+    val days by remember(centerState, durationState, currentDayState) {
+        derivedStateOf {
+            currentDayState.value
+            heartRateDays(centerState.value, durationState.value)
+        }
+    }
+    LaunchedEffect(history, owner, days) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            history.requestHeartRate(days)
+        }
+    }
+    val cached by history.heartRate.changes.collectAsStateWithLifecycle()
+    val readable by history.heartRateReadable.collectAsStateWithLifecycle()
+    return remember(history, readable, days, cached) {
+        if (readable) history.heartRate.buckets(days, cached) else emptyList()
+    }
+}
+
+@Composable
+internal fun rememberHealthConnectHeartRate(enabled: Boolean, center: Long, duration: Long): List<HeartRateBucket> {
+    if (!enabled) return emptyList()
+    val history = LocalActivityChartHistory.current ?: return emptyList()
+    val owner = LocalLifecycleOwner.current
+    val days = heartRateDays(center, duration)
+    LaunchedEffect(history, owner, days) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            history.requestHeartRate(days)
+        }
+    }
+    val cached by history.heartRate.changes.collectAsStateWithLifecycle()
+    val readable by history.heartRateReadable.collectAsStateWithLifecycle()
+    return remember(history, readable, days, cached) {
+        if (readable) history.heartRate.buckets(days, cached) else emptyList()
+    }
+}
+
+@Composable
+internal fun rememberLatestHeartRate(enabled: Boolean): HeartRateSample? {
+    if (!enabled) return null
+    val history = LocalActivityChartHistory.current ?: return null
+    val readable by history.heartRateReadable.collectAsStateWithLifecycle()
+    val latest by history.latestHeartRate.collectAsStateWithLifecycle()
+    return if (readable) latest else null
 }
 
 @Composable
@@ -259,6 +371,43 @@ private suspend fun refreshChartSteps(context: Context, history: ActivityChartHi
             }
         }
         history.awaitNextStepRefresh()
+    }
+}
+
+private suspend fun refreshChartHeartRate(context: Context, history: ActivityChartHistory) {
+    while (true) {
+        // The same rules as steps: a denied permission clears the cache, a failed check retries.
+        val access = withContext(Dispatchers.IO) {
+            readActivitySafely { Result.success(context.activityReader(HeartRateRecord::class)) }
+        }
+        if (access != null) {
+            val client = access.getOrNull()
+            history.heartRateReadable.value = client != null
+            if (client == null) {
+                history.heartRate.clear()
+                history.latestHeartRate.value = null
+                delay(ACTIVITY_REFRESH_MS)
+                continue
+            }
+            // A failed or timed-out read keeps the last value; a read with no sample in the last
+            // day clears it.
+            val latest = withTimeoutOrNull(4_000L) {
+                withContext(Dispatchers.IO) {
+                    readActivitySafely {
+                        Result.success(tk.glucodata.readNewestHeartRateSample(client, System.currentTimeMillis()))
+                    }
+                }
+            }
+            if (latest != null) history.latestHeartRate.value = latest.getOrNull()
+            history.refreshRequestedHeartRate(System.currentTimeMillis()) { start, end, size ->
+                withTimeoutOrNull(4_000L) {
+                    withContext(Dispatchers.IO) {
+                        readActivitySafely { tk.glucodata.readHeartRateBuckets(client, start, end, size) }
+                    }
+                }
+            }
+        }
+        history.awaitNextHeartRateRefresh()
     }
 }
 

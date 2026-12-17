@@ -3,6 +3,7 @@ package tk.glucodata.ui.calibration
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.activity.compose.BackHandler
 import tk.glucodata.ui.components.IconButtonTooltip
+import tk.glucodata.ui.util.readableOn
 import android.content.Context
 import android.view.HapticFeedbackConstants
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -599,10 +601,18 @@ private fun MasterCalibrationCard(
         MaterialTheme.colorScheme.surfaceContainer
     }
 
+    // Preserve the existing tonal treatment; resolve foregrounds against its actual fill.
+    val scheme = MaterialTheme.colorScheme
+    val headerBackground = containerColor.compositeOver(scheme.background)
+    val headerTitle = scheme.onSurface.readableOn(headerBackground, scheme.onPrimaryContainer)
+    val headerSubtitle = scheme.onSurfaceVariant.readableOn(headerBackground, scheme.onPrimaryContainer)
+    val tileBackground = (IconTileDefaults.toggleContainerColor(scheme.primary, isEnabled)).compositeOver(headerBackground)
+    val headerIcon = (if (isEnabled) scheme.primary else scheme.onSurfaceVariant).readableOn(tileBackground, scheme.onPrimaryContainer, minRatio = 3f)
+
     Card(
         modifier = Modifier
             .fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = headerTitle),
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(
             1.dp,
@@ -623,7 +633,7 @@ private fun MasterCalibrationCard(
             ) {
                 IconTile(
                     icon = Symbols.WaterDropFilled,
-                    tint = if (isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = headerIcon,
                     containerColor = IconTileDefaults.toggleContainerColor(MaterialTheme.colorScheme.primary, isEnabled),
                 )
 
@@ -636,7 +646,7 @@ private fun MasterCalibrationCard(
                     Text(
                         text = if (isEnabled) stringResource(R.string.enabled_status) else stringResource(R.string.disabled_status),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = headerSubtitle
                     )
                 }
 
@@ -644,7 +654,7 @@ private fun MasterCalibrationCard(
                     Icon(
                         imageVector = Symbols.ExpandMoreFilled,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = scheme.onSurfaceVariant.readableOn(headerBackground, scheme.onPrimaryContainer, minRatio = 3f),
                         modifier = Modifier
                             .size(24.dp)
                             .graphicsLayer { rotationZ = chevronRotation }
@@ -802,12 +812,19 @@ private fun CalibrationAlgorithmCard(
         label = "algorithmContainer"
     )
 
+    val scheme = MaterialTheme.colorScheme
+    val headerBackground = containerColor.compositeOver(scheme.background)
+    val headerTitle = scheme.onSurface.readableOn(headerBackground, scheme.onPrimaryContainer)
+    val headerSubtitle = scheme.onSurfaceVariant.readableOn(headerBackground, scheme.onPrimaryContainer)
+    val tileBackground = scheme.primary.copy(alpha = 0.14f).compositeOver(headerBackground)
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer { alpha = cardAlpha },
         shape = RoundedCornerShape(12.dp),
-        color = containerColor
+        color = containerColor,
+        contentColor = headerTitle
     ) {
         Column {
             Row(
@@ -826,7 +843,7 @@ private fun CalibrationAlgorithmCard(
                         Icon(
                             imageVector = Symbols.TuneFilled,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = scheme.primary.readableOn(tileBackground, scheme.onPrimaryContainer, minRatio = 3f),
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -840,14 +857,14 @@ private fun CalibrationAlgorithmCard(
                     Text(
                         text = stringResource(selectedAlgorithm.titleRes),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = headerSubtitle
                     )
                 }
 
                 Icon(
                     imageVector = Symbols.ExpandMoreFilled,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = scheme.onSurfaceVariant.readableOn(headerBackground, scheme.onPrimaryContainer, minRatio = 3f),
                     modifier = Modifier
                         .size(24.dp)
                         .graphicsLayer { rotationZ = chevronRotation }
@@ -859,60 +876,63 @@ private fun CalibrationAlgorithmCard(
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
-                Column {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Surface(color = scheme.surfaceContainerHigh, contentColor = scheme.onSurface) {
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-                    algorithms.forEachIndexed { index, algorithm ->
-                        val isSelected = algorithm == selectedAlgorithm
+                        algorithms.forEachIndexed { index, algorithm ->
+                            val isSelected = algorithm == selectedAlgorithm
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(if (isSelected) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.onSecondary)
-                                .clickable { onSelectAlgorithm(algorithm) }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier.width(leadingGrid),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (isSelected) scheme.surfaceContainerHighest else scheme.surfaceContainerHigh)
+                                    .clickable { onSelectAlgorithm(algorithm) }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                RadioButton(
-                                    selected = isSelected,
-                                    onClick = { onSelectAlgorithm(algorithm) }
-                                )
+                                Box(
+                                    modifier = Modifier.width(leadingGrid),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    RadioButton(
+                                        selected = isSelected,
+                                        onClick = { onSelectAlgorithm(algorithm) }
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(algorithm.titleRes),
+                                        style = if (isSelected) MaterialTheme.typography.bodyLargeEmphasized else MaterialTheme.typography.bodyLarge,
+                                        color = scheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(algorithm.descriptionRes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(algorithm.titleRes),
-                                    style = if (isSelected) MaterialTheme.typography.bodyLargeEmphasized else MaterialTheme.typography.bodyLarge
-                                )
-                                Text(
-                                    text = stringResource(algorithm.descriptionRes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+
+                            if (index < algorithms.lastIndex) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                             }
                         }
 
-                        if (index < algorithms.lastIndex) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                        CalibrationWeightControl(
+                            selectedMode = selectedWeightMode,
+                            enabled = isCalibrationEnabled,
+                            onSelectMode = onSelectWeightMode
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                        Box(modifier = Modifier.padding(12.dp)) {
+                            CalibrationDiagnosticsPanel(diagnostics = diagnostics)
                         }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                    CalibrationWeightControl(
-                        selectedMode = selectedWeightMode,
-                        enabled = isCalibrationEnabled,
-                        onSelectMode = onSelectWeightMode
-                    )
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                    Box(modifier = Modifier.padding(12.dp)) {
-                        CalibrationDiagnosticsPanel(diagnostics = diagnostics)
                     }
                 }
             }

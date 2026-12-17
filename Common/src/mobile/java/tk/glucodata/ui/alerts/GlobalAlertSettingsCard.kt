@@ -38,11 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import tk.glucodata.ui.components.IconTile
+import tk.glucodata.ui.util.readableOn
 import tk.glucodata.BuildConfig
 import tk.glucodata.R
 import tk.glucodata.alerts.AlertConfig
@@ -104,11 +106,19 @@ fun GlobalAlertSettingsCard(
         MaterialTheme.colorScheme.surfaceContainer
     }
 
+    // Preserve the existing tonal treatment; resolve foregrounds against its actual fill.
+    val scheme = MaterialTheme.colorScheme
+    val headerBackground = containerColor.compositeOver(scheme.background)
+    val headerTitle = scheme.onSurface.readableOn(headerBackground, scheme.onPrimaryContainer)
+    val headerSubtitle = scheme.onSurfaceVariant.readableOn(headerBackground, scheme.onPrimaryContainer)
+    val tileBackground = (iconContainerColor).compositeOver(headerBackground)
+    val headerIcon = (iconTint).readableOn(tileBackground, scheme.onPrimaryContainer, minRatio = 3f)
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 16.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = headerTitle),
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(
             width = 1.dp,
@@ -131,7 +141,7 @@ fun GlobalAlertSettingsCard(
             ) {
                 IconTile(
                     icon = Symbols.NotificationsActiveFilled,
-                    tint = iconTint,
+                    tint = headerIcon,
                     containerColor = iconContainerColor,
                 )
 
@@ -149,7 +159,7 @@ fun GlobalAlertSettingsCard(
                             stringResource(R.string.off)
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = headerSubtitle
                     )
                 }
 
@@ -157,7 +167,7 @@ fun GlobalAlertSettingsCard(
                     Icon(
                         imageVector = Symbols.ExpandMoreFilled,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = scheme.onSurfaceVariant.readableOn(headerBackground, scheme.onPrimaryContainer, minRatio = 3f),
                         modifier = Modifier
                             .size(24.dp)
                             .graphicsLayer { rotationZ = chevronRotation }

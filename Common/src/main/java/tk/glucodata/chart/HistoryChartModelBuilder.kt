@@ -56,11 +56,13 @@ object HistoryChartModelBuilder {
         hasCalibration: Boolean = false,
         hideInitialWhenCalibrated: Boolean = true,
         gapThresholdMs: Long = GlucoseChartGap.THRESHOLD_MS,
+        isMmol: Boolean = true,
     ): HistoryChartModel {
         if (inputs.isEmpty()) return HistoryChartModel.EMPTY
+        val previewThreshold = if (isMmol) PREVIEW_MMOL else tk.glucodata.ui.util.GlucoseFormatter.mmolToMg(PREVIEW_MMOL)
         return HistoryChartModel(
             inputs.map { input ->
-                buildSeries(input, ownership, calibration, hasCalibration, hideInitialWhenCalibrated, gapThresholdMs)
+                buildSeries(input, ownership, calibration, hasCalibration, hideInitialWhenCalibrated, gapThresholdMs, previewThreshold)
             }
         )
     }
@@ -91,6 +93,7 @@ object HistoryChartModelBuilder {
         hasCalibration: Boolean,
         hideInitialWhenCalibrated: Boolean,
         gapThresholdMs: Long,
+        previewThreshold: Float,
     ): ChartSeriesModel {
         val isRawMode = input.viewMode == 1 || input.viewMode == 3
         val defaultLook = if (input.isPrimary) ChartLook.MAIN else ChartLook.SECONDARY
@@ -105,15 +108,17 @@ object HistoryChartModelBuilder {
         }
 
         val runs = ArrayList<ChartRun>()
-        // The preview lane is collected alongside the main runs: it exists at
-        // exactly the points where the main line drew a record that differs
-        // from what the same minute would draw live.
+        // A preview belongs to the recorded series, even after a swap.
+        // Test divergence per continuous recorded run so a crossing doesn't
+        // tear the curve, but never project across missing records or sources.
         val previewRuns = ArrayList<ChartRun>()
         var preview = ArrayList<ChartPointModel>()
-        var previewLast = Long.MIN_VALUE
+        var differs = false
         fun flushPreview() {
-            if (preview.isNotEmpty()) previewRuns.add(ChartRun(ChartLook.SECONDARY, preview))
+            if (preview.isEmpty()) return
+            if (differs) previewRuns.add(ChartRun(ChartLook.SECONDARY, preview))
             preview = ArrayList()
+            differs = false
         }
         var current = ArrayList<ChartPointModel>()
         var currentLook: ChartLook? = null
@@ -129,30 +134,24 @@ object HistoryChartModelBuilder {
 
         for (point in input.points) {
             val sensorId = point.sensorSerial?.trim()?.takeIf { it.isNotEmpty() } ?: input.sensorId
-            val value = resolveValue(point, isRawMode, sensorId, calibration) ?: continue
+            val recorded = recordedMainValue(point)
+            val live = liveValue(point, isRawMode, sensorId, calibration)
             val sensorChanged = lastSensorId != null && !tk.glucodata.SensorIdentity.matches(lastSensorId, sensorId)
-            if (sensorChanged) { flushPreview(); previewLast = Long.MIN_VALUE }
-            if (input.isPrimary) {
-                val live = liveValue(point, isRawMode, sensorId, calibration)
-                val differs = live != null && kotlin.math.abs(live - value) > PREVIEW_DIFFERENCE
-                if (differs) {
-                    if (previewLast != Long.MIN_VALUE && point.timestamp - previewLast > gapThresholdMs) flushPreview()
-                    preview.add(ChartPointModel(point.timestamp, live!!))
-                    previewLast = point.timestamp
-                } else if (preview.isNotEmpty()) {
-                    flushPreview()
-                    previewLast = Long.MIN_VALUE
-                }
+            val gap = lastTimestamp != Long.MIN_VALUE && (point.timestamp - lastTimestamp) > gapThresholdMs
+            if (sensorChanged || gap || recorded == null || live == null) flushPreview()
+            if (recorded != null && live != null) {
+                preview.add(ChartPointModel(point.timestamp, live, sensorId))
+                if (kotlin.math.abs(live - recorded) > previewThreshold) differs = true
             }
+            val value = recorded ?: live ?: continue
             val look = when (ownership.isMainAt(sensorId, point.timestamp)) {
                 true -> ChartLook.MAIN
                 false -> ChartLook.SECONDARY
                 null -> defaultLook
             }
             val interval = if (isRawMode) null else point.uncertainty?.takeIf { it.isUsable }?.shifted(value - point.value)
-            val model = ChartPointModel(point.timestamp, value, sensorId, look, interval, recordedMainValue(point) != null)
+            val model = ChartPointModel(point.timestamp, value, sensorId, look, interval, recorded != null)
 
-            val gap = lastTimestamp != Long.MIN_VALUE && (point.timestamp - lastTimestamp) > gapThresholdMs
             if (gap || sensorChanged) {
                 flush()
                 currentLook = look
@@ -232,7 +231,7 @@ object HistoryChartModelBuilder {
     }
 
     /** Below this the record and the live calibration are the same number, in any unit. */
-    private const val PREVIEW_DIFFERENCE = 0.05f
+    private const val PREVIEW_MMOL = 0.05f
 
     /**
      * What the main line would draw for a point if nothing had been recorded:

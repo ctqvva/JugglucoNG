@@ -135,6 +135,9 @@ import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsItem
 import tk.glucodata.ui.components.SettingsSwitchItem
+import tk.glucodata.ui.components.SettingsChoice
+import tk.glucodata.ui.components.SettingsControlsCard
+import tk.glucodata.ui.HeartRateChartView
 import tk.glucodata.ui.components.StyledSwitch
 import tk.glucodata.ui.components.StableModalBottomSheet
 import tk.glucodata.ui.components.cardShape
@@ -173,6 +176,13 @@ fun JournalSettingsScreen(
     val journalDashboardQuickAddButton by viewModel.journalDashboardQuickAddButton.collectAsStateWithLifecycle()
     val journalHealthConnectActivityEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val aapsJournalImportEnabled by viewModel.aapsJournalImportEnabled.collectAsStateWithLifecycle()
+    val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
+    val heartRatePermissionNeeded by viewModel.heartRatePermissionNeeded.collectAsStateWithLifecycle()
+    // The Health Connect dialog returns to this screen; re-check what it granted.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        viewModel.refreshHeartRatePermission()
+        onPauseOrDispose { }
+    }
     val allPresets by viewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val allFoods by viewModel.journalFoods.collectAsStateWithLifecycle()
     val activePresets = remember(allPresets) { allPresets.filter { !it.isArchived } }
@@ -212,6 +222,7 @@ fun JournalSettingsScreen(
                 SettingsSearchAnchors.JOURNAL_INSULIN_CHART,
                 SettingsSearchAnchors.JOURNAL_DOSE_CALCULATOR,
                 SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY,
+                SettingsSearchAnchors.JOURNAL_HEART_RATE,
                 SettingsSearchAnchors.JOURNAL_AAPS_IMPORT,
             )
         )
@@ -230,7 +241,7 @@ fun JournalSettingsScreen(
                     checked = journalEnabled,
                     onCheckedChange = { viewModel.setJournalEnabled(it) },
                     icon = Symbols.VaccinesFilled,
-                    iconTint = MaterialTheme.colorScheme.tertiary
+                    iconTint = MaterialTheme.colorScheme.primary
                 )
             }
 
@@ -255,7 +266,7 @@ fun JournalSettingsScreen(
                         subtitle = stringResource(R.string.journal_insulin_library_count, activePresets.size, allPresets.size),
                         onClick = { navController.navigate("settings/journal/insulin") },
                         icon = Symbols.VaccinesFilled,
-                        iconTint = MaterialTheme.colorScheme.tertiary,
+                        iconTint = MaterialTheme.colorScheme.secondary,
                         position = CardPosition.BOTTOM
                     )
                 }
@@ -282,7 +293,7 @@ fun JournalSettingsScreen(
                             checked = journalNavigationTabEnabled,
                             onCheckedChange = { viewModel.setJournalNavigationTabEnabled(it) },
                             icon = Symbols.EditNoteFilled,
-                            iconTint = MaterialTheme.colorScheme.primary,
+                            iconTint = MaterialTheme.colorScheme.secondary,
                             position = CardPosition.TOP,
                             enabled = journalEnabled,
                             searchAnchor = SettingsSearchAnchors.JOURNAL_TAB
@@ -293,7 +304,7 @@ fun JournalSettingsScreen(
                             checked = journalDashboardQuickAddButton,
                             onCheckedChange = { viewModel.setJournalDashboardQuickAddButton(it) },
                             icon = Symbols.AddFilled,
-                            iconTint = MaterialTheme.colorScheme.primary,
+                            iconTint = MaterialTheme.colorScheme.secondary,
                             position = CardPosition.MIDDLE,
                             enabled = journalEnabled,
                             searchAnchor = SettingsSearchAnchors.JOURNAL_QUICK_ADD
@@ -324,7 +335,7 @@ fun JournalSettingsScreen(
                                 null
                             },
                             icon = Symbols.VisibilityFilled,
-                            iconTint = MaterialTheme.colorScheme.primary,
+                            iconTint = MaterialTheme.colorScheme.secondary,
                             position = CardPosition.MIDDLE
                         )
                         SettingsItem(
@@ -332,7 +343,7 @@ fun JournalSettingsScreen(
                             subtitle = stringResource(insulinChartStyle.labelRes()),
                             onClick = { showInsulinChartStyleDialog = true },
                             icon = Symbols.AreaChartFilled,
-                            iconTint = MaterialTheme.colorScheme.tertiary,
+                            iconTint = MaterialTheme.colorScheme.secondary,
                             position = CardPosition.BOTTOM,
                             searchAnchor = SettingsSearchAnchors.JOURNAL_INSULIN_CHART
                         )
@@ -350,7 +361,7 @@ fun JournalSettingsScreen(
                             checked = journalDoseCalculatorEnabled,
                             onCheckedChange = { viewModel.setJournalDoseCalculatorEnabled(it) },
                             icon = Symbols.CalculateFilled,
-                            iconTint = MaterialTheme.colorScheme.primary,
+                            iconTint = MaterialTheme.colorScheme.secondary,
                             position = CardPosition.TOP,
                             enabled = journalEnabled,
                             searchAnchor = SettingsSearchAnchors.JOURNAL_DOSE_CALCULATOR
@@ -388,13 +399,46 @@ fun JournalSettingsScreen(
                             enabled = journalEnabled,
                             searchAnchor = SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY
                         )
+                        if (journalEnabled && journalHealthConnectActivityEnabled) {
+                            SettingsControlsCard(position = CardPosition.MIDDLE) {
+                                SettingsChoice(
+                                    title = stringResource(R.string.heart_rate_chart_title),
+                                    options = HeartRateChartView.entries,
+                                    labels = listOf(
+                                        stringResource(R.string.heart_rate_chart_off),
+                                        stringResource(R.string.heart_rate_chart_line),
+                                        stringResource(R.string.heart_rate_chart_strip),
+                                        stringResource(R.string.heart_rate_chart_tooltip),
+                                    ),
+                                    selectedOption = heartRateChartView,
+                                    onOptionSelected = { viewModel.setHeartRateChartView(it) },
+                                    searchAnchor = SettingsSearchAnchors.JOURNAL_HEART_RATE,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (heartRateChartView != HeartRateChartView.OFF && heartRatePermissionNeeded) {
+                                            R.string.heart_rate_chart_permission_needed
+                                        } else {
+                                            R.string.heart_rate_chart_desc
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (heartRateChartView != HeartRateChartView.OFF && heartRatePermissionNeeded) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                )
+                            }
+                        }
                         SettingsSwitchItem(
                             title = stringResource(R.string.journal_aaps_import_title),
                             subtitle = stringResource(R.string.journal_aaps_import_desc),
                             checked = aapsJournalImportEnabled,
                             onCheckedChange = { viewModel.setAapsJournalImportEnabled(it) },
                             icon = Symbols.RestoreFilled,
-                            iconTint = MaterialTheme.colorScheme.tertiary,
+                            iconTint = MaterialTheme.colorScheme.secondary,
                             position = CardPosition.BOTTOM,
                             enabled = journalEnabled,
                             searchAnchor = SettingsSearchAnchors.JOURNAL_AAPS_IMPORT

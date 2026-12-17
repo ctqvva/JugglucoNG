@@ -42,7 +42,7 @@ class AppLanguagesTests {
         // Latin names A–Z, then Cyrillic, then Chinese, whatever the phone or app language is.
         val tags = AppLanguages.supportedTags(context)
         val expected = listOf(
-            "de", "en", "es", "fr", "it", "hu", "nl", "pl", "pt-BR", "pt", "so", "sv", "tr",
+            "de", "en", "es", "fr", "it", "hu", "nl", "pl", "pt-BR", "pt", "sk", "so", "sv", "tr",
             "be", "mn", "ru", "uk", "zh",
         ).filter { it in tags }
         for (default in listOf(Locale.ENGLISH, Locale.forLanguageTag("ru"), Locale.forLanguageTag("zh"), Locale.forLanguageTag("tr"))) {

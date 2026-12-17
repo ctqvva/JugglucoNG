@@ -44,6 +44,12 @@ for a standard phone.
 
 Browse [all releases](https://github.com/ctqvva/JugglucoNG/releases) for older versions.
 
+## APK verification
+
+To verify the authenticity of official APKs using AppVerifier or similar tools, use the following signing certificate SHA-256 fingerprint:
+`271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
+
+[Individual APK checksums](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json) are also available for phone builds.
 </details>
 
 <!-- download-links:start -->
@@ -67,8 +73,11 @@ Browse [all releases](https://github.com/ctqvva/JugglucoNG/releases) for older v
 - Anytime / Yuwell
 - MQ / Glutec
 - Ottai / SyAi
+- Medtrum TouchCare Nano (MD3658 sensor / MD1158 transmitter)
 
 Follower sources: Nightscout and the HTTP API.
+
+Handheld readers: the FreeStyle Libre 2 reader can be [imported over a USB OTG cable](docs/libre2-reader-usb.md) into the glucose history and the journal.
 
 Multiple direct sensors can run at the same time. An opt-in handover mode starts the next sensor automatically when the current one reaches its official expiry. Bluetooth fingerstick meters can log readings straight into the journal.
 

@@ -127,8 +127,9 @@ internal class ICanHealthHistoryImport {
     /** The same record arrived live and is stored under [timestampMs]; a later write must hit that row. */
     @Synchronized
     fun alignWithLiveReading(sequenceNumber: Int, timestampMs: Long) {
-        val owed = unsaved[sequenceNumber] ?: return
-        if (timestampMs > 0L) unsaved[sequenceNumber] = owed.copy(timestampMs = timestampMs)
+        if (timestampMs <= 0L) return
+        incoming[sequenceNumber]?.let { incoming[sequenceNumber] = it.copy(timestampMs = timestampMs) }
+        unsaved[sequenceNumber]?.let { unsaved[sequenceNumber] = it.copy(timestampMs = timestampMs) }
     }
 
     /**

@@ -31,6 +31,7 @@ internal fun JournalEntrySource.presentation(): JournalSourcePresentation? = whe
     JournalEntrySource.API -> JournalSourcePresentation(Symbols.CloudDownloadFilled, R.string.journal_source_api)
     JournalEntrySource.HEALTH_CONNECT -> JournalSourcePresentation(Symbols.HealthAndSafetyFilled, R.string.journal_source_health_connect)
     JournalEntrySource.METER -> JournalSourcePresentation(Symbols.WaterDropFilled, R.string.journal_source_meter)
+    JournalEntrySource.READER -> JournalSourcePresentation(Symbols.DevicesFilled, R.string.journal_source_reader)
     JournalEntrySource.CLONE -> JournalSourcePresentation(Symbols.SwapHorizFilled, R.string.clone_source_label)
     JournalEntrySource.CLONE_LOCAL_ICE -> JournalSourcePresentation(Symbols.SwapHorizFilled, R.string.clone_source_local_ice_description)
     JournalEntrySource.CLONE_TURN -> JournalSourcePresentation(Symbols.HubFilled, R.string.clone_source_turn_description)

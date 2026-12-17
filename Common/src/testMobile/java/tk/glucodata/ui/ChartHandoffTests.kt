@@ -22,11 +22,11 @@ import tk.glucodata.chart.MainSensorOwnership
 @Config(sdk = [33], application = Application::class)
 class ChartHandoffTests {
     @get:Rule val compose = createComposeRule()
-    private fun inputs(primary: String, peer: String, mode: Int = 0) = ChartResolutionInputs(
+    private fun inputs(primary: String, peer: String, mode: Int = 0, settling: Boolean = false) = ChartResolutionInputs(
         listOf(GlucosePoint(100f, "", 1_793_314_600_123L, sensorSerial = primary)),
         MultiSensorDisplayData(listOf(PeerSensorSeries(peer, 0, 0,
             listOf(GlucosePoint(110f, "", 1_793_314_600_123L, sensorSerial = peer)))), emptyMap()),
-        0, 0, MainSensorOwnership.NONE, 0L, mode, false, false, primary, 0)
+        0, 0, MainSensorOwnership.NONE, 0L, mode, false, false, primary, 0, settlingDisplay = settling)
 
     @Test fun actualScrollAnimationMovesMonotonicallyWithinTheRequestedMinute() {
         val start = 1_793_314_600_123L
@@ -54,6 +54,38 @@ class ChartHandoffTests {
         }
     }
 
+    @Test fun selectedPrimaryOutageDoesNotMakeThePeerAnIncoherentPrimary() {
+        val time = 1_793_314_600_123L
+        val oldPrimary = GlucosePoint(100f, "", time, sensorSerial = "A")
+        val peer = listOf(
+            GlucosePoint(110f, "", time + 20 * 60_000L, sensorSerial = "B"),
+            GlucosePoint(111f, "", time + 23 * 60_000L, sensorSerial = "B"),
+        )
+        val merged = listOf(oldPrimary) + peer
+        val history = MultiSensorDisplayData(
+            listOf(PeerSensorSeries("B", 0, 0, peer)), emptyMap(),
+            primarySeries = PeerSensorSeries("A", 0, 0, listOf(oldPrimary)),
+        )
+        val identity = chartPrimaryIdentity("A", history, merged)
+        assertEquals("A", identity)
+        val current = ChartResolutionInputs(
+            merged, history, 0, 0, MainSensorOwnership.NONE, 0L,
+            0, false, false, identity, 0,
+        )
+        assertTrue(current.isCoherent())
+        // A fresh chart (including process restart) must actually resolve its data.
+        compose.setContent {
+            val result = rememberChartResolution(current) { input ->
+                ChartResolution(input.safeData, emptyList(), HistoryChartModel.EMPTY, input)
+            }
+            Text("resolved:${result.renderData.size}")
+        }
+        compose.onNodeWithText("resolved:3").assertExists()
+        // History-only callers still have a sensible fallback.
+        assertEquals("B", chartPrimaryIdentity(null, MultiSensorDisplayData.EMPTY, merged))
+        assertEquals("A", chartPrimaryIdentity(null, history, merged))
+    }
+
     @Test fun bothEmissionOrdersKeepTheCompleteChartUntilPrimaryAndPeersAgree() {
         val a = inputs("A", "B")
         val b = inputs("B", "A", mode = 2)
@@ -76,6 +108,9 @@ class ChartHandoffTests {
         compose.onNodeWithText("A:B:0").assertExists()
         // The peer query wins the race on another refresh.
         compose.runOnIdle { current = inputs("A", "A", mode = 2) }
+        compose.onNodeWithText("A:B:0").assertExists()
+        // The new calibration is live, but its old seals have not been released yet.
+        compose.runOnIdle { current = inputs("B", "A", mode = 2, settling = true) }
         compose.onNodeWithText("A:B:0").assertExists()
         compose.runOnIdle { current = b }
         try {

@@ -151,6 +151,8 @@ internal class CloneGlucoseRecoveryStore(
             )
             if (page.isEmpty()) return
             page.forEach { display ->
+                // Protocol v1 has no representation for local ownership-only markers.
+                if (!display.isUsable) return@forEach
                 sink.write(
                     CloneGlucoseRecoveryRecords.DISPLAY,
                     CloneGlucoseRecoveryRecords.encode(display),

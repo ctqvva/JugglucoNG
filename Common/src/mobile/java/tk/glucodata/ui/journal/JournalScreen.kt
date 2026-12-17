@@ -105,6 +105,7 @@ private data class JournalDateSection(
 @Composable
 fun JournalScreen(
     glucoseHistory: List<GlucosePoint>,
+    selectionRevision: Long,
     unit: String,
     viewMode: Int,
     graphLow: Float,
@@ -119,6 +120,7 @@ fun JournalScreen(
     journalInsulinPresets: List<JournalInsulinPreset>,
     journalFoods: List<JournalFood>,
     healthConnectActivityEnabled: Boolean = false,
+    heartRateView: tk.glucodata.ui.HeartRateChartView = tk.glucodata.ui.HeartRateChartView.OFF,
     sensorId: String?,
     onPointClick: ((GlucosePoint) -> Unit)?,
     onJournalEntryClick: ((JournalEntry) -> Unit)?,
@@ -239,10 +241,12 @@ fun JournalScreen(
                             modifier = Modifier.matchParentSize(),
                             appChartRangeColors = chartRangeColors,
                             glucoseHistory = sortedHistory,
+                            selectionRevision = selectionRevision,
                             dataBounds = timelineExtents?.let { ChartDataBounds(it.earliestMs, it.latestMs) },
                             onVisibleRangeChanged = onVisibleRangeChanged,
                             journalMarkers = markers,
                             healthConnectActivity = healthConnectActivityEnabled && JournalEntryType.ACTIVITY in selectedTypes,
+                            heartRateView = heartRateView,
                             healthConnectExerciseEntries = healthConnectExerciseEntries,
                             graphSmoothingMinutes = graphSmoothingMinutes,
                             graphCollapseMinutes = graphCollapseMinutes,

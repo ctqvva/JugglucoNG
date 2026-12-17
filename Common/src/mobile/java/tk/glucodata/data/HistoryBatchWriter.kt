@@ -54,6 +54,8 @@ internal class HistoryBatchWriter(
         val outcome: HistoryRepository.BucketReplaceOutcome,
         /** The rows as written, with their stored provenance. */
         val rows: List<HistoryReading> = emptyList(),
+        /** Refresh after leaving the batch writer's exclusive section. */
+        val refreshDisplay: Boolean = false,
     )
 
     /** One submission, waiting for all of its minutes. */

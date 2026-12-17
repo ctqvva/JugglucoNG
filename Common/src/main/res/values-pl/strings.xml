@@ -1808,6 +1808,7 @@
     <string name="journal_source_api">Odebrano przez API</string>
     <string name="journal_source_health_connect">Z Health Connect</string>
     <string name="journal_source_meter">Z glukometru</string>
+    <string name="journal_source_reader">Z czytnika Libre</string>
     <string name="journal_note_label">Notatka</string>
     <string name="journal_onset_label">Początek działania</string>
     <string name="journal_add_preset">Dodaj typ insuliny</string>
@@ -3150,6 +3151,10 @@
     <string name="settings_unit_title">Jednostka glukozy</string>
     <string name="settings_alerts_desc">Niskie, wysokie, szybkie zmiany i utrata sygnału</string>
     <string name="settings_alerts_off_desc">Wszystkie alarmy są wyłączone</string>
+    <string name="settings_alerts_cat_lows">Niskie</string>
+    <string name="settings_alerts_cat_highs">Wysokie</string>
+    <string name="settings_alerts_cat_trends">Trendy</string>
+    <string name="settings_alerts_cat_sensor">Czujnik</string>
     <string name="settings_calibration_title">Kalibracja</string>
     <string name="settings_calibration_desc">Korekty z pomiaru z palca · tryb %1$s</string>
     <string name="settings_smoothing_off_desc">Odczyty pokazywane tak, jak zmierzono</string>
@@ -3689,7 +3694,41 @@
     <string name="clarity_warning">Nieoficjalne: JugglucoNG loguje się i przesyła dane tak jak aplikacja Dexcom. Dexcom może to w każdej chwili zmienić lub zablokować.</string>
     <string name="dashboard_glucose_chart_dots">Wyświetlaj odczyty glukozy jako punkty</string>
     <string name="dashboard_glucose_chart_dot_size">Rozmiar punktów na wykresie glukozy</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Czytnik Libre 2</string>
+    <string name="libre_reader_connecting">Łączenie z czytnikiem… Zaraz po wpięciu może to potrwać do minuty.</string>
+    <string name="libre_reader_nothing_body">Od ostatniego zgrania w czytniku nie ma nowych wpisów.</string>
+    <string name="libre_reader_adoption_retry">Nie udało się powiązać istniejącego wpisu. Sprawdź dziennik przed wybraniem tej pozycji.</string>
+    <string name="libre_reader_failed">Zgrywanie nie powiodło się: %1$s</string>
+    <string name="libre_reader_permission_denied">Nie udzielono dostępu USB do czytnika.</string>
+    <string name="libre_reader_unplugged">Czytnik został odłączony.</string>
+    <string name="libre_reader_journal_from">Czytnik Libre 2 %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Szybka insulina (bez dawki)</string>
+    <string name="libre_reader_note_long_nodose">Insulina długodziałająca (bez dawki)</string>
+    <string name="libre_reader_note_meal_nodose">Posiłek (bez węglowodanów)</string>
+    <string name="libre_reader_note_medication">Leki</string>
+    <string name="libre_reader_reading">Odczytywanie czytnika…</string>
+    <string name="libre_reader_glucose">Odczyty glukozy na wykres: %1$d</string>
+    <string name="libre_reader_rapid">Insulina szybkodziałająca</string>
+    <string name="libre_reader_long">Insulina długodziałająca</string>
+    <string name="libre_reader_done">Dodano odczyty glukozy: %1$d, wpisy w dzienniku: %2$d.</string>
+    <string name="libre_reader_merged">%1$d z nich przejęło wpisy dodane przez ciebie ręcznie.</string>
+    <string name="libre_reader_some_failed">Nie udało się zapisać: %1$d. Zostaną zaproponowane ponownie następnym razem.</string>
     <string name="anytime_setup_qr_invalid">To nie jest prawidłowy kod QR kalibracji Anytime. Wyczyść pole, aby kontynuować bez kodu QR, lub zeskanuj kod QR kalibracji czujnika.</string>
     <string name="anytime_setup_qr_wrong_label">To wygląda na etykietę produktu/UDI, a nie kod QR kalibracji. Wyczyść pole, aby kontynuować bez kodu QR, lub zeskanuj kod QR kalibracji czujnika.</string>
     <string name="anytime_setup_qr_accepted">Zaakceptowano kod QR kalibracji · K=%1$s R=%2$s · %3$d dni</string>
+    <string name="heart_rate_chart_title">Tętno na wykresie</string>
+    <string name="heart_rate_chart_desc">Tętno z Health Connect</string>
+    <string name="heart_rate_chart_off">Wył.</string>
+    <string name="heart_rate_chart_line">Linia</string>
+    <string name="heart_rate_chart_strip">Pasek</string>
+    <string name="heart_rate_chart_tooltip">Po dotknięciu</string>
+    <string name="heart_rate_chart_permission_needed">Zezwól na tętno w Health Connect</string>
+    <string name="heart_rate_tooltip_value">%1$d ud/min (%2$d–%3$d)</string>
+    <string name="heart_rate_current_value">%1$d ud/min</string>
+    <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Poprzednie sensory</string>
+    <string name="previous_sensor_visible">Pokaż na wykresach</string>
+    <string name="sensor_line_labels">Etykiety sensorów na liniach wykresu</string>
+    <string name="previous_sensor_delete_confirm">Usunąć wszystkie lokalne odczyty glukozy i zapisane wartości wyświetlane dla %1$s? Sensor zniknie z tej listy. Tej czynności nie można cofnąć.</string>
 </resources>

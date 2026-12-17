@@ -2,6 +2,8 @@
 
 package tk.glucodata.ui
 
+import tk.glucodata.ui.util.readableOn
+import tk.glucodata.ui.util.semanticReadableOn
 import tk.glucodata.ui.util.formatUiPercent
 
 import tk.glucodata.ui.components.IconButtonTooltip
@@ -248,6 +250,8 @@ internal fun SensorIdentityControl(
     modifier: Modifier = Modifier,
     toggleEnabled: Boolean = true,
     animateSelection: Boolean = false,
+    selectionDescription: String? = null,
+    colorEnabled: Boolean = true,
     backdropColor: Color = Color.Unspecified,
 ) {
     val targetBackground = when {
@@ -263,10 +267,25 @@ internal fun SensorIdentityControl(
         animateColorAsState(color, tk.glucodata.ui.util.ExpressiveMotion.defaultEffects(), label = "SensorAccent").value
     } else color
     val nameFill = if (backdropColor.isSpecified) leadBackground.compositeOver(backdropColor) else leadBackground
+    // The dashboard selector may be on a light expiry container even in dark mode.
+    val inheritedForeground = LocalContentColor.current
+    val preferredNameColor = if (selectable && !selected) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+    val nameForeground = when {
+        life != null -> preferredNameColor.readableOn(
+            nameFill, life.contentColor,
+            otherBackground = if (selectable) nameFill else life.fillColor.compositeOver(nameFill),
+        )
+        backdropColor.isSpecified -> preferredNameColor.readableOn(nameFill, inheritedForeground)
+        else -> preferredNameColor
+    }
+    fun selectionTint(checked: Boolean): Color {
+        val tint = if (checked) accent else accent.copy(alpha = 0.55f)
+        return if (backdropColor.isSpecified) tint.semanticReadableOn(nameFill, minRatio = 3f) else tint
+    }
     Row(modifier = modifier.height(SensorHeaderControlSize), verticalAlignment = Alignment.CenterVertically) {
         val leadShape = if (colorPickable) ConnectedButtonShapes.Leading else CircleShape
         val selectionLabel = if (selectable) {
-            stringResource(if (selected) R.string.sensor_display_selected else R.string.sensor_display_select)
+            selectionDescription ?: stringResource(if (selected) R.string.sensor_display_selected else R.string.sensor_display_select)
         } else null
         val namePadding = PaddingValues(start = 12.dp, end = if (life != null) 16.dp else 12.dp)
         val nameContent: @Composable RowScope.() -> Unit = {
@@ -281,14 +300,14 @@ internal fun SensorIdentityControl(
                         Icon(
                             if (checked) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
                             contentDescription = null,
-                            tint = if (checked) accent else accent.copy(alpha = 0.55f)
+                            tint = selectionTint(checked)
                         )
                     }
                 } else {
                     Icon(
                         if (selected) Symbols.CheckCircleFilled else Symbols.RadioButtonUncheckedFilled,
                         contentDescription = selectionLabel,
-                        tint = if (selected) accent else accent.copy(alpha = 0.55f),
+                        tint = selectionTint(selected),
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -296,7 +315,7 @@ internal fun SensorIdentityControl(
             }
             SensorNameText(
                 name = name,
-                muted = selectable && !selected,
+                color = nameForeground,
                 modifier = Modifier.weight(1f, fill = life != null),
             )
             if (life != null) {
@@ -357,6 +376,7 @@ internal fun SensorIdentityControl(
             IconButtonTooltip(colorLabel) {
                 FilledIconButton(
                     onClick = onPickColor,
+                    enabled = colorEnabled,
                     modifier = Modifier.width(40.dp).fillMaxHeight(),
                     shapes = IconButtonDefaults.shapes(
                         shape = ConnectedButtonShapes.Trailing,
@@ -364,7 +384,7 @@ internal fun SensorIdentityControl(
                     ),
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = colorFill,
-                        contentColor = accent,
+                        contentColor = if (backdropColor.isSpecified) accent.semanticReadableOn(colorFill, minRatio = 3f) else accent,
                     ),
                 ) {
                     Icon(Symbols.ShowChartFilled, colorLabel, Modifier.size(18.dp))
@@ -381,7 +401,7 @@ internal fun SensorIdentityControl(
 @Composable
 private fun SensorNameText(
     name: String,
-    muted: Boolean,
+    color: Color,
     modifier: Modifier = Modifier,
 ) {
     val measurer = rememberTextMeasurer()
@@ -399,11 +419,7 @@ private fun SensorNameText(
         Text(
             text = name,
             style = style,
-            color = if (muted) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
+            color = color,
             maxLines = 1,
             softWrap = false,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -2954,7 +2970,7 @@ fun SensorCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Symbols.HistoryFilled,
+                            imageVector = Symbols.ListFilled,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webserver_share_treatments">Udostępniaj wpisy dotyczące leczenia</string>
+    <string name="webserver_share_treatments_desc">Zezwól klientom na odczyt wpisów dziennika i ilości, w tym insuliny, węglowodanów i notatek</string>
+</resources>

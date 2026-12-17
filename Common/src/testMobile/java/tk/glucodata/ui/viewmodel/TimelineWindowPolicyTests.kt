@@ -76,6 +76,18 @@ class TimelineWindowPolicyTests {
         assertEquals(null, TimelineWindowPolicy.windowUpdate(far, tailStart, now - 3 * hour, now))
     }
 
+    @Test
+    fun sensorHistoryFollowsTheOlderViewportWithoutOverlappingTheLiveTail() {
+        val tail = TimelineWindowPolicy.liveTailStart(now)
+        val weekAgo = now - 7 * 24 * hour
+        val older = TimelineWindowPolicy.windowUpdate(null, tail, weekAgo, weekAgo + 3 * hour)!!
+        assertEquals(older.startMs..older.endMs, TimelineWindowPolicy.olderWindow(tail, older))
+        // Zoomed out across both: no duplicate minute at the shared boundary.
+        val spanning = TimelineWindowPolicy.windowFor(weekAgo, now)
+        assertEquals(spanning.startMs..(tail - 1L), TimelineWindowPolicy.olderWindow(tail, spanning))
+        assertEquals(null, TimelineWindowPolicy.olderWindow(tail, TimelineWindow(tail, now)))
+    }
+
     private fun point(ts: Long) = GlucosePoint(value = 100f, time = "", timestamp = ts)
 
     @Test

@@ -305,7 +305,7 @@ class GlucoseRepository {
     suspend fun getMergedHistory(startTime: Long, isMmol: Boolean): List<GlucosePoint> {
         val preferredSerial = resolveDisplayPreferredSerial()
         historyRepository.ensureBackfilled(preferredSerial, startTime)
-        return historyRepository.getDisplayHistory(preferredSerial, startTime).inDisplayUnit(isMmol)
+        return historyRepository.getDisplayHistoryForStats(preferredSerial, startTime).inDisplayUnit(isMmol)
     }
 
     /**

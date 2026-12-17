@@ -11,6 +11,12 @@ import tk.glucodata.SuperGattCallback
 object AiDexManagedSensorIdentityAdapter : ManagedSensorIdentityAdapter {
     override val uiFamily = ManagedSensorUiFamily.AIDEX
 
+    internal const val PREF_ADVERTISED_BRAND = "advertisedBrand"
+
+    internal fun retainedBrand(context: Context, sensorId: String): String =
+        context.getSharedPreferences("AiDexNativePrefs", Context.MODE_PRIVATE)
+            .getString("${PREF_ADVERTISED_BRAND}_$sensorId", null).orEmpty()
+
     private const val PREFIX = "X-"
     private const val PREFS_NAME = "tk.glucodata_preferences"
     private const val PREF_KEY = "aidex_sensors"

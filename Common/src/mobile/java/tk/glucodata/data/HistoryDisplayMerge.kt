@@ -2,6 +2,7 @@ package tk.glucodata.data
 
 import tk.glucodata.GlucoseReadingSource
 import tk.glucodata.SensorIdentity
+import tk.glucodata.chart.MainSensorOwnership
 import kotlin.math.abs
 
 internal object HistoryDisplayMerge {
@@ -89,7 +90,8 @@ internal object HistoryDisplayMerge {
      */
     fun mergeReadings(
         readings: List<HistoryReading>,
-        preferredSerial: String?
+        preferredSerial: String?,
+        statsOwnership: ((List<HistoryReading>) -> MainSensorOwnership)? = null,
     ): List<HistoryReading> {
         if (readings.isEmpty()) return emptyList()
 
@@ -103,7 +105,7 @@ internal object HistoryDisplayMerge {
         }
 
         val coalesced = collapseLogicalSensorBuckets(readings, resolver, logicalResolver)
-        return mergeCoalesced(coalesced, resolver, RowCoverage(coalesced, resolver, logicalResolver))
+        return mergeCoalesced(coalesced, resolver, RowCoverage(coalesced, resolver, logicalResolver), statsOwnership)
     }
 
     /**
@@ -170,6 +172,7 @@ internal object HistoryDisplayMerge {
         coalesced: List<HistoryReading>,
         resolver: PreferredMatchResolver,
         coverage: DominanceCoverage,
+        statsOwnership: ((List<HistoryReading>) -> MainSensorOwnership)? = null,
     ): List<HistoryReading> {
         // A Nightscout pull and Clone can persist the same physical reading under
         // different virtual sensors. Pick its first delivery before applying the
@@ -181,6 +184,9 @@ internal object HistoryDisplayMerge {
             resolver,
             coverage,
             stableDeliveries.winners,
+            // A recovered record can name the discarded copy. Only surviving
+            // sources can claim a sample, or both copies would be lost.
+            statsOwnership?.invoke(stableDeliveries.readings) ?: MainSensorOwnership.NONE,
         )
         val merged = ArrayList<HistoryReading>(filtered.size)
         var currentTimestamp = Long.MIN_VALUE
@@ -277,6 +283,17 @@ internal object HistoryDisplayMerge {
             previousBucket = bucket
         }
         return false
+    }
+
+    /** Same per-minute winner as the merged timeline, without dropping overlapping sensors. */
+    fun collapseSensorLines(readings: List<HistoryReading>): List<HistoryReading> {
+        val serials = readings.map { it.sensorSerial }.distinct()
+        val ids = SensorIdentity.distinctLogicalSensorIds(serials)
+        val owners = serials.associateWith { serial -> ids.firstOrNull { SensorIdentity.matches(serial, it) } ?: serial }
+        val resolver = PreferredMatchResolver(null)
+        return readings.groupBy { owners[it.sensorSerial] }.values
+            .flatMap { collapseSingleLogicalSensorBuckets(it, resolver) }
+            .sortedBy { it.timestamp }
     }
 
     private fun collapseLogicalSensorBuckets(
@@ -402,19 +419,30 @@ internal object HistoryDisplayMerge {
         readings: List<HistoryReading>,
         resolver: PreferredMatchResolver,
         coverage: DominanceCoverage,
-        stableReplicaWinners: Set<HistoryReading> = emptySet(),
+        stableReplicaWinners: Set<HistoryReading>,
+        statsOwnership: MainSensorOwnership,
     ): List<HistoryReading> {
         // With no preferred sensor named there is nothing to rank against, and
         // the caller wants the richest reading per timestamp instead — that is
         // the final dedupe's job, so leave the list alone for it.
-        if (!resolver.hasPreferred) return readings
+        if (!resolver.hasPreferred && !statsOwnership.hasRecordedOwnership) return readings
 
         val rankedOthers = coverage.rankedOthers
         val preferredSegments = coverage.preferredSegments
 
         val filtered = ArrayList<HistoryReading>(readings.size)
         for (reading in readings) {
-            if (resolver.matches(reading.sensorSerial) || reading in stableReplicaWinners) {
+            // Statistics consume one timeline. Decide before dropping rows so
+            // a swap cannot discard the recorded sensor's own timestamps.
+            // Charts keep separate series and resolve their looks later.
+            if (statsOwnership.hasRecordedOwnership) {
+                val main = statsOwnership.isMainAt(reading.sensorSerial, reading.timestamp)
+                if (main != null) {
+                    if (main) filtered.add(reading)
+                    continue
+                }
+            }
+            if (!resolver.hasPreferred || resolver.matches(reading.sensorSerial) || reading in stableReplicaWinners) {
                 filtered.add(reading)
                 continue
             }

@@ -27,9 +27,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -72,54 +81,88 @@ private fun bluetoothOn(context: Context): Boolean = runCatching {
     (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled
 }.getOrNull() ?: true
 
+private val lastKnownSensorReach = ConcurrentHashMap<Pair<String, Boolean>, SensorReachState>()
+private val sensorReachDispatcher = Dispatchers.Default.limitedParallelism(1)
+
+private fun resolveSensorReachState(
+    context: Context,
+    serial: String,
+    lastReadingMs: Long,
+    connectionOnly: Boolean,
+): SensorReachState {
+    val now = System.currentTimeMillis()
+    val snapshot = if (serial.isBlank()) null else ManagedSensorRuntime.resolveUiSnapshot(serial, serial)
+    if (snapshot == null ||
+        !SensorReachPolicy.holdsOwnLink(snapshot.uiFamily, snapshot.readsOverBluetooth) ||
+        !snapshot.isUiEnabled ||
+        snapshot.isSensorExpired ||
+        SensorOwnershipRuntime.handoffUiState(serial) != SensorHandoffUiState.NONE ||
+        !bluetoothOn(context)
+    ) {
+        // Paused, handed over, ended or Bluetooth off: each says so itself.
+        SensorReachPolicy.forgetLink(serial)
+        return SensorReachState(lastReadingMs = lastReadingMs)
+    }
+    val linkUp = snapshot.isVendorConnected
+    val reach = SensorReachPolicy.resolve(
+        nowMs = now,
+        lastReadingMs = lastReadingMs,
+        linkUp = linkUp,
+        linkDownSinceMs = SensorReachPolicy.observeLink(snapshot.serial, linkUp, now),
+        catchingUp = snapshot.catchingUp,
+        connectionOnly = connectionOnly,
+    )
+    return SensorReachState(
+        reach = reach,
+        lastReadingMs = lastReadingMs,
+        lowBatteryPercent = snapshot.batteryPercent
+            .takeIf { it in 0..SensorReachPolicy.LOW_BATTERY_PERCENT },
+        linkUp = linkUp,
+    )
+}
+
 /**
  * Whether a sensor this phone reads itself has gone out of reach or quiet. Looked at again
  * on every status refresh and every 15 s, since "for a while" passes without any event.
+ *
+ * Resolved off the main thread so driver/Binder/Bluetooth queries never stall frame composition;
+ * the last resolved state per sensor seeds first composition immediately across tab switches.
  */
 @Composable
 internal fun rememberSensorReach(
     serial: String, lastReadingMs: Long, connectionOnly: Boolean = false,
 ): SensorReachState {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val revision by UiRefreshBus.revision.collectAsStateWithLifecycle(initialValue = 0L)
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(serial) {
-        while (true) {
-            nowMs = System.currentTimeMillis()
-            delay(15_000L)
-        }
-    }
-    return remember(serial, lastReadingMs, revision, nowMs, connectionOnly) {
-        val now = System.currentTimeMillis()
-        val snapshot = if (serial.isBlank()) null else ManagedSensorRuntime.resolveUiSnapshot(serial, serial)
-        if (snapshot == null ||
-            !SensorReachPolicy.holdsOwnLink(snapshot.uiFamily, snapshot.readsOverBluetooth) ||
-            !snapshot.isUiEnabled ||
-            snapshot.isSensorExpired ||
-            SensorOwnershipRuntime.handoffUiState(serial) != SensorHandoffUiState.NONE ||
-            !bluetoothOn(context)
-        ) {
-            // Paused, handed over, ended or Bluetooth off: each says so itself.
-            SensorReachPolicy.forgetLink(serial)
-            return@remember SensorReachState(lastReadingMs = lastReadingMs)
-        }
-        val linkUp = snapshot.isVendorConnected
-        val reach = SensorReachPolicy.resolve(
-            nowMs = now,
-            lastReadingMs = lastReadingMs,
-            linkUp = linkUp,
-            linkDownSinceMs = SensorReachPolicy.observeLink(snapshot.serial, linkUp, now),
-            catchingUp = snapshot.catchingUp,
-            connectionOnly = connectionOnly,
-        )
-        SensorReachState(
-            reach = reach,
-            lastReadingMs = lastReadingMs,
-            lowBatteryPercent = snapshot.batteryPercent
-                .takeIf { it in 0..SensorReachPolicy.LOW_BATTERY_PERCENT },
-            linkUp = linkUp,
+    val cacheKey = serial to connectionOnly
+    var state by remember(serial, connectionOnly) {
+        mutableStateOf(
+            lastKnownSensorReach[cacheKey]?.copy(lastReadingMs = lastReadingMs)
+                ?: SensorReachState(lastReadingMs = lastReadingMs)
         )
     }
+    LaunchedEffect(serial, lastReadingMs, revision, connectionOnly, lifecycleOwner) {
+        if (serial.isBlank()) {
+            state = SensorReachState(lastReadingMs = lastReadingMs)
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                // Serialize off-main reach observations on one lane and abort if cancelled before
+                // mutating shared SensorReachPolicy state so overlapping destinations or stale
+                // refreshes cannot overwrite a newer link-up observation.
+                val resolved = withContext(sensorReachDispatcher) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    resolveSensorReachState(context, serial, lastReadingMs, connectionOnly)
+                }
+                lastKnownSensorReach[cacheKey] = resolved
+                state = resolved
+                delay(15_000L)
+            }
+        }
+    }
+    return state
 }
 
 /** Where the out-of-range chip sits: at the end of a sensor card's status line, or alone on the dashboard. */

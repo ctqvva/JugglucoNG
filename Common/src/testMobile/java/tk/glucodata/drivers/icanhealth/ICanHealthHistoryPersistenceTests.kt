@@ -293,6 +293,28 @@ class ICanHealthHistoryPersistenceTests {
         assertNull(queryCoverageOnly())
     }
 
+    @Test fun alternatePhaseStoredOrDeletedEdgeClearsPendingCoverage() {
+        val timestamp = seedFrozenEdge()
+        val alternate = timestamp - 40_000L
+        assertTrue(timestamp / 60_000L != alternate / 60_000L)
+        @Suppress("UNCHECKED_CAST")
+        val missing = get("missingHistory") as MutableMap<Int, Long>
+        for (deleted in listOf(false, true)) {
+            rows.clear()
+            deletedMinutes.clear()
+            if (deleted) deletedMinutes += alternate else rows[alternate] = 100f
+            missing[runningSequence] = timestamp
+            queryCoverageOnly()
+            assertTrue(runningSequence in (get("coveredHistorySequences") as Set<*>))
+            assertNull(get("missingHistoryEdge"))
+            assertFalse(missing.containsKey(runningSequence))
+        }
+        // A genuinely absent slot must still be requested.
+        rows.clear()
+        deletedMinutes.clear()
+        assertEquals(runningSequence, queryCoverageOnly())
+    }
+
     @Test fun aStoredDeletedOrUnreadableFrozenEdgeDoesNotReopenCoverage() {
         val timestamp = seedFrozenEdge()
         rows[timestamp - 100] = 100f
@@ -670,6 +692,40 @@ class ICanHealthHistoryPersistenceTests {
         }
     }
 
+    @Test fun temperatureProbeWaitsForFreshLiveIdleWindowAndNeverStartsDuringGlucoseRecovery() {
+        val timestamp = installEdge(runningSequence, 0)
+        set("modernHistoryAvailable", true)
+        set("lastHandledLiveSequence", runningSequence)
+        set("lastHandledLiveTimestampMs", timestamp)
+        set("lastLiveGlucoseElapsedMs", android.os.SystemClock.elapsedRealtime())
+        set("shouldRequestAuthenticatedHistoryBackfill", false)
+        call("maybeRequestTemperatureHistory")
+        assertTrue(radio().writes.isEmpty())
+
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
+        set("shouldRequestAuthenticatedHistoryBackfill", true)
+        call("maybeRequestTemperatureHistory")
+        assertTrue(radio().writes.isEmpty())
+        set("shouldRequestAuthenticatedHistoryBackfill", false)
+        call("maybeRequestTemperatureHistory")
+        assertEquals(1, radio().writes.size)
+        assertEquals(1, radio().writes.single()[2].toInt())
+        assertTrue(get("temperatureProbeActive") as Boolean)
+        complete()
+        assertFalse(get("temperatureProbeActive") as Boolean)
+        call("maybeRequestTemperatureHistory")
+        assertEquals(1, radio().writes.size)
+    }
+
+    @Test fun temperatureStoreDoesNotResolveShortAliasBySidecarContents() {
+        val now = System.currentTimeMillis()
+        val sample = ICanTemperatureStore.Sample(now, 34.5f)
+        ICanTemperatureStore.append(context, sensor, listOf(sample))
+        assertEquals(listOf(sample), ICanTemperatureStore.load(context, sensor))
+        val alias = ICanHealthConstants.nativeShortSensorAlias(sensor)!!
+        assertTrue(ICanTemperatureStore.load(context, alias).isEmpty())
+    }
+
     @Test fun aNewLiveGapAfterACompletedCatchUpIsRequestedImmediately() {
         roomFails = false
         val now = System.currentTimeMillis()
@@ -749,10 +805,10 @@ class ICanHealthHistoryPersistenceTests {
         assertEquals(listOf(ICanHealthConstants.CGM_STATUS), radio().reads)
     }
 
-    @Test fun aTransientlyUnanchoredRecordRetriesPromptlyAndRecoversOnceClockCatchesUp() {
+    @Test fun reconnectHistoryUsesCoveredCadenceWhenTheSessionClockIsAhead() {
         roomFails = false
         val now = System.currentTimeMillis()
-        val edgeTime = now - 3 * 60_000L
+        val edgeTime = now - 183_000L
         rows[edgeTime] = 110f
         prefs().edit()
             .putInt(ICanHealthConstants.PREF_HISTORY_EDGE_SEQUENCE_PREFIX + sensor, runningSequence)
@@ -760,29 +816,21 @@ class ICanHealthHistoryPersistenceTests {
             .commit()
         manager.javaClass.getDeclaredMethod("loadPersistedCoveredEdge", Boolean::class.javaPrimitiveType)
             .apply { isAccessible = true }.invoke(manager, true)
-        // Session timeline sits 12 seconds ahead of wall clock, matching the field trace.
-        set("currentSequenceNumber", runningSequence + 3)
+        val recoveredSequence = runningSequence + 3
+        set("currentSequenceNumber", recoveredSequence)
         set("currentSequenceObservedAtMs", now)
-        set("sessionStartEpochMs", now + 12_000L - (runningSequence + 3) * 60_000L)
+        // The sensor returns this slot now, but its session clock dates it 24 seconds ahead.
+        set("sessionStartEpochMs", now + 24_000L - recoveredSequence * 60_000L)
 
         requestHistory()
-        assertEquals(listOf(483), radio().historyStarts())
-        deliverSnHistory(483, 832)
+        assertEquals(listOf(recoveredSequence), radio().historyStarts())
+        deliverSnHistory(recoveredSequence, 832)
         complete()
-        // The unanchored slot has its own short deadline, not a sensor-wide cooldown.
-        assertEquals(Duration.ofSeconds(60).toMillis(), remainingHistorySlotCooldown(483))
-        assertEquals(0L, get("historyRetryAtMs"))
-        assertEquals(listOf(edgeTime), rows.keys.toList())
 
-        // Once wall clock moves past the 12s offset (60s later), the retry anchors and stores 483.
-        set("sessionStartEpochMs", now - 48_000L - (runningSequence + 3) * 60_000L)
-        shadowOf(handler.looper).idleFor(Duration.ofSeconds(60))
-        shadowOf(historyWorker.looper).idle()
-        assertEquals(listOf(483, 483), radio().historyStarts())
-        deliverSnHistory(483, 832)
-        complete()
-        assertEquals(2, rows.size)
-        assertEquals(0L, get("historyRetryAtMs"))
+        assertEquals(listOf(edgeTime, edgeTime + 180_000L), rows.keys.toList())
+        assertEquals(1, writes)
+        assertEquals(0L, get("lastGlucoseReceiptRealtimeMs"))
+        assertTrue((get("historySlotRetries") as Map<*, *>).isEmpty())
     }
 
     @Test fun aPersistentlyUnanchoredRecentRecordStaysBoundedAndReopensOnLiveGapAnchor() {
@@ -797,7 +845,7 @@ class ICanHealthHistoryPersistenceTests {
         manager.javaClass.getDeclaredMethod("loadPersistedCoveredEdge", Boolean::class.javaPrimitiveType)
             .apply { isAccessible = true }.invoke(manager, true)
         // Session timeline sits 90s ahead (within MAX_SESSION_TIMESTAMP_FUTURE_DRIFT_MS, but > now),
-        // so history rejects the future candidate across retries until a live gap provides an anchor.
+        // beyond the one-sequence-minute agreement required to use the covered-edge fallback.
         set("currentSequenceNumber", runningSequence + 3)
         set("currentSequenceObservedAtMs", now)
         set("sessionStartEpochMs", now + 90_000L - (runningSequence + 3) * 60_000L)
