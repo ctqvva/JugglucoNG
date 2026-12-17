@@ -37,12 +37,10 @@ internal fun ottaiCompleteStoredFormula(
     ) {
         return OttaiMaterialFetch(stored, fetch.failure)
     }
-    // The record as it is now: what was written during the cloud call stays, and keys removed
-    // or replaced meanwhile are not brought back.
-    val current = OttaiRegistry.loadMaterials(context, canonical)
-    if (!current.keyAHex.equals(stored.keyAHex, ignoreCase = true)) return OttaiMaterialFetch(stored, fetch.failure)
-    if (!OttaiRegistry.saveMaterials(context, canonical, current.copy(method = merged.method, coefficient = merged.coefficient))) {
-        return OttaiMaterialFetch(stored)
+    // Only the formula is written, and only onto the same keys: what was written during the
+    // cloud call stays, and keys removed or replaced meanwhile are not brought back.
+    if (!OttaiRegistry.saveFormulaForKey(context, canonical, stored.keyAHex, merged.method, merged.coefficient)) {
+        return OttaiMaterialFetch(stored, fetch.failure)
     }
     Log.i(TAG, "completed the stored formula of $canonical")
     return OttaiMaterialFetch(OttaiRegistry.loadMaterials(context, canonical))

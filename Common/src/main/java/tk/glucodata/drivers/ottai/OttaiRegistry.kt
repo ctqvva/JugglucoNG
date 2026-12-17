@@ -626,6 +626,26 @@ object OttaiRegistry {
         ).apply()
     }
 
+    /**
+     * Persist just the glucose formula, and only while the stored keyA is still [keyAHex]: false,
+     * with nothing written, when the key was removed or replaced. Everything else on the record,
+     * whoever wrote it meanwhile, is left as it is.
+     */
+    @JvmStatic fun saveFormulaForKey(c: Context, id: String, keyAHex: String, method: String, coefficient: String): Boolean {
+        val canonical = resolveCanonicalSensorId(c, id)
+            ?: OttaiConstants.canonicalSensorId(id).ifEmpty { id }
+        val p = prefs(c)
+        val storedKey = p.getString(OttaiConstants.PREF_KEYA_PREFIX + canonical, null).orEmpty()
+        if (storedKey.isBlank() || !storedKey.equals(keyAHex, ignoreCase = true)) return false
+        // shortcut: the key check and this write are not one step against saveMaterials or
+        // forgetCredentials; a key replaced in between keeps this formula. Put every keyA writer
+        // behind one lock if keys ever change while a setup is fetching.
+        return p.edit()
+            .putString(OttaiConstants.PREF_METHOD_PREFIX + canonical, OttaiMethodDefaults.resolve(method, coefficient))
+            .putString(OttaiConstants.PREF_COEFF_PREFIX + canonical, coefficient)
+            .commit()
+    }
+
     @JvmStatic fun loadProvisionalActiveTime(c: Context, id: String): Long =
         prefs(c).getLong(
             OttaiConstants.PREF_PROVISIONAL_ACTIVE_TIME_PREFIX + OttaiConstants.canonicalSensorId(id),

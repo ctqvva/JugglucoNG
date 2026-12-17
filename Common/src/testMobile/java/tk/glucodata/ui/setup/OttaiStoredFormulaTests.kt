@@ -71,6 +71,28 @@ class OttaiStoredFormulaTests {
     }
 
     @Test
+    fun keysReplacedDuringTheCloudCallAreNotGivenTheOldKeysFormula() {
+        OttaiRegistry.saveMaterials(context, id, stored)
+        val replaced = stored.copy(keyAHex = "cd".repeat(96))
+        val result = ottaiCompleteStoredFormula(context, id, stored) {
+            OttaiRegistry.saveMaterials(context, id, replaced)
+            OttaiMaterialFetch(stored.copy(method = "x", coefficient = "1,2"))
+        }
+        assertSame(stored, result.materials)
+        assertEquals(replaced.keyAHex, OttaiRegistry.loadMaterials(context, id).keyAHex)
+        assertEquals("", OttaiRegistry.loadMaterials(context, id).coefficient)
+    }
+
+    @Test
+    fun onlyTheFormulaIsWrittenSoAKeyBootstrapUnderWayIsLeftPending() {
+        OttaiRegistry.saveMaterials(context, id, stored)
+        OttaiRegistry.setV3CredentialBootstrapPending(context, id, true)
+        ottaiCompleteStoredFormula(context, id, stored) { OttaiMaterialFetch(stored.copy(method = "x", coefficient = "1,2")) }
+        assertEquals("1,2", OttaiRegistry.loadMaterials(context, id).coefficient)
+        assertEquals(true, OttaiRegistry.isV3CredentialBootstrapPending(context, id))
+    }
+
+    @Test
     fun anyMissOrAFormulaForOtherKeysKeepsTheStoredRecord() {
         val otherKeys = stored.copy(keyAHex = "cd".repeat(96), method = "x", coefficient = "1,2")
         for (fetch in listOf<() -> OttaiMaterialFetch>(

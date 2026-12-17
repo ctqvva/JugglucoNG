@@ -337,7 +337,9 @@ internal fun OttaiSensorCard(
     val hasSelection = OttaiConstants.looksLikeMac(sensorId) || OttaiConstants.isBoxSerial(sensorId)
     val body = when {
         !hasSelection || loading -> null
-        state == OttaiMaterialState.MISSING && !signedIn -> stringResource(R.string.ottai_state_missing_signed_out)
+        // Signed out, the only way to fetch is the Sign in button this card shows for both states.
+        (state == OttaiMaterialState.MISSING || state == OttaiMaterialState.PARTIAL) && !signedIn ->
+            stringResource(R.string.ottai_state_missing_signed_out)
         state == OttaiMaterialState.PARTIAL -> stringResource(R.string.ottai_state_partial_body)
         state == OttaiMaterialState.EXPIRED -> stringResource(R.string.ottai_state_expired_desc)
         else -> null
