@@ -4197,6 +4197,10 @@ class OttaiBleManager(
             }
             return seedStreamTimeAnchor(r.record.dataNo, receivedAtMs, "live", reliable = true, receivedAtMs)
         }
+        // Both seeds below derive from effectiveActiveTimeMs, which without a confirmed start is
+        // the cgm-info provisional: "just now" for a sensor the vendor app started days ago. A
+        // record dated from it lands hours or days off, so it waits for a live anchor instead.
+        if (!hasTrustedHistoryStart()) return 0L
 
         r.monitorTimeMs.takeIf { it > 0L }?.let { monitorMs ->
             // monitorTimeMs is activeTimeMs + runtime (OttaiParser), i.e. derived from
@@ -4774,7 +4778,8 @@ class OttaiBleManager(
         }
         val estimate = estimatedNewestDataNo()
         val newest = maxOf(lastDataNo, estimate)
-        if (newest <= 0) {
+        // An untrusted start can neither estimate nor date the range; a live read anchors both.
+        if (newest <= 0 || !hasTrustedHistoryStart()) {
             // No basis yet (activation time unknown and no sample). Nudge a live read to learn
             // the current dataNo, then retry a bounded number of times.
             if (initialHistoryAttempt < INITIAL_HISTORY_MAX_ATTEMPTS) {
@@ -5231,10 +5236,17 @@ class OttaiBleManager(
     /**
      * Whether a history record fetched now could be judged: a method to decode it, and a time
      * anchor to date it. resolveSampleTimeMs dates a history record from streamStartTimeMs or,
-     * failing that, from the activation start, and effectiveActiveTimeMs covers both.
+     * failing that, from the activation start, but only from a trusted one (hasTrustedHistoryStart).
      */
     private fun canJudgeHistory(): Boolean =
-        materials.method.isNotBlank() && effectiveActiveTimeMs() > 0L
+        materials.method.isNotBlank() && hasTrustedHistoryStart()
+
+    /**
+     * Whether history can be dated: a stream anchor, or a start that is confirmed or this
+     * session's own activation. Every anchor is seeded from one of those or from a live frame,
+     * never from the provisional alone (resolveSampleTimeMs, runInitialHistoryBackfill).
+     */
+    private fun hasTrustedHistoryStart(): Boolean = streamStartTimeMs > 0L || warmupAnchorMs() > 0L
 
     /** Records in [start,endExclusive) settled — the ONLY way a hole shrinks. */
     private fun trimHistoryHoles(start: Int, endExclusive: Int) {
