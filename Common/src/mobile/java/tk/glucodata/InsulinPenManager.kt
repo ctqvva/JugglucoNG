@@ -561,7 +561,8 @@ object InsulinPenManager {
             val from = (doses.minOf(PenDose::timestampSeconds) - window) * 1000L
             val to = (doses.maxOf(PenDose::timestampSeconds) + window) * 1000L
             val entries = PenManualMergePlanner.candidates(
-                repository.entriesFromSourceBetween(JournalEntrySource.MANUAL, from, to),
+                repository.entriesFromSourceBetween(JournalEntrySource.MANUAL, from, to) +
+                    repository.entriesFromSourceBetween(JournalEntrySource.READER, from, to),
             )
             val plan = PenManualMergePlanner.plan(serial, doses, entries, penInsulinPresetId)
             plan.alignmentBreak?.let { stop ->

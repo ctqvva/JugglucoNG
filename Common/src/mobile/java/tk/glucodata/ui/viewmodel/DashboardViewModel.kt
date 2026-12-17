@@ -19,8 +19,8 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import tk.glucodata.Natives
 import tk.glucodata.UiRefreshBus
@@ -32,6 +32,8 @@ import tk.glucodata.MultiSensorSelection
 import tk.glucodata.Notify
 import tk.glucodata.SensorBluetooth
 import tk.glucodata.SensorIdentity
+import tk.glucodata.data.PreviousSensors
+import tk.glucodata.data.previousSeries
 import tk.glucodata.data.GlucoseRepository
 import tk.glucodata.data.HistorySync
 import tk.glucodata.data.journal.AapsJournalImport
@@ -378,6 +380,41 @@ class DashboardViewModel(
     private val _unit = MutableStateFlow("mg/dL")
     val unit = _unit.asStateFlow()
 
+    internal data class PreviousSensorHistoryState(
+        val unit: String,
+        val points: List<GlucosePoint>,
+        val viewMode: Int,
+    )
+
+    internal fun previousSensorHistory(id: String) = combine(
+        historyRepository.previousSensorHistory(id),
+        _unit,
+        // Resolve once per collection, not per Room or unit update. Native sensors
+        // can require a UI snapshot, so this must stay upstream of flowOn(IO).
+        flow { emit(CurrentDisplaySource.resolveViewModeForSensor(id)) },
+    ) { points, unit, viewMode ->
+        PreviousSensorHistoryState(unit, points.inDisplayUnit(unit), viewMode)
+    }.flowOn(Dispatchers.IO)
+
+    // Separate from the peer snapshots used by the hero, predictions and recent rows.
+    internal val previousChart = combine(
+        _availableSensorIds, _selectedSensorIds, PreviousSensors.hidden, _liveTailStart, _chartWindow,
+    ) { available, selected, hidden, tailStart, window ->
+        val active = available + selected + PreviousSensors.currentIds()
+        val excluded = active + hidden
+        val tail = historyRepository.previousChartPoints(tailStart, Long.MAX_VALUE, excluded)
+        val older = TimelineWindowPolicy.olderWindow(tailStart, window)
+        val points = if (older == null) tail else combine(
+            historyRepository.previousChartPoints(older.first, older.last, excluded), tail,
+        ) { past, recent -> past + recent }
+        combine(points.distinctUntilChanged(), _unit, tk.glucodata.SensorVisuals.colorRevision) { rows, unit, _ ->
+            tk.glucodata.ui.PreviousChart(
+                previousSeries(rows.inDisplayUnit(unit), selected),
+                hidden.filter { PreviousSensors.eligible(it, active) }, unit,
+            )
+        }
+    }.flatMapLatest { it }.flowOn(Dispatchers.IO)
+
     private val _targetLow = MutableStateFlow(70f)
     val targetLow = _targetLow.asStateFlow()
 
@@ -614,6 +651,10 @@ class DashboardViewModel(
 
     private val _alertsMasterEnabled = MutableStateFlow(false)
     val alertsMasterEnabled = _alertsMasterEnabled.asStateFlow()
+
+    private val _activeAlertCategories =
+        MutableStateFlow<List<tk.glucodata.ui.alerts.AlertSummaryCategory>>(emptyList())
+    val activeAlertCategories = _activeAlertCategories.asStateFlow()
 
     /** End of the running alarm quiet window, 0 when none: the dashboard's chip. */
     val quietWindowUntilMs: kotlinx.coroutines.flow.StateFlow<Long> =
@@ -949,6 +990,7 @@ class DashboardViewModel(
         val highAlarmThreshold: Float,
         val lowAlarmSoundMode: Int,
         val highAlarmSoundMode: Int,
+        val activeAlertCategories: List<tk.glucodata.ui.alerts.AlertSummaryCategory>,
         val alertsMasterEnabled: Boolean,
         val alertsSummary: String,
     )
@@ -1006,8 +1048,11 @@ class DashboardViewModel(
         val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
         migrateTargetRangeDefaultsIfNeeded(prefs, isMmol)
         val profile = PredictionModelProfileStore.load(prefs)
-        val anyActive = AlertRepository.loadAllConfigs().any { it.enabled } ||
-            CustomAlertRepository.getAll().any { it.enabled }
+        val activeCategories = tk.glucodata.ui.alerts.activeAlertSummaryCategories(
+            configs = AlertRepository.loadAllConfigs(),
+            customAlerts = CustomAlertRepository.getAll(),
+        )
+        val anyActive = activeCategories.isNotEmpty()
         return DashboardSettingsSnapshot(
             unit = if (isMmol) "mmol/L" else "mg/dL",
             notificationChartEnabled = prefs.getBoolean("notification_chart_enabled", true),
@@ -1086,6 +1131,7 @@ class DashboardViewModel(
             highAlarmThreshold = Natives.alarmhigh(),
             lowAlarmSoundMode = if (Natives.alarmhassound(0)) 1 else 0,
             highAlarmSoundMode = if (Natives.alarmhassound(1)) 1 else 0,
+            activeAlertCategories = activeCategories,
             alertsMasterEnabled = anyActive,
             alertsSummary = if (anyActive) {
                 context.getString(tk.glucodata.R.string.global_active)
@@ -1159,6 +1205,7 @@ class DashboardViewModel(
         _highAlarmThreshold.value = snapshot.highAlarmThreshold
         _lowAlarmSoundMode.value = snapshot.lowAlarmSoundMode
         _highAlarmSoundMode.value = snapshot.highAlarmSoundMode
+        _activeAlertCategories.value = snapshot.activeAlertCategories
         _alertsMasterEnabled.value = snapshot.alertsMasterEnabled
         _alertsSummary.value = snapshot.alertsSummary
     }
@@ -2399,6 +2446,14 @@ class DashboardViewModel(
                 CustomAlertRepository.saveAll(updatedCustomAlerts)
             }
 
+            _activeAlertCategories.value = if (enabled) {
+                tk.glucodata.ui.alerts.activeAlertSummaryCategories(
+                    configs = configs.map { it.copy(enabled = true) },
+                    customAlerts = updatedCustomAlerts,
+                )
+            } else {
+                emptyList()
+            }
             _alertsMasterEnabled.value = enabled
             val context = tk.glucodata.Applic.app
             _alertsSummary.value = if (enabled) {

@@ -1819,6 +1819,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_source_api">Получено через API</string>
     <string name="journal_source_health_connect">Из Health Connect</string>
     <string name="journal_source_meter">С глюкометра</string>
+    <string name="journal_source_reader">С ридера Libre</string>
     <string name="journal_note_label">Заметка</string>
     <string name="journal_onset_label">Начало действия</string>
     <string name="journal_add_preset">Добавить тип инсулина</string>
@@ -3195,6 +3196,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="settings_unit_title">Единица глюкозы</string>
     <string name="settings_alerts_desc">Низкий, высокий, быстрые изменения и потеря сигнала</string>
     <string name="settings_alerts_off_desc">Все оповещения выключены</string>
+    <string name="settings_alerts_cat_lows">Низкие</string>
+    <string name="settings_alerts_cat_highs">Высокие</string>
+    <string name="settings_alerts_cat_trends">Тренды</string>
+    <string name="settings_alerts_cat_sensor">Датчик</string>
     <string name="settings_calibration_title">Калибровка</string>
     <string name="settings_calibration_desc">Коррекция по глюкометру · режим %1$s</string>
     <string name="settings_smoothing_off_desc">Значения показываются как измерены</string>
@@ -3792,6 +3797,26 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_warning">Неофициально: JugglucoNG входит и загружает данные так же, как приложение Dexcom. Dexcom может изменить или заблокировать это в любой момент.</string>
     <string name="dashboard_glucose_chart_dots">Показывать показания глюкозы точками</string>
     <string name="dashboard_glucose_chart_dot_size">Размер точек на графике глюкозы</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Ридер Libre 2</string>
+    <string name="libre_reader_connecting">Подключение к ридеру… Сразу после подключения это может занять до минуты.</string>
+    <string name="libre_reader_nothing_body">С последней загрузки в ридере нет новых записей.</string>
+    <string name="libre_reader_adoption_retry">Не удалось связать существующую запись. Проверьте дневник, прежде чем выбрать этот пункт.</string>
+    <string name="libre_reader_failed">Загрузка не удалась: %1$s</string>
+    <string name="libre_reader_permission_denied">Доступ к ридеру по USB не предоставлен.</string>
+    <string name="libre_reader_unplugged">Ридер отключён.</string>
+    <string name="libre_reader_journal_from">Ридер Libre 2 %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Быстрый инсулин (без дозы)</string>
+    <string name="libre_reader_note_long_nodose">Длинный инсулин (без дозы)</string>
+    <string name="libre_reader_note_meal_nodose">Еда (без углеводов)</string>
+    <string name="libre_reader_note_medication">Лекарства</string>
+    <string name="libre_reader_reading">Чтение ридера…</string>
+    <string name="libre_reader_glucose">Показания глюкозы для графика: %1$d</string>
+    <string name="libre_reader_rapid">Инсулин быстрого действия</string>
+    <string name="libre_reader_long">Инсулин длительного действия</string>
+    <string name="libre_reader_done">Добавлено показаний глюкозы: %1$d, записей в дневнике: %2$d.</string>
+    <string name="libre_reader_merged">%1$d из них заменили записи, внесённые вами вручную.</string>
+    <string name="libre_reader_some_failed">Не удалось сохранить: %1$d. В следующий раз они будут предложены снова.</string>
     <string name="anytime_setup_qr_invalid">Это недействительный QR-код калибровки Anytime. Очистите поле, чтобы продолжить без QR-кода, или отсканируйте QR-код калибровки датчика.</string>
     <string name="anytime_setup_qr_wrong_label">Похоже, это этикетка изделия/UDI, а не QR-код калибровки. Очистите поле, чтобы продолжить без QR-кода, или отсканируйте QR-код калибровки датчика.</string>
     <string name="anytime_setup_qr_accepted">QR-код калибровки принят · K=%1$s R=%2$s · %3$d дн.</string>
@@ -3805,4 +3830,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="heart_rate_tooltip_value">%1$d уд/мин (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d уд/мин</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Предыдущие сенсоры</string>
+    <string name="previous_sensor_visible">Показывать на графиках</string>
+    <string name="sensor_line_labels">Подписи сенсоров на линиях графика</string>
+    <string name="previous_sensor_delete_confirm">Удалить с устройства все показания глюкозы и сохранённые значения с экрана для %1$s? Сенсор исчезнет из этого списка. Отменить удаление нельзя.</string>
 </resources>

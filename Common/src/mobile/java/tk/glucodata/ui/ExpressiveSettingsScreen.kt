@@ -150,6 +150,7 @@ fun ExpressiveSettingsScreen(
     val journalEnabled by viewModel.journalEnabled.collectAsStateWithLifecycle()
     val predictiveSimulationEnabled by viewModel.predictiveSimulationEnabled.collectAsStateWithLifecycle()
     val alertsMasterEnabled by viewModel.alertsMasterEnabled.collectAsStateWithLifecycle()
+    val activeAlertCategories by viewModel.activeAlertCategories.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val sensorName by viewModel.sensorName.collectAsStateWithLifecycle()
     val isRawCalibrationMode = viewMode == 1 || viewMode == 3
@@ -305,6 +306,15 @@ fun ExpressiveSettingsScreen(
         )
     }
 
+    val alertsSubtitle = if (!alertsMasterEnabled || activeAlertCategories.isEmpty()) {
+        stringResource(R.string.settings_alerts_off_desc)
+    } else {
+        buildList {
+            for (category in activeAlertCategories) {
+                add(stringResource(category.labelResId))
+            }
+        }.joinToString(" · ")
+    }
     val themeLabel = when(themeMode) {
         ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
         ThemeMode.LIGHT -> stringResource(R.string.theme_light)
@@ -440,7 +450,7 @@ fun ExpressiveSettingsScreen(
                     themeIcon = if (themeMode == ThemeMode.LIGHT) Symbols.LightModeFilled else Symbols.DarkModeFilled,
                     themeLabel = themeLabel,
                     languageLabel = currentLangName,
-                    alertsEnabled = alertsMasterEnabled,
+                    alertsSubtitle = alertsSubtitle,
                     floatingAllowed = floatingOverlayAllowed,
                     lockScreenEnabled = aodServiceEnabled,
                     onTheme = { showThemeDialog = true },
@@ -517,9 +527,7 @@ fun ExpressiveSettingsScreen(
         item(key = "everyday_alerts", contentType = "settings_nav_switch") {
             SettingsNavSwitchItem(
                 title = stringResource(R.string.glucose_alerts_title),
-                subtitle = stringResource(
-                    if (alertsMasterEnabled) R.string.settings_alerts_desc else R.string.settings_alerts_off_desc
-                ),
+                subtitle = alertsSubtitle,
                 checked = alertsMasterEnabled,
                 onCheckedChange = { viewModel.setAlertsMasterEnabled(it) },
                 onClick = { navController.navigate("settings/alerts") },

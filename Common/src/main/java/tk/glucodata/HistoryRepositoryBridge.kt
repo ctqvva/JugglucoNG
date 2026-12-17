@@ -106,6 +106,9 @@ interface HistoryRepositoryBridge {
      */
     fun getMainSensorOwnershipForNotification(startTimeMs: Long): tk.glucodata.chart.MainSensorOwnership
 
+    fun previousChartSeries(startTimeMs: Long, isMmol: Boolean, excluded: List<String>):
+        List<NotificationChartDrawer.PeerSeries> = emptyList()
+
     fun getHistoryForNotificationForSensor(
         sensorSerial: String,
         startTimeMs: Long,

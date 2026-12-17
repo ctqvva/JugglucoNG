@@ -1774,6 +1774,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_source_api">Mottaget via API</string>
     <string name="journal_source_health_connect">Från Health Connect</string>
     <string name="journal_source_meter">Från mätaren</string>
+    <string name="journal_source_reader">Från Libre-läsare</string>
     <string name="journal_note_label">Anteckning</string>
     <string name="journal_onset_label">Verkan startar</string>
     <string name="journal_add_preset">Lägg till insulintyp</string>
@@ -3136,6 +3137,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="settings_unit_title">Glukosenhet</string>
     <string name="settings_alerts_desc">Låga, höga, snabba förändringar och signalförlust</string>
     <string name="settings_alerts_off_desc">Alla varningar är avstängda</string>
+    <string name="settings_alerts_cat_lows">Låga</string>
+    <string name="settings_alerts_cat_highs">Höga</string>
+    <string name="settings_alerts_cat_trends">Trender</string>
+    <string name="settings_alerts_cat_sensor">Sensor</string>
     <string name="settings_calibration_title">Kalibrering</string>
     <string name="settings_calibration_desc">Korrigering med fingerstick · %1$s-läge</string>
     <string name="settings_smoothing_off_desc">Värden visas som de mättes</string>
@@ -3661,6 +3666,26 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_warning">Inofficiellt: JugglucoNG loggar in och laddar upp på samma sätt som Dexcoms egen app. Dexcom kan ändra eller blockera detta när som helst.</string>
     <string name="dashboard_glucose_chart_dots">Visa glukosvärden som punkter</string>
     <string name="dashboard_glucose_chart_dot_size">Punktstorlek i glukosdiagrammet</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Libre 2-avläsare</string>
+    <string name="libre_reader_connecting">Ansluter till avläsaren… Direkt efter anslutning kan det ta upp till en minut.</string>
+    <string name="libre_reader_nothing_body">Inga nya poster i avläsaren sedan senaste nedladdningen.</string>
+    <string name="libre_reader_adoption_retry">Det gick inte att länka den befintliga posten. Kontrollera din dagbok innan du väljer den här posten.</string>
+    <string name="libre_reader_failed">Nedladdningen misslyckades: %1$s</string>
+    <string name="libre_reader_permission_denied">USB-åtkomst till avläsaren beviljades inte.</string>
+    <string name="libre_reader_unplugged">Läsaren kopplades ur.</string>
+    <string name="libre_reader_journal_from">Libre 2-läsare %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Snabbverkande insulin (ingen dos)</string>
+    <string name="libre_reader_note_long_nodose">Långverkande insulin (ingen dos)</string>
+    <string name="libre_reader_note_meal_nodose">Måltid (inga kolhydrater)</string>
+    <string name="libre_reader_note_medication">Medicin</string>
+    <string name="libre_reader_reading">Läser avläsaren…</string>
+    <string name="libre_reader_glucose">Glukosvärden för diagrammet: %1$d</string>
+    <string name="libre_reader_rapid">Snabbverkande insulin</string>
+    <string name="libre_reader_long">Långverkande insulin</string>
+    <string name="libre_reader_done">%1$d glukosvärden och %2$d journalanteckningar har lagts till.</string>
+    <string name="libre_reader_merged">%1$d av dem tog över anteckningar som du själv hade skrivit.</string>
+    <string name="libre_reader_some_failed">%1$d kunde inte sparas och erbjuds igen nästa gång.</string>
     <string name="anytime_setup_qr_invalid">Det här är inte en giltig kalibrerings-QR-kod för Anytime. Rensa fältet för att fortsätta utan QR-kod eller skanna sensorns kalibrerings-QR-kod.</string>
     <string name="anytime_setup_qr_wrong_label">Det här verkar vara en produkt-/UDI-etikett, inte en kalibrerings-QR-kod. Rensa fältet för att fortsätta utan QR-kod eller skanna sensorns kalibrerings-QR-kod.</string>
     <string name="anytime_setup_qr_accepted">Kalibrerings-QR-kod godkänd · K=%1$s R=%2$s · %3$d d</string>
@@ -3674,4 +3699,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="heart_rate_tooltip_value">%1$d slag/min (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d slag/min</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">Tidigare sensorer</string>
+    <string name="previous_sensor_visible">Visa i diagram</string>
+    <string name="sensor_line_labels">Sensoretiketter på kurvor</string>
+    <string name="previous_sensor_delete_confirm">Radera alla lokala glukosavläsningar och sparade visningsvärden för %1$s? Sensorn tas bort från listan. Det går inte att ångra.</string>
 </resources>

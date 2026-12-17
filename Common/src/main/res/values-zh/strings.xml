@@ -1789,6 +1789,7 @@
     <string name="journal_source_api">通过 API 接收</string>
     <string name="journal_source_health_connect">来自 Health Connect</string>
     <string name="journal_source_meter">来自血糖仪</string>
+    <string name="journal_source_reader">来自 Libre 读取器</string>
     <string name="journal_note_label">备注</string>
     <string name="journal_onset_label">起效时间</string>
     <string name="journal_add_preset">添加胰岛素类型</string>
@@ -3148,6 +3149,10 @@
     <string name="settings_unit_title">血糖单位</string>
     <string name="settings_alerts_desc">低血糖、高血糖、快速变化和信号丢失</string>
     <string name="settings_alerts_off_desc">所有提醒已关闭</string>
+    <string name="settings_alerts_cat_lows">低血糖</string>
+    <string name="settings_alerts_cat_highs">高血糖</string>
+    <string name="settings_alerts_cat_trends">趋势</string>
+    <string name="settings_alerts_cat_sensor">传感器</string>
     <string name="settings_calibration_title">校准</string>
     <string name="settings_calibration_desc">指尖血校正 · %1$s 模式</string>
     <string name="settings_smoothing_off_desc">显示原始测量值</string>
@@ -3823,6 +3828,26 @@
     <string name="clarity_warning">非官方：JugglucoNG 以 Dexcom 自家应用的方式登录和上传。Dexcom 可能随时更改或封锁此功能。</string>
     <string name="dashboard_glucose_chart_dots">以圆点显示葡萄糖读数</string>
     <string name="dashboard_glucose_chart_dot_size">葡萄糖图表的圆点大小</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Libre 2 读取器</string>
+    <string name="libre_reader_connecting">正在连接读取器… 刚插入时最多可能需要一分钟。</string>
+    <string name="libre_reader_nothing_body">自上次下载以来，读取器中没有新记录。</string>
+    <string name="libre_reader_adoption_retry">无法关联已有条目。请先查看日志，再选择此项。</string>
+    <string name="libre_reader_failed">下载失败：%1$s</string>
+    <string name="libre_reader_permission_denied">未授予读取器的 USB 访问权限。</string>
+    <string name="libre_reader_unplugged">读取器已拔出。</string>
+    <string name="libre_reader_journal_from">Libre 2 读取器 %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">速效胰岛素（无剂量）</string>
+    <string name="libre_reader_note_long_nodose">长效胰岛素（无剂量）</string>
+    <string name="libre_reader_note_meal_nodose">餐食（无碳水）</string>
+    <string name="libre_reader_note_medication">药物</string>
+    <string name="libre_reader_reading">正在读取读取器…</string>
+    <string name="libre_reader_glucose">用于图表的血糖读数：%1$d</string>
+    <string name="libre_reader_rapid">速效胰岛素</string>
+    <string name="libre_reader_long">长效胰岛素</string>
+    <string name="libre_reader_done">已添加 %1$d 条血糖读数和 %2$d 条日志条目。</string>
+    <string name="libre_reader_merged">其中 %1$d 条取代了您手动写的条目。</string>
+    <string name="libre_reader_some_failed">%1$d 条未能保存，下次会再次提供。</string>
     <string name="anytime_setup_qr_invalid">这不是有效的 Anytime 校准二维码。清空输入框可在不使用二维码的情况下继续，或扫描传感器的校准二维码。</string>
     <string name="anytime_setup_qr_wrong_label">这似乎是产品/UDI 标签，而不是校准二维码。清空输入框可在不使用二维码的情况下继续，或扫描传感器的校准二维码。</string>
     <string name="anytime_setup_qr_accepted">已接受校准二维码 · K=%1$s R=%2$s · %3$d 天</string>
@@ -3836,4 +3861,8 @@
     <string name="heart_rate_tooltip_value">%1$d 次/分 (%2$d–%3$d)</string>
     <string name="heart_rate_current_value">%1$d 次/分</string>
     <string name="heart_rate_current_value_age">%1$s · %2$s</string>
+    <string name="previous_sensors">以往的传感器</string>
+    <string name="previous_sensor_visible">在图表上显示</string>
+    <string name="sensor_line_labels">曲线上的传感器标签</string>
+    <string name="previous_sensor_delete_confirm">要删除本机上 %1$s 的所有葡萄糖读数和已保存的显示值吗？该传感器将从列表中移除。此操作无法撤销。</string>
 </resources>

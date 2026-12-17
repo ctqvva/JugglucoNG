@@ -2357,6 +2357,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="journal_source_api">Prijaté cez API</string>
     <string name="journal_source_health_connect">Z Health Connect</string>
     <string name="journal_source_meter">Z glukomera</string>
+    <string name="journal_source_reader">Z čítačky Libre</string>
     <string name="journal_note_label">Poznámka</string>
     <string name="journal_onset_label">Nástup účinku</string>
     <string name="journal_add_preset">Pridať typ inzulínu</string>
@@ -3337,6 +3338,10 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="settings_unit_title">Jednotka glukózy</string>
     <string name="settings_alerts_desc">Nízke a vysoké hodnoty, rýchle zmeny a strata signálu</string>
     <string name="settings_alerts_off_desc">Všetky upozornenia sú vypnuté</string>
+    <string name="settings_alerts_cat_lows">Nízke</string>
+    <string name="settings_alerts_cat_highs">Vysoké</string>
+    <string name="settings_alerts_cat_trends">Trendy</string>
+    <string name="settings_alerts_cat_sensor">Senzor</string>
     <string name="settings_calibration_title">Kalibrácia</string>
     <string name="settings_calibration_desc">Korekcie podľa merania z prsta · režim %1$s</string>
     <string name="settings_smoothing_off_desc">Hodnoty sa zobrazujú tak, ako boli namerané</string>
@@ -3828,7 +3833,31 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="clarity_save_settings_error">Nastavenia Clarity sa nedajú uložiť</string>
     <string name="clarity_unavailable">Nahrávanie do Clarity nie je v tejto verzii dostupné</string>
     <string name="clarity_warning">Neoficiálne: JugglucoNG sa prihlasuje a nahráva tak, ako to robí vlastná aplikácia Dexcomu. Dexcom to môže kedykoľvek zmeniť alebo zablokovať.</string>
+    <!-- FreeStyle Libre 2 reader on a USB cable -->
+    <string name="libre_reader_title">Čítačka Libre 2</string>
+    <string name="libre_reader_connecting">Pripája sa k čítačke… Hneď po pripojení to môže trvať až minútu.</string>
+    <string name="libre_reader_nothing_body">Od posledného stiahnutia nie sú v čítačke žiadne nové záznamy.</string>
+    <string name="libre_reader_adoption_retry">Existujúci záznam sa nepodarilo prepojiť. Pred výberom tejto položky skontrolujte denník.</string>
+    <string name="libre_reader_failed">Sťahovanie zlyhalo: %1$s</string>
+    <string name="libre_reader_permission_denied">Prístup cez USB k čítačke nebol povolený.</string>
+    <string name="libre_reader_unplugged">Čítačka bola odpojená.</string>
+    <string name="libre_reader_journal_from">Čítačka Libre 2 %1$s</string>
+    <string name="libre_reader_note_rapid_nodose">Rýchlo pôsobiaci inzulín (bez dávky)</string>
+    <string name="libre_reader_note_long_nodose">Dlhodobo pôsobiaci inzulín (bez dávky)</string>
+    <string name="libre_reader_note_meal_nodose">Jedlo (bez sacharidov)</string>
+    <string name="libre_reader_note_medication">Lieky</string>
+    <string name="libre_reader_reading">Načítava sa čítačka…</string>
+    <string name="libre_reader_glucose">Hodnoty glukózy do grafu: %1$d</string>
+    <string name="libre_reader_rapid">Rýchlo pôsobiaci inzulín</string>
+    <string name="libre_reader_long">Dlhodobo pôsobiaci inzulín</string>
+    <string name="libre_reader_done">Pridané hodnoty glukózy: %1$d, záznamy v denníku: %2$d.</string>
+    <string name="libre_reader_merged">%1$d z nich prevzalo záznamy, ktoré ste zapísali sami.</string>
+    <string name="libre_reader_some_failed">Nepodarilo sa uložiť: %1$d. Nabudúce budú ponúknuté znova.</string>
     <string name="anytime_setup_qr_invalid">Toto nie je platný kalibračný QR kód Anytime. Vymažte ho, aby ste pokračovali bez QR kódu, alebo naskenujte kalibračný QR kód senzora.</string>
     <string name="anytime_setup_qr_wrong_label">Toto vyzerá ako etiketa výrobku/UDI, nie kalibračný QR kód. Vymažte ho, aby ste pokračovali bez QR kódu, alebo naskenujte kalibračný QR kód senzora.</string>
     <string name="anytime_setup_qr_accepted">Kalibračný QR kód bol prijatý · K=%1$s R=%2$s · %3$d d</string>
+    <string name="previous_sensors">Predchádzajúce senzory</string>
+    <string name="previous_sensor_visible">Zobraziť v grafoch</string>
+    <string name="sensor_line_labels">Označenia senzorov na krivkách</string>
+    <string name="previous_sensor_delete_confirm">Odstrániť všetky miestne merania glukózy a uložené zobrazené hodnoty pre %1$s? Senzor sa odstráni z tohto zoznamu. Táto akcia je nevratná.</string>
 </resources>

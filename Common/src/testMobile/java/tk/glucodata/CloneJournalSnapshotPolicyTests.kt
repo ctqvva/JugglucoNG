@@ -33,6 +33,7 @@ class CloneJournalSnapshotPolicyTests {
         assertTrue(isCloneJournalExportSource(JournalEntrySource.MANUAL.storageValue))
         assertTrue(isCloneJournalExportSource(JournalEntrySource.PEN.storageValue))
         assertTrue(isCloneJournalExportSource(JournalEntrySource.METER.storageValue))
+        assertTrue(isCloneJournalExportSource(JournalEntrySource.READER.storageValue))
         assertTrue(isCloneJournalExportSource(JournalEntrySource.HEALTH_CONNECT.storageValue))
         assertFalse(isCloneJournalExportSource(JournalEntrySource.NIGHTSCOUT.storageValue))
         assertFalse(isCloneJournalExportSource(JournalEntrySource.API.storageValue))

@@ -473,6 +473,8 @@ internal object SettingsSearchIndex {
             keywords = listOf(R.string.glucose_palette_edit_title, R.string.glucose_arrow_forecast_title,
                 R.string.glucose_chart_range_colors_title, R.string.glucose_app_chart_range_colors_title),
             anchor = SettingsSearchAnchors.RANGE_COLORS),
+        SettingsSearchEntry(R.string.sensor_line_labels, DISPLAY + R.string.settings_dashboard_charts_title,
+            Symbols.ShowChartFilled, S, route("settings/display-colors"), anchor = row(R.string.sensor_line_labels)),
         SettingsSearchEntry(R.string.dashboard_glucose_chart_dots, DISPLAY + R.string.settings_dashboard_charts_title,
             Symbols.ShowChartFilled, S, route("settings/display-colors"), anchor = row(R.string.dashboard_glucose_chart_dots)),
         SettingsSearchEntry(R.string.dashboard_glucose_chart_dot_size, DISPLAY + R.string.settings_dashboard_charts_title,

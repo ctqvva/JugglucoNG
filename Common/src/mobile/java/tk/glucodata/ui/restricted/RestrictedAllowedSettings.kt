@@ -33,7 +33,7 @@ internal fun RestrictedAllowedSettings(
     themeIcon: ImageVector,
     themeLabel: String,
     languageLabel: String,
-    alertsEnabled: Boolean,
+    alertsSubtitle: String,
     floatingAllowed: Boolean,
     lockScreenEnabled: Boolean,
     onTheme: () -> Unit,
@@ -48,9 +48,7 @@ internal fun RestrictedAllowedSettings(
             add(
                 AllowedRow(
                     title = stringResource(R.string.glucose_alerts_title),
-                    subtitle = stringResource(
-                        if (alertsEnabled) R.string.settings_alerts_desc else R.string.settings_alerts_off_desc
-                    ),
+                    subtitle = alertsSubtitle,
                     icon = Symbols.AddAlertFilled,
                     tint = alertColor,
                     onClick = { onOpen(RestrictedModeRoutes.ALARMS) },
