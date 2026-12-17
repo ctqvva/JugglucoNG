@@ -41,6 +41,27 @@ class OttaiSetupLayoutTests {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun aSignedOutCardWithoutTheFormulaSaysBothWhatIsMissingAndHowToFetchIt() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val missing = context.getString(R.string.ottai_state_partial_body)
+        val signIn = context.getString(R.string.ottai_state_missing_signed_out)
+        compose.setContent {
+            MaterialTheme(typography = AppTypography) {
+                Box(Modifier.width(320.dp)) {
+                    OttaiSensorCard(
+                        sensorId = "AABBCCDDEEFF", state = OttaiMaterialState.PARTIAL, loading = false,
+                        signedIn = false, deviceVersion = "", bindingState = OttaiCloudBindingUiState.HIDDEN,
+                        busy = false, canConnect = true, connectLabel = "", message = "",
+                        messageIsError = false, onConnect = {}, onImport = {}, onSignIn = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText(missing, substring = true).assertExists()
+        compose.onNodeWithText(signIn, substring = true).assertExists()
+    }
+
+    @Test
     fun connectProgressAndFailureStayOnTheSensorCard() {
         var connecting by mutableStateOf(false)
         var failed by mutableStateOf(false)

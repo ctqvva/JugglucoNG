@@ -338,8 +338,9 @@ internal fun OttaiSensorCard(
     val body = when {
         !hasSelection || loading -> null
         // Signed out, the only way to fetch is the Sign in button this card shows for both states.
-        (state == OttaiMaterialState.MISSING || state == OttaiMaterialState.PARTIAL) && !signedIn ->
-            stringResource(R.string.ottai_state_missing_signed_out)
+        state == OttaiMaterialState.MISSING && !signedIn -> stringResource(R.string.ottai_state_missing_signed_out)
+        state == OttaiMaterialState.PARTIAL && !signedIn ->
+            stringResource(R.string.ottai_state_partial_body) + "\n" + stringResource(R.string.ottai_state_missing_signed_out)
         state == OttaiMaterialState.PARTIAL -> stringResource(R.string.ottai_state_partial_body)
         state == OttaiMaterialState.EXPIRED -> stringResource(R.string.ottai_state_expired_desc)
         else -> null
