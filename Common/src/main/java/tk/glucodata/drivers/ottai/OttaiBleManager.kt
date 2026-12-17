@@ -3976,7 +3976,12 @@ class OttaiBleManager(
         // Room still carries a temperature the stats card wants.
         storeTemperatures(id, readings)
         val toPersist = readings.filter { it.persist }
-        if (toPersist.isEmpty()) return true
+        if (toPersist.isEmpty()) {
+            // History stored this sample first, so its live copy writes nothing, but Health Connect
+            // still has to get it: after the history frame queued before this has put it in native.
+            if (live && readings.any { it.publishCurrent }) handler.post { if (!stop) exportToHealthConnect() }
+            return true
+        }
         var accepted = true
         // Tell the watch's ownership claim that this process decoded a live
         // reading over its own connection. Without this the claim never leaves

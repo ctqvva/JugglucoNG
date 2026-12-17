@@ -34,6 +34,7 @@ class OttaiHealthConnectExportTests {
     private var oldHealth: Any? = null
     private var nativeStores = true
     private val exports = mutableListOf<Pair<Long, String>>()
+    private val events = mutableListOf<String>()
 
     @Before
     fun setUp() {
@@ -42,7 +43,7 @@ class OttaiHealthConnectExportTests {
         context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE).edit().clear().commit()
         manager = OttaiBleManager(sensor, 0L)
         set("materials", OttaiRegistry.DeviceMaterials("", "x", "", start, "E1.1.4", 0))
-        set("nativeGlucoseMirror", OttaiNativeGlucoseMirror({ _, _, _, _ -> nativeStores }, { _, _ -> }))
+        set("nativeGlucoseMirror", OttaiNativeGlucoseMirror({ seconds, _, _, _ -> events += "native $seconds"; nativeStores }, { _, _ -> }))
         oldBridge = field(HistoryRepositoryAccess::class.java, "bridge").get(HistoryRepositoryAccess)
         HistoryRepositoryAccess.register(Proxy.newProxyInstance(
             HistoryRepositoryBridge::class.java.classLoader, arrayOf(HistoryRepositoryBridge::class.java),
@@ -53,6 +54,7 @@ class OttaiHealthConnectExportTests {
             override fun stop() {}
             override fun writeAll(sensorPtr: Long, sensorName: String) {
                 exports += sensorPtr to sensorName
+                events += "export"
             }
         })
     }
@@ -80,11 +82,38 @@ class OttaiHealthConnectExportTests {
         assertEquals(emptyList<Pair<Long, String>>(), exports)
     }
 
+    @Test
+    fun aLiveReadingThatHistoryStoredFirstIsExportedOnceNativeHasIt() {
+        if (Applic.isWearable) return // The watch never exports.
+        set("streamStartTimeMs", start)
+        set("streamStartReliable", true)
+        set("lastDataNo", 100)
+        // The history frame carrying 101 is decoded before the live read of it and stored on the
+        // driver's handler, as finishHistoryFrame does.
+        val looper = org.robolectric.Shadows.shadowOf((field(OttaiBleManager::class.java, "handler").get(manager) as android.os.Handler).looper)
+        looper.pause()
+        val history = invoke("emitReading", reading(101), false, start + 101 * minute + 2_000L, listOf(reading(101)), 0, false)!!
+        (field(OttaiBleManager::class.java, "handler").get(manager) as android.os.Handler)
+            .post { invoke("storeDecodedReadings", listOf(history), false) }
+        val live = invoke("emitReading", reading(101), true, start + 101 * minute + 4_000L, listOf(reading(101)), 0, false)!!
+        invoke("storeDecodedReadings", listOf(live), true)
+        looper.idle()
+        assertEquals(listOf("native ${(start + 101 * minute) / 1000L}", "export"), events)
+        // Read again it is published no more, and asks for no export.
+        val again = invoke("emitReading", reading(101), true, start + 101 * minute + 9_000L, listOf(reading(101)), 0, false)!!
+        invoke("storeDecodedReadings", listOf(again), true)
+        looper.idle()
+        assertEquals(1, exports.size)
+        looper.unPause()
+    }
+
+    private fun reading(n: Int) = OttaiReading(OttaiRecord(n, 0, n * 60, 13_411, 33.8, ByteArray(12)), 7.2, start + n * minute, true)
+
     private fun storeLive(n: Int) {
         set("streamStartTimeMs", start)
         set("streamStartReliable", true)
         set("lastDataNo", n - 1)
-        val r = OttaiReading(OttaiRecord(n, 0, n * 60, 13_411, 33.8, ByteArray(12)), 7.2, start + n * minute, true)
+        val r = reading(n)
         val emitted = invoke("emitReading", r, true, start + n * minute + 4_000L, listOf(r), 0, false)!!
         invoke("storeDecodedReadings", listOf(emitted), true)
     }
