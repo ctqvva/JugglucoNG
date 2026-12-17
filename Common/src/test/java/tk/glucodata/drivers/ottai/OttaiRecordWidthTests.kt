@@ -17,6 +17,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import tk.glucodata.Applic
+import tk.glucodata.HistoryRepositoryAccess
 import tk.glucodata.SuperGattCallback
 
 /** Replays the Nov 5 width flip through decryption, persistence and the live poll callback. */
@@ -29,6 +30,8 @@ class OttaiRecordWidthTests {
     private lateinit var manager: OttaiBleManager
     private lateinit var gatt: BluetoothGatt
     private val context: Applic get() = RuntimeEnvironment.getApplication() as Applic
+    private val bridgeField = HistoryRepositoryAccess::class.java.getDeclaredField("bridge").apply { isAccessible = true }
+    private var oldBridge: Any? = null
 
     // Exact decrypted page from the supplied trace: [5335,5352), 17 records and 7 pad bytes.
     private val lowCurrentPage = hex(
@@ -43,6 +46,10 @@ class OttaiRecordWidthTests {
 
     @Before
     fun setUp() {
+        // A mobile-only test can leave the Room bridge registered. Without one a history batch is
+        // taken at once, as on the watch, so the hole ledger does not race a real write.
+        oldBridge = bridgeField.get(HistoryRepositoryAccess)
+        bridgeField.set(HistoryRepositoryAccess, null)
         Applic.app = context
         context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE).edit().clear().commit()
         OttaiRemovalNatives.reset()
@@ -59,6 +66,7 @@ class OttaiRecordWidthTests {
 
     @After
     fun tearDown() {
+        bridgeField.set(HistoryRepositoryAccess, oldBridge)
         SuperGattCallback::class.java.getDeclaredField("stop").apply { isAccessible = true }.setBoolean(manager, true)
         manager.close()
     }
