@@ -50,6 +50,8 @@ class OttaiClockStepManagerTests {
         val step = 3_600_000L
         assertFalse(bool(emit(101, start + 101 * minute + 4_000L + step, step)!!, "publishCurrent"))
         assertEquals(start, get("streamStartTimeMs"))
+        // Dated on the old clock, 101 is neither stored nor read back as history.
+        assertEquals("", holes())
         val arrival = start + 102 * minute + 4_000L + step
         val second = emit(102, arrival, step)!!
         // The anchor moves by the step: the record keeps its 4 s delivery lag.
@@ -57,8 +59,22 @@ class OttaiClockStepManagerTests {
         assertTrue(bool(second, "publishCurrent"))
         assertTrue(bool(second, "persist"))
         assertEquals(start + step, get("streamStartTimeMs"))
-        // History now dates on the new clock too.
+        // History now dates on the new clock too. The record the step held is not read back: the
+        // moved anchor can still carry the lag of the record that seeded it.
         assertEquals(start + step + 100 * minute, invoke("resolveSampleTimeMs", reading(100), false, 0L))
+        assertEquals("", holes())
+    }
+
+    @Test
+    fun aForwardClockStepInsideWarmupPublishesTheFirstRecordPastItInAMinuteByMinuteStream() {
+        anchoredAt(lastDataNo = 3)
+        val step = 3_600_000L
+        // Every confirmation inside warmup is refused; none may cost the record after it.
+        for (n in 4..9) assertNull(emit(n, start + n * minute + 4_000L + step, step))
+        val first = emit(10, start + 10 * minute + 4_000L + step, step)!!
+        assertTrue(bool(first, "publishCurrent"))
+        assertTrue(bool(first, "persist"))
+        assertEquals(start + step, get("streamStartTimeMs"))
     }
 
     @Test
@@ -125,11 +141,14 @@ class OttaiClockStepManagerTests {
         val behind = 30L * 24 * 60 * minute
         anchoredAt(lastDataNo = 2880, startMs = start - behind, clockOffsetMs = clock - behind)
         // One record off the anchor proves nothing: neither shown nor stored at its old date.
-        val first = emit(2881, start + 2881 * minute + 4_000L)
-        assertTrue(first == null || !bool(first, "publishCurrent") && !bool(first, "persist"))
+        val first = emit(2881, start + 2881 * minute + 4_000L)!!
+        assertFalse(bool(first, "publishCurrent"))
+        assertFalse(bool(first, "persist"))
         val resumed = emit(2882, start + 2882 * minute + 4_000L)!!
         assertEquals(start + 2882 * minute, long(resumed, "sampleMs"))
         assertTrue(bool(resumed, "publishCurrent"))
+        // 2881, held by the step, is not read back (see liveResumesAfterAForwardClockStepOnceTwoCountersAgree).
+        assertEquals("", holes())
     }
 
     @Test
@@ -180,6 +199,19 @@ class OttaiClockStepManagerTests {
         assertEquals(start + 102 * minute, long(second, "sampleMs"))
         assertFalse(bool(second, "publishCurrent"))
         assertFalse(bool(second, "persist"))
+        // Not stored live, both are read back as history at those dates.
+        assertEquals(hole(101, 102) + ", " + hole(102, 103), holes())
+    }
+
+    @Test
+    fun aLateFrameOfSeveralRecordsLeavesItsOlderOnesToTheLiveGap() {
+        anchoredAt(lastDataNo = 100)
+        val late = start + 106 * minute + 4_000L
+        ShadowSystemClock.advanceBy(Duration.ofMillis(late - clock - SystemClock.elapsedRealtime()))
+        val frame = (101..103).map(::reading)
+        for ((index, r) in frame.withIndex()) invoke("emitReading", r, true, late, frame, index, false)
+        // The payload's live gap ledgers 101 and 102; the frame itself adds only its newest.
+        assertEquals(hole(103, 104), holes())
     }
 
     @Test
@@ -306,6 +338,9 @@ class OttaiClockStepManagerTests {
         // A record delivered 200 s late is then not passed off as current.
         assertFalse(bool(emit(107, start + 107 * minute + 200_000L + step, step)!!, "publishCurrent"))
     }
+
+    private fun holes() = (get("historyHoles") as Collection<*>).joinToString()
+    private fun hole(start: Int, endExclusive: Int) = "HistoryHole(start=$start, endExclusive=$endExclusive, attempts=0)"
 
     private fun anchoredAt(lastDataNo: Int, startMs: Long = start, clockOffsetMs: Long = clock) {
         set("streamStartTimeMs", startMs)

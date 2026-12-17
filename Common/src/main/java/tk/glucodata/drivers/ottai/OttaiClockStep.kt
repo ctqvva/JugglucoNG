@@ -108,14 +108,12 @@ internal object OttaiClockStep {
             val agrees = stepped && pendingDataNo in 0 until dataNo &&
                 receivedAtMs - pendingReceivedAtMs in 1..MAX_PENDING_AGE_MS &&
                 abs(impliedStartMs - pendingStartMs) <= RECORD_INTERVAL_MS
-            if (agrees) {
-                clear()
-                return Step(stepMs!!, confirmed = true, seedLagMs)
-            }
+            // A confirming record stays the candidate too: refused, its move is dropped, and the
+            // next stepped record confirms at once instead of starting over.
             pendingStartMs = impliedStartMs
             pendingDataNo = dataNo
             pendingReceivedAtMs = receivedAtMs
-            return if (stepped) Step(stepMs!!, confirmed = false, seedLagMs) else null
+            return if (stepped) Step(stepMs!!, confirmed = agrees, seedLagMs) else null
         }
 
         @Synchronized
