@@ -3796,9 +3796,6 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="clarity_save_settings_error">Nastavenia Clarity sa nedajú uložiť</string>
     <string name="clarity_unavailable">Nahrávanie do Clarity nie je v tejto verzii dostupné</string>
     <string name="clarity_warning">Neoficiálne: JugglucoNG sa prihlasuje a nahráva tak, ako to robí vlastná aplikácia Dexcomu. Dexcom to môže kedykoľvek zmeniť alebo zablokovať.</string>
-    <string name="anytime_setup_qr_invalid">Toto nie je platný kalibračný QR kód Anytime. Vymažte ho, aby ste pokračovali bez QR kódu, alebo naskenujte kalibračný QR kód senzora.</string>
-    <string name="anytime_setup_qr_wrong_label">Toto vyzerá ako etiketa výrobku/UDI, nie kalibračný QR kód. Vymažte ho, aby ste pokračovali bez QR kódu, alebo naskenujte kalibračný QR kód senzora.</string>
-    <string name="anytime_setup_qr_accepted">Kalibračný QR kód bol prijatý · K=%1$s R=%2$s · %3$d d</string>
     <!-- FreeStyle Libre 2 reader on a USB cable -->
     <string name="libre_reader_title">Čítačka Libre 2</string>
     <string name="libre_reader_connecting">Pripája sa k čítačke… Hneď po pripojení to môže trvať až minútu.</string>
@@ -3818,4 +3815,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="libre_reader_done">Pridané hodnoty glukózy: %1$d, záznamy v denníku: %2$d.</string>
     <string name="libre_reader_merged">%1$d z nich prevzalo záznamy, ktoré ste zapísali sami.</string>
     <string name="libre_reader_some_failed">Nepodarilo sa uložiť: %1$d. Nabudúce budú ponúknuté znova.</string>
+    <string name="anytime_setup_qr_invalid">Toto nie je platný kalibračný QR kód Anytime. Vymažte ho, aby ste pokračovali bez QR kódu, alebo naskenujte kalibračný QR kód senzora.</string>
+    <string name="anytime_setup_qr_wrong_label">Toto vyzerá ako etiketa výrobku/UDI, nie kalibračný QR kód. Vymažte ho, aby ste pokračovali bez QR kódu, alebo naskenujte kalibračný QR kód senzora.</string>
+    <string name="anytime_setup_qr_accepted">Kalibračný QR kód bol prijatý · K=%1$s R=%2$s · %3$d d</string>
 </resources>
