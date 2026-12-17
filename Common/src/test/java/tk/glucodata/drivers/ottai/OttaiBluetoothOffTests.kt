@@ -14,6 +14,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import tk.glucodata.Applic
+import tk.glucodata.R
 import tk.glucodata.SuperGattCallback
 
 /** A connect that runs while Bluetooth is off. */
@@ -34,6 +35,8 @@ class OttaiBluetoothOffTests {
     @After
     fun tearDown() {
         OttaiBleManager.activateRequestedFor = null
+        // The retry below can arm the NFC wake, which is process-wide.
+        OttaiNfc.disarmActivationRetry("70D07EDCB416")
         field(SuperGattCallback::class.java, "stop").setBoolean(manager, true)
         manager.close()
     }
@@ -65,6 +68,10 @@ class OttaiBluetoothOffTests {
         assertTrue(manager.connectDevice(0L))
         assertFalse(get("activationCandidateDiscoveryPending") as Boolean)
         assertEquals("IDLE", get("phase").toString())
+        // Setup shows what it waits for, also after a reconnect (a loss alarm's) marked a loss of signal.
+        assertEquals(Applic.app.getString(R.string.status_bluetooth_off), manager.getDetailedBleStatus())
+        manager.reconnect(System.currentTimeMillis())
+        assertEquals(Applic.app.getString(R.string.status_bluetooth_off), manager.getDetailedBleStatus())
         val retry = get("reconnectRunnable") as Runnable
         assertTrue((get("handler") as Handler).hasCallbacks(retry))
         // Back on, the retry arms the scan, and nothing connects by the old address beside it.

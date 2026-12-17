@@ -5559,7 +5559,9 @@ class OttaiBleManager(
             "Ready to activate",
         )
         return when (phase) {
-            Phase.IDLE -> if (hasLossStatus) loss
+            // With the adapter off, a loss of signal (a reconnect marks one) says less than this.
+            Phase.IDLE -> if (bluetoothAdapterOff()) appString(R.string.status_bluetooth_off, "Bluetooth off")
+                else if (hasLossStatus) loss
                 else if (awaitingFreshActivationAdvertisement &&
                     OttaiNfc.isActivationRetryArmed(SerialNumber)
                 ) appString(
