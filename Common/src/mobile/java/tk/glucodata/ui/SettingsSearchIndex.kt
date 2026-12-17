@@ -118,6 +118,7 @@ internal enum class SettingsSearchCondition {
 
     /** Lumiflex cloud is offered in Russian only, as its Settings row is. */
     LUMIFLEX,
+    SYAI,
 
     GLUCOSE_CHART_DOTS,
 
@@ -655,6 +656,9 @@ internal object SettingsSearchIndex {
             anchor = SettingsSearchAnchors.LIBREVIEW_OFFICIAL_END),
         SettingsSearchEntry(R.string.dexcom_share_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/dexcom-share"),
             keywords = listOf(R.string.dexcom_share_desc), condition = SettingsSearchCondition.DEXCOM_SHARE),
+        SettingsSearchEntry(R.string.syai_cloud, SHARING, Symbols.CloudFilled, T, route("settings/syai"),
+            keywords = listOf(R.string.syai_invitations, R.string.syai_reports, R.string.syai_history, R.string.syai_upload_glucose),
+            condition = SettingsSearchCondition.SYAI),
         SettingsSearchEntry(R.string.lumiflex_cloud_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/lumiflex"),
             keywords = listOf(R.string.lumiflex_cloud_subtitle), condition = SettingsSearchCondition.LUMIFLEX),
         SettingsSearchEntry(R.string.clarity_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/clarity"),
