@@ -92,10 +92,6 @@ import tk.glucodata.drivers.ottai.OttaiFirmwareStage
 import tk.glucodata.drivers.ottai.OttaiFirmwareState
 import tk.glucodata.drivers.ottai.OttaiNfc
 import tk.glucodata.drivers.ottai.OttaiRegistry
-import tk.glucodata.drivers.ottai.SyaiUploader
-import tk.glucodata.drivers.ottai.SyaiUploadStatus
-import tk.glucodata.drivers.ottai.SyaiUploadTarget
-import tk.glucodata.ui.components.SettingsSwitchItem
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.CardPosition
@@ -113,7 +109,7 @@ import tk.glucodata.ui.symbols.Symbols
  * on the search page. The separate unbind action only releases the cloud binding; nothing
  * connects until Connect.
  */
-internal enum class OttaiSetupStep { SEARCH, QR, SAVED_SENSORS, REGISTER, CONNECTING, SUCCESS }
+internal enum class OttaiSetupStep { SEARCH, QR, SYAI_CLOUD, SAVED_SENSORS, REGISTER, CONNECTING, SUCCESS }
 
 /**
  * Cloud account region. CN is the original phone+SMS app (api.ottai.com); Global (Ottai
@@ -1150,12 +1146,18 @@ fun OttaiSetupWizard(
         openSensor()
     }
 
+    val showSyai = signedIn && !restrictedLocked && remember(signedIn, accountRegion) {
+        syaiCloudOwner(context) != null
+    }
+    LaunchedEffect(showSyai, step) {
+        if (!showSyai && step == OttaiSetupStep.SYAI_CLOUD) step = OttaiSetupStep.SEARCH
+    }
     val atRoot = step == OttaiSetupStep.SEARCH
     val goBack: () -> Unit = {
         when (step) {
             OttaiSetupStep.SEARCH -> if (showFirmware) closeFirmware() else onDismiss()
             OttaiSetupStep.CONNECTING, OttaiSetupStep.SUCCESS -> openSensor()
-            OttaiSetupStep.QR, OttaiSetupStep.SAVED_SENSORS, OttaiSetupStep.REGISTER -> step = OttaiSetupStep.SEARCH
+            OttaiSetupStep.QR, OttaiSetupStep.SYAI_CLOUD, OttaiSetupStep.SAVED_SENSORS, OttaiSetupStep.REGISTER -> step = OttaiSetupStep.SEARCH
         }
     }
     BackHandler(onBack = goBack)
@@ -1323,6 +1325,7 @@ fun OttaiSetupWizard(
             AppTopBar(
                 title = stringResource(
                     when {
+                        step == OttaiSetupStep.SYAI_CLOUD -> R.string.syai_cloud
                         step == OttaiSetupStep.SAVED_SENSORS -> R.string.ottai_saved_sensors_title
                         step == OttaiSetupStep.REGISTER -> R.string.ottai_register_title
                         else -> R.string.ottai_setup_title
@@ -1337,6 +1340,8 @@ fun OttaiSetupWizard(
     ) { padding ->
         AnimatedContent(targetState = step, modifier = Modifier.padding(padding), label = "OttaiWizard") { s ->
             when (s) {
+                OttaiSetupStep.SYAI_CLOUD -> if (showSyai) SyaiCloudContent(devices)
+
                 OttaiSetupStep.REGISTER -> OttaiRegisterStep(
                     ui = ui,
                     region = region,
@@ -1427,47 +1432,6 @@ fun OttaiSetupWizard(
                                     top = 8.dp,
                                 ),
                             )
-                            if (signedIn && accountRegion == OttaiRegion.SYAI && !restrictedLocked) {
-                                SyaiCloudMenu(
-                                    bound = devices?.firstOrNull { it.boundToAccount == true },
-                                    enabled = !busy && firmwareSession == null,
-                                    modifier = Modifier.padding(horizontal = ui.horizontalPadding, vertical = 8.dp),
-                                )
-                                val targets = remember(accountLogin, devices, savedRefresh) {
-                                    val session = OttaiRegistry.cloudSession(context)
-                                    val sensors = OttaiRegistry.persistedRecords(context).map { it.sensorId } +
-                                        devices.orEmpty().filter { it.isActive }.map { it.mac }
-                                    sensors.map(OttaiConstants::canonicalSensorId).distinct()
-                                        .filter(OttaiConstants::looksLikeMac)
-                                        .map { SyaiUploadTarget(it, session.userId) }.filter { it.matches(session) }
-                                }
-                                targets.forEach { target ->
-                                    var enabled by remember(target.key) { mutableStateOf(target.enabled(context)) }
-                                    val subtitle = if (!enabled) null else {
-                                        val status by SyaiUploader.status(context, target).collectAsStateWithLifecycle()
-                                        LaunchedEffect(target.key) { SyaiUploader.resume(context, target.sensorId) }
-                                        stringResource(when (status) {
-                                            SyaiUploadStatus.WAITING -> R.string.nightscout_status_waiting
-                                            SyaiUploadStatus.SENT -> R.string.lumiflex_sync_up_to_date
-                                            SyaiUploadStatus.ERROR -> R.string.lumiflex_sync_error
-                                            SyaiUploadStatus.UNBOUND -> R.string.ottai_status_needs_cloud_bind
-                                        })
-                                    }
-                                    SettingsSwitchItem(
-                                        title = stringResource(R.string.syai_upload_glucose, target.sensorId),
-                                        subtitle = subtitle,
-                                        checked = enabled,
-                                        enabled = !busy,
-                                        onCheckedChange = { checked ->
-                                            fullModeGuard {
-                                                OttaiRegistry.setUploadEnabled(context, target, checked)
-                                                enabled = target.enabled(context)
-                                            }
-                                        },
-                                        modifier = Modifier.padding(horizontal = ui.horizontalPadding, vertical = 8.dp),
-                                    )
-                                }
-                            }
                             unusedBindings.forEach { binding ->
                                 OttaiUnusedBindingCard(
                                     sensorId = OttaiConstants.canonicalSensorId(binding.mac),
@@ -1504,12 +1468,27 @@ fun OttaiSetupWizard(
                                     subtitle = ottaiSavedSensorsSummary(savedSensors.size),
                                     icon = Symbols.KeyFilled,
                                     iconTint = MaterialTheme.colorScheme.secondary,
-                                    position = CardPosition.SINGLE,
+                                    position = ottaiRowPosition(0, if (showSyai) 2 else 1),
                                     onClick = if (!busy && firmwareSession == null) ({
                                         if (showFirmware) closeFirmware()
                                         step = OttaiSetupStep.SAVED_SENSORS
                                     }) else null,
                                 )
+                                if (showSyai) {
+                                    SettingsItem(
+                                        title = stringResource(R.string.syai_cloud),
+                                        icon = Symbols.CloudFilled,
+                                        iconTint = MaterialTheme.colorScheme.secondary,
+                                        position = ottaiRowPosition(1, 2),
+                                        modifier = Modifier.padding(top = 2.dp),
+                                        onClick = if (!busy && firmwareSession == null) ({
+                                            fullModeGuard {
+                                                if (showFirmware) closeFirmware()
+                                                step = OttaiSetupStep.SYAI_CLOUD
+                                            }
+                                        }) else null,
+                                    )
+                                }
                             }
                         },
                     )
