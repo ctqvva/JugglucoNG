@@ -29,6 +29,13 @@ internal class EditableDisplayHistory(
 ) {
     private val display = database.readingDisplayDao()
 
+    // Throw from inside Room's transaction so a superseded projection cannot
+    // leave a partially revised presentation or coverage behind.
+    private class SupersededPrimaryProjection : RuntimeException()
+
+    private fun isSelectedPrimary(primary: String): Boolean =
+        SensorIdentity.matches(MultiSensorSelection.selectedOrder().firstOrNull(), primary)
+
     private data class SourceWindow(
         val aliases: List<String>,
         val start: Long,
@@ -50,7 +57,14 @@ internal class EditableDisplayHistory(
             // A concurrent edit can supersede the computation while we read
             // the sources. Re-resolve once against the newer calibration.
             repeat(2) {
+                if (primary != null && !isSelectedPrimary(primary)) return@withContext
                 val revision = CalibrationManager.revision.value
+                val selectionRevision = MultiSensorSelection.revision.value
+                val mode = primary?.let { CurrentDisplaySource.resolveViewModeForSensor(it) }
+                fun primaryProjectionIsCurrent(): Boolean = primary == null ||
+                    (selectionRevision == MultiSensorSelection.revision.value &&
+                        isSelectedPrimary(primary) &&
+                        mode == CurrentDisplaySource.resolveViewModeForSensor(primary))
                 val now = System.currentTimeMillis()
                 val grace = ReadingDisplay.sealGraceMs()
                 val horizon = now - grace
@@ -58,29 +72,36 @@ internal class EditableDisplayHistory(
                 val slots = display.presentationSlots(from, now)
                 val records = slots.filter { it.timestamp > horizon && (primary != null || it.hasOwner) }
                 if (records.isEmpty()) return@withContext
-                val (projections, sources) = resolve(records, primary, affected, now)
+                val (projections, sources) = resolve(records, primary, mode, affected, now)
                 if (projections.isEmpty()) return@withContext
                 beforeCommitForTests?.invoke()
-                val applied = database.withTransaction {
-                    // A replay can change a smoothing neighbour without touching
-                    // a single display row. Recheck the exact input windows while
-                    // Room excludes writers, keeping the expensive math outside.
-                    if (sources.any { !it.unchanged(database.historyDao()) }) return@withTransaction false
-                    if (revision != CalibrationManager.revision.value) return@withTransaction false
-                    if (!CalibrationManager.shouldFreezeDisplayedValues()) return@withTransaction true
-                    if (primary != null && !SensorIdentity.matches(MultiSensorSelection.selectedOrder().firstOrNull(), primary)) {
-                        return@withTransaction true
+                val applied = try {
+                    database.withTransaction {
+                        // A replay can change a smoothing neighbour without touching
+                        // a single display row. Recheck the exact input windows while
+                        // Room excludes writers, keeping the expensive math outside.
+                        if (sources.any { !it.unchanged(database.historyDao()) }) return@withTransaction false
+                        if (revision != CalibrationManager.revision.value) return@withTransaction false
+                        if (!CalibrationManager.shouldFreezeDisplayedValues()) return@withTransaction true
+                        // Include the predecessor and the whole editable range in
+                        // the check, even when a new presentation extends the range.
+                        if (display.presentationSlots(from, now) != slots) return@withTransaction false
+                        if (ReadingDisplay.sealGraceMs() != grace) return@withTransaction false
+                        // A -> B -> A cannot validate an older projection just
+                        // because the selected serial happens to agree again.
+                        if (!primaryProjectionIsCurrent()) return@withTransaction false
+                        val writes = display.applyPresentation(
+                            projections, slots, System.currentTimeMillis(), grace, changePrimary = primary != null,
+                        )
+                        // Room calls suspend: selection can change even after the
+                        // pre-write check. Roll back this entire presentation.
+                        if (!primaryProjectionIsCurrent()) throw SupersededPrimaryProjection()
+                        Log.i("HistoryRepo", "editable display: primaryChange=${primary != null} " +
+                            "matched=${writes.accepted} revised=${writes.revised}")
+                        true
                     }
-                    // Include the predecessor and the whole editable range in
-                    // the check, even when a new presentation extends the range.
-                    if (display.presentationSlots(from, now) != slots) return@withTransaction false
-                    if (ReadingDisplay.sealGraceMs() != grace) return@withTransaction false
-                    val writes = display.applyPresentation(
-                        projections, slots, System.currentTimeMillis(), grace, changePrimary = primary != null,
-                    )
-                    Log.i("HistoryRepo", "editable display: primaryChange=${primary != null} " +
-                        "matched=${writes.accepted} revised=${writes.revised}")
-                    true
+                } catch (_: SupersededPrimaryProjection) {
+                    false
                 }
                 if (applied) return@withContext
             }
@@ -94,6 +115,7 @@ internal class EditableDisplayHistory(
     private suspend fun resolve(
         records: List<ReadingDisplay>,
         primary: String?,
+        mode: Int?,
         affected: (String, Boolean) -> Boolean,
         now: Long,
     ): Pair<List<ReadingDisplay>, List<SourceWindow>> {
@@ -103,7 +125,6 @@ internal class EditableDisplayHistory(
         // Thinning chooses which timestamps to present. The stored keys already
         // made that choice. Reapply it only when selecting a different series.
         val collapse = if (primary == null) 0 else DataSmoothing.graphCollapseMinutes(Applic.app)
-        val mode = primary?.let { CurrentDisplaySource.resolveViewModeForSensor(it) }
         val result = ArrayList<ReadingDisplay>()
         for ((sensor, owned) in records.groupBy { primary ?: it.sensorSerial }) {
             val lanes = owned.groupBy { (mode ?: it.viewMode).let { view -> view == 1 || view == 3 } }

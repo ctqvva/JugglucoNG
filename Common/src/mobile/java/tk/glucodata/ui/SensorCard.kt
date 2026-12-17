@@ -250,6 +250,8 @@ internal fun SensorIdentityControl(
     modifier: Modifier = Modifier,
     toggleEnabled: Boolean = true,
     animateSelection: Boolean = false,
+    selectionDescription: String? = null,
+    colorEnabled: Boolean = true,
     backdropColor: Color = Color.Unspecified,
 ) {
     val targetBackground = when {
@@ -283,7 +285,7 @@ internal fun SensorIdentityControl(
     Row(modifier = modifier.height(SensorHeaderControlSize), verticalAlignment = Alignment.CenterVertically) {
         val leadShape = if (colorPickable) ConnectedButtonShapes.Leading else CircleShape
         val selectionLabel = if (selectable) {
-            stringResource(if (selected) R.string.sensor_display_selected else R.string.sensor_display_select)
+            selectionDescription ?: stringResource(if (selected) R.string.sensor_display_selected else R.string.sensor_display_select)
         } else null
         val namePadding = PaddingValues(start = 12.dp, end = if (life != null) 16.dp else 12.dp)
         val nameContent: @Composable RowScope.() -> Unit = {
@@ -374,6 +376,7 @@ internal fun SensorIdentityControl(
             IconButtonTooltip(colorLabel) {
                 FilledIconButton(
                     onClick = onPickColor,
+                    enabled = colorEnabled,
                     modifier = Modifier.width(40.dp).fillMaxHeight(),
                     shapes = IconButtonDefaults.shapes(
                         shape = ConnectedButtonShapes.Trailing,
@@ -2967,7 +2970,7 @@ fun SensorCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Symbols.HistoryFilled,
+                            imageVector = Symbols.ListFilled,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),

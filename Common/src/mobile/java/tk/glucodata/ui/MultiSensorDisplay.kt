@@ -2,6 +2,90 @@ package tk.glucodata.ui
 
 import tk.glucodata.SensorIdentity
 import tk.glucodata.SensorVisuals
+import tk.glucodata.chart.ChartLaneKind
+import tk.glucodata.chart.ChartPointModel
+import tk.glucodata.chart.ChartRun
+import tk.glucodata.chart.HistoryChartModel
+
+/** Supplemental traces are only the parts missing from the merged timeline. */
+internal data class PreviousChart(
+    val series: List<PeerSensorSeries> = emptyList(),
+    val hidden: List<String> = emptyList(),
+    val unit: String = "",
+) {
+    fun visible(points: List<GlucosePoint>): List<GlucosePoint> {
+        if (hidden.isEmpty()) return points
+        val skip = HashMap<String?, Boolean>()
+        return points.filterNot { point ->
+            val id = point.sensorSerial?.takeIf { it.isNotBlank() } ?: return@filterNot false
+            skip.getOrPut(id) { hidden.any { SensorIdentity.matches(id, it) } }
+        }
+    }
+
+    /** Recheck a retained Room emission against the current selection on return from setup. */
+    fun excluding(active: List<String>) = copy(
+        series = series.filterNot { peer -> active.any { SensorIdentity.matches(it, peer.sensorId) } },
+        hidden = hidden.filterNot { id -> active.any { SensorIdentity.matches(it, id) } },
+    )
+}
+
+/** Compare resolved strokes. Matching timestamps alone say nothing about the signal
+ * or the result of calibration and smoothing on a different span of readings. */
+internal fun HistoryChartModel.withoutRepeatedSegments(previous: List<PeerSensorSeries>): HistoryChartModel {
+    val main = primary ?: return this
+    if (previous.isEmpty() || main.isEmpty) return this
+    val ids = previous.mapTo(HashSet()) { it.sensorId }
+    fun raw(mode: Int) = mode == 1 || mode == 3
+    return copy(series = series.mapNotNull { peer ->
+        if (peer.isPrimary || peer.sensorId !in ids) return@mapNotNull peer
+        val sameSignal = raw(main.viewMode) == raw(peer.viewMode)
+        val runs = peer.runs.withoutEdgesOf(main.runs, peer.sensorId, sameSignal)
+        val lanes = peer.secondaryLanes.mapNotNull lane@{ lane ->
+            // A preview projects the series' own primary signal onto recorded minutes.
+            if (lane.kind == ChartLaneKind.CALIBRATION_PREVIEW && !sameSignal) return@lane lane
+            val other = main.secondaryLanes.firstOrNull { it.kind == lane.kind } ?: return@lane lane
+            val remaining = lane.runs.withoutEdgesOf(other.runs, peer.sensorId, sameSignal = true)
+            if (remaining.isEmpty()) null else lane.copy(runs = remaining)
+        }
+        if (runs.isEmpty() && lanes.isEmpty()) null else peer.copy(runs = runs, secondaryLanes = lanes)
+    })
+}
+
+private fun List<ChartRun>.withoutEdgesOf(main: List<ChartRun>, id: String, sameSignal: Boolean): List<ChartRun> {
+    val covered = HashMap<Long, ChartPointModel>()
+    val next = HashMap<Long, Long>()
+    for (run in main) {
+        if (!SensorIdentity.matches(run.points.firstOrNull()?.sensorId, id)) continue
+        var last: Long? = null
+        for (point in run.points) {
+            covered[point.timestamp] = point
+            last?.let { next[it] = point.timestamp }
+            last = point.timestamp
+        }
+    }
+    if (covered.isEmpty()) return this
+    fun duplicate(point: ChartPointModel): Boolean {
+        val other = covered[point.timestamp] ?: return false
+        return (sameSignal || point.fromRecord) && point.fromRecord == other.fromRecord &&
+            point.value == other.value && point.uncertainty == other.uncertainty
+    }
+    return buildList {
+        for (run in this@withoutEdgesOf) {
+            val points = run.points
+            if (points.size == 1 && !duplicate(points.single())) add(run)
+            var start = 0
+            for (end in 1..points.size) {
+                if (end < points.size) {
+                    val left = points[end - 1]
+                    val right = points[end]
+                    if (next[left.timestamp] != right.timestamp || !duplicate(left) || !duplicate(right)) continue
+                }
+                if (end - start > 1) add(run.copy(points = points.subList(start, end)))
+                start = end
+            }
+        }
+    }
+}
 
 /**
  * One peer sensor's display-ready history.
@@ -33,9 +117,12 @@ data class MultiSensorDisplayData(
     val bucketLookup: Map<Long, List<GlucosePoint>>,
     /** The selected main sensor's own rows, independent of chart ownership. */
     val primarySeries: PeerSensorSeries? = null,
-    val unit: String? = null
+    val unit: String? = null,
+    /** Chart-only inputs. Excluded from current peers, minute buckets and prediction. */
+    val previousSeries: List<PeerSensorSeries> = emptyList(),
 ) {
     val isEmpty: Boolean get() = series.isEmpty()
+    val hasLivePeers: Boolean get() = series.any { it.points.isNotEmpty() }
 
     fun seriesFor(sensorId: String?): PeerSensorSeries? {
         if (sensorId.isNullOrBlank()) return null

@@ -97,10 +97,14 @@ class CloneGlucoseRecoveryRecordsTests {
     }
 
     @Test
-    fun releasedDisplayRoundTripsWithoutEncodingAnInvalidGlucose() {
+    fun decoderStillAcceptsOwnershipOnlyRowsFromExistingPackages() {
         val owner = ReadingDisplay(60_000L, "sensor", ReadingDisplay.RELEASED, 1, 42L, 120_000L)
-        val payload = CloneGlucoseRecoveryRecords.encode(owner)
-        assertEquals(JSONObject.NULL, payload.get("displayMgdl"))
+        assertIllegalArgument { CloneGlucoseRecoveryRecords.encode(owner) }
+        assertIllegalArgument {
+            CloneGlucoseRecoveryRecords.encode(owner.copy(displayMgdl = ReadingDisplay.COVERED))
+        }
+        val payload = CloneGlucoseRecoveryRecords.encode(owner.copy(displayMgdl = 121f))
+            .put("displayMgdl", JSONObject.NULL)
         assertEquals(owner, CloneGlucoseRecoveryRecords.decodeDisplay(payload))
         assertIllegalArgument { CloneGlucoseRecoveryRecords.decodeDisplay(payload.put("displayMgdl", -1)) }
     }

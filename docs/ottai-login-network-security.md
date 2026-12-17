@@ -58,6 +58,14 @@ login response contains `data.jwtToken.accessToken` and `data.glucoseSecretKey`;
 issuing profile for subsequent requests. Previously issued watch sessions keep
 their original profile.
 
+Syai Global requests use Syai Tag 1.39.0 (264831). Binding logs omit sensor
+addresses. Setup keeps the longest `preheatPeriodTime` (ms) reported for the
+same sensor. The final bind must also match the account. The ten-minute
+reading delay and BLE activation sequence stay the same.
+
+Reference: SyaiKit `a802ddc66277c8eb76c5cccd5ca4fdecbb53289c`. Tests used
+simulated responses only.
+
 Syai web registration completes `verifyMail` and `signUp` on the encrypted web
 route and then signs into the new account using the same `Syai Tag` mobile email
 login flow (`GET /user/apiToken` + `POST /user/mail/login`). An on-device
@@ -65,6 +73,57 @@ registration trace on 2026-12-14 showed `verifyMail` and `signUp` succeeding
 while upgrading the registration web JWT via `/user/getUser` returned
 `http=401 biz=AuthFailed_TokenInvalid`; signing into the freshly registered
 account via the mobile email login flow succeeded immediately.
+
+## Syai glucose upload
+
+Reference implementation: xdripswift `abbfcc2b3b94e7a545742b4fa9845120d4ce4a35`,
+`xDrip/BluetoothTransmitter/CGM/Ottai/Core/OttaiCloudUploader.swift` and
+`OttaiSyaiClient.swift`. The phone setup switch opts in one sensor and Syai
+mobile account. Only readings accepted for local persistence enter the queue.
+The upload worker applies the app’s user calibration to the formula value
+for that sensor and sample time before the first send. It saves the result
+for retries. Older pending rows contain stock values rounded to 0.1 mmol/L.
+The payload includes the original 12 bytes, resolved glucose in mmol/L, sample
+and reception times in milliseconds, and an additional type 2 checkpoint
+without origin at each nonzero multiple of five.
+
+The phone exchanges keys on the app server and posts the encrypted batch to
+`/cgm/security/data/collect/collect/glucose/v2`. Android activation owns
+binding. Each batch requires a matching current binding with a positive ID.
+A missing or different binding leaves the queue pending. A legacy watch login
+needs a fresh Syai mobile sign-in. Disabling pauses pending uploads.
+
+The private outbox retains one pending sample per 16-bit record number for
+each account and sensor until acknowledged. It sends batches of up to 200
+with retries from one to fifteen minutes. Non-finite calibration results and
+values that round to zero or below stay pending while valid samples upload.
+If none are ready, the worker checks again after fifteen minutes or when
+new samples arrive. Storage runs asynchronously so a process kill before
+the write can lose a queued upload.
+A lost acknowledgement can cause a repeat POST. Tests use synthetic records
+and a simulated encrypted gateway. Live server acceptance and follower
+visibility remain unverified.
+
+## Syai account tools on Android
+
+The phone setup screen uses the existing Syai mobile session. Each request
+checks the account before dispatch and again before returning the result.
+The protocol references are these xdripswift revisions.
+
+- `9965efb547d85a1f7e7ce1bd1b237439daf7888f` covers Syai Link and Doctor
+  invitations. Only pending and confirmed invitations have management actions.
+  Updating Link permissions requires all six original Boolean fields.
+- `6295901291b4bb6e75bd33016e921fc6e6e5520d` covers report pages and
+  signed PDF links. The phone tries the direct HTTPS link, then a token URL.
+  Files are limited to 16 MiB and redirects are disabled. Sharing uses a
+  temporary read grant through the existing export provider.
+- `abbfcc2b3b94e7a545742b4fa9845120d4ce4a35` covers sensor history. The
+  account screen uses the confirmed current binding. The coefficient view
+  reads local values first and can request missing values via signed
+  `device/authInfo`. It never writes coefficients or changes calibration.
+
+The account tools have synthetic tests. Invitation delivery, report files
+and history responses still need verification against a live account.
 
 ## Verification
 

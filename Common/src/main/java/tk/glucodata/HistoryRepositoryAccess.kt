@@ -203,6 +203,11 @@ object HistoryRepositoryAccess {
             .onFailure { Log.stack(TAG, "getMainSensorOwnership failed", it) }
             .getOrNull() ?: tk.glucodata.chart.MainSensorOwnership.NONE
 
+    internal fun previousChartSeries(startTimeMs: Long, isMmol: Boolean, excluded: List<String>) =
+        runCatching { bridge?.previousChartSeries(startTimeMs, isMmol, excluded) }
+            .onFailure { Log.stack(TAG, "Previous sensor chart query failed", it) }
+            .getOrNull().orEmpty()
+
     @JvmStatic
     fun getHistoryForSensor(
         sensorSerial: String?,

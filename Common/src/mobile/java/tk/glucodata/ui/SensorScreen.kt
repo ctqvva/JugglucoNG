@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
 package tk.glucodata.ui
 
@@ -217,6 +217,7 @@ private fun String.capitalize(): String {
 
 @Composable
 fun SensorScreen(
+    onPreviousSensors: () -> Unit = {},
     onNavigateToMqAccount: () -> Unit = {},
     onNavigateToReadiness: () -> Unit = {},
     viewModel: tk.glucodata.ui.viewmodel.SensorViewModel = viewModel(),
@@ -281,6 +282,14 @@ fun SensorScreen(
     // Restricted mode: simplified cards, and adding only the families the adult allowed.
     val restricted by tk.glucodata.RestrictedMode.state.collectAsStateWithLifecycle()
     val restrictedLocked = restricted.locked
+    // A disconnect changes the registered IDs without necessarily writing a Room row.
+    val previousAction = if (restrictedLocked) null else {
+        val repository = remember { tk.glucodata.data.HistoryRepository(context.applicationContext) }
+        val hasPrevious by remember(repository, sensors.map { it.serial }) {
+            repository.hasPreviousSensors()
+        }.collectAsStateWithLifecycle(initialValue = false)
+        onPreviousSensors.takeIf { hasPrevious }
+    }
     val allowedSensorTypes = restricted.addableSensorTypes()
     // Restricted again (or a family no longer allowed) with its setup open: close it.
     LaunchedEffect(allowedSensorTypes) {
@@ -477,7 +486,7 @@ fun SensorScreen(
                     .padding(bottom = TabScreenDefaults.BottomPadding)
             ) {
                 Spacer(modifier = Modifier.height(TabScreenDefaults.Gutter))
-                TabScreenHeader(title = stringResource(R.string.sensors_title))
+                SensorsHeader(previousAction)
                 if (!restrictedLocked) {
                     SensorsCgmReadinessBanner(onOpenReadiness = onNavigateToReadiness)
                 }
@@ -503,7 +512,7 @@ fun SensorScreen(
             ) {
                 // Scrollable header
                 item {
-                    TabScreenHeader(title = stringResource(R.string.sensors_title))
+                    SensorsHeader(previousAction)
                 }
                 if (!restrictedLocked) {
                     item {
@@ -545,6 +554,20 @@ fun SensorScreen(
                     contentDescription = null,
                     modifier = Modifier.size(24.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SensorsHeader(onPreviousSensors: (() -> Unit)?) {
+    TabScreenHeader(title = stringResource(R.string.sensors_title)) {
+        if (onPreviousSensors != null) {
+            val label = stringResource(R.string.previous_sensors)
+            tk.glucodata.ui.components.IconButtonTooltip(label) {
+                FilledTonalIconButton(onClick = onPreviousSensors, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Symbols.HistoryFilled, contentDescription = label)
+                }
             }
         }
     }

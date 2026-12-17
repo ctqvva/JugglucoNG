@@ -116,10 +116,12 @@ internal fun DrawScope.drawHeartRate(
     color: Color,
     timeToX: (Long) -> Float,
     dashed: Boolean = false,
+    reusableBandPath: Path = Path(),
+    reusableLinePath: Path = Path(),
 ) {
-    if (height <= 0f) return
-    val band = Path()
-    val line = Path()
+    if (height <= 0f || runs.isEmpty()) return
+    val band = reusableBandPath
+    val line = reusableLinePath
     // Across the glucose plot the average is dashed, so it never reads as a glucose trace.
     val stroke = Stroke(
         width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round,

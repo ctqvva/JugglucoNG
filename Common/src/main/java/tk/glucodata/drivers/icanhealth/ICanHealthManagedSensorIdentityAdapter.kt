@@ -72,6 +72,9 @@ object ICanHealthManagedSensorIdentityAdapter : ManagedSensorIdentityAdapter {
         return null
     }
 
+    override fun resolvePromotedDisplaySelection(context: Context?, sensorId: String?): String? =
+        ICanHealthRegistry.resolveProvisionalDisplaySelection(context, sensorId)
+
     override fun resolveStableStorageSensorId(sensorId: String?): String? {
         val raw = sensorId?.trim().takeIf { !it.isNullOrEmpty() } ?: return null
         resolveCanonicalSensorId(raw)?.takeIf { it.isNotBlank() }?.let { return it }

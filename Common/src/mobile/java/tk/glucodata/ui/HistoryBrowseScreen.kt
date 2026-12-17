@@ -453,6 +453,7 @@ fun HistoryBrowseScreen(
     onJournalEntryClick: ((JournalEntry) -> Unit)? = null,
     onAddJournalEntry: ((Long, JournalEntryType?, Float?) -> Unit)? = null,
     showTransferActions: Boolean = true,
+    previousSensor: Boolean = false,
     quickAddAlwaysNow: Boolean = false,
     showRowDelta: Boolean = false,
     deltaIntervalMinutes: Int = tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES,
@@ -484,7 +485,11 @@ fun HistoryBrowseScreen(
 
     var selectedHistoryRange by rememberSaveable(browseMode) {
         mutableStateOf<StatsTimeRange?>(
-            if (browseMode == TimelineBrowseMode.JOURNAL) StatsTimeRange.DAY_7 else StatsTimeRange.DAY_30
+            when {
+                previousSensor -> StatsTimeRange.DAY_ALL
+                browseMode == TimelineBrowseMode.JOURNAL -> StatsTimeRange.DAY_7
+                else -> StatsTimeRange.DAY_30
+            }
         )
     }
     var customRangeStartMillis by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -757,6 +762,7 @@ fun HistoryBrowseScreen(
                                     .height(420.dp),
                                 appChartRangeColors = chartRangeColors,
                                 glucoseHistory = activeHistory,
+                                previousSensor = previousSensor,
                                 selectionRevision = selectionRevision,
                                 // The chart may pan over the whole active range, of
                                 // which it holds a window; "latest" is the range's
@@ -935,7 +941,7 @@ fun HistoryBrowseScreen(
                                 isGroupStart = index == 0,
                                 isGroupEnd = index == section.items.lastIndex,
                                 dividerHorizontalInset = 0.dp,
-                                onValueClick = { onPointClick?.invoke(readingPoint) },
+                                onValueClick = onPointClick?.let { click -> { click(readingPoint) } },
                                 onDeleteReading = onDeleteReading,
                                 modifier = Modifier
                                     .padding(horizontal = 16.dp)

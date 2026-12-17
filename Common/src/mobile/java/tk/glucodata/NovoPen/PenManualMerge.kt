@@ -91,12 +91,14 @@ object PenManualMergePlanner {
      *   anyway and can untick what they already wrote down.
      */
     /**
-     * The entries a merge may consider: insulin somebody wrote by hand, with an amount to
-     * check against. Anything an importer wrote is left out, the pen's own rows included,
-     * so a dose already imported can never be read as a hand-written record of itself.
+     * The entries a merge may consider: insulin somebody wrote by hand, in the app or on a
+     * Libre reader, with an amount to check against. Anything else an importer wrote is left
+     * out, the pen's own rows included, so a dose already imported can never be read as a
+     * hand-written record of itself.
      */
     fun candidates(entries: List<JournalEntry>): List<ManualInsulinEntry> = entries.mapNotNull { entry ->
-        if (entry.source != JournalEntrySource.MANUAL || entry.type != JournalEntryType.INSULIN) {
+        val handWritten = entry.source == JournalEntrySource.MANUAL || entry.source == JournalEntrySource.READER
+        if (!handWritten || entry.type != JournalEntryType.INSULIN) {
             return@mapNotNull null
         }
         val units = entry.amount ?: return@mapNotNull null

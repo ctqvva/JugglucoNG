@@ -45,10 +45,18 @@ internal class ChartResolutionInputs(
     val settlingDisplay: Boolean = false,
     val selectionRevision: Long = -1L,
 ) {
-    /** Old primary + new peers (or the reverse) can briefly name the same sensor twice. */
-    fun isCoherent(): Boolean = !settlingDisplay && (primarySerial == null || multiSensorDisplay.series.none {
-        tk.glucodata.SensorIdentity.matches(it.sensorId, primarySerial)
-    })
+/** A settling or stale selection snapshot cannot replace the current chart. */
+fun isCoherent(): Boolean =
+    !settlingDisplay && (
+        primarySerial == null || (
+            multiSensorDisplay.primarySeries?.let {
+                tk.glucodata.SensorIdentity.matches(it.sensorId, primarySerial)
+            } != false &&
+            multiSensorDisplay.series.none {
+                tk.glucodata.SensorIdentity.matches(it.sensorId, primarySerial)
+            }
+        )
+    )
 
     fun sameAs(other: ChartResolutionInputs): Boolean =
         safeData === other.safeData &&
@@ -66,6 +74,18 @@ internal class ChartResolutionInputs(
             isMmol == other.isMmol &&
             primaryColorArgb == other.primaryColorArgb
 }
+
+/**
+ * Selection is independent of the source of the newest merged reading.
+ * The history-only chart can still infer its identity when no selection was supplied.
+ */
+internal fun chartPrimaryIdentity(
+    selectedPrimary: String?,
+    selectedHistory: MultiSensorDisplayData,
+    mergedHistory: List<GlucosePoint>,
+): String? = selectedPrimary?.takeIf { it.isNotBlank() }
+    ?: selectedHistory.primarySeries?.sensorId?.takeIf { it.isNotBlank() }
+    ?: mergedHistory.lastOrNull()?.sensorSerial
 
 /** Two recent charts survive tab navigation; only exactly matching inputs are reusable. */
 internal class ChartResolutionCache {

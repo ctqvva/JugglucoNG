@@ -118,6 +118,7 @@ internal enum class SettingsSearchCondition {
 
     /** Lumiflex cloud is offered in Russian only, as its Settings row is. */
     LUMIFLEX,
+    SYAI,
 
     GLUCOSE_CHART_DOTS,
 
@@ -473,6 +474,8 @@ internal object SettingsSearchIndex {
             keywords = listOf(R.string.glucose_palette_edit_title, R.string.glucose_arrow_forecast_title,
                 R.string.glucose_chart_range_colors_title, R.string.glucose_app_chart_range_colors_title),
             anchor = SettingsSearchAnchors.RANGE_COLORS),
+        SettingsSearchEntry(R.string.sensor_line_labels, DISPLAY + R.string.settings_dashboard_charts_title,
+            Symbols.ShowChartFilled, S, route("settings/display-colors"), anchor = row(R.string.sensor_line_labels)),
         SettingsSearchEntry(R.string.dashboard_glucose_chart_dots, DISPLAY + R.string.settings_dashboard_charts_title,
             Symbols.ShowChartFilled, S, route("settings/display-colors"), anchor = row(R.string.dashboard_glucose_chart_dots)),
         SettingsSearchEntry(R.string.dashboard_glucose_chart_dot_size, DISPLAY + R.string.settings_dashboard_charts_title,
@@ -653,6 +656,9 @@ internal object SettingsSearchIndex {
             anchor = SettingsSearchAnchors.LIBREVIEW_OFFICIAL_END),
         SettingsSearchEntry(R.string.dexcom_share_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/dexcom-share"),
             keywords = listOf(R.string.dexcom_share_desc), condition = SettingsSearchCondition.DEXCOM_SHARE),
+        SettingsSearchEntry(R.string.syai_cloud, SHARING, Symbols.CloudFilled, T, route("settings/syai"),
+            keywords = listOf(R.string.syai_invitations, R.string.syai_reports, R.string.syai_history, R.string.syai_upload_glucose),
+            condition = SettingsSearchCondition.SYAI),
         SettingsSearchEntry(R.string.lumiflex_cloud_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/lumiflex"),
             keywords = listOf(R.string.lumiflex_cloud_subtitle), condition = SettingsSearchCondition.LUMIFLEX),
         SettingsSearchEntry(R.string.clarity_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/clarity"),

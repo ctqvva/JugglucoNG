@@ -34,7 +34,9 @@ internal data class JournalChipRequest(
     val foldInto: Int? = null,
     val previousTuck: JournalChipTuck? = null,
     val kind: Any? = null,
-    val height: Float? = null
+    val height: Float? = null,
+    /** Optional first choice on arrival, after returning labels have kept their spots. */
+    val initialSlot: JournalChipSlot? = null,
 )
 
 /** How far each member of an opened pile moves, as `dx` and `dy` pairs, and which found no clear spot. */
@@ -124,11 +126,11 @@ internal object JournalChipLayout {
     fun place(
         requests: List<JournalChipRequest>,
         spec: Spec,
-        obstacles: List<JournalChipBox> = emptyList()
+        obstacles: List<JournalChipBox> = emptyList(),
+        intersectsTrace: ((JournalChipBox, Float) -> Boolean)? = null,
     ): List<JournalChipPlacement> {
-        val layout = Layout(requests, spec)
+        val layout = Layout(requests, spec, intersectsTrace)
         obstacles.forEach { layout.grid.add(it, OBSTACLE) }
-        val slots = slotsFor(spec)
         val folded = requests.indices.filter { requests[it].foldInto != null }.toHashSet()
         // First every chip that can keep last frame's spot does, outright, while that spot is
         // still free and on screen, or while its entry has yet to scroll in from the right, so
@@ -158,8 +160,17 @@ internal object JournalChipLayout {
         // whose front had to move finds it already settled and follows it.
         val (displacedTucks, displacedSpots) = displaced.partition { requests[it].previousTuck != null }
         val order = displacedSpots.sortedBy { layout.repeats[it] } + displacedTucks + fresh.sortedBy { layout.repeats[it] }
+        val slots by lazy(LazyThreadSafetyMode.NONE) { slotsFor(spec) }
         order.forEach { index ->
             val request = requests[index]
+            val initial = request.initialSlot
+            if (initial != null && request.previous == null && request.anchorX in spec.minX..spec.maxX) {
+                val box = boxFor(request, initial, spec)
+                if (box != null && !leavesChart(request, box, spec) && layout.isFree(box)) {
+                    layout.commit(index, initial, box)
+                    return@forEach
+                }
+            }
             var bestSlot: JournalChipSlot? = null
             var bestBox: JournalChipBox? = null
             var bestFront = -1
@@ -228,7 +239,11 @@ internal object JournalChipLayout {
     private const val OBSTACLE = -1
 
     /** The placements made so far, and where they sit. */
-    private class Layout(val requests: List<JournalChipRequest>, val spec: Spec) {
+    private class Layout(
+        val requests: List<JournalChipRequest>,
+        val spec: Spec,
+        val intersectsTrace: ((JournalChipBox, Float) -> Boolean)?,
+    ) {
         val grid = BoxGrid(columnWidth = (spec.rowStep * 2f).coerceAtLeast(1f))
         val placements = arrayOfNulls<JournalChipPlacement>(requests.size)
         val pileSizes = IntArray(requests.size)
@@ -238,7 +253,7 @@ internal object JournalChipLayout {
         /** Whether [box] keeps [gap] from every chip and obstacle placed so far. */
         fun isFree(box: JournalChipBox, gap: Float = spec.gap): Boolean {
             grid.forEachNear(box, spec.gap) { _, other -> if (within(box, other, gap)) return false }
-            return true
+            return intersectsTrace?.invoke(box, gap) != true
         }
 
         /**
@@ -434,7 +449,7 @@ internal object JournalChipLayout {
         for ((slot, _) in slots) {
             val box = boxFor(request, slot, spec) ?: continue
             if (leavesChart(request, box, spec)) continue
-            var covered = 0f
+            var covered = if (layout.intersectsTrace?.invoke(box, 0f) == true) request.width * spec.chipHeight else 0f
             // A wide chip spans several columns of the grid; count each one once.
             val counted = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<JournalChipBox, Boolean>())
             layout.grid.forEachNear(box, 0f) { _, other ->

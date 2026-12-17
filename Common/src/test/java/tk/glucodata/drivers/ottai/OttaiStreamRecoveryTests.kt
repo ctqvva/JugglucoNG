@@ -118,6 +118,34 @@ class OttaiStreamRecoveryTests {
     }
 
     @Test
+    fun pendingSyaiBindKeepsLongestPreheatOnlyForTheActivatedSensor() {
+        val context = RuntimeEnvironment.getApplication() as Applic
+        val owner = OttaiCloudClient.LoginResult("owner", "owner-token", "root")
+        OttaiRegistry.saveCloudSession(context, OttaiConstants.API_BASE_SYAI, OttaiRegistry.SessionProfile.SYAI_PHONE, owner)
+        val pending = OttaiRegistry.PendingSyaiBind(oldStart, owner.userId)
+        OttaiRegistry.rememberSyaiValidationPreheat(context, sensor, 1_800_000L)
+        OttaiRegistry.rememberSyaiValidationPreheat(context, sensor, 60_000L)
+        assertEquals(1_800_000L, OttaiRegistry.syaiSetupPreheatMs(context, sensor, 0L))
+        OttaiRegistry.saveActiveTimeMs(context, sensor, oldStart)
+        OttaiRegistry.rememberSyaiValidationPreheat(context, sensor, 7_200_000L)
+        assertEquals(60_000L, OttaiRegistry.syaiSetupPreheatMs(context, sensor, 60_000L))
+        fun finish(mac: String, ms: Long): Long {
+            OttaiRegistry.savePendingSyaiBind(context, sensor, pending)
+            val device = JSONObject().put("mac", mac).put("preheatPeriodTime", ms)
+            val response = JSONObject().put("data", JSONObject().put("cgmDeviceRespVO", device))
+            assertTrue(OttaiCloudClient.finishPendingSyaiActivation(context, sensor, "X1", pending) { url, _, _ ->
+                OttaiCloudClient.CloudRequestResult(if (url.endsWith(OttaiConstants.EP_BIND_V3)) response else JSONObject(), null)
+            })
+            assertNull(OttaiRegistry.pendingSyaiBind(context, sensor))
+            return OttaiRegistry.loadMaterials(context, sensor).preheatPeriodMs
+        }
+        assertEquals(1_800_000L, finish(sensor, 0L))
+        assertEquals(1_800_000L, finish("001122334455", 3_600_000L))
+        assertEquals(3_600_000L, finish(OttaiConstants.macWithColons(sensor), 3_600_000L))
+        assertEquals(3_600_000L, finish(sensor, 600_000L))
+    }
+
+    @Test
     fun pendingSyaiBindUsesTheOriginalAccountEvenIfTheSessionChangesDuringTheRequest() {
         val context = RuntimeEnvironment.getApplication() as Applic
         val syai = OttaiConstants.API_BASE_SYAI

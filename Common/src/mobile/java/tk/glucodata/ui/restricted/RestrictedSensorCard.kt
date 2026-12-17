@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import java.util.Calendar
 import java.util.Locale
 import tk.glucodata.R
 import tk.glucodata.SensorVendor
@@ -322,6 +323,40 @@ internal fun SensorDates(
             pluralStringResource(R.plurals.restricted_sensor_ends_in_days, it, it)
         }
     }
+    SensorDateTiles(
+        life.startMs, life.endMs, endLabel, topCorner, bottomCorner, labelBelow,
+        endIsError = ended,
+    )
+}
+
+/** First and last stored readings. This span says nothing about the sensor's rated life. */
+@Composable
+internal fun PreviousSensorDates(firstMs: Long, lastMs: Long) {
+    val locale = LocalConfiguration.current.locales[0]
+    val duration = remember(locale, firstMs, lastMs) {
+        val span = lastMs - firstMs
+        if (span >= DAY_MS) {
+            MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE)
+                .format(Measure(span / DAY_MS, MeasureUnit.DAY))
+        } else sensorSpanText(locale, span, MeasureFormat.FormatWidth.WIDE)
+    }
+    SensorDateTiles(
+        firstMs, lastMs, stringResource(R.string.duration_label) + " · " + duration.replace(' ', '\u00a0'),
+        topCorner = 12.dp, bottomCorner = 12.dp, labelBelow = true, historical = true,
+    )
+}
+
+@Composable
+private fun SensorDateTiles(
+    startMs: Long,
+    endMs: Long,
+    endLabel: String,
+    topCorner: Dp,
+    bottomCorner: Dp,
+    labelBelow: Boolean,
+    endIsError: Boolean = false,
+    historical: Boolean = false,
+) {
     val startLabel = stringResource(R.string.sensor_started)
     val context = LocalContext.current
     // A language change is handled in place, and the dates are worded in the language.
@@ -329,11 +364,11 @@ internal fun SensorDates(
     val dateStyle = MaterialTheme.typography.titleMediumEmphasized
     val timeStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
     val timeColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val start = remember(context, configuration, life.startMs, timeStyle, timeColor) {
-        sensorDateTexts(context, life.startMs, timeStyle, timeColor)
+    val start = remember(context, configuration, startMs, timeStyle, timeColor, historical) {
+        sensorDateTexts(context, startMs, timeStyle, timeColor, historical)
     }
-    val end = remember(context, configuration, life.endMs, timeStyle, timeColor) {
-        sensorDateTexts(context, life.endMs, timeStyle, timeColor)
+    val end = remember(context, configuration, endMs, timeStyle, timeColor, historical) {
+        sensorDateTexts(context, endMs, timeStyle, timeColor, historical)
     }
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -371,7 +406,7 @@ internal fun SensorDates(
                 ) {
                     SensorDate(
                         label = endLabel,
-                        labelColor = if (ended) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        labelColor = if (endIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         texts = end,
                         timeBeside = timeBeside,
                         labelBelow = labelBelow,
@@ -404,12 +439,18 @@ private fun sensorDateTexts(
     timeMs: Long,
     timeStyle: TextStyle,
     timeColor: Color,
+    historical: Boolean,
 ): SensorDateTexts {
+    val extra = if (historical) {
+        val calendar = Calendar.getInstance()
+        val currentYear = calendar.get(Calendar.YEAR)
+        calendar.timeInMillis = timeMs
+        if (calendar.get(Calendar.YEAR) == currentYear) DateUtils.FORMAT_NO_YEAR else DateUtils.FORMAT_SHOW_YEAR
+    } else {
+        DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY or DateUtils.FORMAT_NO_YEAR
+    }
     val date = DateUtils.formatDateTime(
-        context,
-        timeMs,
-        DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY or
-            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_NO_YEAR,
+        context, timeMs, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or extra,
     )
     val time = DateUtils.formatDateTime(context, timeMs, DateUtils.FORMAT_SHOW_TIME)
     val oneLine = buildAnnotatedString {

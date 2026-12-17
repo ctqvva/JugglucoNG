@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package tk.glucodata.ui
 
@@ -21,9 +21,11 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -131,6 +133,7 @@ fun ExpressiveSettingsScreen(
     val isRussianLanguage = LocalConfiguration.current.locales[0]?.language == "ru"
     // A cloud follower has no local AiDex sensor to make this entry visible.
     val showLumiflex = isRussianLanguage
+    val showSyai = remember { tk.glucodata.ui.setup.syaiCloudOwner(context) != null }
     // Dexcom Clarity: shown while a Dexcom sensor is active, once an account is signed in,
     // or while a pending sign-in is waiting to finish discovery.
     val showClarity = remember {
@@ -151,6 +154,7 @@ fun ExpressiveSettingsScreen(
     val journalEnabled by viewModel.journalEnabled.collectAsStateWithLifecycle()
     val predictiveSimulationEnabled by viewModel.predictiveSimulationEnabled.collectAsStateWithLifecycle()
     val alertsMasterEnabled by viewModel.alertsMasterEnabled.collectAsStateWithLifecycle()
+    val activeAlertCategories by viewModel.activeAlertCategories.collectAsStateWithLifecycle()
     val viewMode by viewModel.viewMode.collectAsStateWithLifecycle()
     val sensorName by viewModel.sensorName.collectAsStateWithLifecycle()
     val isRawCalibrationMode = viewMode == 1 || viewMode == 3
@@ -245,7 +249,7 @@ fun ExpressiveSettingsScreen(
     val chartDotsEnabled = GlucoseChartDots.enabled
     val searchCandidates = remember(
         context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
-        showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex,
+        showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex, showSyai,
         notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
@@ -271,6 +275,7 @@ fun ExpressiveSettingsScreen(
                 }
                 SettingsSearchCondition.JOURNAL_QUICK_ADD -> journalEnabled && journalQuickAddButton
                 SettingsSearchCondition.JOURNAL_HEALTH_ACTIVITY -> journalEnabled && healthConnectActivity
+                SettingsSearchCondition.SYAI -> showSyai
                 SettingsSearchCondition.LUMIFLEX -> showLumiflex
                 SettingsSearchCondition.GLUCOSE_CHART_DOTS -> chartDotsEnabled
                 SettingsSearchCondition.NOTIFICATION_CHART -> notificationChartEnabled || notificationRows.collapsedChart
@@ -306,6 +311,15 @@ fun ExpressiveSettingsScreen(
         )
     }
 
+    val alertsSubtitle = if (!alertsMasterEnabled || activeAlertCategories.isEmpty()) {
+        stringResource(R.string.settings_alerts_off_desc)
+    } else {
+        buildList {
+            for (category in activeAlertCategories) {
+                add(stringResource(category.labelResId))
+            }
+        }.joinToString(" · ")
+    }
     val themeLabel = when(themeMode) {
         ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
         ThemeMode.LIGHT -> stringResource(R.string.theme_light)
@@ -409,7 +423,16 @@ fun ExpressiveSettingsScreen(
         }
     }
 
+    val settingsListState = rememberLazyListState()
+    val settingsCacheWindow = remember {
+        LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 1f)
+    }
+    val rowGapModifier = Modifier.padding(top = 2.dp)
+    val everydayTopModifier = Modifier.padding(top = 8.dp)
+
     LazyColumn(
+        state = settingsListState,
+        cacheWindow = settingsCacheWindow,
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding(), // Add status bar padding
@@ -432,7 +455,7 @@ fun ExpressiveSettingsScreen(
                     themeIcon = if (themeMode == ThemeMode.LIGHT) Symbols.LightModeFilled else Symbols.DarkModeFilled,
                     themeLabel = themeLabel,
                     languageLabel = currentLangName,
-                    alertsEnabled = alertsMasterEnabled,
+                    alertsSubtitle = alertsSubtitle,
                     floatingAllowed = floatingOverlayAllowed,
                     lockScreenEnabled = aodServiceEnabled,
                     onTheme = { showThemeDialog = true },
@@ -464,474 +487,557 @@ fun ExpressiveSettingsScreen(
         }
 
         // === GENERAL === (no label)
-        item(key = "general_group") {
-            val generalColor = MaterialTheme.colorScheme.secondary
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                SettingsItem(
-                    title = stringResource(R.string.theme_title),
-                    subtitle = themeLabel,
-                    icon = if(themeMode == ThemeMode.LIGHT) Symbols.LightModeFilled else Symbols.DarkModeFilled,
-                    iconTint = generalColor,
-                    position = CardPosition.TOP,
-                    onClick = { showThemeDialog = true }
-                )
-                SettingsItem(
-                    title = stringResource(R.string.languagename),
-                    subtitle = currentLangName,
-                    icon = Symbols.LanguageFilled,
-                    iconTint = generalColor,
-                    position = CardPosition.MIDDLE,
-                    onClick = { navController.navigate(LANGUAGE_SETTINGS_ROUTE) }
-                )
-                SettingsItem(
-                    title = stringResource(R.string.settings_unit_title),
-                    subtitle = unit,
-                    icon = Symbols.StraightenFilled,
-                    iconTint = generalColor,
-                    position = CardPosition.MIDDLE,
-                    onClick = { showUnitDialog = true }
-                )
-                AppUpdatesSettingsItem(
-                    iconTint = generalColor,
-                    position = CardPosition.BOTTOM,
-                    onOpen = { navController.navigate("settings/app-updates") }
-                )
-            }
+        item(key = "general_theme", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.theme_title),
+                subtitle = themeLabel,
+                icon = if (themeMode == ThemeMode.LIGHT) Symbols.LightModeFilled else Symbols.DarkModeFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.TOP,
+                onClick = { showThemeDialog = true }
+            )
+        }
+        item(key = "general_language", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.languagename),
+                subtitle = currentLangName,
+                icon = Symbols.LanguageFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+                onClick = { navController.navigate(LANGUAGE_SETTINGS_ROUTE) }
+            )
+        }
+        item(key = "general_unit", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.settings_unit_title),
+                subtitle = unit,
+                icon = Symbols.StraightenFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+                onClick = { showUnitDialog = true }
+            )
+        }
+        item(key = "general_updates", contentType = "settings_row") {
+            AppUpdatesSettingsItem(
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.BOTTOM,
+                modifier = rowGapModifier,
+                onOpen = { navController.navigate("settings/app-updates") }
+            )
         }
 
         // === EVERYDAY === (no label)
-        item(key = "everyday_group") {
-            val everydayColor = MaterialTheme.colorScheme.secondary
-            Column(
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.padding(top = 8.dp)
-            ) {
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.glucose_alerts_title),
-                    subtitle = stringResource(
-                        if (alertsMasterEnabled) R.string.settings_alerts_desc else R.string.settings_alerts_off_desc
-                    ),
-                    checked = alertsMasterEnabled,
-                    onCheckedChange = { viewModel.setAlertsMasterEnabled(it) },
-                    onClick = { navController.navigate("settings/alerts") },
-                    icon = Symbols.AddAlertFilled,
-                    iconTint = MaterialTheme.colorScheme.error,
-                    position = CardPosition.TOP,
-                )
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.settings_calibration_title),
-                    subtitle = stringResource(
-                        R.string.settings_calibration_desc,
-                        stringResource(if (isRawCalibrationMode) R.string.raw else R.string.auto)
-                    ),
-                    checked = calibrationEnabled,
-                    onCheckedChange = {
-                        CalibrationManager.setEnabledForMode(isRawCalibrationMode, it, sensorName)
-                    },
-                    onClick = { navController.navigate("settings/calibrations") },
-                    icon = Symbols.WaterDropFilled,
-                    iconTint = everydayColor,
-                    position = CardPosition.MIDDLE
-                )
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.journal_title),
-                    subtitle = stringResource(R.string.settings_journal_desc),
-                    checked = journalEnabled,
-                    onCheckedChange = { viewModel.setJournalEnabled(it) },
-                    onClick = { navController.navigate("settings/journal") },
-                    icon = Symbols.EditNoteFilled,
-                    iconTint = everydayColor,
-                    position = CardPosition.BOTTOM
-                )
-            }
+        item(key = "everyday_alerts", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.glucose_alerts_title),
+                subtitle = alertsSubtitle,
+                checked = alertsMasterEnabled,
+                onCheckedChange = { viewModel.setAlertsMasterEnabled(it) },
+                onClick = { navController.navigate("settings/alerts") },
+                icon = Symbols.AddAlertFilled,
+                iconTint = MaterialTheme.colorScheme.error,
+                position = CardPosition.TOP,
+                modifier = everydayTopModifier,
+            )
+        }
+        item(key = "everyday_calibration", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.settings_calibration_title),
+                subtitle = stringResource(
+                    R.string.settings_calibration_desc,
+                    stringResource(if (isRawCalibrationMode) R.string.raw else R.string.auto)
+                ),
+                checked = calibrationEnabled,
+                onCheckedChange = {
+                    CalibrationManager.setEnabledForMode(isRawCalibrationMode, it, sensorName)
+                },
+                onClick = { navController.navigate("settings/calibrations") },
+                icon = Symbols.WaterDropFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+            )
+        }
+        item(key = "everyday_journal", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.journal_title),
+                subtitle = stringResource(R.string.settings_journal_desc),
+                checked = journalEnabled,
+                onCheckedChange = { viewModel.setJournalEnabled(it) },
+                onClick = { navController.navigate("settings/journal") },
+                icon = Symbols.EditNoteFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.BOTTOM,
+                modifier = rowGapModifier,
+            )
         }
 
         // === DISPLAY ===
-        item(key = "display_label") { SectionLabel(stringResource(R.string.settings_section_display)) }
-
-        item(key = "display_group") {
-            val displayColor = MaterialTheme.colorScheme.secondary
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                SettingsItem(
-                    title = stringResource(R.string.settings_dashboard_charts_title),
-                    subtitle = stringResource(R.string.settings_dashboard_charts_desc),
-                    icon = Symbols.PaletteFilled,
-                    iconTint = displayColor,
-                    position = CardPosition.TOP,
-                    onClick = { navController.navigate("settings/display-colors") }
-                )
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.graph_smoothing_title),
-                    subtitle = graphSmoothingLabel,
-                    checked = chartSmoothingMinutes > 0,
-                    onCheckedChange = { viewModel.setDataSmoothingEnabled(it) },
-                    onClick = { navController.navigate("settings/data-smoothing") },
-                    icon = Symbols.TrendingUpFilled,
-                    iconTint = displayColor,
-                    position = CardPosition.MIDDLE
-                )
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.predictive_simulation_title),
-                    subtitle = stringResource(R.string.settings_prediction_desc),
-                    checked = predictiveSimulationEnabled,
-                    onCheckedChange = { viewModel.setPredictiveSimulationEnabled(it) },
-                    onClick = { navController.navigate("settings/predictive-simulation") },
-                    icon = Symbols.ShowChartFilled,
-                    iconTint = displayColor,
-                    position = CardPosition.MIDDLE
-                )
-                SettingsItem(
-                    title = stringResource(R.string.notification_settings_title),
-                    subtitle = stringResource(R.string.notification_settings_subtitle),
-                    icon = Symbols.ClearAllFilled,
-                    iconTint = displayColor,
-                    position = CardPosition.MIDDLE,
-                    onClick = { navController.navigate("settings/notification-display") }
-                )
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.floatglucose),
-                    subtitle = stringResource(
-                        if (floatingOverlayAllowed) R.string.settings_floating_desc
-                        else R.string.settings_floating_permission_desc
-                    ),
-                    checked = floatingOverlayEnabled,
-                    // The overlay cannot start without the system grant, so the switch
-                    // sends you to give it rather than flipping to a state it can't hold.
-                    onCheckedChange = { enabled ->
-                        if (enabled && !floatingOverlayAllowed) {
-                            context.startActivity(
-                                Intent(
-                                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:${context.packageName}")
-                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        } else {
-                            viewModel.toggleFloatingGlucose(enabled)
-                        }
-                    },
-                    onClick = { navController.navigate("settings/floating-display") },
-                    icon = Symbols.PictureInPictureFilled,
-                    iconTint = displayColor,
-                    position = CardPosition.MIDDLE
-                )
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.settings_lock_screen_title),
-                    subtitle = stringResource(
-                        if (aodServiceEnabled) R.string.settings_lock_screen_desc
-                        else R.string.settings_lock_screen_off_desc
-                    ),
-                    checked = aodServiceEnabled,
-                    // The lock-screen overlay is an accessibility service: only the system
-                    // settings screen can turn it on or off.
-                    onCheckedChange = {
+        item(key = "display_label", contentType = "section_label") {
+            SectionLabel(stringResource(R.string.settings_section_display))
+        }
+        item(key = "display_dashboard_charts", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.settings_dashboard_charts_title),
+                subtitle = stringResource(R.string.settings_dashboard_charts_desc),
+                icon = Symbols.PaletteFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.TOP,
+                onClick = { navController.navigate("settings/display-colors") }
+            )
+        }
+        item(key = "display_smoothing", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.graph_smoothing_title),
+                subtitle = graphSmoothingLabel,
+                checked = chartSmoothingMinutes > 0,
+                onCheckedChange = { viewModel.setDataSmoothingEnabled(it) },
+                onClick = { navController.navigate("settings/data-smoothing") },
+                icon = Symbols.TrendingUpFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+            )
+        }
+        item(key = "display_prediction", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.predictive_simulation_title),
+                subtitle = stringResource(R.string.settings_prediction_desc),
+                checked = predictiveSimulationEnabled,
+                onCheckedChange = { viewModel.setPredictiveSimulationEnabled(it) },
+                onClick = { navController.navigate("settings/predictive-simulation") },
+                icon = Symbols.ShowChartFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+            )
+        }
+        item(key = "display_notifications", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.notification_settings_title),
+                subtitle = stringResource(R.string.notification_settings_subtitle),
+                icon = Symbols.ClearAllFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+                onClick = { navController.navigate("settings/notification-display") }
+            )
+        }
+        item(key = "display_floating", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.floatglucose),
+                subtitle = stringResource(
+                    if (floatingOverlayAllowed) R.string.settings_floating_desc
+                    else R.string.settings_floating_permission_desc
+                ),
+                checked = floatingOverlayEnabled,
+                // The overlay cannot start without the system grant, so the switch
+                // sends you to give it rather than flipping to a state it can't hold.
+                onCheckedChange = { enabled ->
+                    if (enabled && !floatingOverlayAllowed) {
                         context.startActivity(
-                            Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            Intent(
+                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
-                    },
-                    onClick = { navController.navigate("settings/aod-display") },
-                    icon = Symbols.ScreenLockPortraitFilled,
-                    iconTint = displayColor,
-                    position = CardPosition.BOTTOM
-                )
-            }
+                    } else {
+                        viewModel.toggleFloatingGlucose(enabled)
+                    }
+                },
+                onClick = { navController.navigate("settings/floating-display") },
+                icon = Symbols.PictureInPictureFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+            )
+        }
+        item(key = "display_lock_screen", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.settings_lock_screen_title),
+                subtitle = stringResource(
+                    if (aodServiceEnabled) R.string.settings_lock_screen_desc
+                    else R.string.settings_lock_screen_off_desc
+                ),
+                checked = aodServiceEnabled,
+                // The lock-screen overlay is an accessibility service: only the system
+                // settings screen can turn it on or off.
+                onCheckedChange = {
+                    context.startActivity(
+                        Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                },
+                onClick = { navController.navigate("settings/aod-display") },
+                icon = Symbols.ScreenLockPortraitFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.BOTTOM,
+                modifier = rowGapModifier,
+            )
         }
 
         // === SHARING === apps on this phone first, then the network
-        item(key = "sharing_label") { SectionLabel(stringResource(R.string.settings_section_sharing)) }
-
-        item(key = "sharing_group") {
-            val sharingColor = MaterialTheme.colorScheme.secondary
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        item(key = "sharing_label", contentType = "section_label") {
+            SectionLabel(stringResource(R.string.settings_section_sharing))
+        }
+        item(key = "sharing_phone_apps", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.settings_phone_apps_title),
+                subtitle = phoneAppsLabel,
+                icon = Symbols.PhoneAndroidFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.TOP,
+                onClick = { navController.navigate("settings/phone-apps") }
+            )
+        }
+        item(key = "sharing_nightscout", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.nightscout_settings_title),
+                subtitle = stringResource(R.string.nightscout_desc),
+                checked = nightscoutActive,
+                onCheckedChange = {
+                    setNightscoutActive(context, it)
+                    nightscoutActive = it
+                },
+                onClick = { navController.navigate("settings/nightscout") },
+                icon = Symbols.CloudUploadFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+            )
+        }
+        if (showLibreView) {
+            item(key = "sharing_libreview", contentType = "settings_row") {
                 SettingsItem(
-                    title = stringResource(R.string.settings_phone_apps_title),
-                    subtitle = phoneAppsLabel,
-                    icon = Symbols.PhoneAndroidFilled,
-                    iconTint = sharingColor,
-                    position = CardPosition.TOP,
-                    onClick = { navController.navigate("settings/phone-apps") }
-                )
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.nightscout_settings_title),
-                    subtitle = stringResource(R.string.nightscout_desc),
-                    checked = nightscoutActive,
-                    onCheckedChange = {
-                        setNightscoutActive(context, it)
-                        nightscoutActive = it
-                    },
-                    onClick = { navController.navigate("settings/nightscout") },
-                    icon = Symbols.CloudUploadFilled,
-                    iconTint = sharingColor,
-                    position = CardPosition.MIDDLE
-                )
-                if (showLibreView) {
-                    SettingsItem(
-                        title = stringResource(R.string.libreview_config),
-                        subtitle = stringResource(R.string.libreview_desc),
-                        icon = Symbols.CloudFilled,
-                        iconTint = sharingColor,
-                        position = CardPosition.MIDDLE,
-                        onClick = { navController.navigate("settings/libreview") }
-                    )
-                }
-                if (showDexcomShare) {
-                    SettingsItem(
-                        title = stringResource(R.string.dexcom_share_title),
-                        subtitle = stringResource(R.string.dexcom_share_desc),
-                        icon = Symbols.CloudUploadFilled,
-                        iconTint = sharingColor,
-                        position = CardPosition.MIDDLE,
-                        onClick = { navController.navigate("settings/dexcom-share") }
-                    )
-                }
-                if (showLumiflex) {
-                    SettingsItem(
-                        title = stringResource(R.string.lumiflex_cloud_title),
-                        subtitle = stringResource(R.string.lumiflex_cloud_subtitle),
-                        icon = Symbols.CloudUploadFilled,
-                        iconTint = sharingColor,
-                        position = CardPosition.MIDDLE,
-                        onClick = { navController.navigate("settings/lumiflex") }
-                    )
-                }
-                if (showClarity) {
-                    SettingsItem(
-                        title = stringResource(R.string.clarity_title),
-                        subtitle = stringResource(R.string.clarity_desc),
-                        icon = Symbols.CloudUploadFilled,
-                        iconTint = sharingColor,
-                        position = CardPosition.MIDDLE,
-                        onClick = { navController.navigate("settings/clarity") }
-                    )
-                }
-                if (showMqAccount) {
-                    SettingsItem(
-                        title = stringResource(R.string.mq_account_title),
-                        subtitle = stringResource(R.string.settings_mq_account_desc),
-                        icon = Symbols.AccountCircleFilled,
-                        iconTint = sharingColor,
-                        position = CardPosition.MIDDLE,
-                        onClick = { navController.navigate("settings/mq-account") }
-                    )
-                }
-                if (showOttaiSettings) {
-                    SettingsItem(
-                        title = stringResource(R.string.ottai_setup_title),
-                        subtitle = stringResource(R.string.settings_ottai_desc),
-                        icon = Symbols.SensorsFilled,
-                        iconTint = sharingColor,
-                        position = CardPosition.MIDDLE,
-                        onClick = { navController.navigate("settings/ottai") }
-                    )
-                }
-                SettingsItem(
-                    title = stringResource(R.string.mirror),
-                    subtitle = stringResource(R.string.settings_mirror_desc),
-                    icon = Symbols.DevicesFilled,
-                    iconTint = sharingColor,
+                    title = stringResource(R.string.libreview_config),
+                    subtitle = stringResource(R.string.libreview_desc),
+                    icon = Symbols.CloudFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
                     position = CardPosition.MIDDLE,
-                    onClick = { navController.navigate("settings/mirror") }
-                )
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.webserver),
-                    subtitle = stringResource(R.string.settings_webserver_desc),
-                    checked = webServerActive,
-                    onCheckedChange = {
-                        Natives.setusexdripwebserver(it)
-                        webServerActive = it
-                    },
-                    onClick = { navController.navigate("settings/webserver") },
-                    icon = Symbols.DnsFilled,
-                    iconTint = sharingColor,
-                    position = CardPosition.MIDDLE
-                )
-                SettingsItem(
-                    title = stringResource(R.string.outbound_api_title),
-                    subtitle = stringResource(R.string.outbound_api_desc),
-                    icon = Symbols.WebhookFilled,
-                    iconTint = sharingColor,
-                    position = CardPosition.BOTTOM,
-                    onClick = { navController.navigate("settings/outbound-api") }
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/libreview") }
                 )
             }
         }
+        if (showDexcomShare) {
+            item(key = "sharing_dexcom_share", contentType = "settings_row") {
+                SettingsItem(
+                    title = stringResource(R.string.dexcom_share_title),
+                    subtitle = stringResource(R.string.dexcom_share_desc),
+                    icon = Symbols.CloudUploadFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.MIDDLE,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/dexcom-share") }
+                )
+            }
+        }
+        if (showLumiflex) {
+            item(key = "sharing_lumiflex", contentType = "settings_row") {
+                SettingsItem(
+                    title = stringResource(R.string.lumiflex_cloud_title),
+                    subtitle = stringResource(R.string.lumiflex_cloud_subtitle),
+                    icon = Symbols.CloudUploadFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.MIDDLE,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/lumiflex") }
+                )
+            }
+        }
+        if (showSyai) {
+            item(key = "sharing_syai", contentType = "settings_row") {
+                SettingsItem(
+                    title = stringResource(R.string.syai_cloud),
+                    icon = Symbols.CloudFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.MIDDLE,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/syai") }
+                )
+            }
+        }
+        if (showClarity) {
+            item(key = "sharing_clarity", contentType = "settings_row") {
+                SettingsItem(
+                    title = stringResource(R.string.clarity_title),
+                    subtitle = stringResource(R.string.clarity_desc),
+                    icon = Symbols.CloudUploadFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.MIDDLE,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/clarity") }
+                )
+            }
+        }
+        if (showMqAccount) {
+            item(key = "sharing_mq", contentType = "settings_row") {
+                SettingsItem(
+                    title = stringResource(R.string.mq_account_title),
+                    subtitle = stringResource(R.string.settings_mq_account_desc),
+                    icon = Symbols.AccountCircleFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.MIDDLE,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/mq-account") }
+                )
+            }
+        }
+        if (showOttaiSettings) {
+            item(key = "sharing_ottai", contentType = "settings_row") {
+                SettingsItem(
+                    title = stringResource(R.string.ottai_setup_title),
+                    subtitle = stringResource(R.string.settings_ottai_desc),
+                    icon = Symbols.SensorsFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.MIDDLE,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/ottai") }
+                )
+            }
+        }
+        item(key = "sharing_mirror", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.mirror),
+                subtitle = stringResource(R.string.settings_mirror_desc),
+                icon = Symbols.DevicesFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+                onClick = { navController.navigate("settings/mirror") }
+            )
+        }
+        item(key = "sharing_webserver", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.webserver),
+                subtitle = stringResource(R.string.settings_webserver_desc),
+                checked = webServerActive,
+                onCheckedChange = {
+                    Natives.setusexdripwebserver(it)
+                    webServerActive = it
+                },
+                onClick = { navController.navigate("settings/webserver") },
+                icon = Symbols.DnsFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+            )
+        }
+        item(key = "sharing_outbound_api", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.outbound_api_title),
+                subtitle = stringResource(R.string.outbound_api_desc),
+                icon = Symbols.WebhookFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.BOTTOM,
+                modifier = rowGapModifier,
+                onClick = { navController.navigate("settings/outbound-api") }
+            )
+        }
 
         // === DEVICES ===
-        item(key = "devices_label") { SectionLabel(stringResource(R.string.settings_section_devices)) }
-
-        item(key = "devices_group") {
-            val devicesColor = MaterialTheme.colorScheme.secondary
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        item(key = "devices_label", contentType = "section_label") {
+            SectionLabel(stringResource(R.string.settings_section_devices))
+        }
+        item(key = "devices_watches", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.watches),
+                subtitle = stringResource(R.string.settings_watch_desc),
+                icon = Symbols.WatchFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.TOP,
+                onClick = { navController.navigate("settings/watch") }
+            )
+        }
+        item(key = "devices_insulin_pens", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.insulin_pens_title),
+                subtitle = stringResource(R.string.insulin_pens_desc),
+                checked = insulinPensEnabled,
+                onCheckedChange = { tk.glucodata.InsulinPenManager.setEnabled(it) },
+                onClick = { navController.navigate("settings/insulin-pens") },
+                icon = Symbols.VaccinesFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+            )
+        }
+        item(key = "devices_meters", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.meterlist),
+                subtitle = stringResource(R.string.glucose_meters_desc),
+                icon = Symbols.BloodtypeFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = if (showLibre3) CardPosition.MIDDLE else CardPosition.BOTTOM,
+                modifier = rowGapModifier,
+                onClick = { navController.navigate("settings/glucose-meters") }
+            )
+        }
+        if (showLibre3) {
+            item(key = "devices_libre3", contentType = "settings_row") {
                 SettingsItem(
-                    title = stringResource(R.string.watches),
-                    subtitle = stringResource(R.string.settings_watch_desc),
-                    icon = Symbols.WatchFilled,
-                    iconTint = devicesColor,
-                    position = CardPosition.TOP,
-                    onClick = { navController.navigate("settings/watch") }
+                    title = stringResource(R.string.libre3_managed_title),
+                    subtitle = stringResource(R.string.libre3_managed_settings_desc),
+                    icon = Symbols.NfcFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.BOTTOM,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/libre3") }
                 )
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.insulin_pens_title),
-                    subtitle = stringResource(R.string.insulin_pens_desc),
-                    checked = insulinPensEnabled,
-                    onCheckedChange = { tk.glucodata.InsulinPenManager.setEnabled(it) },
-                    onClick = { navController.navigate("settings/insulin-pens") },
-                    icon = Symbols.VaccinesFilled,
-                    iconTint = devicesColor,
-                    position = CardPosition.MIDDLE
-                )
-                SettingsItem(
-                    title = stringResource(R.string.meterlist),
-                    subtitle = stringResource(R.string.glucose_meters_desc),
-                    icon = Symbols.BloodtypeFilled,
-                    iconTint = devicesColor,
-                    position = if (showLibre3) CardPosition.MIDDLE else CardPosition.BOTTOM,
-                    onClick = { navController.navigate("settings/glucose-meters") }
-                )
-                if (showLibre3) {
-                    SettingsItem(
-                        title = stringResource(R.string.libre3_managed_title),
-                        subtitle = stringResource(R.string.libre3_managed_settings_desc),
-                        icon = Symbols.NfcFilled,
-                        iconTint = devicesColor,
-                        position = CardPosition.BOTTOM,
-                        onClick = { navController.navigate("settings/libre3") }
-                    )
-                }
             }
         }
 
         // === BACKUP AND RESTORE ===
-        item(key = "backup_label") { SectionLabel(stringResource(R.string.settings_section_backup)) }
-
-        item(key = "backup_group") {
-            val backupColor = MaterialTheme.colorScheme.secondary
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                SettingsItem(
-                    title = stringResource(R.string.scheduled_backup_title),
-                    subtitle = scheduledBackupSummary(scheduledBackupConfig),
-                    icon = Symbols.BackupFilled,
-                    iconTint = backupColor,
-                    position = CardPosition.TOP,
-                    onClick = { showScheduledBackupDialog = true }
-                )
-                SettingsItem(
-                    title = stringResource(R.string.settings_export_title),
-                    subtitle = stringResource(R.string.export_data_settings_desc),
-                    icon = Symbols.UploadFilled,
-                    iconTint = backupColor,
-                    position = CardPosition.MIDDLE,
-                    onClick = { showExportDialog = true }
-                )
-                SettingsItem(
-                    title = stringResource(R.string.settings_import_title),
-                    subtitle = stringResource(R.string.import_data_settings_desc),
-                    icon = Symbols.FolderOpenFilled,
-                    iconTint = backupColor,
-                    position = CardPosition.BOTTOM,
-                    onClick = { importLauncher.launch(importMimeTypes) }
-                )
-            }
+        item(key = "backup_label", contentType = "section_label") {
+            SectionLabel(stringResource(R.string.settings_section_backup))
+        }
+        item(key = "backup_scheduled", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.scheduled_backup_title),
+                subtitle = scheduledBackupSummary(scheduledBackupConfig),
+                icon = Symbols.BackupFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.TOP,
+                onClick = { showScheduledBackupDialog = true }
+            )
+        }
+        item(key = "backup_export", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.settings_export_title),
+                subtitle = stringResource(R.string.export_data_settings_desc),
+                icon = Symbols.UploadFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+                onClick = { showExportDialog = true }
+            )
+        }
+        item(key = "backup_import", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.settings_import_title),
+                subtitle = stringResource(R.string.import_data_settings_desc),
+                icon = Symbols.FolderOpenFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.BOTTOM,
+                modifier = rowGapModifier,
+                onClick = { importLauncher.launch(importMimeTypes) }
+            )
         }
 
         // === ADVANCED ===
-        item(key = "advanced_label") { SectionLabel(stringResource(R.string.advanced_title)) }
-
-        item(key = "advanced_group") {
-            val advancedColor = MaterialTheme.colorScheme.onSurfaceVariant
-            val restrictedMode by tk.glucodata.RestrictedMode.state.collectAsStateWithLifecycle()
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                SettingsItem(
-                    title = stringResource(R.string.debug_logs),
-                    subtitle = stringResource(R.string.debug_logs_desc),
-                    icon = Symbols.BugReportFilled,
-                    iconTint = advancedColor,
-                    position = CardPosition.TOP,
-                    onClick = { navController.navigate("settings/debug") }
-                )
-                SettingsItem(
-                    title = stringResource(R.string.cgm_readiness_title),
-                    subtitle = stringResource(R.string.cgm_readiness_settings_desc),
-                    icon = Symbols.SecurityFilled,
-                    iconTint = advancedColor,
-                    position = CardPosition.MIDDLE,
-                    onClick = { navController.navigate("settings/cgm-readiness") }
-                )
-                SettingsItem(
-                    title = stringResource(R.string.settings_sensor_connection_title),
-                    subtitle = stringResource(R.string.settings_sensor_connection_desc),
-                    icon = Symbols.BluetoothFilled,
-                    iconTint = advancedColor,
-                    position = CardPosition.MIDDLE,
-                    onClick = { navController.navigate("settings/sensor-connection") }
-                )
-                // A reading's displayed value is a record, not a derivation —
-                // see tk.glucodata.data.ReadingDisplay. Its subtitle carries the
-                // current behaviour so the common question is answered in place;
-                // the body picks how long a value stays revisable, the switch
-                // turns keeping off.
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.freeze_displayed_values),
-                    subtitle = if (freezeDisplayedValues) {
-                        stringResource(
-                            R.string.freeze_displayed_values_after,
-                            pluralStringResource(R.plurals.duration_hours, sealGraceHours, sealGraceHours)
-                        )
-                    } else {
-                        stringResource(R.string.freeze_displayed_values_off)
-                    },
-                    checked = freezeDisplayedValues,
-                    onCheckedChange = { CalibrationManager.setFreezeDisplayedValues(it) },
-                    onClick = { showSealGraceDialog = true },
-                    icon = Symbols.LockFilled,
-                    iconTint = advancedColor,
-                    position = CardPosition.MIDDLE
-                )
-                SettingsNavSwitchItem(
-                    title = stringResource(R.string.restricted_mode_title),
-                    subtitle = stringResource(R.string.restricted_mode_desc),
-                    checked = restrictedMode.config.enabled,
-                    onCheckedChange = { on ->
-                        tk.glucodata.RestrictedMode.update(context) { it.copy(enabled = on) }
-                    },
-                    onClick = { navController.navigate("settings/restricted-mode") },
-                    icon = Symbols.ChildCareFilled,
-                    iconTint = advancedColor,
-                    position = CardPosition.BOTTOM,
-                )
-            }
+        item(key = "advanced_label", contentType = "section_label") {
+            SectionLabel(stringResource(R.string.advanced_title))
+        }
+        item(key = "advanced_debug_logs", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.debug_logs),
+                subtitle = stringResource(R.string.debug_logs_desc),
+                icon = Symbols.BugReportFilled,
+                iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                position = CardPosition.TOP,
+                onClick = { navController.navigate("settings/debug") }
+            )
+        }
+        item(key = "advanced_cgm_readiness", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.cgm_readiness_title),
+                subtitle = stringResource(R.string.cgm_readiness_settings_desc),
+                icon = Symbols.SecurityFilled,
+                iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+                onClick = { navController.navigate("settings/cgm-readiness") }
+            )
+        }
+        item(key = "advanced_sensor_connection", contentType = "settings_row") {
+            SettingsItem(
+                title = stringResource(R.string.settings_sensor_connection_title),
+                subtitle = stringResource(R.string.settings_sensor_connection_desc),
+                icon = Symbols.BluetoothFilled,
+                iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+                onClick = { navController.navigate("settings/sensor-connection") }
+            )
+        }
+        // A reading's displayed value is a record, not a derivation —
+        // see tk.glucodata.data.ReadingDisplay. Its subtitle carries the
+        // current behaviour so the common question is answered in place;
+        // the body picks how long a value stays revisable, the switch
+        // turns keeping off.
+        item(key = "advanced_freeze_values", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.freeze_displayed_values),
+                subtitle = if (freezeDisplayedValues) {
+                    stringResource(
+                        R.string.freeze_displayed_values_after,
+                        pluralStringResource(R.plurals.duration_hours, sealGraceHours, sealGraceHours)
+                    )
+                } else {
+                    stringResource(R.string.freeze_displayed_values_off)
+                },
+                checked = freezeDisplayedValues,
+                onCheckedChange = { CalibrationManager.setFreezeDisplayedValues(it) },
+                onClick = { showSealGraceDialog = true },
+                icon = Symbols.LockFilled,
+                iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                position = CardPosition.MIDDLE,
+                modifier = rowGapModifier,
+            )
+        }
+        item(key = "advanced_restricted_mode", contentType = "settings_nav_switch") {
+            SettingsNavSwitchItem(
+                title = stringResource(R.string.restricted_mode_title),
+                subtitle = stringResource(R.string.restricted_mode_desc),
+                checked = restrictedState.config.enabled,
+                onCheckedChange = { on ->
+                    tk.glucodata.RestrictedMode.update(context) { it.copy(enabled = on) }
+                },
+                onClick = { navController.navigate("settings/restricted-mode") },
+                icon = Symbols.ChildCareFilled,
+                iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                position = CardPosition.BOTTOM,
+                modifier = rowGapModifier,
+            )
         }
 
         // === DANGER ===
-        item(key = "danger_label") { SectionLabel(stringResource(R.string.danger_zone), isError = true) }
-
-        item(key = "danger_group") {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                DangerItem(
-                    title = stringResource(R.string.restart_app),
-                    subtitle = stringResource(R.string.restart_app_desc),
-                    icon = Symbols.RefreshFilled,
-                    position = CardPosition.TOP,
-                    severity = DangerSeverity.LOW,
-                    onClick = { context.findActivity()?.fullRestart() }
-                )
-                DangerItem(
-                    title = stringResource(R.string.clear_history),
-                    subtitle = stringResource(R.string.clear_history_desc),
-                    icon = Symbols.HistoryFilled,
-                    position = CardPosition.MIDDLE,
-                    severity = DangerSeverity.MEDIUM,
-                    onClick = { showClearHistoryDialog = true }
-                )
-                DangerItem(
-                    title = stringResource(R.string.factory_reset),
-                    subtitle = stringResource(R.string.factory_reset_desc),
-                    icon = Symbols.WarningFilled,
-                    position = CardPosition.BOTTOM,
-                    severity = DangerSeverity.HIGH,
-                    onClick = { showFactoryResetDialog = true }
-                )
-            }
+        item(key = "danger_label", contentType = "section_label") {
+            SectionLabel(stringResource(R.string.danger_zone), isError = true)
+        }
+        item(key = "danger_restart", contentType = "danger_row") {
+            DangerItem(
+                title = stringResource(R.string.restart_app),
+                subtitle = stringResource(R.string.restart_app_desc),
+                icon = Symbols.RefreshFilled,
+                position = CardPosition.TOP,
+                severity = DangerSeverity.LOW,
+                onClick = { context.findActivity()?.fullRestart() }
+            )
+        }
+        item(key = "danger_clear_history", contentType = "danger_row") {
+            DangerItem(
+                title = stringResource(R.string.clear_history),
+                subtitle = stringResource(R.string.clear_history_desc),
+                icon = Symbols.HistoryFilled,
+                position = CardPosition.MIDDLE,
+                severity = DangerSeverity.MEDIUM,
+                modifier = rowGapModifier,
+                onClick = { showClearHistoryDialog = true }
+            )
+        }
+        item(key = "danger_factory_reset", contentType = "danger_row") {
+            DangerItem(
+                title = stringResource(R.string.factory_reset),
+                subtitle = stringResource(R.string.factory_reset_desc),
+                icon = Symbols.WarningFilled,
+                position = CardPosition.BOTTOM,
+                severity = DangerSeverity.HIGH,
+                modifier = rowGapModifier,
+                onClick = { showFactoryResetDialog = true }
+            )
         }
 
         // === ABOUT ===

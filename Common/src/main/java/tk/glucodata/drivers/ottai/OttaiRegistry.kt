@@ -42,6 +42,7 @@ object OttaiRegistry {
         SYAI_PHONE,
     }
     private const val TAG = OttaiConstants.TAG
+    private const val UPLOAD_PREFIX = "syai_upload_"
     private const val PREFS_NAME = "tk.glucodata_preferences"
     private const val PREF_DRAFT_SENSORS_KEY = "ottai_draft_sensors"
     private const val PREF_V3_BOOTSTRAP_PENDING_PREFIX = "ottai_v3_bootstrap_pending_"
@@ -170,6 +171,34 @@ object OttaiRegistry {
         )
     }
 
+    internal fun uploadIdsToClear(id: String, records: List<SensorRecord>): Set<String> {
+        val canonical = OttaiConstants.canonicalSensorId(id)
+        val keys = records.map { OttaiConstants.canonicalSensorId(it.sensorId) }.distinct()
+        val matched = keys.filter { it.equals(canonical, ignoreCase = true) }
+        if (matched.isNotEmpty()) return matched.toSet() + canonical
+        // A short native mirror name must uniquely identify the owner of the consent.
+        val owner = keys.singleOrNull { it.length == 12 && canonical.length == 7 &&
+            it.endsWith(canonical, ignoreCase = true) }
+        return setOfNotNull(canonical, owner)
+    }
+
+    internal fun uploadEnabled(ctx: Context, id: String, key: String) =
+        prefs(ctx).getString(UPLOAD_PREFIX + id, null) == key
+
+    internal fun setUploadEnabled(ctx: Context, target: SyaiUploadTarget, enabled: Boolean) {
+        if (!target.matches(cloudSession(ctx))) return
+        prefs(ctx).edit().putString(UPLOAD_PREFIX + target.sensorId, target.key.takeIf { enabled }).apply()
+        if (enabled) SyaiUploader.resume(ctx, target.sensorId)
+    }
+
+    internal fun uploadTarget(ctx: Context, sensorId: String): SyaiUploadTarget? {
+        val id = OttaiConstants.canonicalSensorId(sensorId)
+        val key = prefs(ctx).getString(UPLOAD_PREFIX + id, null) ?: return null
+        // Do not copy all application preferences per sample during a history burst.
+        val session = CloudSession(loadApiBase(ctx), loadSessionProfile(ctx), loadUserId(ctx), loadAccessToken(ctx))
+        return SyaiUploadTarget(id, session.userId).takeIf { it.key == key && it.matches(session) }
+    }
+
     internal fun saveCloudSession(
         ctx: Context,
         apiBase: String,
@@ -211,8 +240,29 @@ object OttaiRegistry {
     }
 
     @Synchronized
-    internal fun clearPendingSyaiBind(ctx: Context, id: String, pending: PendingSyaiBind) {
-        if (pendingSyaiBind(ctx, id) == pending) savePendingSyaiBind(ctx, id, null)
+    internal fun clearPendingSyaiBind(ctx: Context, id: String, pending: PendingSyaiBind, preheatMs: Long = 0L) {
+        if (pendingSyaiBind(ctx, id) != pending) return
+        if (preheatMs > 0L && pending.matches(cloudSession(ctx))) {
+            val key = OttaiConstants.PREF_PREHEAT_PERIOD_PREFIX + OttaiConstants.canonicalSensorId(id)
+            val p = prefs(ctx)
+            if (preheatMs > p.getLong(key, 0L)) p.edit().putLong(key, preheatMs).apply()
+        }
+        savePendingSyaiBind(ctx, id, null)
+    }
+
+    // Setup metadata only. Live delivery uses the independent WARMUP_SUPPRESS_MS policy.
+    internal fun syaiSetupPreheatMs(ctx: Context, canonical: String, reportedMs: Long): Long {
+        val p = prefs(ctx)
+        if (p.getLong(OttaiConstants.PREF_ACTIVE_TIME_PREFIX + canonical, 0L) > 0L) return reportedMs
+        return maxOf(0L, p.getLong(OttaiConstants.PREF_PREHEAT_PERIOD_PREFIX + canonical, 0L), reportedMs)
+    }
+
+    @Synchronized
+    internal fun rememberSyaiValidationPreheat(ctx: Context, canonical: String, reportedMs: Long) {
+        val p = prefs(ctx)
+        if (reportedMs <= 0L || p.getLong(OttaiConstants.PREF_ACTIVE_TIME_PREFIX + canonical, 0L) > 0L) return
+        val key = OttaiConstants.PREF_PREHEAT_PERIOD_PREFIX + canonical
+        if (reportedMs > p.getLong(key, 0L)) p.edit().putLong(key, reportedMs).apply()
     }
 
     @Synchronized
@@ -450,7 +500,11 @@ object OttaiRegistry {
     fun removeSensor(context: Context, sensorId: String?) {
         val id = sensorId?.trim() ?: return
         val canonical = OttaiConstants.canonicalSensorId(id).ifEmpty { id }
-        val (removed, remaining) = persistedRecords(context).partition { it.matchesId(canonical) }
+        val records = persistedRecords(context)
+        val (removed, remaining) = records.partition { it.matchesId(canonical) }
+        prefs(context).edit().apply {
+            uploadIdsToClear(canonical, records).forEach { remove(UPLOAD_PREFIX + it) }
+        }.apply()
         // The native mirror shell stays in Natives.activeSensors() under its short name (the last
         // 7 of the 12 hex). With the record gone nothing claims that name, so SensorBluetooth
         // rebuilt it as a generic Libre callback: a paused card titled with a cut-off id that
@@ -570,6 +624,18 @@ object OttaiRegistry {
         // SensorIdentity.resolveAppSensorId — refresh it so a newly-material-backed id resolves.
         tk.glucodata.SensorIdentity.invalidateCaches()
         return true
+    }
+
+    internal class StoredCalibration(val deviceId: Int, val start: Long, val coefficients: String)
+
+    /** Read-only history view. Do not repair or replace activation data when viewing the account. */
+    internal fun storedCalibration(ctx: Context, id: String): StoredCalibration {
+        val p = prefs(ctx)
+        return StoredCalibration(
+            p.getInt(OttaiConstants.PREF_DEVICE_ID_PREFIX + id, 0),
+            normalizeOttaiActiveTimeMs(p.getLong(OttaiConstants.PREF_ACTIVE_TIME_PREFIX + id, 0L)),
+            p.getString(OttaiConstants.PREF_COEFF_PREFIX + id, null).orEmpty(),
+        )
     }
 
     @JvmStatic

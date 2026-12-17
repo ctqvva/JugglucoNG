@@ -37,20 +37,33 @@ fun AdaptiveTrailingRow(
         val trailing = measurables[1]
         val trailingIntrinsic = trailing.maxIntrinsicWidth(Constraints.Infinity)
         val gap = if (trailingIntrinsic == 0) 0 else spacing.roundToPx()
+        var primaryMaxIntrinsic = -1
         val width =
-            if (constraints.hasBoundedWidth) constraints.maxWidth
-            else primary.maxIntrinsicWidth(Constraints.Infinity) + gap + trailingIntrinsic
+            if (constraints.hasBoundedWidth) {
+                constraints.maxWidth
+            } else {
+                primaryMaxIntrinsic = primary.maxIntrinsicWidth(Constraints.Infinity)
+                primaryMaxIntrinsic + gap + trailingIntrinsic
+            }
         val trailingWidth = trailingIntrinsic.coerceAtMost(width)
-        val readingWidth =
-            minOf(
-                primary.maxIntrinsicWidth(Constraints.Infinity),
-                maxOf(
-                    (160.dp.toPx() * fontScale).toInt(),
-                    primary.minIntrinsicWidth(Constraints.Infinity),
-                ),
-            )
-        // An empty slot (SettingsItem always passes one) has nothing to move below the text.
-        val stacked = trailingIntrinsic > 0 && readingWidth.toLong() + gap + trailingWidth > width
+        // An empty slot (SettingsItem always passes one) has nothing to move below the text:
+        // skip both intrinsic text-layout passes on plain rows.
+        val stacked = if (trailingIntrinsic <= 0) {
+            false
+        } else {
+            val available = width.toLong() - gap.toLong() - trailingWidth.toLong()
+            val minReading = (160.dp.toPx() * fontScale).toInt().toLong()
+            val needsWrapByMin = minReading > available ||
+                primary.minIntrinsicWidth(Constraints.Infinity).toLong() > available
+            if (!needsWrapByMin) {
+                false
+            } else {
+                if (primaryMaxIntrinsic < 0) {
+                    primaryMaxIntrinsic = primary.maxIntrinsicWidth(Constraints.Infinity)
+                }
+                primaryMaxIntrinsic.toLong() > available
+            }
+        }
         val childConstraints =
             constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)
         val action = trailing.measure(childConstraints.copy(maxWidth = trailingWidth))
