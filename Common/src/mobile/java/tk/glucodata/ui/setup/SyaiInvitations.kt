@@ -6,7 +6,10 @@ import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -246,14 +249,27 @@ private fun InvitationContact(form: Editor, enabled: Boolean) {
                 modifier = Modifier.fillMaxWidth(),
             )
             if (form.phone) {
+                val locale = LocalConfiguration.current.locales[0]
+                val region = SyaiSharing.region(form.address)
+                val country = remember(region, locale) {
+                    region?.let { Locale.Builder().setRegion(it).build().getDisplayCountry(locale) }
+                }
                 AccountPhoneField(
                     value = form.address, onValueChange = { form.address = it },
                     prefix = "+", inlinePrefix = true,
                     label = stringResource(R.string.ottai_phone_hint),
-                    placeholder = stringResource(R.string.ottai_sms_country_title),
+                    suffix = country?.let { name ->
+                        {
+                            Text(name, modifier = Modifier.widthIn(max = 76.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
                     enabled = enabled,
                     normalizeInput = { raw ->
-                        raw.filterNot { it.isWhitespace() || it in "()-" }.removePrefix("+")
+                        val digits = raw.filterNot { it.isWhitespace() || it in "()-" }.removePrefix("+")
+                        if (SyaiSharing.tooLong(digits)) form.address else digits
                     },
                     outputTransformation = OutputTransformation {
                         val code = SyaiSharing.callingCode(asCharSequence().toString())

@@ -66,6 +66,7 @@ fun AccountPhoneField(
     normalizeInput: (String) -> String = { it },
     outputTransformation: OutputTransformation? = null,
     inlinePrefix: Boolean = false,
+    suffix: (@Composable () -> Unit)? = null,
 ) {
     val field = key(prefix) { rememberTextFieldState(initialText = value) }
     val latestValue by rememberUpdatedState(value)
@@ -89,6 +90,7 @@ fun AccountPhoneField(
         },
         outputTransformation = outputTransformation,
         labelPosition = TextFieldLabelPosition.Attached(alwaysMinimize = inlinePrefix),
+        suffix = suffix,
         prefix = if (inlinePrefix) ({ Text(prefix) }) else null,
         leadingIcon = if (inlinePrefix) null else ({
             Row(

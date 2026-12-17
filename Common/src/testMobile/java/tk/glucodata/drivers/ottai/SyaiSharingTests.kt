@@ -21,14 +21,30 @@ class SyaiSharingTests {
     }
 
     @Test fun internationalNumbersSplitOnlyAtTheCallingCode() {
-        for (code in listOf("1", "7", "44", "86", "421")) {
-            val contact = SyaiSharing.contact(true, code + "0012345")!!
-            assertEquals("+$code 0012345", contact.label)
+        for ((code, local) in mapOf("1" to "2025550100", "7" to "7011234567", "44" to "2071234567", "86" to "13112345678", "421" to "000012345")) {
+            val contact = SyaiSharing.contact(true, code + local)!!
+            assertEquals("+$code $local", contact.label)
             assertEquals("+$code", contact.fields.getString("toPhonePrefix"))
-            assertEquals("0012345", contact.fields.getString("toPhone"))
+            assertEquals(local, contact.fields.getString("toPhone"))
         }
         for (invalid in listOf("", "4", "44", "999123", "44+123", "44x123")) {
             assertNull(SyaiSharing.contact(true, invalid))
+        }
+    }
+
+    @Test fun countryAndLengthFollowTheInternationalNumber() {
+        assertNull(SyaiSharing.region("1"))
+        assertNull(SyaiSharing.region("7"))
+        assertEquals("KZ", SyaiSharing.region("77011234567"))
+        assertEquals("RU", SyaiSharing.region("79161234567"))
+        assertEquals("US", SyaiSharing.region("12025550100"))
+        assertEquals("CA", SyaiSharing.region("14165550100"))
+        assertEquals("SK", SyaiSharing.region("421"))
+        assertNull(SyaiSharing.contact(true, "1202555010"))
+        for (full in listOf("12025550100", "77011234567", "421912345678", "33123456789")) {
+            assertFalse(full, SyaiSharing.tooLong(full))
+            assertTrue(full, SyaiSharing.tooLong(full + "0"))
+            assertNull(SyaiSharing.contact(true, full + "0"))
         }
     }
 
