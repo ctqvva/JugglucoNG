@@ -112,7 +112,7 @@ class HealthConnectActivityImporterTests {
         assertEquals(listOf(80f, 79.5f), written)
     }
 
-    @Test fun firstWeightImportSkipsStaleRecord() = runBlocking {
+    @Test fun weightImportSkipsStaleRecord() = runBlocking {
         var record = weight("stale", now.minusSeconds(31L * 24 * 3600), 80.0)
         val backend = client { method, _ ->
             when (method) {
@@ -123,12 +123,22 @@ class HealthConnectActivityImporterTests {
         val importer = HealthConnectActivityImporter(RuntimeEnvironment.getApplication(), backend, prefs)
         val written = mutableListOf<Float>()
 
+        // First enable: a stale newest record must not overwrite a manual weight.
         assertFalse(importer.syncLatestWeight({ true }, { written += it }, now))
         assertEquals(emptyList<Float>(), written)
 
+        // Import a weigh-in while it is fresh, then disable/re-enable much later:
+        // a stale record newer than the watermark is still skipped.
+        val earlier = now.minusSeconds(40L * 24 * 3600)
+        record = weight("first", earlier, 80.0)
+        assertTrue(importer.syncLatestWeight({ true }, { written += it }, earlier.plusSeconds(3600)))
+        record = weight("stale-newer", now.minusSeconds(31L * 24 * 3600), 81.0)
+        assertFalse(importer.syncLatestWeight({ true }, { written += it }, now))
+        assertEquals(listOf(80f), written)
+
         record = weight("fresh", now.minusSeconds(3600), 79.5)
         assertTrue(importer.syncLatestWeight({ true }, { written += it }, now))
-        assertEquals(listOf(79.5f), written)
+        assertEquals(listOf(80f, 79.5f), written)
     }
 
     @Test fun firstImportPaginatesAndSubsequentImportUsesChangesWithoutGlucoseGrant() = runBlocking {

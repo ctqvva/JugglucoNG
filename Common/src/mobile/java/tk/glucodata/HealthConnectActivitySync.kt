@@ -20,6 +20,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -191,7 +193,10 @@ internal object HealthConnectActivitySync {
             val repository = JournalRepository()
             val importer = HealthConnectActivityImporter(context, access.client, preferences(context))
             // Activity and weight are independent imports: a failure in one must
-            // not block the other in this or later runs.
+            // not block the other. The first failure is rethrown after both have
+            // run so the periodic worker keeps its bounded retry; callers log it.
+            var firstFailure: Exception? = null
+            var cancellation: CancellationException? = null
             if (isEnabled(context) && (permissions.exercise || permissions.steps)) {
                 try {
                     val counts = importer.sync(
@@ -210,9 +215,12 @@ internal object HealthConnectActivitySync {
                         )
                     }
                 } catch (cancelled: CancellationException) {
-                    throw cancelled
+                    // The importer also throws this when its import was disabled
+                    // mid-run; only a real coroutine cancellation propagates, and
+                    // only after the weight import below has had its turn.
+                    if (!currentCoroutineContext().isActive) cancellation = cancelled
                 } catch (failure: Exception) {
-                    logFailure(trigger, failure)
+                    if (firstFailure == null) firstFailure = failure
                 }
             }
             if (isWeightEnabled(context) && permissions.weight) {
@@ -226,11 +234,13 @@ internal object HealthConnectActivitySync {
                     // without this it would keep showing (and could re-save) the old value.
                     if (updated) UiRefreshBus.requestDataRefresh()
                 } catch (cancelled: CancellationException) {
-                    throw cancelled
+                    if (!currentCoroutineContext().isActive) cancellation = cancelled
                 } catch (failure: Exception) {
-                    logFailure(trigger, failure)
+                    if (firstFailure == null) firstFailure = failure
                 }
             }
+            cancellation?.let { throw it }
+            firstFailure?.let { throw it }
         }
     }
 

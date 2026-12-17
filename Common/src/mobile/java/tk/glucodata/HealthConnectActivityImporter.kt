@@ -158,11 +158,9 @@ internal class HealthConnectActivityImporter(
         val recordTime = record.time.toEpochMilli()
         val lastImported = preferences.getLong(LAST_WEIGHT_RECORD_TIME, 0L)
         if (recordTime <= lastImported) return false
-        // On first enable there is no watermark: a years-old newest record must not
-        // overwrite a current manual weight. The next weigh-in will be fresh.
-        if (lastImported == 0L &&
-            record.time.isBefore(now.minus(Duration.ofDays(FIRST_WEIGHT_IMPORT_MAX_AGE_DAYS)))
-        ) return false
+        // A stale newest record must not overwrite a current manual weight, on first
+        // enable or after a disable/re-enable gap. The next weigh-in will be fresh.
+        if (record.time.isBefore(now.minus(Duration.ofDays(WEIGHT_IMPORT_MAX_AGE_DAYS)))) return false
         checkEnabled()
         write(kg)
         preferences.edit().putLong(LAST_WEIGHT_RECORD_TIME, recordTime).apply()
@@ -263,4 +261,4 @@ private fun Record.stableId(type: String, start: Instant, end: Instant): String 
 }
 
 private const val LAST_WEIGHT_RECORD_TIME = "health_connect_weight_last_record_time"
-private const val FIRST_WEIGHT_IMPORT_MAX_AGE_DAYS = 30L
+private const val WEIGHT_IMPORT_MAX_AGE_DAYS = 30L
