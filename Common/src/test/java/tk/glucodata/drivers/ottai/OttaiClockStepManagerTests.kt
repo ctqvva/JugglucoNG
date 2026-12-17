@@ -462,6 +462,29 @@ class OttaiClockStepManagerTests {
     }
 
     @Test
+    fun twoNotifiesOfOneStalledBurstDoNotEndTheProbation() {
+        // A live frame's arrival seeded the anchor 45 s late (no lag noted); its phase is known.
+        anchoredAt(lastDataNo = 100, startMs = start + 45_000L)
+        set("streamNotifyPhaseKnown", true)
+        val step = 3_600_000L
+        emit(101, start + 101 * minute + 4_000L + step, step, notify = true)
+        emit(102, start + 102 * minute + 4_000L + step, step, notify = true)
+        assertEquals(start + step + 45_000L, get("streamStartTimeMs"))
+        // A callback stall: 103 and 104 come together, 110 s and 50 s late. Both came no earlier
+        // than the anchor dates them, but one burst is one piece of evidence.
+        val burst = start + 103 * minute + 110_000L + step
+        emit(103, burst, step, notify = true)
+        emit(104, burst + 5L, step, notify = true)
+        assertTrue(invoke("historyAwaitsArrivalCheck") as Boolean)
+        // On-time notifies correct the anchor, and one of them ends the wait.
+        emit(106, start + 106 * minute + 4_000L + step, step, notify = true)
+        val arrival = start + 107 * minute + 4_000L + step
+        emit(107, arrival, step, notify = true)
+        assertEquals(arrival - 107 * minute, get("streamStartTimeMs"))
+        assertFalse(invoke("historyAwaitsArrivalCheck") as Boolean)
+    }
+
+    @Test
     fun aLateNotifyThatConfirmsAStepDoesNotSetTheMovedAnchorsPhase() {
         emit(100, start + 100 * minute + 110_000L)
         val step = 3_600_000L

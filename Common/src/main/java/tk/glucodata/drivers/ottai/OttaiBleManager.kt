@@ -1363,6 +1363,8 @@ class OttaiBleManager(
     // agree with the anchor, and fresh live frames left, before history is dated from it
     // (moveAnchorByClockStep, noteProbationFrame).
     @Volatile private var laggedStepNotifiesLeft = 0
+    // Arrival of the last notify that counted toward ending the probation.
+    @Volatile private var probationNotifyAtMs = 0L
     @Volatile private var laggedStepFramesLeft = 0
     @Volatile private var lastBleActivityAtMs = 0L
     // When the sensor last pushed a decodable live frame on its own. Unreadable notifications
@@ -3727,7 +3729,7 @@ class OttaiBleManager(
         rememberAcceptedReading(r, mmol, sampleMs)
         if (live) {
             correctStreamStartFromArrival(r.record.dataNo, receivedAtMs)
-            if (advancesDataNo && freshLiveSample && historyAwaitsArrivalCheck()) noteProbationFrame(liveNotify, notifyStartMs)
+            if (advancesDataNo && freshLiveSample && historyAwaitsArrivalCheck()) noteProbationFrame(liveNotify, notifyStartMs, receivedAtMs)
         }
         if (advancesDataNo) noteSeenDataNo(r.record.dataNo)
         // lag = arrival minus sample time: tells a late delivery from a misdated record.
@@ -4293,6 +4295,7 @@ class OttaiBleManager(
         // shows only once records come on time: until then history dated from it could land in
         // the next record's minute (or, the other way, the last), and its start is no activation.
         laggedStepNotifiesLeft = 2
+        probationNotifyAtMs = 0L
         laggedStepFramesLeft = CLOCK_STEP_PROBATION_FRAMES
         seedStreamTimeAnchor(step.dataNo, step.sampleMs, "clock-step", reliable = true, step.receivedAtMs)
         // A seed lag that was a late delivery, not the clock, made the move that much too far;
@@ -4311,12 +4314,18 @@ class OttaiBleManager(
     /**
      * An advancing fresh live frame during the probation, after the arrival correction has had it.
      * A notify, pushed as the sensor makes its record, that came no earlier than the anchor dates
-     * it shows the anchor is not late; two end the probation. A late poll shows nothing, so after
-     * [CLOCK_STEP_PROBATION_FRAMES] frames without them it lapses, and history is dated as the
-     * anchor stands.
+     * it shows the anchor is not late; two end the probation, if they came apart: notifies
+     * delivered together after a callback stall are one piece of evidence, however late. A late
+     * poll shows nothing, so after [CLOCK_STEP_PROBATION_FRAMES] frames without them it lapses,
+     * and history is dated as the anchor stands.
      */
-    private fun noteProbationFrame(liveNotify: Boolean, arrivalStartMs: Long) {
-        if (liveNotify && arrivalStartMs >= streamStartTimeMs) laggedStepNotifiesLeft--
+    private fun noteProbationFrame(liveNotify: Boolean, arrivalStartMs: Long, receivedAtMs: Long) {
+        if (liveNotify && arrivalStartMs >= streamStartTimeMs &&
+            receivedAtMs - probationNotifyAtMs >= RECORD_INTERVAL_MS / 2
+        ) {
+            laggedStepNotifiesLeft--
+            probationNotifyAtMs = receivedAtMs
+        }
         if (--laggedStepFramesLeft <= 0) laggedStepNotifiesLeft = 0
     }
 
