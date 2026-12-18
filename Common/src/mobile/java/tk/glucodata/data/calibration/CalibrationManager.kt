@@ -327,8 +327,11 @@ object CalibrationManager {
             .takeIf { it in DISPLAY_SEAL_GRACE_HOURS_CHOICES }
             ?: DEFAULT_DISPLAY_SEAL_GRACE_HOURS
         _visualContinuity.value = prefs.getBoolean(KEY_VISUAL_CONTINUITY, true)
-        _calibrateFromJournal.value = prefs.getBoolean(KEY_CALIBRATE_FROM_JOURNAL, false)
         _autoMeterCalibration.value = prefs.getBoolean(KEY_AUTO_METER_CALIBRATION, false)
+        // The two journal modes are exclusive (see setAutoMeterCalibration); if an
+        // older build or an import left both on, the narrower guarded mode wins.
+        _calibrateFromJournal.value = !_autoMeterCalibration.value &&
+            prefs.getBoolean(KEY_CALIBRATE_FROM_JOURNAL, false)
         _weightMode.value = CalibrationWeightMode.fromStorage(
             prefs.getString(KEY_WEIGHT_MODE, CalibrationWeightMode.FRESH.storageValue)
         )
@@ -1116,10 +1119,18 @@ object CalibrationManager {
      * are untouched either way.
      */
     fun setCalibrateFromJournal(enabled: Boolean) {
-        if (_calibrateFromJournal.value == enabled) return
+        if (_calibrateFromJournal.value == enabled &&
+            !(enabled && _autoMeterCalibration.value)
+        ) return
         _calibrateFromJournal.value = enabled
+        // Exclusive with the meter-only mode: with both on, this wider mode would
+        // silently bypass the narrower one's stability and deviation guards.
+        if (enabled) _autoMeterCalibration.value = false
         if (::prefs.isInitialized) {
-            prefs.edit().putBoolean(KEY_CALIBRATE_FROM_JOURNAL, enabled).apply()
+            prefs.edit()
+                .putBoolean(KEY_CALIBRATE_FROM_JOURNAL, enabled)
+                .putBoolean(KEY_AUTO_METER_CALIBRATION, _autoMeterCalibration.value)
+                .apply()
         }
         Log.i(TAG, "Calibrate from journal BG: $enabled")
         JournalCalibrationSync.onSettingChanged(enabled || _autoMeterCalibration.value)
@@ -1140,10 +1151,18 @@ object CalibrationManager {
      * the points it derived unless "calibrate from BG entries" still wants them.
      */
     fun setAutoMeterCalibration(enabled: Boolean) {
-        if (_autoMeterCalibration.value == enabled) return
+        if (_autoMeterCalibration.value == enabled &&
+            !(enabled && _calibrateFromJournal.value)
+        ) return
         _autoMeterCalibration.value = enabled
+        // Exclusive with the journal-wide mode, whose unguarded pairing would
+        // otherwise make this switch's promised limits meaningless.
+        if (enabled) _calibrateFromJournal.value = false
         if (::prefs.isInitialized) {
-            prefs.edit().putBoolean(KEY_AUTO_METER_CALIBRATION, enabled).apply()
+            prefs.edit()
+                .putBoolean(KEY_AUTO_METER_CALIBRATION, enabled)
+                .putBoolean(KEY_CALIBRATE_FROM_JOURNAL, _calibrateFromJournal.value)
+                .apply()
         }
         Log.i(TAG, "Auto-calibrate from meter when stable: $enabled")
         JournalCalibrationSync.onSettingChanged(enabled || _calibrateFromJournal.value)

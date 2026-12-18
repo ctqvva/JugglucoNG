@@ -60,6 +60,13 @@ object JournalCalibrationPolicy {
     const val STABILITY_MAX_RANGE_MGDL = 20f
 
     /**
+     * The most recent stretch is judged on its own as well: a curve flat for ten
+     * minutes and then rising steeply averages out over the whole window, but the
+     * finger stick still lands on the rise.
+     */
+    const val STABILITY_RECENT_WINDOW_MS = 5L * 60L * 1000L
+
+    /**
      * A meter value further than this from the sensor is not auto-calibrated:
      * that far apart, a contaminated strip, a wrong pairing or a sensor fault is
      * more likely than a correction the fit should absorb unseen. The reading
@@ -135,7 +142,7 @@ object JournalCalibrationPolicy {
         val orderedHistory = history.sortedBy { it.timestamp }
         val desired = LinkedHashMap<Long, CalibrationEntity>()
 
-        eligibleEntries(entries, nowMillis).forEach { entry ->
+        eligibleEntries(entries, nowMillis, calibrateAllEntries, autoMeterWhenStable).forEach { entry ->
             if (manualPointTakesPrecedence(entry.timestamp, settledTimestamps)) return@forEach
             val lanes = nearestLanes(orderedHistory, entry.timestamp) ?: return@forEach
             val autoValue = lanes.autoValue.takeIf { it.isFinite() && it > 0f }
@@ -190,9 +197,16 @@ object JournalCalibrationPolicy {
     private fun eligibleEntries(
         entries: List<JournalBloodGlucose>,
         nowMillis: Long,
+        calibrateAllEntries: Boolean,
+        autoMeterWhenStable: Boolean,
     ): List<JournalBloodGlucose> {
         val ordered = entries
             .asSequence()
+            // Sources that cannot calibrate in the selected mode are excluded
+            // before the duplicate winner is chosen: in auto-meter-only mode a
+            // typed copy logged seconds after the meter reading must not win
+            // the window and then be rejected, discarding the meter reading.
+            .filter { calibrateAllEntries || (autoMeterWhenStable && it.fromMeter) }
             .filter { it.timestamp > 0L && it.timestamp <= nowMillis + FUTURE_TOLERANCE_MS }
             .filter { it.glucoseMgDl.isFinite() && it.glucoseMgDl in MIN_MGDL..MAX_MGDL }
             .sortedWith(compareByDescending<JournalBloodGlucose> { it.timestamp }.thenByDescending { it.entryId })
@@ -249,7 +263,18 @@ object JournalCalibrationPolicy {
         val valuesMgDl = window.map { mgdl(it.autoValue, isMmol) }
         if (valuesMgDl.max() - valuesMgDl.min() > STABILITY_MAX_RANGE_MGDL) return false
         val slope = abs(valuesMgDl.last() - valuesMgDl.first()) / (spanMs / 60_000f)
-        return slope < STABILITY_MAX_SLOPE_MGDL_PER_MIN
+        if (slope >= STABILITY_MAX_SLOPE_MGDL_PER_MIN) return false
+        // The whole-window slope averages a recent rise away, so the last few
+        // minutes have to be flat on their own. With sparse readings the recent
+        // stretch is extended back to the previous reading so it always holds
+        // at least two points to judge.
+        var recentStart = window.indexOfFirst { it.timestamp >= timestamp - STABILITY_RECENT_WINDOW_MS }
+        if (recentStart < 0) recentStart = window.lastIndex
+        if (window.size - recentStart < 2) recentStart = window.lastIndex - 1
+        val recentSpanMs = window.last().timestamp - window[recentStart].timestamp
+        if (recentSpanMs <= 0L) return false
+        val recentSlope = abs(valuesMgDl.last() - valuesMgDl[recentStart]) / (recentSpanMs / 60_000f)
+        return recentSlope < STABILITY_MAX_SLOPE_MGDL_PER_MIN
     }
 
     internal fun deviationAcceptable(meterMgDl: Float, sensorDisplayValue: Float, isMmol: Boolean): Boolean {

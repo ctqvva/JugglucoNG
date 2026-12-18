@@ -346,6 +346,41 @@ class JournalCalibrationPolicyTests {
     }
 
     @Test
+    fun autoMeterWaitsOutARecentRiseAfterAFlatStretch() {
+        // Flat at 100 for ten minutes, then rising 2 mg/dL/min for five: the
+        // whole-window slope and range pass, but the stick lands on the rise.
+        val history = (0..15).map { minute ->
+            val value = if (minute <= 10) 100f else 100f + (minute - 10) * 2f
+            JournalCalibrationPolicy.SensorLanes(
+                timestamp = minutesAgo(25L - minute),
+                autoValue = value,
+                rawValue = value - 4f,
+            )
+        }
+        val result = autoPlan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 112f, fromMeter = true)),
+            history = history,
+        )
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun autoMeterIsNotShadowedByATypedCopyOfTheSameStick() {
+        // A typed copy logged seconds after the meter reading cannot calibrate
+        // in this mode, so it must not win the duplicate window either.
+        val result = autoPlan(
+            listOf(
+                entry(id = 1L, timestamp = minutesAgo(10), mgdl = 112f, fromMeter = true),
+                entry(id = 2L, timestamp = minutesAgo(10) + 15_000L, mgdl = 112f),
+            )
+        )
+
+        assertEquals(1, result.inserts.size)
+        assertEquals(1L, result.inserts.single().journalEntryId)
+    }
+
+    @Test
     fun bothModesOffRemovesDerivedPoints() {
         val derived = CalibrationEntity(
             id = 3,

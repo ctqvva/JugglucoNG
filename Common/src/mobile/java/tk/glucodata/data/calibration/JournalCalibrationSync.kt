@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import tk.glucodata.Applic
 import tk.glucodata.NotificationHistorySource
+import tk.glucodata.SensorIdentity
 import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalRepository
 
@@ -87,27 +88,10 @@ object JournalCalibrationSync {
     suspend fun syncNow(reason: String) {
         syncLock.withLock {
             if (!CalibrationManager.shouldSyncJournalCalibrations()) return
-            val sensorId = CalibrationManager.getResolvedCurrentSensorId()
-            if (sensorId.isBlank()) {
-                Log.d(TAG, "Skipping sync ($reason): no current sensor")
-                return
-            }
+            val currentSensorId = CalibrationManager.getResolvedCurrentSensorId()
             val now = System.currentTimeMillis()
             val since = now - LOOKBACK_MS
             val isMmol = Applic.unit == 1
-
-            val history = runCatching {
-                NotificationHistorySource.getDisplayHistory(since, isMmol, sensorId)
-            }.getOrElse {
-                Log.w(TAG, "Skipping sync ($reason): history unavailable", it)
-                return
-            }
-            if (history.isEmpty()) {
-                // Nothing to pair against. Planning on an empty history would read
-                // as "no entry matches any more" and delete every derived point.
-                Log.d(TAG, "Skipping sync ($reason): no stored history for $sensorId")
-                return
-            }
 
             val entries = runCatching {
                 JournalRepository().getGlucoseEntriesSince(since)
@@ -116,32 +100,67 @@ object JournalCalibrationSync {
                 return
             }
 
-            val plan = JournalCalibrationPolicy.plan(
-                entries = entries.map { entry ->
-                    JournalCalibrationPolicy.JournalBloodGlucose(
-                        entryId = entry.id,
-                        timestamp = entry.timestamp,
-                        glucoseMgDl = entry.glucoseValueMgDl ?: 0f,
-                        fromMeter = entry.source == JournalEntrySource.METER,
+            // Every sensor holding derived points is reconciled, not just the
+            // current one: narrowing the mode (journal-wide off, meter-only on)
+            // must also drop the points the wider mode derived for a sensor the
+            // user has since switched away from, or they keep steering that
+            // sensor's readings.
+            val sensorIds = SensorIdentity.distinctLogicalSensorIds(
+                buildList<String?> {
+                    add(currentSensorId)
+                    addAll(
+                        CalibrationManager.getCachedCalibrations()
+                            .filter { it.journalEntryId != null }
+                            .map { it.sensorId }
                     )
-                },
-                history = history.map { point ->
-                    JournalCalibrationPolicy.SensorLanes(
-                        timestamp = point.timestamp,
-                        autoValue = point.value,
-                        rawValue = point.rawValue,
-                    )
-                },
-                existing = CalibrationManager.getCachedCalibrations(),
-                sensorId = sensorId,
-                isMmol = isMmol,
-                nowMillis = now,
-                matchesSensor = CalibrationManager::calibrationMatchesSensor,
-                dismissedTimestamps = CalibrationManager.dismissedJournalTimestamps(since),
-                calibrateAllEntries = CalibrationManager.shouldCalibrateFromJournal(),
-                autoMeterWhenStable = CalibrationManager.shouldAutoMeterCalibration(),
+                }
             )
-            CalibrationManager.applyJournalCalibrationPlan(plan, reason)
+            if (sensorIds.isEmpty()) {
+                Log.d(TAG, "Skipping sync ($reason): no current sensor")
+                return
+            }
+
+            sensorIds.forEach { sensorId ->
+                val history = runCatching {
+                    NotificationHistorySource.getDisplayHistory(since, isMmol, sensorId)
+                }.getOrElse {
+                    Log.w(TAG, "Skipping sensor $sensorId ($reason): history unavailable", it)
+                    return@forEach
+                }
+                if (history.isEmpty()) {
+                    // Nothing to pair against. Planning on an empty history would read
+                    // as "no entry matches any more" and delete every derived point.
+                    Log.d(TAG, "Skipping sensor $sensorId ($reason): no stored history")
+                    return@forEach
+                }
+
+                val plan = JournalCalibrationPolicy.plan(
+                    entries = entries.map { entry ->
+                        JournalCalibrationPolicy.JournalBloodGlucose(
+                            entryId = entry.id,
+                            timestamp = entry.timestamp,
+                            glucoseMgDl = entry.glucoseValueMgDl ?: 0f,
+                            fromMeter = entry.source == JournalEntrySource.METER,
+                        )
+                    },
+                    history = history.map { point ->
+                        JournalCalibrationPolicy.SensorLanes(
+                            timestamp = point.timestamp,
+                            autoValue = point.value,
+                            rawValue = point.rawValue,
+                        )
+                    },
+                    existing = CalibrationManager.getCachedCalibrations(),
+                    sensorId = sensorId,
+                    isMmol = isMmol,
+                    nowMillis = now,
+                    matchesSensor = CalibrationManager::calibrationMatchesSensor,
+                    dismissedTimestamps = CalibrationManager.dismissedJournalTimestamps(since),
+                    calibrateAllEntries = CalibrationManager.shouldCalibrateFromJournal(),
+                    autoMeterWhenStable = CalibrationManager.shouldAutoMeterCalibration(),
+                )
+                CalibrationManager.applyJournalCalibrationPlan(plan, reason)
+            }
         }
     }
 }
