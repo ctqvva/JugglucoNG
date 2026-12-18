@@ -1427,6 +1427,8 @@
     <string name="calibration_from_journal_title">Calibrar a partir das medições de glicemia</string>
     <string name="calibration_from_journal_subtitle">A glicemia registrada no diário, vinda de um glicosímetro ou inserida manualmente, também conta como ponto de calibração.</string>
     <string name="calibration_from_journal_badge">Do diário</string>
+    <string name="calibration_auto_meter_title">Calibração automática do medidor conectado</string>
+    <string name="calibration_auto_meter_subtitle">Uma leitura de um medidor conectado calibra automaticamente, mas só com glicose estável e perto do valor do sensor. Caso contrário, fica apenas no diário.</string>
     <string name="sibionics_ble_probe_title">Sibionics BLE por perto (FF30)</string>
     <string name="sibionics_ble_probe_desc">Se o sensor aparecer aqui, o Bluetooth está funcionando. Escanear o QR ainda é o recomendado para a configuração completa.</string>
     <string name="sibionics_ble_probe_empty">Nenhum dispositivo Sibionics FF30 encontrado ainda.</string>
