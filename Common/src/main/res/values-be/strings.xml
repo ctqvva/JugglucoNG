@@ -1452,6 +1452,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Калібраваць па запісах глюкозы</string>
     <string name="calibration_from_journal_subtitle">Глюкоза крыві з журнала — з глюкометра ці ўведзеная ўручную — таксама становіцца кропкай каліброўкі.</string>
     <string name="calibration_from_journal_badge">З журнала</string>
+    <string name="calibration_auto_meter_title">Аўтаматычная каліброўка з падлучанага глюкометра</string>
+    <string name="calibration_auto_meter_subtitle">Паказанне падлучанага глюкометра калібруе аўтаматычна, але толькі калі глікемія стабільная і блізкая да значэння датчыка. Інакш яно застаецца толькі ў дзённіку.</string>
     <string name="sibionics_ble_probe_title">Побач Sibionics BLE (FF30)</string>
     <string name="sibionics_ble_probe_desc">Калі датчык з’явіўся тут, Bluetooth працуе. Для поўнай налады ўсё роўна лепш сканаваць QR.</string>
     <string name="sibionics_ble_probe_empty">Прылад Sibionics FF30 пакуль не знойдзена.</string>
