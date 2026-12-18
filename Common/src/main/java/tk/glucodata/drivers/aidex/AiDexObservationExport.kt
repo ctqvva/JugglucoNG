@@ -11,9 +11,13 @@ internal object AiDexObservationExport {
         if (!journal.isFile) return null
         // Reading through the journal's own class can quarantine (rename) or
         // truncate the live file without the driver's listener firing; the
-        // export reads a copy so the original stays untouched.
-        val samples = readJournalCopy(context, journal) { AiDexSampleJournal(it).snapshot() }
-            ?: return null
+        // export reads a copy so the original stays untouched. A quarantine
+        // renames the copy, so the listener deletes the moved file too.
+        val samples = readJournalCopy(context, journal) { copy ->
+            AiDexSampleJournal(copy)
+                .also { journalCopy -> journalCopy.quarantineListener = { moved, _ -> moved.delete() } }
+                .snapshot()
+        } ?: return null
         return AiDexObservationSeries(seriesOf(samples))
     }
 

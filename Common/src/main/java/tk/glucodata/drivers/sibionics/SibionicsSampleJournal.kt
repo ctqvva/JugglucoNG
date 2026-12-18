@@ -1,5 +1,6 @@
 package tk.glucodata.drivers.sibionics
 
+import android.content.Context
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -11,6 +12,7 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.util.TreeMap
 import java.util.zip.CRC32
 
@@ -193,11 +195,24 @@ internal class SibionicsSampleJournal(
         sample.index >= 0 && sample.timestampMs > 0L && sample.rawMmol.isFinite() &&
             sample.temperatureC.isFinite() && sample.impedance.isFinite() && sample.variantId >= 0
 
-    private companion object {
+    companion object {
         private const val MAGIC = 0x534A_5231 // SJR1
         private const val VERSION = 1
         private const val PAYLOAD_SIZE = 36
         private const val RECORD_SIZE = PAYLOAD_SIZE + 4
         private const val COMPACT_SLACK_RECORDS = 64
+
+        /**
+         * The one journal locator. The BLE manager writes through it and the
+         * read-only export reads through it, so a layout change cannot leave
+         * the export silently resolving a path nobody writes to.
+         */
+        fun fileFor(context: Context, sensorId: String): File {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(sensorId.toByteArray(Charsets.UTF_8))
+                .take(12)
+                .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+            return File(context.filesDir, "sibionics-managed/$digest/source-samples-v1.bin")
+        }
     }
 }

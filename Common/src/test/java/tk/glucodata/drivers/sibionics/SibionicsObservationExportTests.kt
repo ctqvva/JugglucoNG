@@ -2,7 +2,6 @@ package tk.glucodata.drivers.sibionics
 
 import android.content.Context
 import java.io.File
-import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -101,13 +100,7 @@ class SibionicsObservationExportTests {
         assertTrue(SibionicsSampleJournal(journalFile()).appendAll(samples) > 0)
     }
 
-    private fun journalFile(): File {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(sensor.toByteArray(Charsets.UTF_8))
-            .take(12)
-            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
-        return File(context.filesDir, "sibionics-managed/$digest/source-samples-v1.bin")
-    }
+    private fun journalFile(): File = SibionicsSampleJournal.fileFor(context, sensor)
 
     private fun saveConfiguration(
         selection: SibionicsAlgorithmSelection = SibionicsAlgorithmSelection.STOCK_CALIBRATED,

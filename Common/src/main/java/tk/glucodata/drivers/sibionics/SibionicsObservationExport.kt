@@ -2,7 +2,6 @@ package tk.glucodata.drivers.sibionics
 
 import android.content.Context
 import java.io.File
-import java.security.MessageDigest
 
 internal data class SibionicsObservationSeries(
     val timestampMsToMgdl: Map<Long, Float>,
@@ -75,13 +74,8 @@ internal object SibionicsObservationExport {
         )
     }
 
-    private fun sampleJournalFile(context: Context, sensorId: String): File {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(sensorId.toByteArray(Charsets.UTF_8))
-            .take(12)
-            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
-        return File(context.filesDir, "sibionics-managed/$digest/source-samples-v1.bin")
-    }
+    private fun sampleJournalFile(context: Context, sensorId: String): File =
+        SibionicsSampleJournal.fileFor(context, sensorId)
 
     private fun <T> readJournalCopy(context: Context, journal: File, read: (File) -> T): T? =
         runCatching {

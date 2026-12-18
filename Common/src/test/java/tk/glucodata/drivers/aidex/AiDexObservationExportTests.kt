@@ -74,6 +74,25 @@ class AiDexObservationExportTests {
     }
 
     @Test
+    fun aQuarantinedCopyLeavesNoResidueInTheCache() {
+        writeJournal(sample(0, 101f))
+        val journal = AiDexSourceJournalBackup.file(context.filesDir, sensor)
+        // A full record of garbage fails its checksum, so the journal's reader
+        // quarantines (renames) what it reads. That must stay the export's
+        // private copy, deleted with its quarantine, never the live file.
+        journal.appendBytes(ByteArray(journal.length().toInt()) { 0x7f })
+        val bytesBefore = journal.readBytes()
+
+        AiDexObservationExport.observationsForExport(context, sensor)
+
+        assertTrue(journal.readBytes().contentEquals(bytesBefore))
+        assertEquals(1, journal.parentFile!!.list()!!.size)
+        assertTrue(
+            context.cacheDir.listFiles().orEmpty().none { it.name.startsWith("aidex-obs") },
+        )
+    }
+
+    @Test
     fun duplicateMinuteKeepsTheLastSample() {
         assertEquals(
             mapOf(start / 60_000L to 120f),
