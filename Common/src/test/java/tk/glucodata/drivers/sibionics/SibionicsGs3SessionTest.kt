@@ -27,14 +27,26 @@ class SibionicsGs3SessionTest {
     private fun ack(cmd: Int, result: Int = 0, arg: Int = 0) =
         SibionicsGs3Protocol.frame(cmd, byteArrayOf(result.toByte(), arg.toByte()))
 
-    private fun sysInfo(subtype: Int) = SibionicsGs3Protocol.frame(0xF1, byteArrayOf(subtype.toByte(), 0))
+    private fun sysInfo(subtype: Int, payload: ByteArray = byteArrayOf(0)) =
+        SibionicsGs3Protocol.frame(0xF0, byteArrayOf(subtype.toByte()) + payload)
+
+    private fun clockPayload(activationSec: Long, lastIndex: Int = 0): ByteArray {
+        val out = ByteArray(16)
+        out[2] = (activationSec and 0xFF).toByte()
+        out[3] = ((activationSec ushr 8) and 0xFF).toByte()
+        out[4] = ((activationSec ushr 16) and 0xFF).toByte()
+        out[5] = ((activationSec ushr 24) and 0xFF).toByte()
+        out[14] = (lastIndex and 0xFF).toByte()
+        out[15] = ((lastIndex ushr 8) and 0xFF).toByte()
+        return out
+    }
 
     private fun List<Action>.sends() = filterIsInstance<Action.Send>()
 
     private fun List<Action>.onlySend(): Action.Send = sends().single()
 
     @Test
-    fun `v3 handshake reaches streaming and asks from the cursor`() {
+    fun `v3 handshake skips bind-in for already-activated sensor and asks from the cursor`() {
         val s = session(cursor = 41)
         val auth = s.start().onlySend()
         assertEquals(State.WAITING_AUTH, s.state)
@@ -45,15 +57,15 @@ class SibionicsGs3SessionTest {
             auth.wire,
         )
 
-        val bindIn = s.onNotification(reply(s, ack(0xE3))).onlySend()
-        assertEquals(State.WAITING_BIND_IN, s.state)
-        assertArrayEquals(SibionicsGs3Protocol.buildBindIn(nowSeconds), bindIn.plain)
+        // Real hardware reply: Ack(cmd=0xE2, result=1, arg=0)
+        val sysInfo3 = s.onNotification(reply(s, ack(0xE2, result = 1))).onlySend()
+        assertEquals(State.WAITING_SYSINFO3, s.state)
+        assertArrayEquals(bytes("03 F0 03 0A"), sysInfo3.plain)
 
-        // The BindIn ACK arrives in its 10-byte form.
-        val bindAck = SibionicsGs3Protocol.frame(0x36, bytes("00 00 00 00 00 00 00"))
-        val sysInfo = s.onNotification(reply(s, bindAck)).onlySend()
+        // Already activated: skip BindIn and go straight to SysInfo(15).
+        val sysInfo15 = s.onNotification(reply(s, sysInfo(3, clockPayload(1_700_000_000L, lastIndex = 41)))).onlySend()
         assertEquals(State.WAITING_SYSINFO15, s.state)
-        assertArrayEquals(bytes("03 F0 0F FE"), sysInfo.plain)
+        assertArrayEquals(bytes("03 F0 0F FE"), sysInfo15.plain)
 
         val getData = s.onNotification(reply(s, sysInfo(15))).onlySend()
         assertEquals(State.STREAMING, s.state)
@@ -62,12 +74,63 @@ class SibionicsGs3SessionTest {
     }
 
     @Test
-    fun `bind-in alt ack 0xC039 is accepted`() {
+    fun `v3 handshake sends bind-in only when sysinfo-3 proves factory-new sensor`() {
+        val s = session(cursor = 0)
+        s.start()
+        s.onNotification(reply(s, ack(0xE2, result = 1)))
+
+        val bindIn = s.onNotification(reply(s, sysInfo(3, clockPayload(0L)))).onlySend()
+        assertEquals(State.WAITING_BIND_IN, s.state)
+        assertArrayEquals(SibionicsGs3Protocol.buildBindIn(nowSeconds), bindIn.plain)
+
+        // The BindIn ACK echoes cmd 0x35 in its 10-byte form with result = 1.
+        val bindAck = SibionicsGs3Protocol.frame(0x35, bytes("01 00 44 33 22 11 3C"))
+        val sysInfo15 = s.onNotification(reply(s, bindAck)).onlySend()
+        assertEquals(State.WAITING_SYSINFO15, s.state)
+        assertArrayEquals(bytes("03 F0 0F FE"), sysInfo15.plain)
+    }
+
+    @Test
+    fun `bind-in alt ack cmd 0x38 is accepted and result 0 fails`() {
         val s = session()
         s.start()
-        s.onNotification(reply(s, ack(0xE3)))
-        s.onNotification(reply(s, ack(0x39)))
+        s.onNotification(reply(s, ack(0xE2, result = 1)))
+        s.onNotification(reply(s, sysInfo(3, clockPayload(0L))))
+        s.onNotification(reply(s, ack(0x38, result = 1)))
         assertEquals(State.WAITING_SYSINFO15, s.state)
+
+        val rejected = session()
+        rejected.start()
+        rejected.onNotification(reply(rejected, ack(0xE2, result = 1)))
+        rejected.onNotification(reply(rejected, sysInfo(3, clockPayload(0L))))
+        val actions = rejected.onNotification(reply(rejected, ack(0x35, result = 0, arg = 2)))
+        assertEquals(State.FAILED, rejected.state)
+        assertTrue(actions.single() is Action.Failed)
+    }
+
+    @Test
+    fun `missing or rejected sysinfo-3 attaches read-only without sending bind-in`() {
+        val timedOut = session()
+        timedOut.start()
+        timedOut.onNotification(reply(timedOut, ack(0xE2, result = 1)))
+        assertEquals(State.WAITING_SYSINFO3, timedOut.state)
+        val afterTimeout = timedOut.onStepTimeout().onlySend()
+        assertEquals(State.WAITING_SYSINFO15, timedOut.state)
+        assertArrayEquals(bytes("03 F0 0F FE"), afterTimeout.plain)
+
+        val rejected = session()
+        rejected.start()
+        rejected.onNotification(reply(rejected, ack(0xE2, result = 1)))
+        val afterErr = rejected.onNotification(reply(rejected, ack(0x00, result = 0))).onlySend()
+        assertEquals(State.WAITING_SYSINFO15, rejected.state)
+        assertArrayEquals(bytes("03 F0 0F FE"), afterErr.plain)
+
+        val shortPayload = session()
+        shortPayload.start()
+        shortPayload.onNotification(reply(shortPayload, ack(0xE2, result = 1)))
+        val afterShort = shortPayload.onNotification(reply(shortPayload, sysInfo(3, bytes("00 00")))).onlySend()
+        assertEquals(State.WAITING_SYSINFO15, shortPayload.state)
+        assertArrayEquals(bytes("03 F0 0F FE"), afterShort.plain)
     }
 
     @Test
@@ -93,25 +156,43 @@ class SibionicsGs3SessionTest {
     }
 
     @Test
-    fun `an unexpected reply counts as not accepted`() {
+    fun `an unexpected or refused auth reply counts as not accepted`() {
         val s = session()
         s.start()
-        // The ACK for another command.
-        s.onNotification(reply(s, ack(0x02)))
+        // V3 auth explicitly refused (result = 0).
+        s.onNotification(reply(s, ack(0xE2, result = 0, arg = 2)))
         assertEquals(AuthAttempt.V3_PLAIN, s.authAttempt)
-        // Bytes that decode under no cipher.
-        s.onNotification(bytes("01 02 03"))
+        // Generic error ACK (cmd = 0, result = 0) observed on hardware.
+        s.onNotification(ack(0x00, result = 0, arg = 0))
         assertEquals(AuthAttempt.V2_RC4, s.authAttempt)
+        // Generic error ACK on V2_RC4 fails the session.
+        val failed = s.onNotification(reply(s, ack(0x00, result = 0, arg = 0)))
+        assertEquals(State.FAILED, s.state)
+        assertTrue(failed.single() is Action.Failed)
     }
 
     @Test
-    fun `v3 accepted in plain keeps talking plain`() {
+    fun `v3 accepted in plain keeps talking plain and delayed registered reply adopts registered`() {
         val s = session()
         s.start()
         s.onStepTimeout()
-        val bindIn = s.onNotification(ack(0xE3)).onlySend()
-        assertEquals(State.WAITING_BIND_IN, s.state)
-        assertArrayEquals(bindIn.plain, bindIn.wire)
+        val sysInfo3 = s.onNotification(ack(0xE2, result = 1)).onlySend()
+        assertEquals(State.WAITING_SYSINFO3, s.state)
+        assertEquals(FrameCipher.PLAIN, s.cipher)
+        assertArrayEquals(sysInfo3.plain, sysInfo3.wire)
+
+        // A delayed REGISTERED_V3 ack arriving during V3_PLAIN switches the session back.
+        val delayed = session()
+        delayed.start()
+        delayed.onStepTimeout()
+        assertEquals(FrameCipher.PLAIN, delayed.cipher)
+        val encryptedAck = SibionicsGs3Protocol.applyCipher(FrameCipher.REGISTERED_V3, mac, ack(0xE2, result = 1))!!
+        val next = delayed.onNotification(encryptedAck).onlySend()
+        assertEquals(FrameCipher.REGISTERED_V3, delayed.cipher)
+        assertArrayEquals(
+            SibionicsGs3Protocol.applyCipher(FrameCipher.REGISTERED_V3, mac, next.plain),
+            next.wire,
+        )
     }
 
     @Test
@@ -122,16 +203,16 @@ class SibionicsGs3SessionTest {
         s.onStepTimeout()
         assertEquals(AuthAttempt.V2_RC4, s.authAttempt)
 
-        val idBind = s.onNotification(reply(s, ack(0x02))).onlySend()
+        val idBind = s.onNotification(reply(s, ack(0x01))).onlySend()
         assertEquals(State.WAITING_ID_BIND, s.state)
         assertArrayEquals(SibionicsGs3Protocol.buildIdBind(1), idBind.plain)
 
         // Any result other than 0 or 2 retries once with seq 2.
-        val retry = s.onNotification(reply(s, ack(0x14, result = 1))).onlySend()
+        val retry = s.onNotification(reply(s, ack(0x13, result = 1))).onlySend()
         assertArrayEquals(SibionicsGs3Protocol.buildIdBind(2), retry.plain)
         assertEquals(State.WAITING_ID_BIND, s.state)
 
-        assertArrayEquals(bytes("03 F0 01 0C"), s.onNotification(reply(s, ack(0x14))).onlySend().plain)
+        assertArrayEquals(bytes("03 F0 01 0C"), s.onNotification(reply(s, ack(0x13))).onlySend().plain)
         assertEquals(State.WAITING_SYSINFO1, s.state)
         assertArrayEquals(bytes("03 F0 07 06"), s.onNotification(reply(s, sysInfo(1))).onlySend().plain)
         assertEquals(State.WAITING_SYSINFO7, s.state)
@@ -142,10 +223,10 @@ class SibionicsGs3SessionTest {
         assertEquals(State.WAITING_ACTIVATE, s.state)
         assertArrayEquals(
             SibionicsGs3Protocol.buildTime(nowSeconds),
-            s.onNotification(reply(s, ack(0x10))).onlySend().plain,
+            s.onNotification(reply(s, ack(0x0F))).onlySend().plain,
         )
         assertEquals(State.WAITING_TIME, s.state)
-        val getData = s.onNotification(reply(s, ack(0x04))).onlySend()
+        val getData = s.onNotification(reply(s, ack(0x03))).onlySend()
         assertEquals(State.STREAMING, s.state)
         assertArrayEquals(SibionicsGs3Protocol.buildGetDataV2(1), getData.plain)
         assertArrayEquals(SibionicsProtocol.encrypt(getData.plain), getData.wire)
@@ -162,14 +243,14 @@ class SibionicsGs3SessionTest {
         s.start()
         s.onStepTimeout()
         s.onStepTimeout()
-        s.onNotification(reply(s, ack(0x02)))
+        s.onNotification(reply(s, ack(0x01)))
     }
 
     @Test
     fun `id-bind result 2 is a wrong account`() {
         val s = session()
         toIdBind(s)
-        val actions = s.onNotification(reply(s, ack(0x14, result = 2)))
+        val actions = s.onNotification(reply(s, ack(0x13, result = 2)))
         assertEquals(State.FAILED, s.state)
         assertTrue((actions.single() as Action.Failed).reason.contains("another account"))
     }
@@ -178,16 +259,16 @@ class SibionicsGs3SessionTest {
     fun `id-bind rejected twice fails`() {
         val s = session()
         toIdBind(s)
-        s.onNotification(reply(s, ack(0x14, result = 3)))
-        s.onNotification(reply(s, ack(0x14, result = 3)))
+        s.onNotification(reply(s, ack(0x13, result = 3)))
+        s.onNotification(reply(s, ack(0x13, result = 3)))
         assertEquals(State.FAILED, s.state)
     }
 
     private fun streamingV3(cursor: Int = 0): SibionicsGs3Session {
         val s = session(cursor)
         s.start()
-        s.onNotification(reply(s, ack(0xE3)))
-        s.onNotification(reply(s, ack(0x36)))
+        s.onNotification(reply(s, ack(0xE2, result = 1)))
+        s.onNotification(reply(s, sysInfo(3, clockPayload(1_700_000_000L))))
         s.onNotification(reply(s, sysInfo(15)))
         assertEquals(State.STREAMING, s.state)
         return s
@@ -235,9 +316,10 @@ class SibionicsGs3SessionTest {
     @Test
     fun `get-data ack and stray frames do not disturb streaming`() {
         val s = streamingV3()
-        val actions = s.onNotification(reply(s, ack(0x3A)))
+        val actions = s.onNotification(reply(s, ack(0x39, result = 1)))
         assertEquals(State.STREAMING, s.state)
         assertTrue(actions.sends().isEmpty())
+        assertTrue(actions.filterIsInstance<Action.Note>().single().text.contains("get-data accepted"))
         assertTrue(s.onStepTimeout().isEmpty())
     }
 
@@ -281,11 +363,11 @@ class SibionicsGs3SessionTest {
         assertTrue(s.start().onlySend().sensitive)
         assertTrue(s.onStepTimeout().onlySend().sensitive)
         assertTrue(s.onStepTimeout().onlySend().sensitive)
-        val idBind = s.onNotification(reply(s, ack(0x02))).onlySend()
+        val idBind = s.onNotification(reply(s, ack(0x01))).onlySend()
         assertFalse(idBind.sensitive)
         val v3 = session()
         v3.start()
-        assertFalse(v3.onNotification(reply(v3, ack(0xE3))).onlySend().sensitive)
+        assertFalse(v3.onNotification(reply(v3, ack(0xE2, result = 1))).onlySend().sensitive)
     }
 
     @Test
@@ -298,7 +380,7 @@ class SibionicsGs3SessionTest {
         assertEquals(afterFirst, s.sendCount)
         assertEquals(State.WAITING_ID_BIND, s.state)
         // The seq 2 retry stays in WAITING_ID_BIND but is a new attempt.
-        s.onNotification(reply(s, ack(0x14, result = 1)))
+        s.onNotification(reply(s, ack(0x13, result = 1)))
         assertEquals(State.WAITING_ID_BIND, s.state)
         assertEquals(afterFirst + 1, s.sendCount)
     }
@@ -307,7 +389,10 @@ class SibionicsGs3SessionTest {
     fun `handshake silence after auth fails the connection`() {
         val s = session()
         s.start()
-        s.onNotification(reply(s, ack(0xE3)))
+        s.onNotification(reply(s, ack(0xE2, result = 1)))
+        // SysInfo(3) timeout attaches read-only; silence on SysInfo(15) fails the connection.
+        s.onStepTimeout()
+        assertEquals(State.WAITING_SYSINFO15, s.state)
         assertTrue(s.onStepTimeout().single() is Action.Failed)
         assertEquals(State.FAILED, s.state)
     }

@@ -7,7 +7,8 @@ import tk.glucodata.drivers.sibionics.SibionicsGs3Protocol.Message
  * One connection's GS3 handshake and streaming state, with no Android dependency.
  *
  * ```
- * V3: IDLE -> WAITING_AUTH -> WAITING_BIND_IN -> WAITING_SYSINFO15 -> STREAMING
+ * V3: IDLE -> WAITING_AUTH -> WAITING_SYSINFO3 -> (WAITING_BIND_IN if factory-new)
+ *          -> WAITING_SYSINFO15 -> STREAMING
  * V2: IDLE -> WAITING_AUTH -> WAITING_ID_BIND -> WAITING_SYSINFO1 -> WAITING_SYSINFO7
  *          -> WAITING_ACTIVATE -> WAITING_TIME -> STREAMING
  * ```
@@ -25,6 +26,7 @@ internal class SibionicsGs3Session(
     enum class State {
         IDLE,
         WAITING_AUTH,
+        WAITING_SYSINFO3,
         WAITING_BIND_IN,
         WAITING_SYSINFO15,
         WAITING_ID_BIND,
@@ -115,6 +117,14 @@ internal class SibionicsGs3Session(
     /** The step deadline passed with no usable reply. */
     fun onStepTimeout(): List<Action> = when (state) {
         State.WAITING_AUTH -> authNotAccepted("no reply")
+        // Missing clock evidence must never trigger BindIn activation: attach read-only.
+        State.WAITING_SYSINFO3 -> {
+            state = State.WAITING_SYSINFO15
+            listOf(
+                Action.Note("sysinfo-3 timeout; attaching read-only"),
+                send("sysinfo-15", SibionicsGs3Protocol.buildSysInfo(SibionicsGs3Protocol.SYSINFO_V3_READY)),
+            )
+        }
         State.IDLE, State.STREAMING, State.FAILED -> emptyList()
         else -> fail("no reply in $state")
     }
@@ -169,18 +179,25 @@ internal class SibionicsGs3Session(
     }
 
     private fun onAuthReply(message: Message): List<Action> {
-        val expected = SibionicsGs3Protocol.replyType(
-            if (isV3) SibionicsGs3Protocol.CMD_AUTH_V3 else SibionicsGs3Protocol.CMD_AUTH_V2,
-        )
+        val expectedCmd = if (isV3) SibionicsGs3Protocol.CMD_AUTH_V3 else SibionicsGs3Protocol.CMD_AUTH_V2
         return when {
-            message is Message.Ack && message.replyType == expected -> {
+            message is Message.Ack && message.cmd == expectedCmd -> {
+                if (isV3 && message.result != SibionicsGs3Protocol.V3_ACK_RESULT_OK) {
+                    return authNotAccepted("auth refused result=${message.result} arg=${message.arg}")
+                }
+                // Adopt the cipher that carried the accepted reply so a delayed REGISTERED_V3
+                // reply arriving during V3_PLAIN cannot leave the session speaking PLAIN.
+                lastReplyCipher?.let { cipher = it }
                 val accepted = Action.Note(
                     "auth ${authAttempt?.name} accepted result=${message.result} arg=${message.arg} " +
                         "reply cipher=${lastReplyCipher?.name}",
                 )
                 if (isV3) {
-                    state = State.WAITING_BIND_IN
-                    listOf(accepted, send("bind-in", SibionicsGs3Protocol.buildBindIn(nowSeconds())))
+                    state = State.WAITING_SYSINFO3
+                    listOf(
+                        accepted,
+                        send("sysinfo-3", SibionicsGs3Protocol.buildSysInfo(SibionicsGs3Protocol.SYSINFO_V3_CLOCK)),
+                    )
                 } else {
                     idBindSeq = 1
                     state = State.WAITING_ID_BIND
@@ -199,16 +216,42 @@ internal class SibionicsGs3Session(
     private fun onAuthenticated(message: Message): List<Action> {
         if (message is Message.GlucosePage) return listOf(Action.Page(message))
         when (state) {
-            State.WAITING_BIND_IN -> if (message.isAckFor(SibionicsGs3Protocol.CMD_BIND_IN) ||
-                message.isAckFor(SibionicsGs3Protocol.CMD_BIND_IN_ALT)
-            ) {
-                state = State.WAITING_SYSINFO15
-                return listOf(send("sysinfo-15", SibionicsGs3Protocol.buildSysInfo(SibionicsGs3Protocol.SYSINFO_V3_READY)))
+            State.WAITING_SYSINFO3 -> {
+                if (message is Message.SysInfo && message.subtype == SibionicsGs3Protocol.SYSINFO_V3_CLOCK) {
+                    return onSysInfo3(message.payload)
+                }
+                if (message is Message.Ack && (message.cmd == 0x00 || message.cmd == SibionicsGs3Protocol.CMD_SYS_INFO)) {
+                    state = State.WAITING_SYSINFO15
+                    return listOf(
+                        Action.Note("sysinfo-3 rejected ($message); attaching read-only"),
+                        send("sysinfo-15", SibionicsGs3Protocol.buildSysInfo(SibionicsGs3Protocol.SYSINFO_V3_READY)),
+                    )
+                }
             }
 
-            State.WAITING_SYSINFO15 -> if (message.isSysInfo(SibionicsGs3Protocol.SYSINFO_V3_READY)) {
+            State.WAITING_BIND_IN -> if (message is Message.Ack && (
+                    message.isAckFor(SibionicsGs3Protocol.CMD_BIND_IN) ||
+                        message.isAckFor(SibionicsGs3Protocol.CMD_BIND_IN_ALT)
+                    )
+            ) {
+                if (message.result != SibionicsGs3Protocol.V3_ACK_RESULT_OK) {
+                    return fail("bind-in rejected result=${message.result} arg=${message.arg}")
+                }
+                state = State.WAITING_SYSINFO15
+                return listOf(
+                    Action.Note("bind-in accepted result=${message.result} arg=${message.arg}"),
+                    send("sysinfo-15", SibionicsGs3Protocol.buildSysInfo(SibionicsGs3Protocol.SYSINFO_V3_READY)),
+                )
+            }
+
+            State.WAITING_SYSINFO15 -> if (message is Message.SysInfo &&
+                message.subtype == SibionicsGs3Protocol.SYSINFO_V3_READY
+            ) {
                 state = State.STREAMING
-                return listOf(getDataRequest())
+                return listOf(
+                    Action.Note("sysinfo-15 payload=${SibionicsGs3Protocol.toHex(message.payload)}"),
+                    getDataRequest(),
+                )
             }
 
             State.WAITING_ID_BIND -> if (message is Message.Ack &&
@@ -248,6 +291,37 @@ internal class SibionicsGs3Session(
             else -> Unit
         }
         return listOf(Action.Note("ignoring $message in $state"))
+    }
+
+    private fun onSysInfo3(payload: ByteArray): List<Action> {
+        val rawHex = SibionicsGs3Protocol.toHex(payload)
+        val clock = SibionicsGs3Protocol.parseClock(payload)
+        if (clock == null) {
+            state = State.WAITING_SYSINFO15
+            return listOf(
+                Action.Note("sysinfo-3 unparsed payload=$rawHex; attaching read-only"),
+                send("sysinfo-15", SibionicsGs3Protocol.buildSysInfo(SibionicsGs3Protocol.SYSINFO_V3_READY)),
+            )
+        }
+        val clockNote = Action.Note(
+            "sysinfo-3 startover=${clock.startover} activation=${clock.activationTimeSec} " +
+                "current=${clock.currentTimeSec} last=${clock.lastTimeSec} lastIndex=${clock.lastIndex} raw=$rawHex",
+        )
+        return if (clock.activationTimeSec == 0L) {
+            state = State.WAITING_BIND_IN
+            listOf(
+                clockNote,
+                Action.Note("factory-new sensor; sending bind-in"),
+                send("bind-in", SibionicsGs3Protocol.buildBindIn(nowSeconds())),
+            )
+        } else {
+            state = State.WAITING_SYSINFO15
+            listOf(
+                clockNote,
+                Action.Note("sensor already activated; skipping bind-in"),
+                send("sysinfo-15", SibionicsGs3Protocol.buildSysInfo(SibionicsGs3Protocol.SYSINFO_V3_READY)),
+            )
+        }
     }
 
     private fun onIdBindAck(ack: Message.Ack): List<Action> = when (ack.result) {
@@ -327,7 +401,7 @@ internal class SibionicsGs3Session(
     private fun nowSeconds(): Long = nowMs() / 1000L
 
     private fun Message.isAckFor(requestCmd: Int): Boolean =
-        this is Message.Ack && replyType == SibionicsGs3Protocol.replyType(requestCmd)
+        this is Message.Ack && cmd == requestCmd
 
     private fun Message.isSysInfo(subtype: Int): Boolean =
         this is Message.SysInfo && this.subtype == subtype

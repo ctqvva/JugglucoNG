@@ -89,30 +89,39 @@ fixed nonce `1C 7C 8B DB 4E 02 00 00 00 00 00 00`.
 
 ## 3. Handshake
 
-ACK frames are `04 <cmd> <result> <arg> CRC` (BindIn may use a 10-byte form); the reply type is
-`(requestCmd | 0xC000) + 1`, i.e. the ACK carries `requestCmd + 1`.
+ACK frames are `04 <cmd> <result> <arg> CRC` (BindIn uses a 10-byte form `09 <cmd> <result> <err>
+<itime32> <initTime8> CRC`). On the wire, the sensor echoes the **request `cmd` byte** itself
+(confirmed on hardware by `Ack(cmd=0xE2, result=1, arg=0)` and by `libcxm_protocol.so` emulation);
+the vendor native parser translates wire `cmd` to an internal `u16reply_ack_type`
+(`0x35 → 0xC039`, `0x38 → 0xC045`, otherwise `(cmd | 0xC000) + 1`). On V3, `result == 1` is
+success and `result == 0` is refusal (`arg` carries the error code).
 
-| TX | Plaintext | ACK |
+| TX | Plaintext | Wire ACK cmd (internal type) |
 | --- | --- | --- |
-| Auth V3 | `25 E2 00 <mac 6> <session 16> <nonce 12> CRC` | `0xC0E3` |
-| Auth V2 | `19 01 00 <mac 6> <session 16> CRC` | `0xC002` |
-| BindIn | `12 35 <time32> <nonce 12> CRC` | `0xC036` (or `0xC039`) |
-| SysInfo | `03 F0 <subtype> CRC` (`03 F0 0F FE`, `03 F0 01 0C`, `03 F0 07 06`) | reply with that subtype |
-| IdBind | `0F 13 <seq> <nonce 12> CRC` | `0xC014` |
-| Activate | `06 0F <time32> CRC` | `0xC010` |
-| Time | `06 03 <time32> CRC` | `0xC004` |
-| GetData V3 | `06 39 <start16> 00 00 CRC` | `0xC03A`, data as `0x39` |
-| GetData V2 | `06 14 <start16> 00 00 CRC` | `0xC015`, data as `0x32` |
+| Auth V3 | `25 E2 00 <mac 6> <session 16> <nonce 12> CRC` | `0xE2`, `result=1` (`0xC0E3`) |
+| Auth V2 | `19 01 00 <mac 6> <session 16> CRC` | `0x01` (`0xC002`) |
+| BindIn | `12 35 <time32> <nonce 12> CRC` | `0x35` / `0x38`, `result=1` (`0xC039` / `0xC045`) |
+| SysInfo | `03 F0 <subtype> CRC` (`03 F0 03 0A`, `03 F0 0F FE`, `03 F0 01 0C`, `03 F0 07 06`) | reply with that subtype |
+| IdBind | `0F 13 <seq> <nonce 12> CRC` | `0x13` (`0xC014`) |
+| Activate | `06 0F <time32> CRC` | `0x0F` (`0xC010`) |
+| Time | `06 03 <time32> CRC` | `0x03` (`0xC004`) |
+| GetData V3 | `06 39 <start16> 00 00 CRC` | `0x39` (`0xC03A`), data as `0x39` |
+| GetData V2 | `06 14 <start16> 00 00 CRC` | `0x14` (`0xC015`), data as `0x32` |
 
 ```
-V3: Auth V3 -> BindIn -> SysInfo(15) -> GetData V3 -> STREAMING
+V3: Auth V3 -> SysInfo(3) -> (BindIn if activationTime == 0) -> SysInfo(15) -> GetData V3 -> STREAMING
 V2: Auth V2 -> IdBind(seq 1) -> SysInfo(1) -> SysInfo(7) -> Activate -> Time -> GetData V2 -> STREAMING
 ```
 
+On V3, `SysInfo(3)` (clock query: `startover`, `activationTime`, `currentTime`, `lastTime`,
+`lastIndex`) runs before `BindIn`: an already-activated sensor (`activationTime != 0`) or one
+whose clock reply is missing/unparsed attaches read-only and skips `BindIn`. Only a valid
+`SysInfo(3)` reply with `activationTime == 0` sends `BindIn`.
+
 Auth falls back V3/`REGISTERED_V3` → the same V3 frame in `PLAIN` → V2/`RC4` → failed. A step is
-taken when the reply is an unexpected ACK or frame, when it decodes under no cipher, or after 5 s
-of silence (our deadline; the vendor relies on its general watchdog). Pages and SysInfo replies
-arriving before auth are ignored, not counted as an answer.
+taken when the reply is an unexpected or refused ACK (`result != 1` on V3), when it decodes under
+no cipher, or after 5 s of silence (our deadline; the vendor relies on its general watchdog). Pages
+and SysInfo replies arriving before auth are ignored, not counted as an answer.
 
 IdBind: result `2` is a sensor bound to another account (fail); `0` continues; anything else
 retries once with `seq = 2`, then fails. Other ACKs advance on their type, as the vendor does;
@@ -207,19 +216,26 @@ matching is exact (address, recorded BLE name, or an advertisement carrying the 
 Changing an existing sensor between GS3 CN and another Sibionics type in setup takes effect once
 the running driver is recreated (app restart, or remove and re-add), as with the other types.
 
-## 8. To confirm on hardware
+## 8. Hardware confirmation status
 
-1. **Identity byte order.** The MAC is used in the order `0x2A25`/the advertisement give it, not
-   reversed (the V120 auth reverses the BLE address). The first log line
-   `serial number … identity=` together with the auth outcome settles it.
-2. **Auth outcome.** Which attempt (`V3_REGISTERED`, `V3_PLAIN`, `V2_RC4`) is accepted, and the
-   cipher the ACK decoded under (logged as `reply cipher=`).
-3. **Live/history.** Whether V3 current readings arrive as `0x39` pages with trailer 0 (age 0), and
-   whether the `0x39` trailer is a remaining-count as the age formula implies (`page … trailer=`
-   log lines, and `session anchor` lines that should appear once, not repeatedly).
-4. **Reading interval.** One record per minute. A repeated `session anchor … previous=` line every
-   few minutes would mean a different interval.
-5. **MTU.** Whether the sensor raises the MTU itself (`MTU changed` line); if not, whether the
-   38-byte auth write goes through and pages arrive fragmented.
-6. **SysInfo reply framing.** Replies are accepted as `cmd 0xF0` or `0xF1` with the subtype at
-   byte 2.
+First hardware trace (2026-12-18, `SIBI:AAA263101PZ6`, BLE `D4:02:4F:D2:2C:2E`) settled items
+1, 2 and the auth half of 5:
+
+1. **Identity byte order — confirmed.** `0x2A25` returned ASCII `2E:2C:D2:4F:02:D4` (already
+   reversed relative to the BLE address). Using it verbatim for both the `REGISTERED_V3` IV and
+   the Auth V3 payload was accepted on the first attempt.
+2. **Auth outcome — confirmed.** `V3_REGISTERED` succeeded on the first attempt and the sensor
+   replied with an encrypted 5-byte ACK `Ack(cmd=0xE2, result=1, arg=0)`. Wire ACKs echo the
+   request `cmd` byte (`0xE2`) rather than `requestCmd + 1`, with `result == 1` meaning success
+   (`V3_PLAIN` and `V2_RC4` drew generic error `Ack(cmd=0, result=0, arg=0)`).
+3. **SysInfo(3)/SysInfo(15) & record layout — pending next trace.** Next trace will log the full
+   `SysInfo(3)` clock fields, `SysInfo(15)` payload, and candidate glucose/flags fields
+   (`off4Dec`, `off6`, `off8Dec`, `b10`, `b11`, `b14`, raw 16-byte record hex) to confirm whether
+   GS3 CN uses the `libcxm_protocol.so` record layout (`display` at +6, flags at +10) or the
+   legacy Java offsets (+4/+14).
+4. **Live/history & reading interval — pending next trace.** Whether V3 current readings arrive as
+   `0x39` pages with trailer 0 (age 0), whether the `0x39` trailer is a remaining-count, and
+   1-minute record spacing.
+5. **MTU — auth write confirmed, page fragmentation pending.** The link stayed on `mtu=23` and
+   the 38-byte `auth-v3` write still went through; multi-notification page reassembly will be
+   verified once pages arrive.

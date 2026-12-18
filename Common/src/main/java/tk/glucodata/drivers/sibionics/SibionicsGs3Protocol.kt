@@ -40,10 +40,12 @@ object SibionicsGs3Protocol {
     const val CMD_DATA_LIVE = 0x32
     const val CMD_DATA_HISTORY = 0x39
 
+    const val SYSINFO_V3_CLOCK = 0x03
     const val SYSINFO_V3_READY = 0x0F
     const val SYSINFO_V2_FIRST = 0x01
     const val SYSINFO_V2_SECOND = 0x07
 
+    const val V3_ACK_RESULT_OK = 1
     const val ID_BIND_RESULT_OK = 0
     const val ID_BIND_RESULT_WRONG_ACCOUNT = 2
 
@@ -88,7 +90,16 @@ object SibionicsGs3Protocol {
         RC4,
     }
 
-    fun replyType(requestCmd: Int): Int = (requestCmd or 0xC000) + 1
+    /**
+     * Maps a wire request/ACK command byte to the vendor native parser's internal
+     * `u16reply_ack_type`. On the wire, ACKs echo the request command byte itself (confirmed on
+     * hardware by `Ack(cmd=0xE2, result=1, arg=0)` and by `libcxm_protocol.so` emulation).
+     */
+    fun replyType(requestCmd: Int): Int = when (requestCmd) {
+        CMD_BIND_IN -> 0xC039
+        CMD_BIND_IN_ALT -> 0xC045
+        else -> (requestCmd or 0xC000) + 1
+    }
 
     // ---- crypto ----
 
@@ -232,10 +243,12 @@ object SibionicsGs3Protocol {
     sealed class Message {
         /** `04 <cmd> <result> <arg> CRC`, or the 10-byte BindIn form. */
         data class Ack(val cmd: Int, val result: Int, val arg: Int) : Message() {
-            val replyType: Int get() = 0xC000 or cmd
+            val replyType: Int get() = SibionicsGs3Protocol.replyType(cmd)
         }
 
-        data class SysInfo(val subtype: Int, val payload: ByteArray) : Message()
+        data class SysInfo(val subtype: Int, val payload: ByteArray) : Message() {
+            override fun toString(): String = "SysInfo(subtype=$subtype, payload=${toHex(payload)})"
+        }
 
         data class GlucosePage(
             val cmd: Int,
@@ -247,7 +260,58 @@ object SibionicsGs3Protocol {
             val isHistoryPage: Boolean get() = cmd == CMD_DATA_HISTORY
         }
 
-        data class Unknown(val plain: ByteArray) : Message()
+        data class Unknown(val plain: ByteArray) : Message() {
+            override fun toString(): String = "Unknown(plain=${toHex(plain)})"
+        }
+    }
+
+    data class ClockInfo(
+        val startover: Int,
+        val activationTimeSec: Long,
+        val currentTimeSec: Long,
+        val lastTimeSec: Long,
+        val lastIndex: Int,
+    )
+
+    /**
+     * Parses a SysInfo subtype-3 clock payload (`plain[3..len-1]`).
+     * The standard `libcxm_protocol.so` payload is 16 bytes; a 17+ byte form with a leading
+     * `0x03` sub-opcode (observed in GS3 EU captures) is also accepted. Shorter payloads return
+     * null so a truncated reply never fabricates `activationTimeSec == 0`.
+     */
+    fun parseClock(payload: ByteArray): ClockInfo? {
+        val data = if (payload.size >= 17 && payload[0] == SYSINFO_V3_CLOCK.toByte()) {
+            payload.copyOfRange(1, payload.size)
+        } else {
+            payload
+        }
+        if (data.size < 16) return null
+        return ClockInfo(
+            startover = u16Le(data, 0),
+            activationTimeSec = u32Le(data, 2),
+            currentTimeSec = u32Le(data, 6),
+            lastTimeSec = u32Le(data, 10),
+            lastIndex = u16Le(data, 14),
+        )
+    }
+
+    /** Compact diagnostic view of all candidate 16-byte record fields for hardware validation. */
+    fun formatRecordDiagnostic(record: Record): String {
+        val r = record.raw
+        if (r.size < RECORD_SIZE) return "idx=${record.index} raw=${toHex(r)}"
+        val off4Raw = u16Le(r, 4)
+        val off6Plain = u16Le(r, 6)
+        val off8Dec = u16Le(aesOfb(GLUCOSE_KEY, ZERO_IV, byteArrayOf(r[8], r[9])), 0)
+        val b10 = r[10].toInt() and 0xFF
+        val b11 = r[11].toInt() and 0xFF
+        val b14 = r[14].toInt() and 0xFF
+        return "idx=${record.index} age=${record.ageRecords} off4Dec=${record.glucoseX10}" +
+            "(raw=$off4Raw) off6=$off6Plain off8Dec=$off8Dec " +
+            "b10=0x%02X(t=%d,p=%d,a=%d) b11=0x%02X(ts=%d,ds=%d) b14=0x%02X raw=%s".format(
+                b10, b10 and 7, (b10 shr 3) and 1, b10 shr 4,
+                b11, b11 and 3, (b11 shr 2) and 7,
+                b14, toHex(r),
+            )
     }
 
     data class Record(
@@ -340,4 +404,10 @@ object SibionicsGs3Protocol {
 
     private fun u16Le(bytes: ByteArray, offset: Int): Int =
         (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+
+    private fun u32Le(bytes: ByteArray, offset: Int): Long =
+        (bytes[offset].toLong() and 0xFFL) or
+            ((bytes[offset + 1].toLong() and 0xFFL) shl 8) or
+            ((bytes[offset + 2].toLong() and 0xFFL) shl 16) or
+            ((bytes[offset + 3].toLong() and 0xFFL) shl 24)
 }

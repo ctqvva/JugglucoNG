@@ -82,16 +82,17 @@ class SibionicsGs3ProtocolTest {
     }
 
     @Test
-    fun `reply types follow cmd or 0xC000 plus one`() {
+    fun `reply types map wire cmd to vendor internal reply type`() {
         val expected = mapOf(
+            0x00 to 0xC001,
             0x01 to 0xC002,
             0xE2 to 0xC0E3,
             0x03 to 0xC004,
             0x0F to 0xC010,
             0x13 to 0xC014,
             0x14 to 0xC015,
-            0x35 to 0xC036,
-            0x38 to 0xC039,
+            0x35 to 0xC039,
+            0x38 to 0xC045,
             0x39 to 0xC03A,
         )
         expected.forEach { (cmd, reply) -> assertEquals(reply, SibionicsGs3Protocol.replyType(cmd)) }
@@ -159,24 +160,52 @@ class SibionicsGs3ProtocolTest {
     }
 
     @Test
-    fun `acks parse in the short and the bind-in form`() {
-        val ack = SibionicsGs3Protocol.parse(SibionicsGs3Protocol.frame(0xE3, bytes("00 05"))) as Message.Ack
+    fun `acks echo the request cmd on the wire in short and bind-in forms`() {
+        // Real hardware trace (SIBI:AAA263101PZ6): 04 E2 01 00 19 -> Ack(cmd=226, result=1, arg=0).
+        val ack = SibionicsGs3Protocol.parse(SibionicsGs3Protocol.frame(0xE2, bytes("01 00"))) as Message.Ack
+        assertEquals(0xE2, ack.cmd)
         assertEquals(0xC0E3, ack.replyType)
-        assertEquals(0, ack.result)
-        assertEquals(5, ack.arg)
+        assertEquals(1, ack.result)
+        assertEquals(0, ack.arg)
 
-        val bindIn = SibionicsGs3Protocol.frame(0x36, bytes("00 01 02 03 04 05 06"))
+        val bindIn = SibionicsGs3Protocol.frame(0x35, bytes("01 00 44 33 22 11 3C"))
         assertEquals(10, bindIn.size)
         val parsed = SibionicsGs3Protocol.parse(bindIn) as Message.Ack
-        assertEquals(0xC036, parsed.replyType)
-        assertEquals(1, parsed.arg)
+        assertEquals(0x35, parsed.cmd)
+        assertEquals(0xC039, parsed.replyType)
+        assertEquals(1, parsed.result)
+        assertEquals(0, parsed.arg)
     }
 
     @Test
-    fun `sysinfo replies parse their subtype`() {
-        val reply = SibionicsGs3Protocol.parse(SibionicsGs3Protocol.frame(0xF1, bytes("0F AA BB"))) as Message.SysInfo
+    fun `sysinfo replies parse their subtype and format hex in toString`() {
+        val reply = SibionicsGs3Protocol.parse(SibionicsGs3Protocol.frame(0xF0, bytes("0F AA BB"))) as Message.SysInfo
         assertEquals(15, reply.subtype)
         assertArrayEquals(bytes("AA BB"), reply.payload)
+        assertTrue(reply.toString().contains("AA BB"))
+
+        val f1Reply = SibionicsGs3Protocol.parse(SibionicsGs3Protocol.frame(0xF1, bytes("0F 01"))) as Message.SysInfo
+        assertEquals(15, f1Reply.subtype)
+        assertArrayEquals(bytes("01"), f1Reply.payload)
+
+        val unknown = Message.Unknown(bytes("DE AD BE EF"))
+        assertTrue(unknown.toString().contains("DE AD BE EF"))
+    }
+
+    @Test
+    fun `parseClock handles standard 16-byte, 0x03-prefixed 17-byte, and truncated payloads`() {
+        val standard = bytes("02 00 10 20 30 65 20 20 30 65 18 20 30 65 34 01")
+        val clock = SibionicsGs3Protocol.parseClock(standard)!!
+        assertEquals(2, clock.startover)
+        assertEquals(0x65302010L, clock.activationTimeSec)
+        assertEquals(0x65302020L, clock.currentTimeSec)
+        assertEquals(0x65302018L, clock.lastTimeSec)
+        assertEquals(0x0134, clock.lastIndex)
+
+        val prefixed = byteArrayOf(0x03) + standard
+        assertEquals(clock, SibionicsGs3Protocol.parseClock(prefixed))
+
+        assertNull(SibionicsGs3Protocol.parseClock(standard.copyOf(15)))
     }
 
     @Test
@@ -208,9 +237,19 @@ class SibionicsGs3ProtocolTest {
     fun `empty page and wrong sizes`() {
         val empty = SibionicsGs3Protocol.parse(page(cmd = 0x39, start = 1, trailer = 0, glucoseX10 = emptyList()))
         assertTrue(empty is Message.GlucosePage && empty.records.isEmpty())
-        // A 0x39 frame of ACK size is the BindIn-alt ACK, not data.
-        val ack = SibionicsGs3Protocol.parse(SibionicsGs3Protocol.frame(0x39, bytes("00 00")))
-        assertTrue(ack is Message.Ack)
+        // A 0x39 frame of ACK size is the GetData V3 ACK, not data.
+        val ack = SibionicsGs3Protocol.parse(SibionicsGs3Protocol.frame(0x39, bytes("01 00"))) as Message.Ack
+        assertEquals(0x39, ack.cmd)
+        assertEquals(0xC03A, ack.replyType)
+    }
+
+    @Test
+    fun `record diagnostic includes decoded candidate fields and raw hex`() {
+        val parsed = SibionicsGs3Protocol.parse(page(cmd = 0x39, start = 5, trailer = 0, glucoseX10 = listOf(54))) as Message.GlucosePage
+        val diag = SibionicsGs3Protocol.formatRecordDiagnostic(parsed.records.single())
+        assertTrue(diag.contains("idx=5"))
+        assertTrue(diag.contains("off4Dec=54"))
+        assertTrue(diag.contains("raw="))
     }
 
     @Test

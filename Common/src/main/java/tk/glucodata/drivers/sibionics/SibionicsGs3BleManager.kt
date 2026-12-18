@@ -903,6 +903,15 @@ class SibionicsGs3BleManager(
                 page.cmd, page.startIndex, page.records.size, page.trailer, cursor,
             ),
         )
+        page.records.firstOrNull()?.let { first ->
+            Log.i(TAG, "page first ${SibionicsGs3Protocol.formatRecordDiagnostic(first)} serial=$SerialNumber")
+        }
+        if (page.records.size > 1) {
+            Log.i(
+                TAG,
+                "page last ${SibionicsGs3Protocol.formatRecordDiagnostic(page.records.last())} serial=$SerialNumber",
+            )
+        }
         val plausible = page.records.filter { it.isPlausible }
         if (plausible.size != page.records.size) {
             Log.w(TAG, "dropped ${page.records.size - plausible.size} implausible record(s) serial=$SerialNumber")
