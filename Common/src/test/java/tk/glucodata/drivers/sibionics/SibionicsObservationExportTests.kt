@@ -71,6 +71,23 @@ class SibionicsObservationExportTests {
         assertNull(SibionicsObservationExport.observationsForExport(context, sensor))
     }
 
+    @Test
+    fun aTornTailIsLeftUntouchedOnTheLiveJournal() {
+        writeJournal((1..4).map(::sample))
+        saveConfiguration()
+        val journal = journalFile()
+        // A torn tail written by a concurrent kill; the journal's own reader
+        // would truncate it on the live file. The export must not.
+        journal.appendBytes(byteArrayOf(1, 2, 3))
+        val bytesBefore = journal.readBytes()
+
+        SibionicsObservationExport.observationsForExport(context, sensor)
+
+        assertEquals(bytesBefore.size.toLong(), journal.length())
+        assertTrue(journal.readBytes().contentEquals(bytesBefore))
+        assertEquals(1, journal.parentFile!!.list()!!.size)
+    }
+
     private fun sample(index: Int) = SibionicsSourceSample(
         index = index,
         timestampMs = 1_700_000_000_000L + index * SibionicsConstants.READING_INTERVAL_MS,

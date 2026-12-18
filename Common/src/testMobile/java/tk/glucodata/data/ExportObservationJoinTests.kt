@@ -95,8 +95,7 @@ class ExportObservationJoinTests {
         assertEquals(expectedMgdl, observation.mgdl, 0f)
         assertEquals("vendor-calibrated-observation", observation.stage)
         assertEquals("reconstructed", observation.provenance)
-        assertTrue(observation.algorithm.contains("adaptive_v2"))
-        assertTrue(observation.algorithm.contains("chinese"))
+        assertEquals("stock-replay/chinese", observation.algorithm)
     }
 
     @Test

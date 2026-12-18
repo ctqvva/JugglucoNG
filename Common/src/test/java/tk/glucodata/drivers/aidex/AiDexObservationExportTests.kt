@@ -4,6 +4,7 @@ import android.content.Context
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +56,21 @@ class AiDexObservationExportTests {
     @Test
     fun missingJournalYieldsNull() {
         assertNull(AiDexObservationExport.observationsForExport(context, sensor))
+    }
+
+    @Test
+    fun aTornTailIsLeftUntouchedOnTheLiveJournal() {
+        writeJournal(sample(0, 101f), sample(1, 102f))
+        val journal = AiDexSourceJournalBackup.file(context.filesDir, sensor)
+        // A torn tail written by a concurrent kill; the journal's own reader
+        // would truncate or quarantine the live file. The export must not.
+        journal.appendBytes(byteArrayOf(9, 9, 9))
+        val bytesBefore = journal.readBytes()
+
+        AiDexObservationExport.observationsForExport(context, sensor)
+
+        assertTrue(journal.readBytes().contentEquals(bytesBefore))
+        assertEquals(1, journal.parentFile!!.list()!!.size)
     }
 
     @Test

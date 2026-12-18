@@ -1,7 +1,6 @@
 package tk.glucodata.data
 
 import android.content.Context
-import java.util.Locale
 import tk.glucodata.Log
 import tk.glucodata.SensorIdentity
 import tk.glucodata.drivers.aidex.AiDexObservationExport
@@ -44,7 +43,10 @@ internal class ExportObservationJoin(private val context: Context) {
                     mgdl = mgdl,
                     stage = STAGE,
                     provenance = "reconstructed",
-                    algorithm = "${series.series.algorithmSelection.name.lowercase(Locale.ROOT)}/${series.series.variant.id}",
+                    // The value is the stock replay's output regardless of the
+                    // sensor's selected algorithm; labeling it with the
+                    // selection would misattribute the number.
+                    algorithm = "stock-replay/${series.series.variant.id}",
                 )
             }
             is SensorSeries.AiDex -> series.series.minuteToFactoryMgDl[reading.timestamp / MINUTE_MS]?.let { mgdl ->

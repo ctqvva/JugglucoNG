@@ -43,7 +43,7 @@ Each exported reading may carry one optional `observation` object:
   "mgdl": 112.5,
   "stage": "vendor-calibrated-observation",
   "provenance": "reconstructed",
-  "algorithm": "stock/eu"
+  "algorithm": "stock-replay/eu"
 }
 ```
 
@@ -82,9 +82,13 @@ context). Each exported reading is joined to an observation by exact timestamp.
 - The exported stream is the stock replay's `calibratedMmol` × `MGDL_PER_MMOLL` captured
   per sample. It is the vendor pre-filter observation, not the reading's `valueMgDl`,
   which may come from a selected/adaptive algorithm.
-- `algorithm` carries the selection/variant summary (`<selection>/<variant id>`), and the
-  replay uses the sensor's currently retained variant, short code, sensitivity and
-  selection configuration.
+- `algorithm` is `"stock-replay/<variant id>"`: the value is the stock replay's
+  output regardless of the sensor's selected algorithm. The replay uses the
+  sensor's currently retained variant, short code and sensitivity
+  configuration; the selected application algorithm is deliberately not part
+  of the label because it does not produce this number.
+- The journal is read through a private snapshot copy, so the live file is
+  never repaired, truncated or compacted by an export.
 - Only source samples matching the retained variant are replayed, and the journal must be
   contiguous from sensor start (first index 0 or 1, then consecutive). If a reset or
   session restart mid-journal reuses indices, no observations are produced for that
@@ -95,7 +99,8 @@ context). Each exported reading is joined to an observation by exact timestamp.
 The observation is the vendor factory glucose value read directly from the retained
 source journal; no algorithm is run. It is joined to a reading by minute
 (`timestamp / 60_000`). Non-finite or non-positive factory values are skipped.
-`algorithm` is `"stock-factory"`.
+The journal is read through a private snapshot copy, so the live file is never
+truncated or quarantined by an export. `algorithm` is `"stock-factory"`.
 
 ### AnyTime — unavailable in this change
 

@@ -40,9 +40,12 @@ internal object SibionicsObservationExport {
 
         val journalFile = sampleJournalFile(context, sensorId)
         if (!journalFile.isFile) return null
-        val samples = SibionicsSampleJournal(journalFile)
-            .snapshot()
-            .filter { it.variantId == variant.ordinal }
+        // Reading a journal through its own class can repair it (truncate a torn
+        // tail, compact) on the live file, under a lock the driver does not share.
+        // The export promised read-only, so it reads a copy instead.
+        val samples = readJournalCopy(context, journalFile) {
+            SibionicsSampleJournal(it).snapshot()
+        }?.filter { it.variantId == variant.ordinal } ?: return null
         // A restart mid-journal reuses indices; replaying across that boundary
         // advances the stock state with samples from another session.
         if (!SibionicsAlgorithmRebuilder.isContiguousFromSensorStart(samples)) return null
@@ -79,4 +82,16 @@ internal object SibionicsObservationExport {
             .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
         return File(context.filesDir, "sibionics-managed/$digest/source-samples-v1.bin")
     }
+
+    private fun <T> readJournalCopy(context: Context, journal: File, read: (File) -> T): T? =
+        runCatching {
+            File.createTempFile("sibionics-obs", ".bin", context.cacheDir).let { copy ->
+                try {
+                    journal.copyTo(copy, overwrite = true)
+                    read(copy)
+                } finally {
+                    copy.delete()
+                }
+            }
+        }.getOrNull()
 }
