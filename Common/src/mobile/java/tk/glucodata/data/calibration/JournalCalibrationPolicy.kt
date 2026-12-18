@@ -127,6 +127,13 @@ object JournalCalibrationPolicy {
      * was stable and the two values are not implausibly far apart. With both
      * off nothing is desired, which is how switching both off removes the
      * derived points.
+     *
+     * [checkedSinceMillis] is the start of the period [entries] was loaded
+     * for. A derived point older than that, or outside the span [history]
+     * covers, was never actually rechecked — its entry may simply not have
+     * been loaded — so it is kept rather than deleted. Without this, a
+     * retired sensor whose tail still falls inside the lookback would lose
+     * the calibrations from before the cutoff, rewriting historical values.
      */
     fun plan(
         entries: List<JournalBloodGlucose>,
@@ -139,6 +146,7 @@ object JournalCalibrationPolicy {
         dismissedTimestamps: Set<Long>,
         calibrateAllEntries: Boolean = true,
         autoMeterWhenStable: Boolean = false,
+        checkedSinceMillis: Long = Long.MIN_VALUE,
     ): Plan {
         if (sensorId.isBlank()) return Plan()
 
@@ -192,16 +200,68 @@ object JournalCalibrationPolicy {
                 inserts += row
                 return@forEach
             }
-            // The user's own on/off choice for a derived point survives a re-pair.
-            val merged = row.copy(id = current.id, isEnabled = current.isEnabled)
+            // The user's own on/off choice for a derived point survives a
+            // re-pair, as does the record it was first derived under: records
+            // sharing calibrations (a driver handover) reconcile together,
+            // and rewriting the owner id would churn rows for no gain.
+            val merged = row.copy(
+                id = current.id,
+                isEnabled = current.isEnabled,
+                sensorId = current.sensorId,
+            )
             if (merged != current) updates += merged
         }
 
+        // Only a point this pass could actually judge may be deleted: its
+        // entry was inside the loaded period and its moment inside the
+        // loaded history's span. Anything older or outside that span was
+        // not rechecked, however absent it looks from the desired set.
+        val coverageStart = orderedHistory.firstOrNull()?.timestamp?.minus(MATCH_WINDOW_MS)
+        val coverageEnd = orderedHistory.lastOrNull()?.timestamp?.plus(MATCH_WINDOW_MS)
         val deleteIds = derivedRows
             .filter { it.journalEntryId !in desired.keys }
+            .filter { it.timestamp >= checkedSinceMillis }
+            .filter {
+                coverageStart != null && coverageEnd != null &&
+                    it.timestamp in coverageStart..coverageEnd
+            }
             .map { it.id }
 
         return Plan(inserts = inserts, updates = updates, deleteIds = deleteIds)
+    }
+
+    /**
+     * Groups sensor records that share one calibration table — after a driver
+     * handover the legacy and current records have separate histories but the
+     * same calibration rows. They must reconcile in one pass against their
+     * combined history: planned separately, the finished record's pass cannot
+     * pair entries taken after the handover and would delete their points.
+     * Order is preserved, so the first id of a group (the current sensor,
+     * when the caller lists it first) stays its representative.
+     */
+    internal fun groupSharingSensorIds(
+        sensorIds: List<String>,
+        sharesCalibrations: (String, String) -> Boolean,
+    ): List<List<String>> {
+        val groups = mutableListOf<MutableList<String>>()
+        sensorIds.forEach { sensorId ->
+            val group = groups.firstOrNull { sharesCalibrations(it.first(), sensorId) }
+            if (group == null) groups += mutableListOf(sensorId) else group += sensorId
+        }
+        return groups
+    }
+
+    /**
+     * One history out of several records' histories, oldest first. Where two
+     * records hold a reading for the same moment the earlier-listed record
+     * wins, so callers list the current record before the legacy one.
+     */
+    internal fun mergeHistories(histories: List<List<SensorLanes>>): List<SensorLanes> {
+        val byTimestamp = LinkedHashMap<Long, SensorLanes>()
+        histories.forEach { history ->
+            history.forEach { lanes -> byTimestamp.putIfAbsent(lanes.timestamp, lanes) }
+        }
+        return byTimestamp.values.sortedBy { it.timestamp }
     }
 
     /**

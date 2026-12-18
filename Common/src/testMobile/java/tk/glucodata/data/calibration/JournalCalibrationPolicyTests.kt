@@ -32,17 +32,21 @@ class JournalCalibrationPolicyTests {
         dismissed: Set<Long> = emptySet(),
         calibrateAllEntries: Boolean = true,
         autoMeterWhenStable: Boolean = false,
+        checkedSinceMillis: Long = Long.MIN_VALUE,
+        matchesSensor: (String, String) -> Boolean = exactMatch,
+        sensorId: String = sensor,
     ) = JournalCalibrationPolicy.plan(
         entries = entries,
         history = history,
         existing = existing,
-        sensorId = sensor,
+        sensorId = sensorId,
         isMmol = isMmol,
         nowMillis = now,
-        matchesSensor = exactMatch,
+        matchesSensor = matchesSensor,
         dismissedTimestamps = dismissed,
         calibrateAllEntries = calibrateAllEntries,
         autoMeterWhenStable = autoMeterWhenStable,
+        checkedSinceMillis = checkedSinceMillis,
     )
 
     /** Auto-meter mode alone: the journal-wide mode is off. */
@@ -458,5 +462,117 @@ class JournalCalibrationPolicyTests {
         )
 
         assertEquals(listOf(3), result.deleteIds)
+    }
+
+    @Test
+    fun aPointOlderThanTheCheckedPeriodIsKept() {
+        // A retired sensor's tail is still inside the lookback, but this
+        // point's entry predates it and was never loaded. Deleting the point
+        // would rewrite that stretch of historical values.
+        val dayMs = 24L * 60L * 60_000L
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+        )
+        val result = plan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            checkedSinceMillis = now - 30 * dayMs,
+        )
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun aPointOutsideTheLoadedHistorySpanIsKept() {
+        // The loaded history starts two hours ago; a point from before that
+        // cannot be judged by this pass, even inside the checked period.
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = minutesAgo(24 * 60),
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+        )
+        val result = plan(entries = emptyList(), existing = listOf(derived))
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun recordsSharingCalibrationsGroupTogether() {
+        val shares: (String, String) -> Boolean = { a, b ->
+            a == b || setOf(a, b) == setOf("LEGACY", "CURRENT")
+        }
+        val groups = JournalCalibrationPolicy.groupSharingSensorIds(
+            listOf("CURRENT", "OTHER", "LEGACY"),
+            shares,
+        )
+
+        assertEquals(listOf(listOf("CURRENT", "LEGACY"), listOf("OTHER")), groups)
+    }
+
+    @Test
+    fun mergedHistoryKeepsTheEarlierListedRecordAtASharedMoment() {
+        val current = listOf(
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(10), 100f, 96f),
+        )
+        val legacy = listOf(
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(60), 90f, 86f),
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(10), 130f, 126f),
+        )
+        val merged = JournalCalibrationPolicy.mergeHistories(listOf(current, legacy))
+
+        assertEquals(listOf(minutesAgo(60), minutesAgo(10)), merged.map { it.timestamp })
+        assertEquals(100f, merged.last().autoValue, 0.001f)
+    }
+
+    @Test
+    fun aHandoverReconcilesAgainstTheCombinedHistory() {
+        // Legacy record ran until an hour ago, current record since. The
+        // legacy point and a stick taken after the handover both survive one
+        // combined pass; the legacy pass alone would have deleted the new
+        // point it cannot pair.
+        val shares: (String, String) -> Boolean = { a, b ->
+            a == b || setOf(a, b) == setOf("LEGACY", "CURRENT")
+        }
+        val legacyHistory = (12..24).map { step ->
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(step * 5L), 90f, 86f)
+        }
+        val currentHistory = (0..11).map { step ->
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(step * 5L), 100f, 96f)
+        }
+        val legacyPoint = CalibrationEntity(
+            id = 3,
+            timestamp = minutesAgo(90),
+            sensorId = "LEGACY",
+            sensorValue = 90f,
+            sensorValueRaw = 86f,
+            userValue = 95f,
+            journalEntryId = 1L,
+        )
+        val result = plan(
+            entries = listOf(
+                entry(id = 1L, timestamp = minutesAgo(90), mgdl = 95f),
+                entry(id = 2L, timestamp = minutesAgo(10), mgdl = 112f),
+            ),
+            existing = listOf(legacyPoint),
+            history = JournalCalibrationPolicy.mergeHistories(
+                listOf(currentHistory, legacyHistory)
+            ),
+            matchesSensor = shares,
+            sensorId = "CURRENT",
+        )
+
+        assertTrue(result.deleteIds.isEmpty())
+        assertTrue(result.updates.isEmpty())
+        assertEquals(listOf(2L), result.inserts.map { it.journalEntryId })
     }
 }

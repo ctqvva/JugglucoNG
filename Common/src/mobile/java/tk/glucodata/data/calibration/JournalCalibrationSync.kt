@@ -120,17 +120,40 @@ object JournalCalibrationSync {
                 return
             }
 
-            sensorIds.forEach { sensorId ->
-                val history = runCatching {
-                    NotificationHistorySource.getDisplayHistory(since, isMmol, sensorId)
-                }.getOrElse {
-                    Log.w(TAG, "Skipping sensor $sensorId ($reason): history unavailable", it)
-                    return@forEach
+            // Records sharing one calibration table (a driver handover leaves
+            // a legacy and a current record with separate histories) reconcile
+            // together against their combined history. Planned one by one,
+            // the finished record's pass cannot pair entries taken after the
+            // handover and would delete the points the current record derived.
+            val groups = JournalCalibrationPolicy.groupSharingSensorIds(
+                sensorIds,
+                CalibrationManager::calibrationMatchesSensor,
+            )
+            groups.forEach { group ->
+                val histories = mutableListOf<List<JournalCalibrationPolicy.SensorLanes>>()
+                for (sensorId in group) {
+                    val history = runCatching {
+                        NotificationHistorySource.getDisplayHistory(since, isMmol, sensorId)
+                    }.getOrElse {
+                        // A partial combined history would judge the missing
+                        // record's points against a stretch they are not part
+                        // of, so the whole group waits for the next pass.
+                        Log.w(TAG, "Skipping sensors $group ($reason): history unavailable", it)
+                        return@forEach
+                    }
+                    histories += history.map { point ->
+                        JournalCalibrationPolicy.SensorLanes(
+                            timestamp = point.timestamp,
+                            autoValue = point.value,
+                            rawValue = point.rawValue,
+                        )
+                    }
                 }
+                val history = JournalCalibrationPolicy.mergeHistories(histories)
                 if (history.isEmpty()) {
                     // Nothing to pair against. Planning on an empty history would read
                     // as "no entry matches any more" and delete every derived point.
-                    Log.d(TAG, "Skipping sensor $sensorId ($reason): no stored history")
+                    Log.d(TAG, "Skipping sensors $group ($reason): no stored history")
                     return@forEach
                 }
 
@@ -143,21 +166,16 @@ object JournalCalibrationSync {
                             fromMeter = entry.source == JournalEntrySource.METER,
                         )
                     },
-                    history = history.map { point ->
-                        JournalCalibrationPolicy.SensorLanes(
-                            timestamp = point.timestamp,
-                            autoValue = point.value,
-                            rawValue = point.rawValue,
-                        )
-                    },
+                    history = history,
                     existing = CalibrationManager.getCachedCalibrations(),
-                    sensorId = sensorId,
+                    sensorId = group.first(),
                     isMmol = isMmol,
                     nowMillis = now,
                     matchesSensor = CalibrationManager::calibrationMatchesSensor,
                     dismissedTimestamps = CalibrationManager.dismissedJournalTimestamps(since),
                     calibrateAllEntries = CalibrationManager.shouldCalibrateFromJournal(),
                     autoMeterWhenStable = CalibrationManager.shouldAutoMeterCalibration(),
+                    checkedSinceMillis = since,
                 )
                 CalibrationManager.applyJournalCalibrationPlan(plan, reason)
             }
