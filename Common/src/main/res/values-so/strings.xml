@@ -1729,6 +1729,8 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="calibration_from_journal_title">Ku kalibree cabbirrada sonkorta</string>
     <string name="calibration_from_journal_subtitle">Sonkorta dhiigga ee ku duuban joornaalka, mishiin ama gacan lagu qoray, sidoo kale waxay noqotaa dhibic kalibrayn.</string>
     <string name="calibration_from_journal_badge">Joornaalka</string>
+    <string name="calibration_auto_meter_title">Si toos ah u cabbir qalabka ku xiran</string>
+    <string name="calibration_auto_meter_subtitle">Akhriska qalabka ku xiran si toos ah ayuu u cabbiraa, laakiin kaliya marka sonkortu deggan tahay oo ay u dhowdahay qiimaha dareemaha. Haddii kale, wuxuu ku harayaa xusuus-qorka oo keliya.</string>
     <string name="calibration_apply_past_subtitle">Marka la damiyo, is-habayntu waxay ka bilaabataa meel u dhow barta is-xajinta ee hore oo hore ayay u fidaysaa.</string>
     <string name="calibration_overwrite_values_title">Qor qiyamka la saxay</string>
     <string name="calibration_overwrite_values_subtitle">Ku qor DB statistics, warbixinnada, iyo dhoofinta</string>
