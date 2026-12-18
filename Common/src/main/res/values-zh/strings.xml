@@ -3832,4 +3832,16 @@
     <string name="previous_sensor_visible">在图表上显示</string>
     <string name="sensor_line_labels">曲线上的传感器标签</string>
     <string name="previous_sensor_delete_confirm">要删除本机上 %1$s 的所有葡萄糖读数和已保存的显示值吗？该传感器将从列表中移除。此操作无法撤销。</string>
+    <string name="stats_card_daily_summary">每日总结与挑战</string>
+    <string name="stats_daily_verdict_great">很棒的一天——继续保持！</string>
+    <string name="stats_daily_verdict_good">不错的一天——达到目标。</string>
+    <string name="stats_daily_verdict_steady">平稳的一天——继续努力。</string>
+    <string name="stats_daily_verdict_tough">艰难的一天——明天是新的机会。</string>
+    <string name="stats_daily_min_max">最低–最高</string>
+    <string name="stats_daily_hypo_episodes">低血糖次数</string>
+    <string name="stats_daily_challenges">挑战</string>
+    <string name="stats_challenge_day_in_range">达标时间70%的一天</string>
+    <string name="stats_challenge_three_good_days">连续三个好日子</string>
+    <string name="stats_challenge_week_without_hypo">一周无低血糖</string>
+    <string name="stats_challenge_progress">%1$d / %2$d</string>
 </resources>
