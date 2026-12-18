@@ -11,11 +11,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import tk.glucodata.Applic
 import tk.glucodata.NotificationHistorySource
+import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalRepository
 
 /**
  * Keeps the calibration table in step with the journal's blood-glucose entries
- * while "calibrate from journal BG" is on.
+ * while "calibrate from journal BG" or the narrower "auto-calibrate from a
+ * connected meter when stable" is on.
  *
  * The work is a reconciliation, not an append, because a journal entry can be
  * edited, re-timed or deleted after the calibration was derived from it. It is
@@ -49,10 +51,11 @@ object JournalCalibrationSync {
 
     /** Called whenever journal entries change; cheap when the feature is off. */
     fun onJournalChanged() {
-        if (!CalibrationManager.shouldCalibrateFromJournal()) return
+        if (!CalibrationManager.shouldSyncJournalCalibrations()) return
         requestSync("journalChanged")
     }
 
+    /** [enabled] is either mode still being on; both off purges the derived points. */
     fun onSettingChanged(enabled: Boolean) {
         if (enabled) {
             requestSync("settingEnabled")
@@ -66,7 +69,7 @@ object JournalCalibrationSync {
 
     /** Re-pairs on startup, so entries added while the app was gone are picked up. */
     fun onAppStart() {
-        if (!CalibrationManager.shouldCalibrateFromJournal()) return
+        if (!CalibrationManager.shouldSyncJournalCalibrations()) return
         requestSync("appStart")
     }
 
@@ -83,7 +86,7 @@ object JournalCalibrationSync {
 
     suspend fun syncNow(reason: String) {
         syncLock.withLock {
-            if (!CalibrationManager.shouldCalibrateFromJournal()) return
+            if (!CalibrationManager.shouldSyncJournalCalibrations()) return
             val sensorId = CalibrationManager.getResolvedCurrentSensorId()
             if (sensorId.isBlank()) {
                 Log.d(TAG, "Skipping sync ($reason): no current sensor")
@@ -119,6 +122,7 @@ object JournalCalibrationSync {
                         entryId = entry.id,
                         timestamp = entry.timestamp,
                         glucoseMgDl = entry.glucoseValueMgDl ?: 0f,
+                        fromMeter = entry.source == JournalEntrySource.METER,
                     )
                 },
                 history = history.map { point ->
@@ -134,6 +138,8 @@ object JournalCalibrationSync {
                 nowMillis = now,
                 matchesSensor = CalibrationManager::calibrationMatchesSensor,
                 dismissedTimestamps = CalibrationManager.dismissedJournalTimestamps(since),
+                calibrateAllEntries = CalibrationManager.shouldCalibrateFromJournal(),
+                autoMeterWhenStable = CalibrationManager.shouldAutoMeterCalibration(),
             )
             CalibrationManager.applyJournalCalibrationPlan(plan, reason)
         }

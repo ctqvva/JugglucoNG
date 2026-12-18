@@ -11,8 +11,8 @@ class JournalCalibrationPolicyTests {
 
     private fun minutesAgo(minutes: Long) = now - minutes * 60_000L
 
-    private fun entry(id: Long, timestamp: Long, mgdl: Float) =
-        JournalCalibrationPolicy.JournalBloodGlucose(id, timestamp, mgdl)
+    private fun entry(id: Long, timestamp: Long, mgdl: Float, fromMeter: Boolean = false) =
+        JournalCalibrationPolicy.JournalBloodGlucose(id, timestamp, mgdl, fromMeter)
 
     /** A reading every five minutes for the last two hours, flat at [autoValue]. */
     private fun history(autoValue: Float = 100f, rawValue: Float = 96f) =
@@ -30,6 +30,8 @@ class JournalCalibrationPolicyTests {
         history: List<JournalCalibrationPolicy.SensorLanes> = history(),
         isMmol: Boolean = false,
         dismissed: Set<Long> = emptySet(),
+        calibrateAllEntries: Boolean = true,
+        autoMeterWhenStable: Boolean = false,
     ) = JournalCalibrationPolicy.plan(
         entries = entries,
         history = history,
@@ -39,7 +41,34 @@ class JournalCalibrationPolicyTests {
         nowMillis = now,
         matchesSensor = exactMatch,
         dismissedTimestamps = dismissed,
+        calibrateAllEntries = calibrateAllEntries,
+        autoMeterWhenStable = autoMeterWhenStable,
     )
+
+    /** Auto-meter mode alone: the journal-wide mode is off. */
+    private fun autoPlan(
+        entries: List<JournalCalibrationPolicy.JournalBloodGlucose>,
+        existing: List<CalibrationEntity> = emptyList(),
+        history: List<JournalCalibrationPolicy.SensorLanes> = history(),
+        isMmol: Boolean = false,
+    ) = plan(
+        entries = entries,
+        existing = existing,
+        history = history,
+        isMmol = isMmol,
+        calibrateAllEntries = false,
+        autoMeterWhenStable = true,
+    )
+
+    /** Readings every five minutes, rising [perStep] mg/dL each step towards now. */
+    private fun risingHistory(perStep: Float) =
+        (0..24).map { step ->
+            JournalCalibrationPolicy.SensorLanes(
+                timestamp = minutesAgo(step * 5L),
+                autoValue = 140f - step * perStep,
+                rawValue = 136f - step * perStep,
+            )
+        }
 
     @Test
     fun pairsAnEntryWithTheSensorLanesFromTheSameMoment() {
@@ -240,5 +269,100 @@ class JournalCalibrationPolicyTests {
         )
 
         assertTrue(result.inserts.isEmpty())
+    }
+
+    @Test
+    fun autoMeterCalibratesAMeterReadingWhileStable() {
+        val result = autoPlan(listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 112f, fromMeter = true)))
+
+        assertEquals(1, result.inserts.size)
+        assertEquals(112f, result.inserts.single().userValue, 0.001f)
+    }
+
+    @Test
+    fun autoMeterIgnoresTypedEntries() {
+        val result = autoPlan(listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 112f)))
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun autoMeterWaitsOutARisingCurve() {
+        // 10 mg/dL per five minutes is 2 mg/dL/min, twice the stable limit.
+        val result = autoPlan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 125f, fromMeter = true)),
+            history = risingHistory(perStep = 10f),
+        )
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun autoMeterNeedsEnoughHistoryToCallItStable() {
+        val sparse = listOf(
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(10), 100f, 96f),
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(5), 100f, 96f),
+        )
+        val result = autoPlan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 112f, fromMeter = true)),
+            history = sparse,
+        )
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun autoMeterRejectsAnImplausibleDeviation() {
+        // Sensor flat at 100; a meter value of 160 is 60% away.
+        val result = autoPlan(listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 160f, fromMeter = true)))
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun autoMeterAcceptsTheDeviationBoundary() {
+        // 30% of 100 mg/dL is the cap; exactly at it still calibrates.
+        val result = autoPlan(listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 130f, fromMeter = true)))
+
+        assertEquals(1, result.inserts.size)
+    }
+
+    @Test
+    fun autoMeterWorksInMmol() {
+        val mmolHistory = (0..24).map { step ->
+            JournalCalibrationPolicy.SensorLanes(
+                timestamp = minutesAgo(step * 5L),
+                autoValue = 5.6f,
+                rawValue = 5.3f,
+            )
+        }
+        val result = autoPlan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 112f, fromMeter = true)),
+            history = mmolHistory,
+            isMmol = true,
+        )
+
+        assertEquals(1, result.inserts.size)
+    }
+
+    @Test
+    fun bothModesOffRemovesDerivedPoints() {
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = minutesAgo(10),
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+        )
+        val result = plan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 112f, fromMeter = true)),
+            existing = listOf(derived),
+            calibrateAllEntries = false,
+            autoMeterWhenStable = false,
+        )
+
+        assertEquals(listOf(3), result.deleteIds)
     }
 }

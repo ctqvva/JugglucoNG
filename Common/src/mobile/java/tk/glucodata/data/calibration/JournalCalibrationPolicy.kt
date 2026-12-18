@@ -45,11 +45,36 @@ object JournalCalibrationPolicy {
     /** A clock-skewed entry from the future must not steer the current curve. */
     const val FUTURE_TOLERANCE_MS = 5L * 60L * 1000L
 
+    /**
+     * Guards for the opt-in "auto-calibrate from a connected meter" mode, which
+     * needs no per-reading confirmation from the user and therefore only accepts
+     * a finger stick taken while the CGM curve was flat. The slope limit is the
+     * same one the calibration sheet calls "optimal conditions"
+     * (|trend| < 1 mg/dL per minute); the window and range caps keep a noisy or
+     * gappy stretch from passing on endpoints alone.
+     */
+    const val STABILITY_WINDOW_MS = 15L * 60L * 1000L
+    const val STABILITY_MIN_SPAN_MS = 10L * 60L * 1000L
+    const val STABILITY_MIN_POINTS = 3
+    const val STABILITY_MAX_SLOPE_MGDL_PER_MIN = 1.0f
+    const val STABILITY_MAX_RANGE_MGDL = 20f
+
+    /**
+     * A meter value further than this from the sensor is not auto-calibrated:
+     * that far apart, a contaminated strip, a wrong pairing or a sensor fault is
+     * more likely than a correction the fit should absorb unseen. The reading
+     * stays in the journal and can still be calibrated by hand.
+     */
+    const val AUTO_MAX_DEVIATION_MGDL = 25f
+    const val AUTO_MAX_DEVIATION_FRACTION = 0.30f
+
     /** A journal entry that carries a blood-glucose value. */
     data class JournalBloodGlucose(
         val entryId: Long,
         val timestamp: Long,
         val glucoseMgDl: Float,
+        /** Pushed in by a connected Bluetooth meter, not typed or imported. */
+        val fromMeter: Boolean = false,
     )
 
     /** Both sensor lanes as stored at one moment, in the user's display unit. */
@@ -80,6 +105,13 @@ object JournalCalibrationPolicy {
      *
      * [dismissedTimestamps] are moments the user took a calibration away from. An
      * entry there counts as settled, the same way one beside a manual point does.
+     *
+     * [calibrateAllEntries] is the existing "calibrate from BG entries" mode:
+     * every entry pairs. [autoMeterWhenStable] is the narrower mode beside it:
+     * only a connected meter's own reading pairs, and only while the CGM curve
+     * was stable and the two values are not implausibly far apart. With both
+     * off nothing is desired, which is how switching both off removes the
+     * derived points.
      */
     fun plan(
         entries: List<JournalBloodGlucose>,
@@ -90,6 +122,8 @@ object JournalCalibrationPolicy {
         nowMillis: Long,
         matchesSensor: (String, String) -> Boolean,
         dismissedTimestamps: Set<Long>,
+        calibrateAllEntries: Boolean = true,
+        autoMeterWhenStable: Boolean = false,
     ): Plan {
         if (sensorId.isBlank()) return Plan()
 
@@ -108,6 +142,13 @@ object JournalCalibrationPolicy {
                 ?: lanes.rawValue.takeIf { it.isFinite() && it > 0f }
                 ?: return@forEach
             val rawValue = lanes.rawValue.takeIf { it.isFinite() && it > 0f } ?: autoValue
+            if (!calibrateAllEntries &&
+                !(autoMeterWhenStable && entry.fromMeter &&
+                    isStableAt(orderedHistory, entry.timestamp, isMmol) &&
+                    deviationAcceptable(entry.glucoseMgDl, autoValue, isMmol))
+            ) {
+                return@forEach
+            }
             desired[entry.entryId] = CalibrationEntity(
                 timestamp = entry.timestamp,
                 sensorId = sensorId,
@@ -189,6 +230,37 @@ object JournalCalibrationPolicy {
         }
         return best?.takeIf { bestDistance <= MATCH_WINDOW_MS }
     }
+
+    /**
+     * Whether the sensor curve was flat in the [STABILITY_WINDOW_MS] before
+     * [timestamp]. Needs enough readings spread over most of the window: with a
+     * gap where the curve could have moved unseen, the answer is no.
+     */
+    internal fun isStableAt(history: List<SensorLanes>, timestamp: Long, isMmol: Boolean): Boolean {
+        val window = history.filter {
+            it.timestamp in (timestamp - STABILITY_WINDOW_MS)..timestamp &&
+                it.autoValue.isFinite() && it.autoValue > 0f
+        }.sortedBy { it.timestamp }
+        if (window.size < STABILITY_MIN_POINTS) return false
+        val first = window.first()
+        val last = window.last()
+        val spanMs = last.timestamp - first.timestamp
+        if (spanMs < STABILITY_MIN_SPAN_MS) return false
+        val valuesMgDl = window.map { mgdl(it.autoValue, isMmol) }
+        if (valuesMgDl.max() - valuesMgDl.min() > STABILITY_MAX_RANGE_MGDL) return false
+        val slope = abs(valuesMgDl.last() - valuesMgDl.first()) / (spanMs / 60_000f)
+        return slope < STABILITY_MAX_SLOPE_MGDL_PER_MIN
+    }
+
+    internal fun deviationAcceptable(meterMgDl: Float, sensorDisplayValue: Float, isMmol: Boolean): Boolean {
+        val sensorMgDl = mgdl(sensorDisplayValue, isMmol)
+        if (!meterMgDl.isFinite() || !sensorMgDl.isFinite() || sensorMgDl <= 0f) return false
+        val allowed = maxOf(AUTO_MAX_DEVIATION_MGDL, AUTO_MAX_DEVIATION_FRACTION * sensorMgDl)
+        return abs(meterMgDl - sensorMgDl) <= allowed
+    }
+
+    private fun mgdl(displayValue: Float, isMmol: Boolean): Float =
+        if (isMmol) displayValue * MGDL_PER_MMOL else displayValue
 
     /**
      * Calibrations are stored in the display unit, the way the calibration sheet

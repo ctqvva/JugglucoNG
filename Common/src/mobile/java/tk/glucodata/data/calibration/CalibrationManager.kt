@@ -49,6 +49,7 @@ object CalibrationManager {
         (tk.glucodata.chart.MainSensorOwnership.DEFAULT_SEAL_GRACE_MS / 3_600_000L).toInt()
     private const val KEY_VISUAL_CONTINUITY = "calibration_visual_continuity"
     private const val KEY_CALIBRATE_FROM_JOURNAL = "calibration_from_journal_bg"
+    private const val KEY_AUTO_METER_CALIBRATION = "calibration_auto_meter_stable"
     private const val KEY_JOURNAL_DISMISSED_TIMESTAMPS = "calibration_journal_dismissed_timestamps"
     private const val KEY_KEEP_DISABLED_HISTORY = "calibration_keep_disabled_history"
     private const val KEY_WEIGHT_MODE = "calibration_weight_mode"
@@ -253,6 +254,9 @@ object CalibrationManager {
     private val _calibrateFromJournal = MutableStateFlow(false)
     val calibrateFromJournal: StateFlow<Boolean> = _calibrateFromJournal
 
+    private val _autoMeterCalibration = MutableStateFlow(false)
+    val autoMeterCalibration: StateFlow<Boolean> = _autoMeterCalibration
+
     private val _weightMode = MutableStateFlow(CalibrationWeightMode.FRESH)
     val weightMode: StateFlow<CalibrationWeightMode> = _weightMode
 
@@ -324,6 +328,7 @@ object CalibrationManager {
             ?: DEFAULT_DISPLAY_SEAL_GRACE_HOURS
         _visualContinuity.value = prefs.getBoolean(KEY_VISUAL_CONTINUITY, true)
         _calibrateFromJournal.value = prefs.getBoolean(KEY_CALIBRATE_FROM_JOURNAL, false)
+        _autoMeterCalibration.value = prefs.getBoolean(KEY_AUTO_METER_CALIBRATION, false)
         _weightMode.value = CalibrationWeightMode.fromStorage(
             prefs.getString(KEY_WEIGHT_MODE, CalibrationWeightMode.FRESH.storageValue)
         )
@@ -1117,12 +1122,42 @@ object CalibrationManager {
             prefs.edit().putBoolean(KEY_CALIBRATE_FROM_JOURNAL, enabled).apply()
         }
         Log.i(TAG, "Calibrate from journal BG: $enabled")
-        JournalCalibrationSync.onSettingChanged(enabled)
+        JournalCalibrationSync.onSettingChanged(enabled || _autoMeterCalibration.value)
     }
 
     fun shouldCalibrateFromJournal(): Boolean {
         ensureInitialized()
         return _calibrateFromJournal.value
+    }
+
+    /**
+     * The narrower companion to [setCalibrateFromJournal]: a reading pushed in
+     * by a connected Bluetooth meter becomes a calibration point on its own,
+     * but only when the CGM curve was stable at that moment and the meter and
+     * sensor values are not implausibly far apart (see
+     * [JournalCalibrationPolicy]). Anything else stays a journal entry only and
+     * can still be calibrated by hand. Off by default; switching it off removes
+     * the points it derived unless "calibrate from BG entries" still wants them.
+     */
+    fun setAutoMeterCalibration(enabled: Boolean) {
+        if (_autoMeterCalibration.value == enabled) return
+        _autoMeterCalibration.value = enabled
+        if (::prefs.isInitialized) {
+            prefs.edit().putBoolean(KEY_AUTO_METER_CALIBRATION, enabled).apply()
+        }
+        Log.i(TAG, "Auto-calibrate from meter when stable: $enabled")
+        JournalCalibrationSync.onSettingChanged(enabled || _calibrateFromJournal.value)
+    }
+
+    fun shouldAutoMeterCalibration(): Boolean {
+        ensureInitialized()
+        return _autoMeterCalibration.value
+    }
+
+    /** Either journal-derived calibration mode is on, so sync passes must run. */
+    fun shouldSyncJournalCalibrations(): Boolean {
+        ensureInitialized()
+        return _calibrateFromJournal.value || _autoMeterCalibration.value
     }
 
     /**
@@ -1159,7 +1194,7 @@ object CalibrationManager {
     }
 
     private fun dismissJournalTimestamps(timestamps: Collection<Long>) {
-        if (timestamps.isEmpty() || !shouldCalibrateFromJournal()) return
+        if (timestamps.isEmpty() || !shouldSyncJournalCalibrations()) return
         persistDismissedJournalTimestamps(readDismissedJournalTimestamps() + timestamps)
     }
 

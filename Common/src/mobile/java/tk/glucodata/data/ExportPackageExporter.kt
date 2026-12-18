@@ -761,6 +761,7 @@ object ExportPackageExporter {
             .put("overwriteSensorValues", CalibrationManager.overwriteSensorValues.value)
             .put("visualContinuity", CalibrationManager.visualContinuity.value)
             .put("calibrateFromJournal", CalibrationManager.calibrateFromJournal.value)
+            .put("autoMeterCalibration", CalibrationManager.autoMeterCalibration.value)
             .put("weightMode", CalibrationManager.getWeightMode().storageValue)
             .put("rawAlgorithm", CalibrationManager.getAlgorithmForMode(isRawMode = true).storageValue)
             .put("autoAlgorithm", CalibrationManager.getAlgorithmForMode(isRawMode = false).storageValue)
@@ -1009,6 +1010,9 @@ object ExportPackageExporter {
         )
         CalibrationManager.setCalibrateFromJournal(
             calibrations.optBoolean("calibrateFromJournal", CalibrationManager.calibrateFromJournal.value)
+        )
+        CalibrationManager.setAutoMeterCalibration(
+            calibrations.optBoolean("autoMeterCalibration", CalibrationManager.autoMeterCalibration.value)
         )
         CalibrationManager.setWeightMode(
             CalibrationManager.CalibrationWeightMode.fromStorage(
