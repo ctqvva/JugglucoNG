@@ -897,14 +897,6 @@ fun SelectTypeStep(
                             heroShowsSibionics2 = type == SibionicsType.SIBIONICS2
                         }
                     },
-                    trailingContent = {
-                        Icon(
-                            imageVector = Symbols.ArrowForwardFilled,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
                     content = {
                         Text(
                             text = stringResource(type.displayNameRes),
