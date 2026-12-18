@@ -1,21 +1,16 @@
 package tk.glucodata.ui.stats
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import tk.glucodata.R
-import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.util.displayUiLocale
 import tk.glucodata.ui.util.formatUiPercent
 import java.time.Instant
@@ -71,6 +65,13 @@ data class DailySummary(
 
 /** A day only counts once it is over and the sensor actually saw most of it. */
 internal const val DAILY_SUMMARY_MIN_COVERAGE_PERCENT = 50f
+
+/**
+ * "A week without lows" is a claim about absence, so it needs more of the day
+ * seen than the card itself does: below this coverage a low could hide in the
+ * unrecorded part. 85 % is the coverage the metrics card already treats as good.
+ */
+internal const val DAILY_SUMMARY_NO_HYPO_MIN_COVERAGE_PERCENT = 85f
 internal const val DAILY_SUMMARY_TARGET_TIR_PERCENT = 70f
 internal const val DAILY_SUMMARY_GREAT_TIR_PERCENT = 80f
 
@@ -91,13 +92,25 @@ internal fun buildDailySummary(
         .sortedBy { it.date }
     val last = complete.lastOrNull() ?: return null
 
-    val hypoDays = episodes
-        .filter { it.kind == EpisodeKind.LOW }
-        .map { Instant.ofEpochMilli(it.startMillis).atZone(zone).toLocalDate() }
-        .toSet()
-    val hypoEpisodes = episodes.count {
-        it.kind == EpisodeKind.LOW &&
-            Instant.ofEpochMilli(it.startMillis).atZone(zone).toLocalDate() == last.date
+    // An episode counts for every day it overlaps, not only the day it started:
+    // a low from 23:40 to 00:20 is a low on both days, and the second day must
+    // not read as low-free.
+    val lowEpisodes = episodes.filter { it.kind == EpisodeKind.LOW }
+    val hypoDays = lowEpisodes.flatMap { episode ->
+        val first = Instant.ofEpochMilli(episode.startMillis).atZone(zone).toLocalDate()
+        // Ending exactly at midnight does not reach into the next day.
+        val lastTouched = Instant.ofEpochMilli(maxOf(episode.startMillis, episode.endMillis - 1))
+            .atZone(zone).toLocalDate()
+        generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(lastTouched) }
+    }.toSet()
+    val hypoEpisodes = if (last.date in hypoDays) {
+        lowEpisodes.count { episode ->
+            val dayStart = last.date.atStartOfDay(zone).toInstant().toEpochMilli()
+            val dayEnd = last.date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            episode.startMillis < dayEnd && episode.endMillis > dayStart
+        }
+    } else {
+        0
     }
 
     val verdict = when {
@@ -111,7 +124,9 @@ internal fun buildDailySummary(
     val goodDayStreak = trailingStreak(complete) {
         it.tir.inRangePercent >= DAILY_SUMMARY_TARGET_TIR_PERCENT
     }
-    val noHypoStreak = trailingStreak(complete) { it.date !in hypoDays }
+    val noHypoStreak = trailingStreak(complete) {
+        it.date !in hypoDays && it.coveragePercent >= DAILY_SUMMARY_NO_HYPO_MIN_COVERAGE_PERCENT
+    }
 
     return DailySummary(
         day = last,
@@ -200,30 +215,47 @@ internal fun DailySummaryCard(summary: StatsSummary, unit: GlucoseUnit) {
             Text(
                 text = stringResource(verdictResId),
                 style = MaterialTheme.typography.titleMedium,
-                color = TirInRangeColor
+                // Only a day that met the target earns the in-range colour; a
+                // steady or tough day is stated plainly, not celebrated in green.
+                color = when (daily.verdict) {
+                    DailyVerdict.GREAT, DailyVerdict.GOOD -> TirInRangeColor
+                    DailyVerdict.STEADY, DailyVerdict.TOUGH ->
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
 
             Spacer(modifier = Modifier.height(4.dp))
 
+            // Two rows of two: four metrics in one row squeeze each other on a
+            // narrow phone or with long translated labels.
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 DailySummaryMetric(
                     label = stringResource(R.string.time_in_range),
-                    value = formatUiPercent(day.tir.inRangePercent)
+                    value = formatUiPercent(day.tir.inRangePercent),
+                    modifier = Modifier.weight(1f)
                 )
                 DailySummaryMetric(
                     label = stringResource(R.string.average_glucose),
-                    value = formatMgDl(day.averageMgDl, unit)
+                    value = formatMgDl(day.averageMgDl, unit),
+                    modifier = Modifier.weight(1f)
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
                 DailySummaryMetric(
                     label = stringResource(R.string.stats_daily_min_max),
-                    value = "${formatMgDl(day.minMgDl, unit)}–${formatMgDl(day.maxMgDl, unit)}"
+                    value = "${formatMgDl(day.minMgDl, unit)}–${formatMgDl(day.maxMgDl, unit)}",
+                    modifier = Modifier.weight(1f)
                 )
                 DailySummaryMetric(
                     label = stringResource(R.string.stats_daily_hypo_episodes),
-                    value = daily.hypoEpisodes.toString()
+                    value = daily.hypoEpisodes.toString(),
+                    modifier = Modifier.weight(1f)
                 )
             }
 
@@ -243,8 +275,8 @@ internal fun DailySummaryCard(summary: StatsSummary, unit: GlucoseUnit) {
 }
 
 @Composable
-private fun DailySummaryMetric(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+private fun DailySummaryMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
@@ -287,24 +319,6 @@ private fun DailyChallengeRow(challenge: DailyChallenge) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            shape = CircleShape,
-            color = contentColor.copy(alpha = 0.16f),
-            modifier = Modifier.size(32.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = if (challenge.achieved) {
-                        Symbols.CheckFilled
-                    } else {
-                        Symbols.ShieldFilled
-                    },
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
         Text(
             text = stringResource(labelResId),
             style = MaterialTheme.typography.bodyMedium,
