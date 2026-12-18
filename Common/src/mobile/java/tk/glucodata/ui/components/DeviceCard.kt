@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
@@ -52,7 +53,11 @@ import tk.glucodata.ui.symbols.Symbols
 
 /** One labelled fact about a device: "Route" / "TURN relay". */
 @Immutable
-data class DeviceDetail(val label: String, val value: String)
+data class DeviceDetail(
+    val label: String,
+    val value: String,
+    val valueColor: Color? = null,
+)
 
 enum class DeviceActionTone { Neutral, Selected, Destructive }
 
@@ -261,7 +266,7 @@ fun DeviceDetailTable(details: List<DeviceDetail>, modifier: Modifier = Modifier
                 Text(
                     detail.value,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = detail.valueColor ?: MaterialTheme.colorScheme.onSurface,
                 )
             }
         },

@@ -332,6 +332,8 @@ object WearAlertConfigSync {
 
     // ------------------------------------------------------------- phone side
 
+    private val lastSyncedMs = java.util.concurrent.atomic.AtomicLong(0L)
+
     // MessageClient completion does not acknowledge application on the watch. Answer every
     // request with a snapshot: the next request retries a lost reply, independently per node.
     internal val delivery = WearPrefsDelivery(
@@ -339,10 +341,21 @@ object WearAlertConfigSync {
         send = { node, payload ->
             val sender = MessageSender.getMessageSender()
             if (sender != null && MessageSender.outgoingAllowed()) {
-                if (node == null) sender.sendAlertConfig(payload) else sender.sendAlertConfig(node, payload)
+                if (node == null) {
+                    if (sender.nodes?.isNotEmpty() == true) {
+                        sender.sendAlertConfig(payload)
+                        lastSyncedMs.set(System.currentTimeMillis())
+                    }
+                } else {
+                    sender.sendAlertConfig(node, payload)
+                    lastSyncedMs.set(System.currentTimeMillis())
+                }
             }
         },
     )
+
+    @JvmStatic
+    fun lastSyncedMs(): Long = lastSyncedMs.get()
 
     @JvmStatic
     fun pushTo(nodeName: String?) {

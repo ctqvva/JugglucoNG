@@ -19,7 +19,11 @@ object WatchInterop {
     data class WearSyncStatus(
         val lastServedMs: Long,
         val lastChunkCount: Long,
-        val lastNetInfoExchangeMs: Long
+        val lastNetInfoExchangeMs: Long,
+        val lastGlucoseSyncMs: Long = lastServedMs,
+        val lastHistorySyncMs: Long = 0L,
+        val lastSettingsSyncMs: Long = 0L,
+        val lastAlertsSyncMs: Long = 0L,
     )
     data class WearNodeInfo(
         val id: String,
@@ -31,7 +35,11 @@ object WatchInterop {
         val appInstalled: Boolean,
         /** What the user asked for, which the watch may not have honoured yet. */
         val directRequested: Boolean = false,
-        val enterRequested: Boolean = false
+        val enterRequested: Boolean = false,
+        val appVersion: String? = null,
+        val versionCode: Int? = null,
+        val protocolVersion: Int? = null,
+        val protocolMatches: Boolean = true,
     ) {
         /** True while the request is outstanding: asked for, not yet claimed. */
         val directPending: Boolean
@@ -103,10 +111,16 @@ object WatchInterop {
     @JvmStatic
     fun getWearSyncStatus(): WearSyncStatus {
         val serve = WearSync2.serveStatus()
+        val prefsSyncedMs = WearPrefsSync.lastSyncedMs()
+        val alertsSyncedMs = WearAlertConfigSync.lastSyncedMs()
         return WearSyncStatus(
             lastServedMs = serve.lastServedMs,
             lastChunkCount = serve.lastChunkCount,
-            lastNetInfoExchangeMs = MessageSender.lastNetInfoExchangeMs()
+            lastNetInfoExchangeMs = MessageSender.lastNetInfoExchangeMs(),
+            lastGlucoseSyncMs = serve.lastGlucoseSyncMs,
+            lastHistorySyncMs = serve.lastHistorySyncMs,
+            lastSettingsSyncMs = maxOf(prefsSyncedMs, alertsSyncedMs),
+            lastAlertsSyncMs = alertsSyncedMs,
         )
     }
 
@@ -115,6 +129,10 @@ object WatchInterop {
         if (getWearMessageSender() == null) return false
         WearSync2.serveAll()
         MessageSender.sendnetinfo()
+        WearPrefsSync.push()
+        WearToggleSync.push()
+        WearAlertConfigSync.push()
+        MessageSender.sendProtocol()
         return true
     }
 
@@ -130,6 +148,7 @@ object WatchInterop {
         return nodesById.values.map { node ->
             val id = node.id
             val appInstalled = id in appNodeIds
+            val peer = WearProtocol.peerInfo(id)
             WearNodeInfo(
                 id = id,
                 displayName = node.displayName ?: id,
@@ -139,7 +158,11 @@ object WatchInterop {
                 watchNumsMode = if (appInstalled) try { Natives.hasWatchNums(id) } catch (_: Throwable) { -1 } else -1,
                 appInstalled = appInstalled,
                 directRequested = WearRoutingRequest.directRequested(id),
-                enterRequested = WearRoutingRequest.enterRequested(id)
+                enterRequested = WearRoutingRequest.enterRequested(id),
+                appVersion = peer?.appVersion,
+                versionCode = peer?.versionCode,
+                protocolVersion = peer?.protocolVersion,
+                protocolMatches = WearProtocol.peerMatches(id),
             )
         }
     }

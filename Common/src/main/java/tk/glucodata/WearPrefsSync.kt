@@ -186,16 +186,30 @@ object WearPrefsSync {
         return out.toString()
     }
 
+    private val lastSyncedMs = java.util.concurrent.atomic.AtomicLong(0L)
+
     // MessageClient completion does not acknowledge application on the watch. Answer every
     // request with a snapshot: the next request retries a lost reply, independently per node.
     private val delivery = WearPrefsDelivery(
         encode = { encode(Applic.app) },
         send = { node, payload ->
-            MessageSender.getMessageSender()?.let { sender ->
-                if (node == null) sender.sendWearPrefs(payload) else sender.sendWearPrefs(node, payload)
+            val sender = MessageSender.getMessageSender()
+            if (sender != null && MessageSender.outgoingAllowed()) {
+                if (node == null) {
+                    if (sender.nodes?.isNotEmpty() == true) {
+                        sender.sendWearPrefs(payload)
+                        lastSyncedMs.set(System.currentTimeMillis())
+                    }
+                } else {
+                    sender.sendWearPrefs(node, payload)
+                    lastSyncedMs.set(System.currentTimeMillis())
+                }
             }
         },
     )
+
+    @JvmStatic
+    fun lastSyncedMs(): Long = lastSyncedMs.get()
 
     @JvmStatic
     fun push() {

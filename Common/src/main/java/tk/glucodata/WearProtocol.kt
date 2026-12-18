@@ -1,5 +1,7 @@
 package tk.glucodata
 
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * The phone↔watch protocol version (direction.md §6 Q2).
  *
@@ -18,11 +20,31 @@ object WearProtocol {
     const val VERSION = 1
 
     private const val VERSION_PREFIX = "v:"
+    private const val APP_VERSION_PREFIX = "app:"
+    private const val VERSION_CODE_PREFIX = "vc:"
+
+    data class PeerInfo(
+        val protocolVersion: Int,
+        val appVersion: String? = null,
+        val versionCode: Int? = null,
+    )
 
     fun versionLine(): String = "$VERSION_PREFIX$VERSION"
 
-    fun handshake(): ByteArray =
-        "${versionLine()}\n${tk.glucodata.wear.WearHistoryRepair.CAPABILITY}".toByteArray(Charsets.UTF_8)
+    fun handshake(
+        appVersion: String = BuildConfig.VERSION_NAME,
+        versionCode: Int = BuildConfig.VERSION_CODE,
+    ): ByteArray = buildString {
+        append(versionLine()).append('\n')
+        append(tk.glucodata.wear.WearHistoryRepair.CAPABILITY)
+        val trimmedApp = appVersion.trim()
+        if (trimmedApp.isNotEmpty() && !trimmedApp.contains('\n')) {
+            append('\n').append(APP_VERSION_PREFIX).append(trimmedApp)
+        }
+        if (versionCode > 0) {
+            append('\n').append(VERSION_CODE_PREFIX).append(versionCode)
+        }
+    }.toByteArray(Charsets.UTF_8)
 
     internal fun supportsHistoryRepair(data: ByteArray?): Boolean {
         val text = data?.toString(Charsets.UTF_8) ?: return false
@@ -39,6 +61,23 @@ object WearProtocol {
         if (!first.startsWith(VERSION_PREFIX)) return null
         return first.removePrefix(VERSION_PREFIX).trim().toIntOrNull()
     }
+
+    /** Optional app version name advertised on an `app:<name>` handshake line. */
+    fun declaredAppVersion(payload: String): String? =
+        payload.lineSequence()
+            .firstOrNull { it.startsWith(APP_VERSION_PREFIX) }
+            ?.removePrefix(APP_VERSION_PREFIX)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    /** Optional app version code advertised on a `vc:<int>` handshake line. */
+    fun declaredVersionCode(payload: String): Int? =
+        payload.lineSequence()
+            .firstOrNull { it.startsWith(VERSION_CODE_PREFIX) }
+            ?.removePrefix(VERSION_CODE_PREFIX)
+            ?.trim()
+            ?.toIntOrNull()
+            ?.takeIf { it > 0 }
 
     /** A payload with no declared version is legacy (1); one from the future is not applied. */
     fun accepts(declaredVersion: Int?): Boolean =
@@ -67,24 +106,49 @@ object WearProtocol {
     @Volatile
     private var peerVersion: Int? = null
 
+    @Volatile
+    private var lastPeerInfo: PeerInfo? = null
+
+    private val peerInfoByNode = ConcurrentHashMap<String, PeerInfo>()
+
     /**
      * The version the peer last advertised, or null before one has been heard. Used to tell a
      * mismatched build apart from a silent one (direction.md §6 Q2, lesson #1).
      */
     fun peerVersion(): Int? = peerVersion
 
+    /** The peer info reported by [nodeId], or the most recent peer when [nodeId] is null. */
+    fun peerInfo(nodeId: String? = null): PeerInfo? =
+        if (!nodeId.isNullOrBlank()) peerInfoByNode[nodeId] else lastPeerInfo
+
+    fun peerAppVersion(nodeId: String? = null): String? = peerInfo(nodeId)?.appVersion
+
+    fun peerVersionCode(nodeId: String? = null): Int? = peerInfo(nodeId)?.versionCode
+
     /** True until a peer version is known, and when it matches this build's. */
-    fun peerMatches(): Boolean = peerVersion == null || peerVersion == VERSION
+    fun peerMatches(nodeId: String? = null): Boolean {
+        val reported = if (!nodeId.isNullOrBlank()) peerInfoByNode[nodeId]?.protocolVersion else peerVersion
+        return reported == null || reported == VERSION
+    }
 
     /**
      * Records a received handshake. Returns the parsed version, or null for a payload that
      * carries none. A version that differs from [VERSION] is logged once so the mismatch is
      * visible instead of the peers silently disagreeing about message shapes.
      */
-    fun onPeerVersionReport(data: ByteArray?): Int? {
+    fun onPeerVersionReport(data: ByteArray?, nodeId: String? = null): Int? {
         val text = data?.toString(Charsets.UTF_8) ?: return null
         val version = declaredVersion(text) ?: return null
         peerVersion = version
+        val info = PeerInfo(
+            protocolVersion = version,
+            appVersion = declaredAppVersion(text),
+            versionCode = declaredVersionCode(text),
+        )
+        lastPeerInfo = info
+        if (!nodeId.isNullOrBlank()) {
+            peerInfoByNode[nodeId] = info
+        }
         if (version != VERSION) {
             Log.w("WearProtocol", "peer speaks protocol v$version, this build speaks v$VERSION")
         }
@@ -94,5 +158,7 @@ object WearProtocol {
     /** Test seam: forget the peer so a case starts from "unknown". */
     internal fun resetForTest() {
         peerVersion = null
+        lastPeerInfo = null
+        peerInfoByNode.clear()
     }
 }

@@ -76,6 +76,8 @@ object WearSync2 {
     private val lastPushMs = AtomicLong(0L)
     private val lastServedMs = AtomicLong(0L)
     private val lastServedChunkCount = AtomicLong(0L)
+    private val lastGlucoseSyncMs = AtomicLong(0L)
+    private val lastHistorySyncMs = AtomicLong(0L)
     private val calibrationWireRevision = AtomicLong(0L)
     private val lastDeepServeMs = AtomicLong(0L)
     private val pendingSealSyncFromSec = AtomicLong(Long.MAX_VALUE)
@@ -537,17 +539,34 @@ object WearSync2 {
             }
         }
         if (repair == null) {
+            val nowMs = System.currentTimeMillis()
             lastServedChunkCount.set(chunks)
-            lastServedMs.set(System.currentTimeMillis())
+            lastServedMs.set(nowMs)
+            if (chunks > 0L) {
+                lastGlucoseSyncMs.set(nowMs)
+                if (completed && !liveTail) {
+                    lastHistorySyncMs.set(nowMs)
+                }
+            }
         }
         if (doLog) Log.i(LOG_ID, "served $total triples for $serial since $fromSec completed=$completed")
         return completed
     }
 
-    data class ServeStatus(val lastServedMs: Long, val lastChunkCount: Long)
+    data class ServeStatus(
+        val lastServedMs: Long,
+        val lastChunkCount: Long,
+        val lastGlucoseSyncMs: Long = lastServedMs,
+        val lastHistorySyncMs: Long = 0L,
+    )
 
     @JvmStatic
-    fun serveStatus(): ServeStatus = ServeStatus(lastServedMs.get(), lastServedChunkCount.get())
+    fun serveStatus(): ServeStatus = ServeStatus(
+        lastServedMs = lastServedMs.get(),
+        lastChunkCount = lastServedChunkCount.get(),
+        lastGlucoseSyncMs = lastGlucoseSyncMs.get(),
+        lastHistorySyncMs = lastHistorySyncMs.get(),
+    )
 
     internal data class SealedWireEntry(
         val indexInChunk: Int,
@@ -1156,13 +1175,15 @@ object WearSync2 {
             // so readings taken over by the watch landed somewhere the phone
             // does not display. Put them where the phone actually looks.
             if (written > 0 && !Applic.isWearable) {
+                val nowMs = System.currentTimeMillis()
+                lastGlucoseSyncMs.set(nowMs)
                 val newest = written - 1
                 // Only the annotated final wire row is live. In particular,
                 // never animate a preceding row when the end row was rejected.
                 if (final && !repair && flags and FLAG_WATCH_LIVE_END != 0 &&
                     stamps[newest] / 1000L == buf.getLong(triplesStart + (count - 1) * 16)
                 ) {
-                    watchLiveReceipts.note(serial, stamps[newest], System.currentTimeMillis())
+                    watchLiveReceipts.note(serial, stamps[newest], nowMs)
                 }
                 HistorySyncAccess.storeSensorHistoryBatchAsync(
                     serial,

@@ -70,4 +70,37 @@ class WearProtocolTests {
         assertNull(WearProtocol.peerVersion())
         assertNull(WearProtocol.onPeerVersionReport(null))
     }
+
+    @Test
+    fun handshakeCarriesAppVersionAndStaysBackwardsCompatible() {
+        val payload = WearProtocol.handshake(appVersion = "1.3.3-Alpha", versionCode = 1330)
+        val text = payload.toString(Charsets.UTF_8)
+
+        assertEquals(WearProtocol.VERSION, WearProtocol.declaredVersion(text))
+        assertTrue(WearProtocol.supportsHistoryRepair(payload))
+        assertEquals("1.3.3-Alpha", WearProtocol.declaredAppVersion(text))
+        assertEquals(1330, WearProtocol.declaredVersionCode(text))
+
+        assertEquals(WearProtocol.VERSION, WearProtocol.onPeerVersionReport(payload, "watch-1"))
+        assertEquals("1.3.3-Alpha", WearProtocol.peerAppVersion("watch-1"))
+        assertEquals(1330, WearProtocol.peerVersionCode("watch-1"))
+        assertTrue(WearProtocol.peerMatches("watch-1"))
+    }
+
+    @Test
+    fun peerInfoIsTrackedPerNodeAndAllowsLegacyHandshakesWithoutAppVersion() {
+        val legacy = "v:${WearProtocol.VERSION}\nrepair1".toByteArray(Charsets.UTF_8)
+        val modern = WearProtocol.handshake(appVersion = "2.0.0", versionCode = 200)
+
+        WearProtocol.onPeerVersionReport(legacy, "watch-legacy")
+        WearProtocol.onPeerVersionReport(modern, "watch-new")
+
+        assertNull(WearProtocol.peerAppVersion("watch-legacy"))
+        assertNull(WearProtocol.peerVersionCode("watch-legacy"))
+        assertTrue(WearProtocol.peerMatches("watch-legacy"))
+
+        assertEquals("2.0.0", WearProtocol.peerAppVersion("watch-new"))
+        assertEquals(200, WearProtocol.peerVersionCode("watch-new"))
+        assertTrue(WearProtocol.peerMatches("watch-new"))
+    }
 }
