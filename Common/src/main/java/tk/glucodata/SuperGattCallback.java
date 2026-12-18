@@ -1199,6 +1199,12 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     boolean stopHealth = false;
+    // Set once a callback has claimed the export: with !stopHealth it marks the last claimer, so
+    // a callback added later that never exports does not hold the export.
+    private boolean ownsHealth = false;
+    // A sensor whose last reading is older than this no longer holds the Health Connect export.
+    private static final long HEALTH_OWNER_STALE_MS = 15 * 60 * 1000L;
+    private static final Object HEALTH_OWNER_LOCK = new Object();
 
     private boolean dohealth(SuperGattCallback one) {
         if (!isWearable) {
@@ -1206,20 +1212,36 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             if (blue == null)
                 return true; // false?
             final var gatts = blue.gattcallbacks;
-            boolean other = gatts.size() > 1;
-            if (!other) {
-                return true; // TODO stopHealth=false
+            // One claim at a time: two sensors taking over from a silent owner on their own
+            // threads would otherwise both pass the check and both keep the export. A leaf lock:
+            // nothing below takes another.
+            synchronized (HEALTH_OWNER_LOCK) {
+                // A newly registered callback has never been marked stopHealth. Check
+                // the current owner on every claim, including the first after setup.
+                if (hasLiveHealthOwner(gatts, one))
+                    return false;
+                for (var el : gatts) {
+                    if (el != one) {
+                        el.stopHealth = true;
+                        el.ownsHealth = false;
+                    }
+                }
+                stopHealth = false;
+                ownsHealth = true;
+                return true;
             }
-            if (stopHealth)
-                return false;
-            for (var el : gatts) {
-                if (el != one)
-                    el.stopHealth = true;
-            }
-            return true;
         } else {
             return false;
         }
+    }
+
+    private static boolean hasLiveHealthOwner(Iterable<SuperGattCallback> gatts, SuperGattCallback one) {
+        final long now = System.currentTimeMillis();
+        for (var el : gatts) {
+            if (el != one && el.ownsHealth && !el.stopHealth && !el.stop && el.charcha[0] > now - HEALTH_OWNER_STALE_MS)
+                return true;
+        }
+        return false;
     }
 
     /**

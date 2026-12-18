@@ -419,7 +419,8 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(getsensorptr)(JNIEnv *env,
   }
   return reinterpret_cast<jlong>(sdata->hist);
 }
-double calibrateONEtest(const SensorGlucoseData *sens, const ScanData &value);
+int resolveExportedMgdl(const SensorGlucoseData *sens, const ScanData *val,
+                        const sensorname_t *sensorname);
 extern "C" JNIEXPORT jlong JNICALL fromjava(streamfromSensorptr)(
     JNIEnv *env, jclass cl, jlong sensorptr, int pos) {
   if (!sensorptr) {
@@ -428,21 +429,28 @@ extern "C" JNIEXPORT jlong JNICALL fromjava(streamfromSensorptr)(
   const auto *sens = reinterpret_cast<const SensorGlucoseData *>(sensorptr);
   const ScanData *start = sens->beginpolls();
   const int len = sens->pollcount();
+  // Health Connect takes the value every other export sends: the native calibration, then the
+  // user's view lane and calibration. It refuses a level above 50 mmol/L, and the whole batch
+  // with it, so such a poll is passed over like an invalid one, also when finding the next.
+  const auto exported = [sens](const ScanData *item) -> jlong {
+    if (!item->valid())
+      return 0;
+    const int resolved = resolveExportedMgdl(sens, item, sens->shortsensorname());
+    const jlong mgdL = resolved > 0 ? resolved : item->getmgdL();
+    if (mgdL <= 900)
+      return mgdL;
+    LOGGER("streamfromSensorptr: %lld mg/dL at %u is above Health Connect's range\n", (long long)mgdL, item->gettime());
+    return 0;
+  };
   for (int i = pos; i < len; i++) {
     const ScanData *item = start + i;
-    if (item->valid()) {
-      for (++i; i < len && !start[i].valid(); i++)
+    if (const jlong mgdL = exported(item)) {
+      for (++i; i < len && !exported(start + i); i++)
         ;
-      long mgdL;
-      if (double calibrated = calibrateONEtest(sens, *item);
-          !isnan(calibrated)) {
-        mgdL = (long)round(calibrated);
-      } else
-        mgdL = item->getmgdL();
-      return ((jlong)item->gettime()) |
-             (((jlong)mgdL) << 32 | ((jlong)i) << 48);
+      return ((jlong)item->gettime()) | (mgdL << 32 | ((jlong)i) << 48);
     }
   }
+  // Nothing from pos on to export: time 0 (HealthConnection writes no record for it).
   return ((jlong)len) << 48;
 }
 extern "C" JNIEXPORT void JNICALL fromjava(setHidefromSensorptr)(

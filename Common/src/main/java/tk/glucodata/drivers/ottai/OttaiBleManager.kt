@@ -77,9 +77,11 @@ internal class OttaiCurrentReadingState(initialPublishedHighWaterMs: Long = 0L) 
         persist: (Long) -> Unit = {},
         onDisplayAdvance: () -> Unit = {},
     ): OttaiCurrentReadingDecision {
-        val previousDisplayed = displayedHighWaterMs
+        // A mark a phone clock step back left in the future counts as none (OttaiClockStep).
+        val previousDisplayed =
+            if (live) OttaiClockStep.markBaseline(receivedAtMs, displayedHighWaterMs) else displayedHighWaterMs
         val freshLive = live && OttaiBleManager.isFreshLiveSample(receivedAtMs, sampleMs)
-        val publishCurrent = freshLive && sampleMs > publishedHighWaterMs
+        val publishCurrent = freshLive && sampleMs > OttaiClockStep.markBaseline(receivedAtMs, publishedHighWaterMs)
         if (publishCurrent) {
             persist(sampleMs)
             publishedHighWaterMs = sampleMs
@@ -130,15 +132,16 @@ internal class OttaiArrivalStartCorrection {
 
     /**
      * Offer an accepted live frame dated from [anchorStartMs]. Returns the start the anchor
-     * should move to, or 0 to leave it.
+     * should move to, or 0 to leave it. [raisesArrivalStart] false: the frame's arrival may be a
+     * stalled delivery and must not narrow the correction.
      */
     @Synchronized
-    fun onAcceptedLive(anchorStartMs: Long, dataNo: Int, receivedAtMs: Long): Long {
+    fun onAcceptedLive(anchorStartMs: Long, dataNo: Int, receivedAtMs: Long, raisesArrivalStart: Boolean = true): Long {
         if (anchorStartMs <= 0L || dataNo < 0 || receivedAtMs <= 0L) {
             clearPending()
             return 0L
         }
-        if (latestArrivalStartMs > 0L) {
+        if (latestArrivalStartMs > 0L && raisesArrivalStart) {
             latestArrivalStartMs = maxOf(latestArrivalStartMs, receivedAtMs - dataNo.toLong() * RECORD_INTERVAL_MS)
         }
         val startMs = OttaiBleManager.arrivalBoundStartMs(dataNo, receivedAtMs)
@@ -161,6 +164,18 @@ internal class OttaiArrivalStartCorrection {
         clearPending()
         val floorMs = floorMs()
         return if (floorMs > 0L && agreedMs >= floorMs) agreedMs else 0L
+    }
+
+    /** The anchor just seeded may be late by [lateMs] more than one record: the correction may reach that far. */
+    @Synchronized
+    fun allowFurther(lateMs: Long) {
+        if (lowestStartMs > 0L) lowestStartMs -= lateMs.coerceAtLeast(0L)
+    }
+
+    /** The anchor just seeded at [startMs] came from a frame whose delivery may have stalled: its arrival bounds nothing. */
+    @Synchronized
+    fun boundArrivalStart(startMs: Long) {
+        if (latestArrivalStartMs > startMs) latestArrivalStartMs = startMs
     }
 
     /** Lowest start a correction may still reach, or 0 when the anchor may not be corrected. */
@@ -279,6 +294,9 @@ class OttaiBleManager(
         // enqueueing it here would spend the ledger's bounded attempts on the wrong problem.
         private const val MAX_LIVE_GAP_RECORDS = 240
         private const val HISTORY_HOLE_MAX_ATTEMPTS = 5
+        // Fresh live frames after which a clock step's probation lapses without its notifies
+        // (moveAnchorByClockStep): about ten minutes of a stream that is only polled.
+        private const val CLOCK_STEP_PROBATION_FRAMES = 10
         private const val HISTORY_HOLE_RETRY_DELAY_MS = 5_000L
         private const val MAX_LIVE_POLL_INTERVAL_MS = 60_000L
         private const val STREAM_ACTIVITY_STALE_MS = 180_000L
@@ -1339,6 +1357,17 @@ class OttaiBleManager(
     @Volatile private var pendingConfirmedDataNo = -1
     // Corrects a stream start that dates live records after they arrive; fed accepted frames only.
     private val arrivalStartCorrection = OttaiArrivalStartCorrection()
+    private val clockStepReanchor = OttaiClockStep.Reanchor()
+    // A confirmed clock step found while dating a live record; the anchor moves only once that
+    // record has passed every gate, so a refused one leaves no trace.
+    private class ClockStepMove(val dataNo: Int, val sampleMs: Long, val clockOffsetMs: Long, val receivedAtMs: Long, val seedLagMs: Long)
+    // A clock step moved the anchor with the lag of the record that seeded it: notifies still to
+    // agree with the anchor, and fresh live frames left, before history is dated from it
+    // (moveAnchorByClockStep, noteProbationFrame).
+    @Volatile private var laggedStepNotifiesLeft = 0
+    // Arrival of the last notify that counted toward ending the probation.
+    @Volatile private var probationNotifyAtMs = 0L
+    @Volatile private var laggedStepFramesLeft = 0
     @Volatile private var lastBleActivityAtMs = 0L
     // When the sensor last pushed a decodable live frame on its own. Unreadable notifications
     // must leave the safety-net poll running so a larger live read can repair the record width.
@@ -1435,6 +1464,12 @@ class OttaiBleManager(
         if (actStep != ActStep.NONE && actStep != ActStep.DONE) {
             handler.postDelayed(endedHistoryBackfillRunnable, 1_000L)
             return
+        }
+        // No live frame follows on an ended sensor to end a clock step's probation: its history
+        // is dated as the anchor stands.
+        if (historyAwaitsArrivalCheck()) {
+            laggedStepNotifiesLeft = 0
+            resumeDeferredHoleRetry()
         }
         val endExclusive = lastDataNo + 1
         if (endExclusive <= 0) return
@@ -1849,6 +1884,11 @@ class OttaiBleManager(
         clearGattTransport("Bluetooth adapter off", markSignalLoss = false)
         constatstatusstr = appString(R.string.status_bluetooth_off, "Bluetooth off")
     }
+
+    // Ottai callbacks keep no dataptr; the native record is found by id, as Libre 3 does.
+    override fun nativeSensorPtr(): Long =
+        SerialNumber?.takeIf { it.isNotBlank() }
+            ?.let { id -> runCatching { Natives.str2sensorptr(id) }.getOrDefault(0L) } ?: 0L
 
     private fun knownBleAddress(): String? =
         OttaiConstants.normalizeBleAddress(mActiveDeviceAddress, allowPlain = false)
@@ -3279,13 +3319,15 @@ class OttaiBleManager(
     }
 
     /**
-     * Start instant the warmup gate is allowed to trust — deliberately narrower than
-     * [effectiveActiveTimeMs].
+     * Start instant that may be trusted before a live anchor exists — deliberately narrower than
+     * [effectiveActiveTimeMs]. It drives the warmup countdown shown to the user and the initial
+     * backfill's age check, and serves wherever a start must be trusted without a live anchor.
+     * Withholding warmup readings goes by the record's counter ([OttaiConstants.isWarmupRecord]).
      *
      * It refuses provisionalActiveTimeMs and streamStartTimeMs because both can be derived from
      * the cgm-info 0x0477 sliding window, which for a sensor the vendor app activated days ago
-     * always reads "just now"; warming up on those would blank ten minutes of good readings on
-     * every fresh connect. The fallback is the instant this session itself wrote the activation
+     * always reads "just now"; anything timed or dated from those is hours or days off. The
+     * fallback is the instant this session itself wrote the activation
      * command, which is the only trustworthy start available in the first ~80 s after our own
      * activation — materials.activeTimeMs is not confirmed until the live anchor corroborates it
      * (on the 2026-07-29 run the command went out at 17:18:15 and the start was confirmed at
@@ -3661,7 +3703,9 @@ class OttaiBleManager(
         }
         repairAheadLastDataNoIfNeeded(r.record.dataNo, live)
         val advancesDataNo = r.record.dataNo > lastDataNo
-        var sampleMs = resolveSampleTimeMs(r, live, receivedAtMs)
+        var clockStep: ClockStepMove? = null
+        var stepHeld = false
+        var sampleMs = resolveSampleTimeMs(r, live, receivedAtMs, { clockStep = it }) { stepHeld = true }
         if (sampleMs <= 0L) {
             Log.w(TAG, "no active-time anchor — skipping emit dataNo=${r.record.dataNo}")
             return null
@@ -3669,17 +3713,19 @@ class OttaiBleManager(
         // Post-activation settling. The sensor streams from dataNo 0 but the electrode has not
         // equilibrated, so these records are decoded and logged and then dropped — they must not
         // reach current publishing, Room, the native journal or any exchange consumer. Gated on
-        // the sample rather than on the clock so a later history replay of the same records
-        // reaches the same verdict instead of re-admitting what the live path refused.
-        if (OttaiConstants.isWithinWarmup(warmupAnchorMs(), sampleMs)) {
-            return refuse(mmol, "warmup")
-        }
+        // the record's own counter rather than on any clock, so a later history replay, a phone
+        // clock step and a restart all reach the verdict the live path did.
+        if (OttaiConstants.isWarmupRecord(r.record.dataNo)) return refuse(mmol, "warmup")
         continuityRejectReason(r, mmol, sampleMs, live, batch, batchIndex)?.let { reason ->
             noteContinuityRejection(r.record.dataNo, sampleMs)
             return refuse(mmol, reason)
         }
+        clockStep?.let { moveAnchorByClockStep(it) }
         val notifyStartMs = arrivalBoundStartMs(r.record.dataNo, receivedAtMs)
-        if (liveNotify && advancesDataNo && !streamNotifyPhaseKnown &&
+        // A notify that confirmed a clock step, or came during the probation that follows, may
+        // have stalled: against a moved anchor that may itself be late it shows no phase, and a
+        // re-seed would drop the reach the move left the arrival correction (moveAnchorByClockStep).
+        if (liveNotify && clockStep == null && !historyAwaitsArrivalCheck() && advancesDataNo && !streamNotifyPhaseKnown &&
             notifyStartMs / RECORD_INTERVAL_MS == streamStartTimeMs / RECORD_INTERVAL_MS
         ) {
             // Only change seconds within the established start minute. A larger correction
@@ -3715,13 +3761,24 @@ class OttaiBleManager(
             },
         )
         rememberAcceptedReading(r, mmol, sampleMs)
-        if (live) correctStreamStartFromArrival(r.record.dataNo, receivedAtMs)
+        if (live) {
+            correctStreamStartFromArrival(r.record.dataNo, receivedAtMs)
+            if (advancesDataNo && freshLiveSample && historyAwaitsArrivalCheck()) noteProbationFrame(liveNotify, notifyStartMs, receivedAtMs)
+        }
         if (advancesDataNo) noteSeenDataNo(r.record.dataNo)
         // lag = arrival minus sample time: tells a late delivery from a misdated record.
         Log.i(TAG, "BG dataNo=${r.record.dataNo} mmol=%.2f mgdl=%.0f raw=%d T=%.1f lag=%ds".format(
             mmol, mgdl, r.record.rawCurrent, r.record.temperatureC, (receivedAtMs - sampleMs) / 1000L))
         val shouldPersist = !live ||
             (freshLiveSample && sampleMs > currentDecision.previousDisplayedHighWaterMs)
+        if (live && advancesDataNo && !freshLiveSample && !stepHeld && batchIndex == batch.lastIndex) {
+            // Too late to be dated from its arrival, so not stored here: history stores it at its
+            // anchored date. (The live gap covers the older records of its frame. A record a clock
+            // step holds is not read back now: the moved anchor can still carry the lag of the record
+            // that seeded it. The next connection's history diff fetches it.)
+            addHistoryHole(r.record.dataNo, r.record.dataNo + 1)
+            scheduleHoleRetry()
+        }
         if (shouldPersist) {
             Applic.app?.let { SyaiUploader.enqueue(it, SerialNumber, r.record, mmol, sampleMs, receivedAtMs) }
         }
@@ -4014,7 +4071,15 @@ class OttaiBleManager(
                 Applic.app?.let { OttaiRegistry.saveDatingJournal(it, id, journal.serialize()) }
             }
         }
-        if (toPersist.isEmpty()) return true
+        if (toPersist.isEmpty()) {
+            // History stored this sample first, so its live copy writes nothing, but Health Connect
+            // still has to get it: after the history frame queued before this has put it in native,
+            // and only if it did, as for a live write below.
+            if (live) readings.lastOrNull { it.publishCurrent }?.let { published ->
+                handler.post { if (!stop && lastHistoryNativeMs >= published.sampleMs) exportToHealthConnect() }
+            }
+            return true
+        }
         var accepted = true
         // Tell the watch's ownership claim that this process decoded a live
         // reading over its own connection. Without this the claim never leaves
@@ -4038,7 +4103,11 @@ class OttaiBleManager(
             mirrorHistoryIntoNative(id, toPersist)
         }
         if (live) readings.lastOrNull { it.publishCurrent }?.let {
-            mirrorLiveReadingIntoNative(id, it)
+            // Ottai publishes through processExternalCurrentReading, which has no Health Connect
+            // output, so with the export switched on nothing was ever written there. Only after a
+            // native write: the export reads native, and claiming it for nothing new would stop
+            // another sensor's export.
+            if (mirrorLiveReadingIntoNative(id, it)) exportToHealthConnect()
         }
         return accepted
     }
@@ -4062,6 +4131,9 @@ class OttaiBleManager(
      * driver mirrors its batch; Ottai did not, which is why a sensor's stored history never
      * reached Nightscout no matter how long it had been running.
      */
+    // Newest history sample native has stored; read on the handler by the posted live export.
+    @Volatile private var lastHistoryNativeMs = 0L
+
     private fun mirrorHistoryIntoNative(id: String, readings: List<EmittedReading>) {
         synchronized(nativeMirrorLock) {
             if (stop) return
@@ -4075,6 +4147,11 @@ class OttaiBleManager(
                     FloatArray(readings.size) { readings[it].temperatureC },
                 )
                 if (stored > 0) {
+                    // The count does not say which rows native took (a map too short for the newest
+                    // refuses it): only a batch it took whole vouches for its live copies.
+                    if (stored >= readings.size) {
+                        lastHistoryNativeMs = maxOf(lastHistoryNativeMs, readings.maxOf { it.sampleMs })
+                    }
                     applyActivatedWearToNative(id)
                     Natives.wakehereonly()
                     Log.i(TAG, "mirrored $stored/${readings.size} history readings into native")
@@ -4086,10 +4163,10 @@ class OttaiBleManager(
     private fun mirrorLiveReadingIntoNative(
         id: String,
         reading: EmittedReading,
-    ) {
+    ): Boolean {
         synchronized(nativeMirrorLock) {
-            if (stop) return
-            runCatching {
+            if (stop) return false
+            return runCatching {
                 ensureNativePresenceShell("glucose-mirror")
                 val stored = nativeGlucoseMirror.mirrorLive(
                     id,
@@ -4104,7 +4181,8 @@ class OttaiBleManager(
                     // this is the first safe moment to close whatever native is missing.
                     handler.post { reconcileNativeFromRoom(id) }
                 }
-            }.onFailure { Log.stack(TAG, "mirrorLiveReadingIntoNative", it) }
+                stored
+            }.onFailure { Log.stack(TAG, "mirrorLiveReadingIntoNative", it) }.getOrDefault(false)
         }
     }
 
@@ -4206,11 +4284,34 @@ class OttaiBleManager(
         r: OttaiReading,
         live: Boolean,
         receivedAtMs: Long,
+        onClockStep: ((ClockStepMove) -> Unit)? = null,
+        onStepHeld: (() -> Unit)? = null,
     ): Long {
         if (live) {
             synchronized(acceptedLiveSampleTimes) { acceptedLiveSampleTimes[r.record.dataNo] }
                 ?.let { return it }
         }
+        // After a phone clock step the reliable anchor dates every live record outside the
+        // freshness window for good; move it by the step once two counters agree.
+        if (live && streamStartTimeMs > 0L && streamStartReliable) {
+            val anchoredMs = streamStartTimeMs + r.record.dataNo.toLong() * RECORD_INTERVAL_MS
+            val clockOffsetMs = receivedAtMs - SystemClock.elapsedRealtime()
+            val step = clockStepReanchor.offer(r.record.dataNo, lastDataNo, receivedAtMs, streamStartTimeMs, clockOffsetMs)
+            if (step != null && step.confirmed) {
+                Log.w(TAG, "live dataNo=${r.record.dataNo} is ${(receivedAtMs - anchoredMs) / 1000L}s off the anchor " +
+                    "after a ${step.stepMs / 1000L}s clock step")
+                // Moved by the step alone, a record delivered late keeps its own time.
+                val sampleMs = anchoredMs + step.stepMs
+                onClockStep?.invoke(ClockStepMove(r.record.dataNo, sampleMs, clockOffsetMs, receivedAtMs, step.seedLagMs))
+                return minOf(sampleMs, receivedAtMs)
+            }
+            if (step != null) onStepHeld?.invoke()
+            // Stepped back, the record goes where the step puts it: its arrival can be later than
+            // the next record's time once the anchor has moved.
+            if (step != null && step.stepMs < 0L) return minOf(anchoredMs + step.stepMs, receivedAtMs)
+        }
+        // History waits, on the ledger, while a clock step's anchor is on probation.
+        if (!live && historyAwaitsArrivalCheck()) return 0L
         // History estimates cannot own live dating, even when cloud materials contain a start.
         // Once a live anchor exists, keep it stable across re-reads. Independent counters can
         // still corroborate activation without reseeding/rejuvenating the same polled sample.
@@ -4259,6 +4360,48 @@ class OttaiBleManager(
         return r.monitorTimeMs
     }
 
+    /** Move the anchor by the clock step [step] was dated with, once its record is accepted. */
+    private fun moveAnchorByClockStep(step: ClockStepMove) {
+        Log.w(TAG, "re-anchoring after a phone clock step at live dataNo=${step.dataNo}")
+        // The moved anchor keeps any lag the old one had: a seed lag the step took for clock, or
+        // the delay of the live frame that seeded it, which nothing measured. Whether it has any
+        // shows only once records come on time: until then history dated from it could land in
+        // the next record's minute (or, the other way, the last), and its start is no activation.
+        laggedStepNotifiesLeft = 2
+        probationNotifyAtMs = 0L
+        laggedStepFramesLeft = CLOCK_STEP_PROBATION_FRAMES
+        seedStreamTimeAnchor(step.dataNo, step.sampleMs, "clock-step", reliable = true, step.receivedAtMs)
+        // A seed lag that was a late delivery, not the clock, made the move that much too far;
+        // the arrival correction may take it back once records come on time. The frame that
+        // confirmed the step may itself have stalled (a burst after a callback stall), so its
+        // arrival must not narrow how far the correction reaches.
+        arrivalStartCorrection.boundArrivalStart(streamStartTimeMs)
+        arrivalStartCorrection.allowFurther(step.seedLagMs)
+        // The anchor keeps its phase against the clock, now the stepped one.
+        clockStepReanchor.noteAnchorClock(step.clockOffsetMs)
+    }
+
+    /** The anchor a clock step moved is still on probation (moveAnchorByClockStep). */
+    private fun historyAwaitsArrivalCheck(): Boolean = laggedStepNotifiesLeft > 0
+
+    /**
+     * An advancing fresh live frame during the probation, after the arrival correction has had it.
+     * A notify, pushed as the sensor makes its record, that came no earlier than the anchor dates
+     * it shows the anchor is not late; two end the probation, if they came apart: notifies
+     * delivered together after a callback stall are one piece of evidence, however late. A late
+     * poll shows nothing, so after [CLOCK_STEP_PROBATION_FRAMES] frames without them it lapses,
+     * and history is dated as the anchor stands.
+     */
+    private fun noteProbationFrame(liveNotify: Boolean, arrivalStartMs: Long, receivedAtMs: Long) {
+        if (liveNotify && arrivalStartMs >= streamStartTimeMs &&
+            receivedAtMs - probationNotifyAtMs >= RECORD_INTERVAL_MS / 2
+        ) {
+            laggedStepNotifiesLeft--
+            probationNotifyAtMs = receivedAtMs
+        }
+        if (--laggedStepFramesLeft <= 0) laggedStepNotifiesLeft = 0
+    }
+
     /**
      * Lower the stream start once two consecutive accepted live frames show it dates records
      * after they arrive (OttaiArrivalStartCorrection). Runs after the frame has passed every
@@ -4266,7 +4409,12 @@ class OttaiBleManager(
      */
     private fun correctStreamStartFromArrival(dataNo: Int, receivedAtMs: Long) {
         val anchorMs = streamStartTimeMs
-        val correctedMs = arrivalStartCorrection.onAcceptedLive(anchorMs, dataNo, receivedAtMs)
+        // On a clock step's probation the moved anchor may itself be late (the seed's lag and any
+        // nudge since), so no arrival tells a stalled delivery from an on-time one: none raises the
+        // bound the move set, or it would keep the lag in (moveAnchorByClockStep).
+        val correctedMs = arrivalStartCorrection.onAcceptedLive(
+            anchorMs, dataNo, receivedAtMs, raisesArrivalStart = !historyAwaitsArrivalCheck(),
+        )
         if (correctedMs <= 0L) {
             val impliedMs = arrivalBoundStartMs(dataNo, receivedAtMs)
             val floorMs = arrivalStartCorrection.floorMs()
@@ -4278,6 +4426,9 @@ class OttaiBleManager(
         }
         // Not reliable-flagged anew and not persisted: the confirmed activeTime is untouched.
         streamStartTimeMs = correctedMs
+        // The corrected anchor is on the clock this frame arrived by, whatever the anchor's was.
+        // No lag: a counter one ahead here would make one up, and a later step would date early.
+        clockStepReanchor.noteAnchorClock(receivedAtMs - SystemClock.elapsedRealtime())
         Log.w(TAG, "stream anchor ${anchorMs / 1000L} -> ${correctedMs / 1000L} from live arrival dataNo=$dataNo")
     }
 
@@ -4311,13 +4462,18 @@ class OttaiBleManager(
                 start,
                 if (receivedAtMs > 0L) receivedAtMs - dataNo.toLong() * RECORD_INTERVAL_MS else 0L,
             )
+            // A step before the next record would otherwise have no clock to be measured against.
+            if (reliable && receivedAtMs > 0L) {
+                clockStepReanchor.noteAnchorClock(receivedAtMs - SystemClock.elapsedRealtime(), receivedAtMs - sampleMs)
+            }
             if (old == 0L || kotlin.math.abs(old - start) > RECORD_INTERVAL_MS) {
                 Log.i(TAG, "stream time anchor dataNo=$dataNo start=${start / 1000L} sample=${sampleMs / 1000L} source=$reason reliable=$reliable")
             }
             // A live-dataNo-derived start estimates activation. Persist it as the authoritative
             // activeTime so the setup wizard / exported JSON recognise an already-activated sensor
             // (instead of offering "start warmup") on the next add or import.
-            if (reliable) offerConfirmedActiveTime(start, dataNo)
+            // On a clock step's probation the anchor may carry a lag: each frame's arrival offers the start.
+            if (reliable && !historyAwaitsArrivalCheck()) offerConfirmedActiveTime(start, dataNo)
             if (effectiveActiveTimeMs() <= 0L) ensureNativePresenceShell("stream-anchor-$reason")
         }
         return sampleMs
@@ -5274,7 +5430,7 @@ class OttaiBleManager(
         // waits for exactly that (canJudgeHistory). If it already can, these records had their
         // chance and are charged like missing ones, so the attempt cap bounds the retries
         // whatever left them unjudged, and a deferred hole can never be refetched forever.
-        if (canJudgeHistory()) {
+        if (canJudgeHistory() && !historyAwaitsArrivalCheck()) {
             noteHoleFailures(runs.missing + runs.deferred)
         } else {
             deferHistoryHoles(runs.deferred)
@@ -5367,10 +5523,10 @@ class OttaiBleManager(
         // records existed, were known to be missing, and were never asked for.
         if (stop || phase != Phase.STREAMING || sessionKeyHex.isBlank() || commandStatus < 3) return
         if (historyWindow != null || pendingHistoryReason != null) return // never preempt a live chain
-        if (!canJudgeHistory()) {
+        if (!canJudgeHistory() || historyAwaitsArrivalCheck()) {
             // Whatever came back would be deferred again. Stand down until a live reading is
             // accepted (resumeDeferredHoleRetry) rather than fetching or polling meanwhile.
-            if (!holeRetryAwaitsJudgement) Log.i(TAG, "hole retry waits: no method or time anchor to judge history")
+            if (!holeRetryAwaitsJudgement) Log.i(TAG, "hole retry waits: history cannot be judged or dated yet")
             holeRetryAwaitsJudgement = true
             return
         }

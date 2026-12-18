@@ -96,8 +96,14 @@ class HealthConnection(private val client: HealthConnectClient) {
                     (range and 0xFFFF) to (range ushr 16)
                 },
                 insert = { start, count ->
-                    val batch = GlucoseList(meta, sensorptr, start, count, stablePrefix, startSeconds, System.currentTimeMillis())
-                    client.insertRecords(batch).recordIdsList.isNotEmpty()
+                    // Time 0: no poll from start on can be exported (invalid, or past Health Connect's
+                    // range). The batch is done with no record, rather than one dated 1970.
+                    if ((Natives.streamfromSensorptr(sensorptr, start) and 0xFFFFFFFFL) == 0L) {
+                        true
+                    } else {
+                        val batch = GlucoseList(meta, sensorptr, start, count, stablePrefix, startSeconds, System.currentTimeMillis())
+                        client.insertRecords(batch).recordIdsList.isNotEmpty()
+                    }
                 },
                 acknowledge = { Natives.healthConnectWritten(sensorptr, it) },
             )
