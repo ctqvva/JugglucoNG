@@ -122,6 +122,19 @@ class OttaiStoredFormulaTests {
     }
 
     @Test
+    fun aMethodOnlyResponseKeepsTheMatchingStoredCoefficient() {
+        val partial = stored.copy(coefficient = "1,2")
+        OttaiRegistry.saveMaterials(context, id, partial)
+        val result = ottaiCompleteStoredFormula(context, id, partial) {
+            OttaiMaterialFetch(stored.copy(method = "x"))
+        }.materials!!
+        assertEquals("x", result.method)
+        assertEquals("1,2", result.coefficient)
+        OttaiRegistry.saveMaterials(context, id, stored.copy(keyAHex = "cd".repeat(96)))
+        assertEquals("", OttaiRegistry.loadMaterials(context, id).coefficient)
+    }
+
+    @Test
     fun aCloudFailureReachesTheCaller() {
         val dead = OttaiCloudClient.CloudFailure("token invalid", OttaiCloudClient.BIZ_TOKEN_INVALID)
         val result = ottaiCompleteStoredFormula(context, id, stored) { OttaiMaterialFetch(null, dead) }

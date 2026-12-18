@@ -550,7 +550,7 @@ object OttaiRegistry {
      * so a re-import of the same sensor does not read as unactivated or as a 15-day unit.
      */
     @JvmStatic
-    fun forgetCredentials(context: Context, sensorId: String?) {
+    @Synchronized fun forgetCredentials(context: Context, sensorId: String?) {
         val id = sensorId?.trim() ?: return
         val canonical = OttaiConstants.canonicalSensorId(id).ifEmpty { id }
         if (findRecord(context, canonical) != null) {
@@ -588,12 +588,13 @@ object OttaiRegistry {
     // ---- per-sensor materials ----
 
     @JvmStatic
-    fun saveMaterials(context: Context, sensorId: String, m: DeviceMaterials): Boolean {
+    @Synchronized fun saveMaterials(context: Context, sensorId: String, m: DeviceMaterials): Boolean {
         val id = resolveCanonicalSensorId(context, sensorId)
             ?: OttaiConstants.canonicalSensorId(sensorId).ifEmpty { sensorId }
         val existing = loadMaterials(context, id)
-        val coefficient = m.coefficient.ifBlank { existing.coefficient }
-        val method = OttaiMethodDefaults.resolve(m.method.ifBlank { existing.method }, coefficient)
+        val sameKey = existing.keyAHex.equals(m.keyAHex, ignoreCase = true)
+        val coefficient = m.coefficient.ifBlank { if (sameKey) existing.coefficient else "" }
+        val method = OttaiMethodDefaults.resolve(m.method.ifBlank { if (sameKey) existing.method else "" }, coefficient)
         val activeExpireTimeMs = OttaiConstants.sanitizeActiveExpireMs(m.activeExpireTimeMs)
         val saved = prefs(context).edit().apply {
             putString(OttaiConstants.PREF_KEYA_PREFIX + id, m.keyAHex)
@@ -698,15 +699,12 @@ object OttaiRegistry {
      * with nothing written, when the key was removed or replaced. Everything else on the record,
      * whoever wrote it meanwhile, is left as it is.
      */
-    @JvmStatic fun saveFormulaForKey(c: Context, id: String, keyAHex: String, method: String, coefficient: String): Boolean {
+    @JvmStatic @Synchronized fun saveFormulaForKey(c: Context, id: String, keyAHex: String, method: String, coefficient: String): Boolean {
         val canonical = resolveCanonicalSensorId(c, id)
             ?: OttaiConstants.canonicalSensorId(id).ifEmpty { id }
         val p = prefs(c)
         val storedKey = p.getString(OttaiConstants.PREF_KEYA_PREFIX + canonical, null).orEmpty()
         if (storedKey.isBlank() || !storedKey.equals(keyAHex, ignoreCase = true)) return false
-        // shortcut: the key check and this write are not one step against saveMaterials or
-        // forgetCredentials; a key replaced in between keeps this formula. Put every keyA writer
-        // behind one lock if keys ever change while a setup is fetching.
         return p.edit()
             .putString(OttaiConstants.PREF_METHOD_PREFIX + canonical, OttaiMethodDefaults.resolve(method, coefficient))
             .putString(OttaiConstants.PREF_COEFF_PREFIX + canonical, coefficient)

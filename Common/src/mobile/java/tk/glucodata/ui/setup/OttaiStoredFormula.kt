@@ -23,7 +23,7 @@ internal fun ottaiCompleteStoredFormula(
     context: Context,
     canonical: String,
     stored: OttaiRegistry.DeviceMaterials,
-    fetchFromCloud: () -> OttaiMaterialFetch = { ottaiCloudMaterials(context, canonical) },
+    fetchFromCloud: () -> OttaiMaterialFetch = { ottaiCloudMaterials(context, canonical, stored) },
 ): OttaiMaterialFetch {
     if (stored.method.isNotBlank() && stored.coefficient.isNotBlank()) return OttaiMaterialFetch(stored)
     val fetch = runCatching(fetchFromCloud)
@@ -31,7 +31,7 @@ internal fun ottaiCompleteStoredFormula(
         .getOrDefault(OttaiMaterialFetch(null))
     val fetched = fetch.materials
     // A coefficient without a method of its own may still go with the stored method.
-    val merged = fetched?.let { stored.copy(method = it.method.ifBlank { stored.method }, coefficient = it.coefficient) }
+    val merged = fetched?.let { stored.copy(method = it.method.ifBlank { stored.method }, coefficient = it.coefficient.ifBlank { stored.coefficient }) }
     if (merged == null || merged.method.isBlank() || merged.coefficient.isBlank() ||
         !fetched.keyAHex.equals(stored.keyAHex, ignoreCase = true)
     ) {
@@ -51,18 +51,24 @@ internal fun ottaiCompleteStoredFormula(
  * A validation answer without a whole formula is the one that left the record partial, so the
  * binding is asked as well; a validated coefficient is kept for when the binding has none.
  */
-private fun ottaiCloudMaterials(context: Context, canonical: String): OttaiMaterialFetch {
+private fun ottaiCloudMaterials(context: Context, canonical: String, stored: OttaiRegistry.DeviceMaterials): OttaiMaterialFetch {
     if (OttaiRegistry.loadAccessToken(context).isBlank()) return OttaiMaterialFetch(null)
     val validation = OttaiCloudClient.validateForSetupWithResult(context, canonical)
     if (validation.failure?.isTokenInvalid == true) return OttaiMaterialFetch(null, validation.failure)
     val validated = validation.value?.device?.takeIf { it.keyA.isNotBlank() }
         ?.let { OttaiCloudClient.toMaterials(context, canonical, it) }
-        ?.takeIf { it.coefficient.isNotBlank() }
-    if (validated != null && validated.method.isNotBlank()) return OttaiMaterialFetch(validated)
+        ?.takeIf { it.keyAHex.equals(stored.keyAHex, ignoreCase = true) && (it.coefficient.isNotBlank() || it.method.isNotBlank()) }
+    if (validated != null && (validated.method.isNotBlank() || stored.method.isNotBlank()) &&
+        (validated.coefficient.isNotBlank() || stored.coefficient.isNotBlank())
+    ) return OttaiMaterialFetch(validated)
     val binding = OttaiCloudClient.getBindDeviceWithResult(context)
     val bound = binding.value
         ?.takeIf { OttaiConstants.matchesCanonicalOrKnownNativeAlias(it.mac, canonical) }
         ?.let { OttaiCloudClient.toMaterials(context, OttaiConstants.canonicalSensorId(it.mac), it) }
-        ?.takeIf { it.coefficient.isNotBlank() }
-    return OttaiMaterialFetch(bound ?: validated, binding.failure ?: validation.failure)
+        ?.takeIf { it.keyAHex.equals(stored.keyAHex, ignoreCase = true) && (it.coefficient.isNotBlank() || it.method.isNotBlank()) }
+    val answer = if (bound != null && validated != null) bound.copy(
+        method = bound.method.ifBlank { validated.method },
+        coefficient = bound.coefficient.ifBlank { validated.coefficient },
+    ) else bound ?: validated
+    return OttaiMaterialFetch(answer, binding.failure ?: validation.failure)
 }
