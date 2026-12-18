@@ -1332,6 +1332,8 @@ class OttaiBleManager(
     private val acceptedLiveSampleTimes = object : LinkedHashMap<Int, Long>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Long>?): Boolean = size > 64
     }
+    // Which start dated each stored row, so a deleted one is matched to its record (OttaiDeletedHistory).
+    @Volatile private var datingJournal = OttaiDatingJournal()
     // First reliable activation start seen this session, held until a second one corroborates it.
     @Volatile private var pendingConfirmedStartMs = 0L
     @Volatile private var pendingConfirmedDataNo = -1
@@ -1484,6 +1486,7 @@ class OttaiBleManager(
         lastDataNo = OttaiRegistry.loadLastDataNo(context, id)
         currentReadingState.restorePublishedHighWater(OttaiRegistry.loadLastPublishedGlucoseAtMs(context, id))
         learnedRecordSize = OttaiRegistry.loadRecordSize(context, id)
+        datingJournal = OttaiDatingJournal.parse(OttaiRegistry.loadDatingJournal(context, id))
         synchronized(historyHolesLock) {
             historyHoles.clear()
             OttaiRegistry.loadHistoryHoles(context, id).forEach { (s, e, attempts) ->
@@ -4000,6 +4003,17 @@ class OttaiBleManager(
         // Room still carries a temperature the stats card wants.
         storeTemperatures(id, readings)
         val toPersist = readings.filter { it.persist }
+            .let { if (live) it else OttaiDeletedHistory.withoutDeleted(id, datingJournal, it) { reading -> reading.dataNo } }
+        val journal = datingJournal
+        // Live and history store on different threads: note and save as one step, so the later
+        // save never writes the older snapshot.
+        synchronized(journal) {
+            // After an activation, the first live record stored shows whether its counter started over.
+            val settled = live && toPersist.firstOrNull()?.let { journal.settleActivation(it.dataNo, it.sampleMs) } == true
+            if (toPersist.fold(settled) { changed, reading -> journal.note(reading.dataNo, reading.sampleMs) || changed }) {
+                Applic.app?.let { OttaiRegistry.saveDatingJournal(it, id, journal.serialize()) }
+            }
+        }
         if (toPersist.isEmpty()) return true
         var accepted = true
         // Tell the watch's ownership claim that this process decoded a live
@@ -4583,6 +4597,11 @@ class OttaiBleManager(
         clearPendingHistoryRange()
         val id = SerialNumber.orEmpty()
         val ctx = Applic.app
+        // Whether the counter starts over shows only in the first live record after this.
+        val journal = datingJournal
+        synchronized(journal) {
+            if (journal.noteActivation(now) && ctx != null && id.isNotBlank()) OttaiRegistry.saveDatingJournal(ctx, id, journal.serialize())
+        }
         if (ctx != null && id.isNotBlank()) {
             OttaiRegistry.setActivationAttempted(ctx, id, true)
             OttaiRegistry.saveActiveTimeMs(ctx, id, 0L)
@@ -4877,16 +4896,39 @@ class OttaiBleManager(
             )
         }
         // From here on the diff owns recovery for this payload — see BackfillOutcome.
+        if (datingJournal.activationPending()) {
+            // An ended sensor stores no live record to settle it; the start a live read confirmed
+            // after the activation tells the same. An anchor seeded from anything else (the
+            // provisional start) already assumes the counter restarted, so it tells nothing.
+            val confirmedStartMs = nativePresenceStartTimeMs()
+            if (commandStatus >= 4 && confirmedStartMs > 0L) {
+                val journal = datingJournal
+                synchronized(journal) {
+                    if (journal.settleActivation(0, confirmedStartMs)) {
+                        Applic.app?.let { OttaiRegistry.saveDatingJournal(it, id, journal.serialize()) }
+                    }
+                }
+                Log.i(TAG, "activation settled from the ended sensor's confirmed start ${confirmedStartMs / 1000L}")
+            } else {
+                // The journal may map the old activation's rows onto this counter's numbers until
+                // the first live record settles it; the live path diffs right after that store.
+                historyDiffRetryPending = true
+                Log.w(TAG, "history diff waits for the first live record after an activation live=$liveDataNo")
+                return BackfillOutcome(issued = false, diffOwnsRecovery = true)
+            }
+        }
         val startMs = streamStartTimeMs.takeIf { it > 0L } ?: run {
             historyDiffRetryPending = true
             Log.w(TAG, "history diff missing stream anchor — deferring backfill live=$liveDataNo")
             return BackfillOutcome(issued = false, diffOwnsRecovery = true)
         }
         val endMs = (System.currentTimeMillis() + RECORD_INTERVAL_MS).coerceAtLeast(startMs)
+        // Rows a start since left dated lie where it put them, outside the current anchor's range.
+        val datedSpan = datingJournal.spanMs(0, liveDataNo - 1)
         val existing = HistorySyncAccess.getHistoryTimestampsForSensorOrNull(
             id,
-            (startMs / RECORD_INTERVAL_MS) * RECORD_INTERVAL_MS,
-            endMs,
+            minOf((startMs / RECORD_INTERVAL_MS) * RECORD_INTERVAL_MS, datedSpan?.first ?: Long.MAX_VALUE),
+            maxOf(endMs, datedSpan?.last ?: Long.MIN_VALUE),
         )
         if (existing == null) {
             // The local store could not be asked. "Don't know" must not collapse into "have
@@ -4898,7 +4940,9 @@ class OttaiBleManager(
             return BackfillOutcome(issued = false, diffOwnsRecovery = true)
         }
         historyDiffRetryPending = false
-        if (existing.isEmpty()) {
+        // A record the user deleted counts as present: it is not to be downloaded again.
+        val deleted = OttaiDeletedHistory.deletedDataNos(id, datingJournal, 0, liveDataNo - 1)
+        if (existing.isEmpty() && deleted.isEmpty()) {
             val issued = requestHistoryRange("room-backfill", 0, liveDataNo)
             roomBackfillChecked = issued
             historyDiffRetryPending = !issued
@@ -4906,11 +4950,14 @@ class OttaiBleManager(
         }
         val present = BooleanArray(liveDataNo)
         for (timestamp in existing) {
-            // Room replaces readings by wall-clock minute bucket. Older builds stored :00;
+            // Through the start that dated the row. A row older than the journal goes by its
+            // minute: Room replaces readings by wall-clock minute bucket. Older builds stored :00;
             // new live dates retain seconds, and both still cover the same stored minute.
-            val dataNo = (timestamp / RECORD_INTERVAL_MS - startMs / RECORD_INTERVAL_MS).toInt()
+            val dataNo = datingJournal.dataNoOf(timestamp)
+                ?: (timestamp / RECORD_INTERVAL_MS - startMs / RECORD_INTERVAL_MS).toInt()
             if (dataNo in present.indices) present[dataNo] = true
         }
+        deleted.forEach { present[it] = true }
         val gaps = missingRanges(present)
         if (gaps.isEmpty()) {
             roomBackfillChecked = true // verified complete against Room = trusted

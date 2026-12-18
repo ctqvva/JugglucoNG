@@ -523,7 +523,8 @@ object OttaiRegistry {
             draftRecords(context).filter { draft -> removed.none { it.matchesId(draft.sensorId) } } + removed,
             PREF_DRAFT_SENSORS_KEY,
         )
-        // Only this session's cursors and transient state go. The start and accepted lifetime stay
+        // Only this session's cursors and transient state go. The dating journal stays with the
+        // Room rows it maps, so deletions hold across a remove/re-add. The start and accepted lifetime stay
         // with the credentials: a sensor two weeks into its life that lost them came back from a
         // remove/re-add reading "Ready to activate" (2026-08-07, 6CA04230E260), and a 28-day unit
         // fell back to the 15-day rated default and read as EXPIRED.
@@ -833,6 +834,14 @@ object OttaiRegistry {
             else Triple(start, endExclusive, attempts)
         }
     }
+
+    /** Which start dated which stored records ([OttaiDatingJournal]), in its own serialized form. */
+    @JvmStatic fun saveDatingJournal(c: Context, id: String, serialized: String) {
+        prefs(c).edit().putString(OttaiConstants.PREF_DATING_JOURNAL_PREFIX + OttaiConstants.canonicalSensorId(id), serialized).apply()
+    }
+
+    @JvmStatic fun loadDatingJournal(c: Context, id: String): String? =
+        prefs(c).getString(OttaiConstants.PREF_DATING_JOURNAL_PREFIX + OttaiConstants.canonicalSensorId(id), null)
 
     /** Last accepted spike-filter baseline, persisted so it survives an app restart. */
     data class ContinuityBaseline(val dataNo: Int, val sampleMs: Long, val mmol: Float, val rawCurrent: Int)
