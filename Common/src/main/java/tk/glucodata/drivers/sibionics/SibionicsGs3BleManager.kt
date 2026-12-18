@@ -985,16 +985,16 @@ class SibionicsGs3BleManager(
         var anchorPersisted = !anchorChanged
         if (anchorChanged) {
             // Commit the chosen time mapping independently of cursor before writing or publishing,
-            // so a storage/checkpoint failure and subsequent retry cannot write the same index
-            // under two different timestamps.
+            // under the same lock as softDisconnect() so a concurrent wipe/removeSensor cannot
+            // clear preferences before this commit lands.
             synchronized(this) {
                 if (stop || current !== session) return false
+                anchorPersisted = Applic.app?.let {
+                    SibionicsRegistry.saveGs3Anchor(it, SerialNumber, anchor, minIndex)
+                } ?: false
                 startTimeMs = anchor
                 anchorMinIndex = minIndex
             }
-            anchorPersisted = Applic.app?.let {
-                SibionicsRegistry.saveGs3Anchor(it, SerialNumber, anchor, minIndex)
-            } ?: false
             Log.i(
                 TAG,
                 "session anchor start=$anchor previous=$previousStart minIndex=$minIndex " +
