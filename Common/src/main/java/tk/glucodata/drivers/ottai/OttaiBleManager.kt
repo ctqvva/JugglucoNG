@@ -3813,7 +3813,7 @@ class OttaiBleManager(
         // A delayed seed may shift the provisional date forward. A stale record must
         // neither advance the display nor consume the next live publication.
         val earliestStart = stepFreshnessStartMs
-        val freshnessMs = if (earliestStart > 0L && historyAwaitsArrivalCheck()) {
+        val freshnessMs = if (earliestStart > 0L) {
             minOf(sampleMs, earliestStart + r.record.dataNo.toLong() * RECORD_INTERVAL_MS)
         } else sampleMs
         val freshLiveSample = live && isFreshLiveSample(receivedAtMs, freshnessMs)
@@ -4449,6 +4449,7 @@ class OttaiBleManager(
             SerialNumber?.let { resetRealtimeAfterRollback(it, step.receivedAtMs) }
             lastHistoryNativeTimes = emptySet()
         }
+        val priorLag = if (stepFreshnessStartMs > 0L) (streamStartTimeMs - stepFreshnessStartMs).coerceAtLeast(0L) else 0L
         laggedStepNotifiesLeft = 2
         probationNotifyAtMs = 0L
         laggedStepFramesLeft = CLOCK_STEP_PROBATION_FRAMES
@@ -4457,7 +4458,7 @@ class OttaiBleManager(
         // the arrival correction may take it back once records come on time. The frame that
         // confirmed the step may itself have stalled (a burst after a callback stall), so its
         // arrival must not narrow how far the correction reaches.
-        stepFreshnessStartMs = streamStartTimeMs - step.seedLagMs.coerceAtLeast(0L)
+        stepFreshnessStartMs = streamStartTimeMs - maxOf(priorLag, step.seedLagMs)
         arrivalStartCorrection.boundArrivalStart(streamStartTimeMs)
         arrivalStartCorrection.allowFurther(step.seedLagMs)
         // The anchor keeps its phase against the clock, now the stepped one.
@@ -4540,7 +4541,8 @@ class OttaiBleManager(
             if (old > 0L && streamStartReliable && !reliable) {
                 return old + dataNo.toLong() * RECORD_INTERVAL_MS
             }
-            stepFreshnessStartMs = 0L
+            // A phase adjustment or the end of the history wait does not prove delivery lag.
+            if (old == 0L) stepFreshnessStartMs = 0L
             streamStartTimeMs = start
             streamStartReliable = reliable
             arrivalStartCorrection.onAnchorSeeded(

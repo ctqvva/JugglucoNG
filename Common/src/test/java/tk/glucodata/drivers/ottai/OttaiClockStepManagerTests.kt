@@ -417,6 +417,17 @@ class OttaiClockStepManagerTests {
     }
 
     @Test
+    fun finishingTheHistoryWaitCannotMakeStaleLiveDataCurrent() {
+        emit(100, start + 100 * minute + 110_000L)
+        val step = 3_600_000L
+        for (n in 101..103) emit(n, start + n * minute + step + 120_000L, step, notify = true)
+        assertFalse(invoke("historyAwaitsArrivalCheck") as Boolean)
+        val stale = emit(104, start + 104 * minute + step + 240_000L, step)!!
+        assertFalse(bool(stale, "publishCurrent"))
+        assertFalse(bool(stale, "persist"))
+    }
+
+    @Test
     fun aConfirmingFrameStalledLessThanTheSeedLagPastTheMovedAnchorDoesNotKeepIt() {
         emit(100, start + 100 * minute + 110_000L)
         // The confirming 102 comes 130 s late: only 20 s after the moved anchor, itself 110 s late, dates it.
