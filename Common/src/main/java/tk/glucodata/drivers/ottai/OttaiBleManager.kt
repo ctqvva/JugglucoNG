@@ -3629,7 +3629,7 @@ class OttaiBleManager(
         val refusedForWidth = { r: OttaiReading ->
             widthDoubtful && r.record.temperatureC < OttaiOutputFilter.MISFRAMED_COUNTED_MIN_TEMPERATURE_C
         }
-        if (live && source == "notify" && plausible.isNotEmpty() && refusedForWidth(plausible.last())) {
+        if (live && source == "notify" && notifyHoldsPollDown(plausible) && refusedForWidth(plausible.last())) {
             // A lone cold notify cannot establish width after restart. Request the multi-record
             // live read through the normal poll path even if a recent notify suppressed it.
             lastLiveNotifyAtMs = 0L
