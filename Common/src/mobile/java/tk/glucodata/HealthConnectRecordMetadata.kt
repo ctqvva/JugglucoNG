@@ -27,8 +27,11 @@ object HealthConnectRecordMetadata {
     @JvmStatic
     fun forReading(base: Metadata, prefix: String?, startSeconds: Long, timeSeconds: Long, version: Long): Metadata {
         if (prefix == null) return base
-        // Ottai's initial start estimate can move. A stored minute keeps its identity.
-        val slot = if (prefix.startsWith("ottai:")) timeSeconds / 60L else (timeSeconds - startSeconds) / 60L
+        return forSlot(base, prefix, (timeSeconds - startSeconds) / 60L, version)
+    }
+
+    @JvmStatic
+    fun forSlot(base: Metadata, prefix: String, slot: Long, version: Long): Metadata {
         return Metadata.unknownRecordingMethod(
             device = base.device,
             clientRecordId = prefix + slot,

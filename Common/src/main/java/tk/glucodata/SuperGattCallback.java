@@ -499,8 +499,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     private static String realtimeReadingSensorId = null;
     private static long realtimeReadingTimeMs = 0L;
 
-    private static String rollbackSensorId;
-    private static long rollbackNativeMark;
+    private static final java.util.Map<String, Long> rollbackNativeMarks = new java.util.HashMap<>();
 
     // Only a driver that independently confirmed a backward wall-clock step calls this.
     // Keep ordering new live events, but disregard the old native timestamp until caught up.
@@ -510,13 +509,12 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                     && realtimeReadingTimeMs > nowMs) {
                 realtimeReadingTimeMs = 0L;
             }
-            rollbackSensorId = sensorId;
-            rollbackNativeMark = 0L;
+            rollbackNativeMarks.remove(sensorId);
             try {
                 String main = Natives.lastsensorname();
                 if (main != null && SensorIdentity.matches(sensorId, main)) {
                     long previous = Natives.lastglucosetime();
-                    if (previous > nowMs) rollbackNativeMark = previous;
+                    if (previous > nowMs) rollbackNativeMarks.put(sensorId, previous);
                 }
             } catch (Throwable error) {
                 Log.stack(LOG_ID, "resetRealtimeAfterRollback", error);
@@ -544,10 +542,10 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                 Log.stack(LOG_ID, "acceptRealtimeReading", error);
             }
 
-            if (rollbackNativeMark > 0L && SensorIdentity.matches(sensorId, rollbackSensorId)) {
+            final Long rollbackNativeMark = rollbackNativeMarks.get(sensorId);
+            if (rollbackNativeMark != null) {
                 if (readingTimeMs >= rollbackNativeMark) {
-                    rollbackNativeMark = 0L;
-                    rollbackSensorId = null;
+                    rollbackNativeMarks.remove(sensorId);
                 } else if (nativeHighWaterMs == rollbackNativeMark) {
                     nativeHighWaterMs = 0L;
                 }
