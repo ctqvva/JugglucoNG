@@ -23,17 +23,30 @@ internal object SibionicsGs3ReadingTime {
     fun isNewLiveRecord(record: SibionicsGs3Protocol.Record, lastLiveIndex: Int): Boolean =
         record.ageRecords == 0 && record.index > lastLiveIndex
 
+    /**
+     * Index-zero epoch (`sampleMs = anchor + index * RECORD_INTERVAL_MS`). Once established
+     * (`previous > 0`), the anchor is immutable so phone-clock jumps never write new or replayed
+     * indices under shifted timestamps that would overwrite stored readings.
+     */
     fun anchor(
         previous: Long,
         reference: SibionicsGs3Protocol.Record,
-        lastLiveIndex: Int,
         now: Long,
     ): Long {
+        if (previous > 0) return previous
+        return now - (reference.ageRecords.toLong() + reference.index) * RECORD_INTERVAL_MS
+    }
+
+    /** Signed clock drift (`candidate - anchor`) when a new live record exceeds tolerance, else null. */
+    fun liveClockDriftMs(
+        anchor: Long,
+        reference: SibionicsGs3Protocol.Record,
+        lastLiveIndex: Int,
+        now: Long,
+    ): Long? {
+        if (anchor <= 0 || !isNewLiveRecord(reference, lastLiveIndex)) return null
         val candidate = now - (reference.ageRecords.toLong() + reference.index) * RECORD_INTERVAL_MS
-        if (previous <= 0) return candidate
-        if (isNewLiveRecord(reference, lastLiveIndex) && abs(candidate - previous) > ANCHOR_TOLERANCE_MS) {
-            return candidate
-        }
-        return previous
+        val drift = candidate - anchor
+        return drift.takeIf { abs(it) > ANCHOR_TOLERANCE_MS }
     }
 }

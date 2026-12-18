@@ -918,13 +918,37 @@ class SibionicsGs3BleManager(
         }
         val previousStart = startTimeMs
         val reference = plausible.minByOrNull { it.ageRecords }
-        val anchor = reference?.let { SibionicsGs3ReadingTime.anchor(previousStart, it, lastLiveIndex, now) }
+        val anchor = reference?.let { SibionicsGs3ReadingTime.anchor(previousStart, it, now) }
             ?: previousStart
+        reference?.let { SibionicsGs3ReadingTime.liveClockDriftMs(anchor, it, lastLiveIndex, now) }?.let { driftMs ->
+            Log.w(
+                TAG,
+                "clock drift=${driftMs}ms; keeping anchor=$anchor ref idx=${reference.index} " +
+                    "age=${reference.ageRecords} serial=$SerialNumber",
+            )
+        }
+        var futureDriftCount = 0
         val readings = plausible.mapNotNull { rec ->
             val sampleMs = anchor + rec.index * SibionicsGs3Protocol.RECORD_INTERVAL_MS
-            if (sampleMs <= 0L || sampleMs > now + MAX_FUTURE_DRIFT_MS) null
-            else SibionicsGs3Reading(rec.index, sampleMs, rec.mgdl, rec.trend)
+            when {
+                sampleMs <= 0L -> null
+                sampleMs > now + MAX_FUTURE_DRIFT_MS -> {
+                    futureDriftCount++
+                    null
+                }
+                else -> SibionicsGs3Reading(rec.index, sampleMs, rec.mgdl, rec.trend)
+            }
         }.sortedBy { it.index }
+        if (futureDriftCount > 0) {
+            // Phone-clock rollback makes stable sensor-grid timestamps look future-dated: hold the
+            // page without advancing cursor so records are neither overwritten nor permanently lost.
+            Log.w(
+                TAG,
+                "page held: $futureDriftCount future-dated record(s) (phone clock rollback?); " +
+                    "cursor unchanged serial=$SerialNumber",
+            )
+            return false
+        }
         val live = readings.lastOrNull()?.takeIf {
             val record = plausible.first { rec -> rec.index == it.index }
             SibionicsGs3ReadingTime.isNewLiveRecord(record, lastLiveIndex) &&
