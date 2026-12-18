@@ -175,6 +175,7 @@ fun JournalSettingsScreen(
     val journalQuickAddAlwaysNow by viewModel.journalQuickAddAlwaysNow.collectAsStateWithLifecycle()
     val journalDashboardQuickAddButton by viewModel.journalDashboardQuickAddButton.collectAsStateWithLifecycle()
     val journalHealthConnectActivityEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val journalHealthConnectWeightEnabled by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
     val aapsJournalImportEnabled by viewModel.aapsJournalImportEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
     val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
@@ -382,6 +383,9 @@ fun JournalSettingsScreen(
                 val healthConnectSummary = buildList {
                     if (journalHealthConnectActivityEnabled) {
                         add(stringResource(R.string.health_connect_import_activity_title))
+                    }
+                    if (journalHealthConnectWeightEnabled) {
+                        add(stringResource(R.string.health_connect_import_weight_title))
                     }
                     if (heartRateEnabled) {
                         add(stringResource(R.string.health_connect_import_heart_rate_title))

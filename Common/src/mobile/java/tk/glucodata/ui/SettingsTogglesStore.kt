@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import tk.glucodata.Applic
 import tk.glucodata.HealthConnectActivitySync
+import tk.glucodata.HealthConnectPauseSnapshot
 import tk.glucodata.HealthConnectPermissionState
 import tk.glucodata.HealthConnectStatus
 import tk.glucodata.HealthConnection
@@ -20,6 +21,11 @@ import tk.glucodata.alerts.SensorHandoverRuntime
  * kept out of composable files (see ArchitectureGateTests).
  */
 internal object HealthConnectSettings {
+    private const val PREFS = "tk.glucodata_preferences"
+    private const val PAUSED_SNAPSHOT_KEY = "health_connect_paused_snapshot"
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
     val isSupported: Boolean
         get() = HealthConnectStatus.isSupported
 
@@ -34,6 +40,21 @@ internal object HealthConnectSettings {
             MainActivity.tryHealth = 0
             HealthConnection.stop()
         }
+    }
+
+    fun loadPausedSnapshot(context: Context): HealthConnectPauseSnapshot? =
+        HealthConnectPauseSnapshot.decode(prefs(context).getString(PAUSED_SNAPSHOT_KEY, null))
+
+    fun savePausedSnapshot(context: Context, snapshot: HealthConnectPauseSnapshot) {
+        if (snapshot.isEmpty) {
+            clearPausedSnapshot(context)
+        } else {
+            prefs(context).edit().putString(PAUSED_SNAPSHOT_KEY, snapshot.encode()).apply()
+        }
+    }
+
+    fun clearPausedSnapshot(context: Context) {
+        prefs(context).edit().remove(PAUSED_SNAPSHOT_KEY).apply()
     }
 
     suspend fun readPermissionState(context: Context): HealthConnectPermissionState =
@@ -52,9 +73,9 @@ internal object HealthConnectSettings {
         HealthConnectStatus.openProviderStore(activity as? MainActivity)
     }
 
-    fun syncActivityNow(activity: Activity?): Boolean {
+    fun syncNow(activity: Activity?): Boolean {
         val main = activity as? MainActivity ?: return false
-        if (!HealthConnectActivitySync.isEnabled(main)) return false
+        if (!HealthConnectActivitySync.isAnyEnabled(main)) return false
         HealthConnectActivitySync.refresh(main, HealthConnectActivitySync.Trigger.FOREGROUND)
         return true
     }

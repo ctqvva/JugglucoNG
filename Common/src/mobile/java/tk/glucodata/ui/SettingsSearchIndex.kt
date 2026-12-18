@@ -54,7 +54,6 @@ internal object SettingsSearchAnchors {
     const val GLUCODATA = "phone-apps/glucodata"
     const val HEALTH_CONNECT_GLUCOSE_EXPORT = "health-connect/glucose-export"
     const val HEALTH_CONNECT_HEART_RATE = "health-connect/heart-rate"
-    const val HEALTH_CONNECT_PERMISSIONS = "health-connect/permissions"
     const val LIBRE2_IDENTITY = "phone-apps/libre2-identity"
     const val APP_TREND = "phone-apps/app-trend"
     const val HANDOVER = "connection/handover"
@@ -68,6 +67,7 @@ internal object SettingsSearchAnchors {
     const val JOURNAL_INSULIN_CHART = "journal/insulin-chart"
     const val JOURNAL_DOSE_CALCULATOR = "journal/dose-calculator"
     const val JOURNAL_HEALTH_ACTIVITY = "journal/health-activity"
+    const val JOURNAL_HEALTH_WEIGHT = "journal/health-weight"
     const val JOURNAL_HEART_RATE = "journal/heart-rate"
     const val JOURNAL_AAPS_IMPORT = "journal/aaps-import"
     const val PREDICTION_MOMENTUM = "prediction/momentum"
@@ -621,14 +621,14 @@ internal object SettingsSearchIndex {
             route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
             keywords = listOf(R.string.journal_import_health_activity_desc), terms = listOf("Health Connect", "steps", "workouts", "exercise", "activity"),
             anchor = SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY),
+        SettingsSearchEntry(R.string.health_connect_import_weight_title, HEALTH_CONNECT, Symbols.MonitorWeightFilled, T,
+            route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
+            keywords = listOf(R.string.journal_import_health_weight_desc), terms = listOf("Health Connect", "weight", "scale", "kg"),
+            anchor = SettingsSearchAnchors.JOURNAL_HEALTH_WEIGHT),
         SettingsSearchEntry(R.string.health_connect_import_heart_rate_title, HEALTH_CONNECT, Symbols.FavoriteFilled, T,
             route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
             keywords = listOf(R.string.heart_rate_chart_desc), terms = listOf("Health Connect", "bpm", "heart rate"),
             anchor = SettingsSearchAnchors.HEALTH_CONNECT_HEART_RATE),
-        SettingsSearchEntry(R.string.health_connect_manage_permissions_title, HEALTH_CONNECT, Symbols.VerifiedUserFilled, T,
-            route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
-            keywords = listOf(R.string.health_connect_manage_permissions_desc), terms = listOf("Health Connect", "permissions"),
-            anchor = SettingsSearchAnchors.HEALTH_CONNECT_PERMISSIONS),
         SettingsSearchEntry(R.string.nightscout_settings_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/nightscout"),
             keywords = listOf(R.string.nightscout_desc)),
         SettingsSearchEntry(R.string.nightscout_send_treatments, NIGHTSCOUT, Symbols.MedicationFilled, T,

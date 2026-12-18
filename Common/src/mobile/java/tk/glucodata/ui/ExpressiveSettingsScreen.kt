@@ -243,6 +243,7 @@ fun ExpressiveSettingsScreen(
     val hiddenRows = remember(context) { SettingsSearchIndex.hiddenRows(context) }
     val doseHints by viewModel.stateDoseHintEnabled.collectAsStateWithLifecycle()
     val healthConnectActivity by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val healthConnectWeight by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
     val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
     val chartDotsEnabled = GlucoseChartDots.enabled
@@ -352,6 +353,7 @@ fun ExpressiveSettingsScreen(
     val healthConnectLabel = buildList {
         if (healthConnectEnabled) add(stringResource(R.string.health_connect_export_glucose_title))
         if (healthConnectActivity) add(stringResource(R.string.health_connect_import_activity_title))
+        if (healthConnectWeight) add(stringResource(R.string.health_connect_import_weight_title))
         if (heartRateEnabled) add(stringResource(R.string.health_connect_import_heart_rate_title))
     }.joinToString(" · ").ifEmpty { stringResource(R.string.settings_health_connect_desc) }
 
