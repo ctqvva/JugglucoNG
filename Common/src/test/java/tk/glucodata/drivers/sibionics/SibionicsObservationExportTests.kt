@@ -1,0 +1,138 @@
+package tk.glucodata.drivers.sibionics
+
+import android.content.Context
+import java.io.File
+import java.security.MessageDigest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import tk.glucodata.Applic
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = SibionicsObservationExportTests.TestApplication::class)
+class SibionicsObservationExportTests {
+    class TestApplication : Applic() {
+        override fun onCreate() {}
+    }
+
+    private val sensor = "SIBI:0683013AQT9"
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = RuntimeEnvironment.getApplication()
+        Applic.app = context as Applic
+        context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        File(context.filesDir, "sibionics-managed").deleteRecursively()
+    }
+
+    @Test
+    fun contiguousJournalMapsEachTimestampToItsStockObservation() {
+        val samples = (1..8).map(::sample)
+        writeJournal(samples)
+        saveConfiguration(selection = SibionicsAlgorithmSelection.ADAPTIVE_V2)
+
+        val series = requireNotNull(SibionicsObservationExport.observationsForExport(context, sensor))
+
+        assertEquals(stockObservations(samples), series.timestampMsToMgdl)
+        assertEquals(SibionicsAlgorithmSelection.ADAPTIVE_V2, series.algorithmSelection)
+        assertEquals(SibionicsConstants.Variant.CHINESE, series.variant)
+        assertEquals(SHORT_CODE, series.shortCode)
+        assertEquals(SENSITIVITY, series.sensitivity)
+    }
+
+    @Test
+    fun missingVariantReturnsNull() {
+        writeJournal((1..4).map(::sample))
+        SibionicsRegistry.saveShortCode(context, sensor, SHORT_CODE)
+
+        assertNull(SibionicsObservationExport.observationsForExport(context, sensor))
+    }
+
+    @Test
+    fun missingJournalReturnsNull() {
+        saveConfiguration()
+
+        assertNull(SibionicsObservationExport.observationsForExport(context, sensor))
+    }
+
+    @Test
+    fun nonContiguousJournalReturnsNull() {
+        writeJournal(listOf(sample(1), sample(2), sample(4)))
+        saveConfiguration()
+
+        assertNull(SibionicsObservationExport.observationsForExport(context, sensor))
+    }
+
+    private fun sample(index: Int) = SibionicsSourceSample(
+        index = index,
+        timestampMs = 1_700_000_000_000L + index * SibionicsConstants.READING_INTERVAL_MS,
+        rawMmol = 8f,
+        temperatureC = 34f,
+        impedance = 1_000f,
+        variantId = SibionicsConstants.Variant.CHINESE.ordinal,
+    )
+
+    private fun writeJournal(samples: List<SibionicsSourceSample>) {
+        assertTrue(SibionicsSampleJournal(journalFile()).appendAll(samples) > 0)
+    }
+
+    private fun journalFile(): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(sensor.toByteArray(Charsets.UTF_8))
+            .take(12)
+            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        return File(context.filesDir, "sibionics-managed/$digest/source-samples-v1.bin")
+    }
+
+    private fun saveConfiguration(
+        selection: SibionicsAlgorithmSelection = SibionicsAlgorithmSelection.STOCK_CALIBRATED,
+    ) {
+        SibionicsRegistry.saveVariant(context, sensor, SibionicsConstants.Variant.CHINESE)
+        SibionicsRegistry.saveShortCode(context, sensor, SHORT_CODE)
+        SibionicsRegistry.saveAlgorithmSensitivityOverride(context, sensor, SENSITIVITY)
+        SibionicsRegistry.saveAlgorithmSelection(context, sensor, selection)
+    }
+
+    private fun stockObservations(samples: List<SibionicsSourceSample>): Map<Long, Float> {
+        val replay = SibionicsAlgorithmContext(sensor).also {
+            it.configure(
+                SHORT_CODE,
+                SENSITIVITY,
+                SibionicsConstants.Variant.CHINESE,
+                SibionicsAlgorithmSelection.STOCK,
+            )
+        }
+        val observations = LinkedHashMap<Long, Float>()
+        samples.forEach { sample ->
+            val stock = replay.processStock(
+                rawMmol = sample.rawMmol,
+                temperatureC = sample.temperatureC,
+                index = sample.index,
+                mode = SibionicsAlgorithmMode.REPLAY,
+            )
+            val stockMgdl = stock * SibionicsConstants.MGDL_PER_MMOLL
+            if (!stock.isFinite() || stock <= 0f ||
+                !SibionicsConstants.isValidAlgorithmGlucoseMgdl(stockMgdl)
+            ) {
+                return@forEach
+            }
+            val observation = replay.latestSensorObservation() ?: return@forEach
+            if (!observation.calibratedMmol.isFinite() || observation.calibratedMmol <= 0f) return@forEach
+            observations[sample.timestampMs] = observation.calibratedMmol * SibionicsConstants.MGDL_PER_MMOLL
+        }
+        return observations
+    }
+
+    private companion object {
+        const val SHORT_CODE = "46HU804EBJ4"
+        const val SENSITIVITY = 1.4f
+    }
+}
