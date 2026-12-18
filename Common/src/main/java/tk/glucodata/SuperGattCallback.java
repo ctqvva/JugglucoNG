@@ -499,6 +499,31 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     private static String realtimeReadingSensorId = null;
     private static long realtimeReadingTimeMs = 0L;
 
+    private static String rollbackSensorId;
+    private static long rollbackNativeMark;
+
+    // Only a driver that independently confirmed a backward wall-clock step calls this.
+    // Keep ordering new live events, but disregard the old native timestamp until caught up.
+    protected static void resetRealtimeAfterRollback(String sensorId, long nowMs) {
+        synchronized (realtimeReadingOrderLock) {
+            if (realtimeReadingSensorId != null && SensorIdentity.matches(sensorId, realtimeReadingSensorId)
+                    && realtimeReadingTimeMs > nowMs) {
+                realtimeReadingTimeMs = 0L;
+            }
+            rollbackSensorId = sensorId;
+            rollbackNativeMark = 0L;
+            try {
+                String main = Natives.lastsensorname();
+                if (main != null && SensorIdentity.matches(sensorId, main)) {
+                    long previous = Natives.lastglucosetime();
+                    if (previous > nowMs) rollbackNativeMark = previous;
+                }
+            } catch (Throwable error) {
+                Log.stack(LOG_ID, "resetRealtimeAfterRollback", error);
+            }
+        }
+    }
+
     static long lastfound() {
         return lastfoundL;
     }
@@ -519,6 +544,14 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                 Log.stack(LOG_ID, "acceptRealtimeReading", error);
             }
 
+            if (rollbackNativeMark > 0L && SensorIdentity.matches(sensorId, rollbackSensorId)) {
+                if (readingTimeMs >= rollbackNativeMark) {
+                    rollbackNativeMark = 0L;
+                    rollbackSensorId = null;
+                } else if (nativeHighWaterMs == rollbackNativeMark) {
+                    nativeHighWaterMs = 0L;
+                }
+            }
             if (!RealtimeReadingPolicy.shouldDispatch(readingTimeMs, inMemoryHighWaterMs, nativeHighWaterMs)) {
                 if (doLog) {
                     Log.w(LOG_ID, "Ignoring stale realtime callback sensor=" + sensorId

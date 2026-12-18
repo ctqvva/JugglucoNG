@@ -9,7 +9,7 @@ object HealthConnectRecordMetadata {
     internal fun prefixForSensor(sensorPtr: Long, sensorName: String, startSeconds: Long): String? =
         when (Natives.getSensorManagedFamilyFromSensorptr(sensorPtr)) {
             ManagedSensorUiFamily.LIBRE3.nativeCode -> "libre3:$sensorName:$startSeconds:"
-            ManagedSensorUiFamily.OTTAI.nativeCode -> "ottai:$sensorName:$startSeconds:"
+            ManagedSensorUiFamily.OTTAI.nativeCode -> "ottai:$sensorName:"
             else -> null
         }
 
@@ -27,7 +27,8 @@ object HealthConnectRecordMetadata {
     @JvmStatic
     fun forReading(base: Metadata, prefix: String?, startSeconds: Long, timeSeconds: Long, version: Long): Metadata {
         if (prefix == null) return base
-        val slot = (timeSeconds - startSeconds) / 60L
+        // Ottai's initial start estimate can move. A stored minute keeps its identity.
+        val slot = if (prefix.startsWith("ottai:")) timeSeconds / 60L else (timeSeconds - startSeconds) / 60L
         return Metadata.unknownRecordingMethod(
             device = base.device,
             clientRecordId = prefix + slot,

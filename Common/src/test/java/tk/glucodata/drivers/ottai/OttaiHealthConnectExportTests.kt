@@ -76,6 +76,17 @@ class OttaiHealthConnectExportTests {
     }
 
     @Test
+    fun finalHistoryExportsWithoutALiveCallback() {
+        set("streamStartTimeMs", start)
+        set("streamStartReliable", true)
+        set("commandStatus", 4)
+        val r = reading(101)
+        val history = invoke("emitReading", r, false, start + 101 * minute + 2_000L, listOf(r), 0, false)!!
+        invoke("storeDecodedReadings", listOf(history), false)
+        assertEquals(if (Applic.isWearable) 0 else 1, exports.size)
+    }
+
+    @Test
     fun aReadingNativeDidNotStoreClaimsNoExport() {
         nativeStores = false
         storeLive(101)

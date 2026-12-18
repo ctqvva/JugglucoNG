@@ -4218,6 +4218,7 @@ class OttaiBleManager(
                     }
                     applyActivatedWearToNative(id)
                     Natives.wakehereonly()
+                    if (commandStatus >= 4) exportHistoryToHealthConnect()
                     Log.i(TAG, "mirrored $stored/${readings.size} history readings into native")
                 }
             }.onFailure { Log.stack(TAG, "mirrorHistoryIntoNative", it) }
@@ -4433,6 +4434,7 @@ class OttaiBleManager(
         // the next record's minute (or, the other way, the last), and its start is no activation.
         if (step.sampleMs < streamStartTimeMs + step.dataNo.toLong() * RECORD_INTERVAL_MS) {
             currentReadingState.resetForConfirmedRollback()
+            SerialNumber?.let { resetRealtimeAfterRollback(it, step.receivedAtMs) }
             lastHistoryNativeTimes = emptySet()
         }
         laggedStepNotifiesLeft = 2
