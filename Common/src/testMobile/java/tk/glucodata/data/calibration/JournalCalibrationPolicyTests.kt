@@ -271,6 +271,7 @@ class JournalCalibrationPolicyTests {
             entries = listOf(entry(id = 1L, timestamp = minutesAgo(30), mgdl = 80f)),
             history = risingHistory(-2f),
         )
+        assertEquals(1, result.inserts.size)
         assertFalse(result.inserts.single().isEnabled)
     }
 
@@ -280,6 +281,7 @@ class JournalCalibrationPolicyTests {
             entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 120f)),
             history = risingHistory(0.3f),
         )
+        assertEquals(1, result.inserts.size)
         assertTrue(result.inserts.single().isEnabled)
     }
 
@@ -294,6 +296,7 @@ class JournalCalibrationPolicyTests {
             history = mmolHistory,
             isMmol = true,
         )
+        assertEquals(1, result.inserts.size)
         assertFalse(result.inserts.single().isEnabled)
     }
 
@@ -307,6 +310,7 @@ class JournalCalibrationPolicyTests {
             entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 120f)),
             history = sparse,
         )
+        assertEquals(1, result.inserts.size)
         assertTrue(result.inserts.single().isEnabled)
     }
 
@@ -319,6 +323,7 @@ class JournalCalibrationPolicyTests {
             entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 150f)),
             history = rawOnly,
         )
+        assertEquals(1, result.inserts.size)
         assertFalse(result.inserts.single().isEnabled)
     }
 
@@ -339,6 +344,7 @@ class JournalCalibrationPolicyTests {
             existing = listOf(enabled),
             history = risingHistory(2f),
         )
+        assertEquals(1, result.updates.size)
         assertTrue(result.updates.single().isEnabled)
     }
 
@@ -356,6 +362,13 @@ class JournalCalibrationPolicyTests {
             entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 150f)),
             history = oneSided,
         )
+        assertEquals(1, result.inserts.size)
         assertFalse(result.inserts.single().isEnabled)
+    }
+
+    @Test
+    fun pinsTheGateConstants() {
+        assertEquals(15L * 60_000L, JournalCalibrationPolicy.ROC_WINDOW_MS)
+        assertEquals(1.0f, JournalCalibrationPolicy.ROC_GATE_THRESHOLD_MGDL_PER_MIN)
     }
 }
