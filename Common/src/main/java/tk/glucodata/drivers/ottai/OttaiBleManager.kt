@@ -1780,6 +1780,8 @@ class OttaiBleManager(
 
     override fun softDisconnect() {
         setPause(true)
+        // As softReconnect: an activation the user cut off must not block the next Connect's.
+        needsActivationAttempted = false
         clearGattTransport("user disconnect", markSignalLoss = false)
         constatstatusstr = appString(R.string.status_disconnected, "Disconnected")
         UiRefreshBus.requestStatusRefresh()

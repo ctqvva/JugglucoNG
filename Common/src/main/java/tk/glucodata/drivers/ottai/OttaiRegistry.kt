@@ -1159,6 +1159,9 @@ object OttaiRegistry {
             runCatching { Natives.setmaxsensors(SensorBluetooth.gattcallbacks.size) }
         } ?: return
         if (callback is OttaiBleManager) {
+            // Both callers are an explicit user Connect. A card Disconnect leaves the reused
+            // callback paused, and without this setup would wait on it forever.
+            callback.setPause(false)
             val bleAddress = OttaiConstants.normalizeBleAddress(record.address, allowPlain = false)
             callback.mActiveDeviceAddress = bleAddress
             callback.mActiveBluetoothDevice = null
