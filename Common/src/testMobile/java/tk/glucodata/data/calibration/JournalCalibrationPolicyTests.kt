@@ -380,6 +380,65 @@ class JournalCalibrationPolicyTests {
         assertEquals(1L, result.inserts.single().journalEntryId)
     }
 
+
+    @Test
+    fun autoMeterCalibratesAgainstRawOnlyHistory() {
+        // Pairing already falls back to the raw lane, so the stability guard
+        // must judge that lane instead of dropping every meter reading.
+        val rawOnly = (0..24).map { step ->
+            JournalCalibrationPolicy.SensorLanes(
+                timestamp = minutesAgo(step * 5L),
+                autoValue = 0f,
+                rawValue = 100f,
+            )
+        }
+        val result = autoPlan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 112f, fromMeter = true)),
+            history = rawOnly,
+        )
+
+        assertEquals(1, result.inserts.size)
+        assertEquals(100f, result.inserts.single().sensorValue, 0.001f)
+    }
+
+    @Test
+    fun autoMeterWaitsOutAnExcursionThatReturnsToItsStart() {
+        // 100 -> 119 -> 100 -> 100 across the window: endpoint slope is zero
+        // and the range is inside its cap, but the curve plainly moved.
+        val excursion = listOf(
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(25), 100f, 96f),
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(20), 119f, 115f),
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(15), 100f, 96f),
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(10), 100f, 96f),
+        )
+        val result = autoPlan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 112f, fromMeter = true)),
+            history = excursion,
+        )
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun autoMeterPairsAgainstTheReadingBeforeTheStickNotAfterIt() {
+        // The nearest sample sits a minute after the stick at a different
+        // value; the guard only judged the curve before the stick, so the
+        // point must pair against the last pre-stick reading instead.
+        val history = listOf(
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(25), 100f, 96f),
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(20), 100f, 96f),
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(14), 100f, 96f),
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(9), 130f, 126f),
+        )
+        val result = autoPlan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 112f, fromMeter = true)),
+            history = history,
+        )
+
+        assertEquals(1, result.inserts.size)
+        assertEquals(100f, result.inserts.single().sensorValue, 0.001f)
+    }
+
     @Test
     fun bothModesOffRemovesDerivedPoints() {
         val derived = CalibrationEntity(

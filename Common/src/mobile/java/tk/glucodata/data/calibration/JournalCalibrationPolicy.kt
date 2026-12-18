@@ -60,6 +60,14 @@ object JournalCalibrationPolicy {
     const val STABILITY_MAX_RANGE_MGDL = 20f
 
     /**
+     * How far the curve may stray from the straight line between the window's
+     * endpoints. Endpoint slope alone lets an excursion that climbs away and
+     * returns to its starting value pass as flat; the stick was still taken
+     * on a curve that had just moved.
+     */
+    const val STABILITY_MAX_EXCURSION_MGDL = 10f
+
+    /**
      * The most recent stretch is judged on its own as well: a curve flat for ten
      * minutes and then rising steeply averages out over the whole window, but the
      * finger stick still lands on the rise.
@@ -144,10 +152,17 @@ object JournalCalibrationPolicy {
 
         eligibleEntries(entries, nowMillis, calibrateAllEntries, autoMeterWhenStable).forEach { entry ->
             if (manualPointTakesPrecedence(entry.timestamp, settledTimestamps)) return@forEach
-            val lanes = nearestLanes(orderedHistory, entry.timestamp) ?: return@forEach
-            val autoValue = lanes.autoValue.takeIf { it.isFinite() && it > 0f }
-                ?: lanes.rawValue.takeIf { it.isFinite() && it > 0f }
-                ?: return@forEach
+            // The guarded auto-meter mode pairs against the last reading at or
+            // before the stick, never one after it: its stability guard only
+            // judged the curve before the stick, so a later sample stored at
+            // the meter timestamp would be validated by a stretch it is not
+            // part of. The broad journal mode keeps nearest-sample pairing.
+            val lanes = if (!calibrateAllEntries && autoMeterWhenStable) {
+                latestLanesAtOrBefore(orderedHistory, entry.timestamp)
+            } else {
+                nearestLanes(orderedHistory, entry.timestamp)
+            } ?: return@forEach
+            val autoValue = lanes.pairedValue() ?: return@forEach
             val rawValue = lanes.rawValue.takeIf { it.isFinite() && it > 0f } ?: autoValue
             if (!calibrateAllEntries &&
                 !(autoMeterWhenStable && entry.fromMeter &&
@@ -245,33 +260,62 @@ object JournalCalibrationPolicy {
         return best?.takeIf { bestDistance <= MATCH_WINDOW_MS }
     }
 
+    /** The stored reading at or just before [timestamp], within the match window. */
+    private fun latestLanesAtOrBefore(
+        orderedHistory: List<SensorLanes>,
+        timestamp: Long,
+    ): SensorLanes? {
+        val lanes = orderedHistory.lastOrNull { it.timestamp <= timestamp } ?: return null
+        return lanes.takeIf { timestamp - it.timestamp <= MATCH_WINDOW_MS }
+    }
+
+    /**
+     * The lane value a calibration pairs against: the auto value when valid,
+     * otherwise the raw value. Raw-only history is paired this way, so the
+     * stability guard must judge the same lane instead of rejecting it.
+     */
+    private fun SensorLanes.pairedValue(): Float? =
+        autoValue.takeIf { it.isFinite() && it > 0f }
+            ?: rawValue.takeIf { it.isFinite() && it > 0f }
+
     /**
      * Whether the sensor curve was flat in the [STABILITY_WINDOW_MS] before
      * [timestamp]. Needs enough readings spread over most of the window: with a
      * gap where the curve could have moved unseen, the answer is no.
      */
     internal fun isStableAt(history: List<SensorLanes>, timestamp: Long, isMmol: Boolean): Boolean {
-        val window = history.filter {
-            it.timestamp in (timestamp - STABILITY_WINDOW_MS)..timestamp &&
-                it.autoValue.isFinite() && it.autoValue > 0f
-        }.sortedBy { it.timestamp }
+        val window = history.mapNotNull { lanes ->
+            if (lanes.timestamp !in (timestamp - STABILITY_WINDOW_MS)..timestamp) {
+                null
+            } else {
+                lanes.pairedValue()?.let { lanes.timestamp to mgdl(it, isMmol) }
+            }
+        }.sortedBy { it.first }
         if (window.size < STABILITY_MIN_POINTS) return false
         val first = window.first()
         val last = window.last()
-        val spanMs = last.timestamp - first.timestamp
+        val spanMs = last.first - first.first
         if (spanMs < STABILITY_MIN_SPAN_MS) return false
-        val valuesMgDl = window.map { mgdl(it.autoValue, isMmol) }
+        val valuesMgDl = window.map { it.second }
         if (valuesMgDl.max() - valuesMgDl.min() > STABILITY_MAX_RANGE_MGDL) return false
         val slope = abs(valuesMgDl.last() - valuesMgDl.first()) / (spanMs / 60_000f)
         if (slope >= STABILITY_MAX_SLOPE_MGDL_PER_MIN) return false
+        // An excursion away from the endpoint line and back has zero endpoint
+        // slope, so judge the stray itself, not only where the curve ended.
+        val excursion = window.maxOf { (pointTimestamp, valueMgDl) ->
+            val fraction = (pointTimestamp - first.first).toFloat() / spanMs
+            val onLine = valuesMgDl.first() + fraction * (valuesMgDl.last() - valuesMgDl.first())
+            abs(valueMgDl - onLine)
+        }
+        if (excursion > STABILITY_MAX_EXCURSION_MGDL) return false
         // The whole-window slope averages a recent rise away, so the last few
         // minutes have to be flat on their own. With sparse readings the recent
         // stretch is extended back to the previous reading so it always holds
         // at least two points to judge.
-        var recentStart = window.indexOfFirst { it.timestamp >= timestamp - STABILITY_RECENT_WINDOW_MS }
+        var recentStart = window.indexOfFirst { it.first >= timestamp - STABILITY_RECENT_WINDOW_MS }
         if (recentStart < 0) recentStart = window.lastIndex
         if (window.size - recentStart < 2) recentStart = window.lastIndex - 1
-        val recentSpanMs = window.last().timestamp - window[recentStart].timestamp
+        val recentSpanMs = window.last().first - window[recentStart].first
         if (recentSpanMs <= 0L) return false
         val recentSlope = abs(valuesMgDl.last() - valuesMgDl[recentStart]) / (recentSpanMs / 60_000f)
         return recentSlope < STABILITY_MAX_SLOPE_MGDL_PER_MIN
