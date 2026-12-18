@@ -256,6 +256,19 @@ protected long connectionAttemptTimeoutMillis() {
     return autoconnect ? 320_000L : 45_000L;
 }
 
+/**
+ * Accu-Chek rotates its resolvable private address (2026-12-18 field trace: the same AC-<serial>
+ * advertised at one RPA before an app restart and at another after it), which is why
+ * Natives.getDeviceAddress() never restores one for this family. A silent attempt expired on an
+ * address the sensor no longer uses, so the retry must drop it: connectDevice() then restarts
+ * the scanner and the next attempt uses the address the sensor advertises now. Without this the
+ * expiry loop redials the same stale address until the process restarts.
+ */
+@Override
+protected void onConnectionAttemptTimeout() {
+    searchforDeviceAddress();
+}
+
 @Override
 protected boolean isRssiLinkConnected(BluetoothGatt gatt) {
     return connectedGatt == gatt;
