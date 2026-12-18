@@ -659,6 +659,9 @@ class SibionicsGs3BleManager(
                 is SibionicsGs3Session.Action.Page -> {
                     if (current == null) return
                     lastPageMs = System.currentTimeMillis()
+                    if (action.page.isHistoryPage && action.page.records.isEmpty()) {
+                        historyRetryPending = false
+                    }
                     current.storePage(action.page) { nextCursor ->
                         processPage(current, action.page, nextCursor)
                     }
@@ -978,6 +981,26 @@ class SibionicsGs3BleManager(
             Float.NaN
         }
         if (stop || current !== session) return false
+        val anchorChanged = anchor != previousStart || minIndex != previousMinIndex
+        var anchorPersisted = !anchorChanged
+        if (anchorChanged) {
+            // Commit the chosen time mapping independently of cursor before writing or publishing,
+            // so a storage/checkpoint failure and subsequent retry cannot write the same index
+            // under two different timestamps.
+            synchronized(this) {
+                if (stop || current !== session) return false
+                startTimeMs = anchor
+                anchorMinIndex = minIndex
+            }
+            anchorPersisted = Applic.app?.let {
+                SibionicsRegistry.saveGs3Anchor(it, SerialNumber, anchor, minIndex)
+            } ?: false
+            Log.i(
+                TAG,
+                "session anchor start=$anchor previous=$previousStart minIndex=$minIndex " +
+                    "persisted=$anchorPersisted ref idx=${reference?.index} age=${reference?.ageRecords}",
+            )
+        }
         val mirrored = readings.isEmpty() || mirrorIntoNative(readings, anchor)
         val roomStored = if (HistoryRepositoryAccess.isRegistered()) {
             if (stop || current !== session) return false
@@ -1018,15 +1041,13 @@ class SibionicsGs3BleManager(
         var checkpointSaved = true
         synchronized(this) {
             if (stop || current !== session) return false
-            if (nextCursor != cursor || anchor != previousStart || minIndex != previousMinIndex || live != null) {
+            if (nextCursor != cursor || !anchorPersisted || live != null) {
                 val context = Applic.app
                 checkpointSaved = context != null &&
                     SibionicsRegistry.saveGs3Page(context, SerialNumber, nextCursor, anchor, live, minIndex)
             }
             if (checkpointSaved) {
                 cursor = nextCursor
-                startTimeMs = anchor
-                anchorMinIndex = minIndex
             }
             if (live != null && live.index > lastLiveIndex) lastLiveIndex = live.index
         }
@@ -1041,13 +1062,6 @@ class SibionicsGs3BleManager(
         }
         if (page.isHistoryPage || nextCursor > previousCursor) {
             historyRetryPending = false
-        }
-        if (anchor != previousStart || minIndex != previousMinIndex) {
-            Log.i(
-                TAG,
-                "session anchor start=$anchor previous=$previousStart minIndex=$minIndex " +
-                    "ref idx=${reference?.index} age=${reference?.ageRecords}",
-            )
         }
         if (live != null && !stop && current === session) publishLiveReading(live, rate, notifyNativeUpload = true)
         if (readings.isNotEmpty()) UiRefreshBus.requestDataRefresh()
@@ -1131,8 +1145,9 @@ class SibionicsGs3BleManager(
             reconnectNow("no data for over ${STALE_DATA_DISCONNECT_MS / 1000}s")
             return@Runnable
         }
+        // Keep historyRetryPending set until a history page stores cleanly or cursor advances, so
+        // a lost/undecodable reply followed by 60 s live pushes cannot starve history recovery.
         if (elapsed >= STALE_DATA_CHECK_MS || historyRetryPending) {
-            historyRetryPending = false
             current.requestNextPage()?.let { apply(listOf(it)) }
         }
         scheduleStaleDataCheck()

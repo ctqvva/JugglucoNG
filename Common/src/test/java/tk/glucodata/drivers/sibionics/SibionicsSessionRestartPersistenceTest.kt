@@ -141,15 +141,6 @@ class SibionicsSessionRestartPersistenceTest {
                 SibionicsGs3ReadingTime.backwardClockDriftMs(restoredAnchor, fresh, restoredIndex, nowForward),
             )
 
-            // Persisting the shifted anchor preserves anchorMinIndex across restart.
-            val shiftedLive = SibionicsGs3Reading(21, nowForward, 110f, trend)
-            assertTrue(
-                SibionicsRegistry.saveGs3Page(
-                    context, sensor, 21, shiftedForward.anchorMs, shiftedLive, shiftedForward.minIndex,
-                ),
-            )
-            assertEquals(21, SibionicsRegistry.loadGs3AnchorMinIndex(PrefsContext(prefs), sensor))
-
             // Initial anchor (previous == 0) derives index-zero time from reference.
             assertEquals(
                 SibionicsGs3Anchor(nowForward - 21 * SibionicsGs3Protocol.RECORD_INTERVAL_MS, 0),
@@ -164,6 +155,20 @@ class SibionicsSessionRestartPersistenceTest {
                 ),
             )
         }
+
+        // Persisting a shifted anchor independently of cursor keeps the time mapping stable
+        // even when page storage fails and cursor stays behind.
+        val shiftedAnchorMs = nowForward - 21 * SibionicsGs3Protocol.RECORD_INTERVAL_MS
+        assertTrue(SibionicsRegistry.saveGs3Anchor(context, sensor, shiftedAnchorMs, 21))
+        assertEquals(17, SibionicsRegistry.loadLastIndex(PrefsContext(prefs), sensor))
+        assertEquals(shiftedAnchorMs, SibionicsRegistry.loadStartTimeMs(PrefsContext(prefs), sensor))
+        assertEquals(21, SibionicsRegistry.loadGs3AnchorMinIndex(PrefsContext(prefs), sensor))
+
+        // Persisting the shifted anchor with the page preserves cursor + anchorMinIndex across restart.
+        val shiftedLive = SibionicsGs3Reading(21, nowForward, 110f, trend)
+        assertTrue(SibionicsRegistry.saveGs3Page(context, sensor, 21, shiftedAnchorMs, shiftedLive, 21))
+        assertEquals(21, SibionicsRegistry.loadLastIndex(PrefsContext(prefs), sensor))
+        assertEquals(21, SibionicsRegistry.loadGs3AnchorMinIndex(PrefsContext(prefs), sensor))
     }
 
     @Test

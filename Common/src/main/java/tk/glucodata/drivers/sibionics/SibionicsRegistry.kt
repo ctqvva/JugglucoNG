@@ -1207,6 +1207,16 @@ object SibionicsRegistry {
     internal fun loadGs3AnchorMinIndex(context: Context, sensorId: String): Int =
         prefs(context).getInt(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + sensorId, 0).coerceAtLeast(0)
 
+    internal fun saveGs3Anchor(
+        context: Context,
+        sensorId: String,
+        startTimeMs: Long,
+        anchorMinIndex: Int,
+    ): Boolean = prefs(context).edit().apply {
+        if (startTimeMs > 0L) putLong(PREF_START_TIME_PREFIX + sensorId, startTimeMs)
+        if (anchorMinIndex > 0) putInt(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + sensorId, anchorMinIndex)
+    }.commit()
+
     internal fun saveGs3Page(
         context: Context,
         sensorId: String,
