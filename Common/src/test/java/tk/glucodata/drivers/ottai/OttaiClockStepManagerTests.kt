@@ -404,7 +404,9 @@ class OttaiClockStepManagerTests {
         val step = 3_600_000L
         val burst = start + 101 * minute + 300_000L + step
         emit(101, burst, step)
-        emit(102, burst + 5L, step)
+        val stale = emit(102, burst + 5L, step)!!
+        assertFalse(bool(stale, "publishCurrent"))
+        assertFalse(bool(stale, "persist"))
         assertEquals(start + step + 110_000L, get("streamStartTimeMs"))
         // The stalled delivery of the frame that confirmed the step bounds nothing: the records
         // that come on time take the seed's delay back.

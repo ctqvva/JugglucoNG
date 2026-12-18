@@ -1373,6 +1373,8 @@ class OttaiBleManager(
     // agree with the anchor, and fresh live frames left, before history is dated from it
     // (moveAnchorByClockStep, noteProbationFrame).
     @Volatile private var laggedStepNotifiesLeft = 0
+    // Earliest possible start after subtracting the first poll's delivery lag.
+    @Volatile private var stepFreshnessStartMs = 0L
     // Arrival of the last notify that counted toward ending the probation.
     @Volatile private var probationNotifyAtMs = 0L
     @Volatile private var laggedStepFramesLeft = 0
@@ -3808,8 +3810,16 @@ class OttaiBleManager(
                 acceptedLiveSampleTimes.getOrPut(r.record.dataNo) { sampleMs }
             }
         }
-        val freshLiveSample = live && isFreshLiveSample(receivedAtMs, sampleMs)
-        val currentDecision = currentReadingState.accept(
+        // A delayed seed may shift the provisional date forward. A stale record must
+        // neither advance the display nor consume the next live publication.
+        val earliestStart = stepFreshnessStartMs
+        val freshnessMs = if (earliestStart > 0L && historyAwaitsArrivalCheck()) {
+            minOf(sampleMs, earliestStart + r.record.dataNo.toLong() * RECORD_INTERVAL_MS)
+        } else sampleMs
+        val freshLiveSample = live && isFreshLiveSample(receivedAtMs, freshnessMs)
+        val currentDecision = if (live && !freshLiveSample) {
+            OttaiCurrentReadingDecision(0L, displayAdvanced = false, publishCurrent = false)
+        } else currentReadingState.accept(
             live = live,
             receivedAtMs = receivedAtMs,
             sampleMs = sampleMs,
@@ -4373,7 +4383,9 @@ class OttaiBleManager(
             if (step != null) onStepHeld?.invoke()
             // Stepped back, the record goes where the step puts it: its arrival can be later than
             // the next record's time once the anchor has moved.
-            if (step != null && step.stepMs < 0L) return minOf(anchoredMs + step.stepMs, receivedAtMs)
+            if (step != null && step.stepMs < 0L) {
+                return minOf(anchoredMs + step.stepMs - step.seedLagMs.coerceAtLeast(0L), receivedAtMs)
+            }
         }
         // History waits, on the ledger, while a clock step's anchor is on probation.
         if (!live && historyAwaitsArrivalCheck()) return 0L
@@ -4445,6 +4457,7 @@ class OttaiBleManager(
         // the arrival correction may take it back once records come on time. The frame that
         // confirmed the step may itself have stalled (a burst after a callback stall), so its
         // arrival must not narrow how far the correction reaches.
+        stepFreshnessStartMs = streamStartTimeMs - step.seedLagMs.coerceAtLeast(0L)
         arrivalStartCorrection.boundArrivalStart(streamStartTimeMs)
         arrivalStartCorrection.allowFurther(step.seedLagMs)
         // The anchor keeps its phase against the clock, now the stepped one.
@@ -4496,6 +4509,7 @@ class OttaiBleManager(
         }
         // Not reliable-flagged anew and not persisted: the confirmed activeTime is untouched.
         streamStartTimeMs = correctedMs
+        stepFreshnessStartMs = 0L
         // The corrected anchor is on the clock this frame arrived by, whatever the anchor's was.
         // No lag: a counter one ahead here would make one up, and a later step would date early.
         clockStepReanchor.noteAnchorClock(receivedAtMs - SystemClock.elapsedRealtime())
@@ -4526,6 +4540,7 @@ class OttaiBleManager(
             if (old > 0L && streamStartReliable && !reliable) {
                 return old + dataNo.toLong() * RECORD_INTERVAL_MS
             }
+            stepFreshnessStartMs = 0L
             streamStartTimeMs = start
             streamStartReliable = reliable
             arrivalStartCorrection.onAnchorSeeded(
