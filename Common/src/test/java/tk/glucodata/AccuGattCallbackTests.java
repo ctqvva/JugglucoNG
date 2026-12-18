@@ -38,13 +38,14 @@ public class AccuGattCallbackTests {
         int reconnects;
         int discoveries;
         boolean accepted = true;
+        boolean discoveryAccepted = true;
         boolean closed;
         boolean disconnected;
         @Implementation public BluetoothDevice getDevice() {
             return BluetoothAdapter.getDefaultAdapter().getRemoteDevice("AA:BB:CC:DD:EE:01");
         }
         @Implementation public List<BluetoothGattService> getServices() { return List.of(); }
-        @Implementation public boolean discoverServices() { discoveries++; return true; }
+        @Implementation public boolean discoverServices() { discoveries++; return discoveryAccepted; }
         @Implementation public boolean connect() { reconnects++; return accepted; }
         @Implementation public void disconnect() { disconnected = true; }
         @Implementation public void close() { closed = true; }
@@ -52,6 +53,8 @@ public class AccuGattCallbackTests {
 
     private static class Driver extends AccuGattCallback {
         int replacements;
+        Runnable pendingRetry;
+        @Override void scheduleRetry(Runnable retry) { pendingRetry = retry; }
         Driver() { super("SYNTHETIC01", 1L); }
         @Override public boolean connectDevice(long delayMillis) { replacements++; return true; }
     }
@@ -107,6 +110,25 @@ public class AccuGattCallbackTests {
         assertNull(watchedAttempt());
         assertEquals(2, radio.discoveries);
         assertFalse(radio.closed);
+    }
+
+    @Test public void queuedDiscoveryRetryCannotCrossReconnectOnSameGatt() {
+        radio.discoveryAccepted = false;
+        driver.onConnectionStateChange(gatt, 0, STATE_CONNECTED);
+        Runnable oldRetry = driver.pendingRetry;
+        assertNotNull(oldRetry);
+
+        driver.onConnectionStateChange(gatt, 0, STATE_DISCONNECTED);
+        driver.onConnectionStateChange(gatt, 0, STATE_CONNECTED);
+        Runnable currentRetry = driver.pendingRetry;
+        assertNotSame(oldRetry, currentRetry);
+        assertEquals(2, radio.discoveries);
+
+        radio.discoveryAccepted = true;
+        oldRetry.run();
+        assertEquals(2, radio.discoveries);
+        currentRetry.run();
+        assertEquals(3, radio.discoveries);
     }
 
     @Test public void rejectedReconnectStartsFresh() throws Exception {

@@ -246,6 +246,8 @@ static private boolean writer(BluetoothGatt mBluetoothGatt, BluetoothGattCharact
 
 
 private volatile BluetoothGatt connectedGatt;
+// Android can reuse one GATT across connections. Guard this counter with the callback monitor.
+private long connectionGeneration;
 private boolean isBonded=false;
 
 @Override
@@ -284,6 +286,7 @@ public synchronized void onConnectionStateChange(BluetoothGatt bluetoothGatt, in
         constatchange[0] = tim;
         isBonded = bondstate == BOND_BONDED;
         phase = isBonded ? 2 : 0;
+        if (connectedGatt != bluetoothGatt) connectionGeneration++;
         connectedGatt = bluetoothGatt;
         if (bondstate == BOND_BONDING) {
             if (doLog) Log.i(LOG_ID, "wait BOND_BONDING");
@@ -312,19 +315,24 @@ public synchronized void onConnectionStateChange(BluetoothGatt bluetoothGatt, in
     }
 }
 
-private void tryer(BluetoothGatt attempt, Supplier<Boolean> worked) {
-        if (!activeLink(attempt) || worked.get())
-            return;
-        Applic.scheduler.schedule(() -> { 
-             for(int i=0;i<16;i++) {
-                  if(!activeLink(attempt)) {
-                       {if(doLog) {Log.i(LOG_ID,"tryer stops not connected");};};
-                      return;
-                      }
-                  if(worked.get()) return; 
-                  sleep(20) ;
-                 } }, 20, TimeUnit.MILLISECONDS);
-       }
+private synchronized void tryer(BluetoothGatt attempt, Supplier<Boolean> worked) {
+    final long generation = connectionGeneration;
+    if (!activeLink(attempt) || worked.get()) return;
+    scheduleRetry(() -> {
+        for (int i = 0; i < 16; i++) {
+            synchronized (this) {
+                // A disconnect must not slip between validation and starting the operation.
+                if (generation != connectionGeneration || !activeLink(attempt) || worked.get()) return;
+            }
+            sleep(20);
+        }
+    });
+}
+
+void scheduleRetry(Runnable retry) {
+    Applic.scheduler.schedule(retry, 20, TimeUnit.MILLISECONDS);
+}
+
 private boolean discovered=false;
 
     @Override // android.bluetooth.BluetoothGattCallback
