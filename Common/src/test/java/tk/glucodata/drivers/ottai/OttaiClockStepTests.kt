@@ -51,6 +51,18 @@ class OttaiClockStepTests {
     }
 
     @Test
+    fun confirmedRollbackResetsBothMarksEvenWhenTheyAreStillFresh() {
+        val state = OttaiCurrentReadingState()
+        val now = arrival(30)
+        state.accept(true, now, now)
+        state.resetForConfirmedRollback()
+        val decision = state.accept(true, now - minute, now - minute)
+        assertTrue(decision.publishCurrent)
+        assertTrue(decision.displayAdvanced)
+        assertFalse(state.accept(true, now - minute, now - minute).publishCurrent)
+    }
+
+    @Test
     fun historyKeepsTheDisplayedMarkAsItWas() {
         val now = arrival(30)
         val state = OttaiCurrentReadingState()

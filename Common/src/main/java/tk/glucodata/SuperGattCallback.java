@@ -1259,11 +1259,12 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         final long sensorptr = nativeSensorPtr();
         // Checked before dohealth(): claiming the export for a sensor with nothing to hand over
         // would stop every other sensor from exporting.
-        if (sensorptr == 0L || !dohealth(this)) {
-            return;
-        }
+        if (sensorptr == 0L) return;
         var health = HealthConnectAccess.get();
-        if (health != null) health.writeAll(sensorptr, SerialNumber);
+        if (health == null) return;
+        synchronized (HEALTH_OWNER_LOCK) {
+            if (dohealth(this)) health.writeAll(sensorptr, SerialNumber);
+        }
     }
 
     /** Export recovered records without claiming or changing live export ownership. */

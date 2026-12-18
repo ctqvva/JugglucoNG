@@ -486,7 +486,15 @@ int main() {
         healthConnectBackfillProgress = HealthConnectBackfillProgress{};
         assert((healthConnectfromSensorptr(&env, nullptr, ptr) & 0xffff) == 40);
         assert(healthConnectWritten(&env, nullptr, ptr, 101));
-        // The new rewind policy is limited to the Libre 3 managed family.
+        // Ottai can replace an exported slot after the phone clock moves back.
+        libre3.info.family = 5;
+        healthConnectfromSensorptr(&env, nullptr, ptr);
+        assert(storeGlucoseStreamSample(&libre3, "ottai", start+40*60, 16, 0, 0, false, false, true, nullptr));
+        assert(libre3.info.healthconnectiter == 40);
+        assert(!healthConnectWritten(&env, nullptr, ptr, 101));
+        assert((healthConnectfromSensorptr(&env, nullptr, ptr) & 0xffff) == 40);
+        assert(healthConnectWritten(&env, nullptr, ptr, 101));
+        // Other families retain the original behavior.
         libre3.info.family = 0;
         assert(getSensorManagedFamilyFromSensorptr(&env, nullptr, ptr) == 0);
         assert(storeGlucoseStreamSample(&libre3, "libre3", start+10*60, 12, 0, 0, false, false, true, nullptr));

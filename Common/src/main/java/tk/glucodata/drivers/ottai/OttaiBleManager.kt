@@ -60,6 +60,12 @@ internal class OttaiCurrentReadingState(initialPublishedHighWaterMs: Long = 0L) 
     private var publishedHighWaterMs = initialPublishedHighWaterMs.coerceAtLeast(0L)
 
     @Synchronized
+    fun resetForConfirmedRollback() {
+        displayedHighWaterMs = 0L
+        publishedHighWaterMs = 0L
+    }
+
+    @Synchronized
     fun restorePublishedHighWater(highWaterMs: Long) {
         publishedHighWaterMs = highWaterMs.coerceAtLeast(0L)
     }
@@ -4076,7 +4082,7 @@ class OttaiBleManager(
             // still has to get it: after the history frame queued before this has put it in native,
             // and only if it did, as for a live write below.
             if (live) readings.lastOrNull { it.publishCurrent }?.let { published ->
-                handler.post { if (!stop && lastHistoryNativeMs >= published.sampleMs) exportToHealthConnect() }
+                handler.post { if (!stop && published.sampleMs in lastHistoryNativeTimes) exportToHealthConnect() }
             }
             return true
         }
@@ -4131,14 +4137,15 @@ class OttaiBleManager(
      * driver mirrors its batch; Ottai did not, which is why a sensor's stored history never
      * reached Nightscout no matter how long it had been running.
      */
-    // Newest history sample native has stored; read on the handler by the posted live export.
-    @Volatile private var lastHistoryNativeMs = 0L
+    // Exact membership matters when the clock moves back into previously exported minutes.
+    @Volatile private var lastHistoryNativeTimes: Set<Long> = emptySet()
 
     private fun mirrorHistoryIntoNative(id: String, readings: List<EmittedReading>) {
         synchronized(nativeMirrorLock) {
             if (stop) return
             if (readings.isEmpty()) return
             runCatching {
+                lastHistoryNativeTimes = emptySet()
                 ensureNativePresenceShell("history-mirror")
                 val stored = nativeGlucoseMirror.mirrorHistory(
                     id,
@@ -4150,7 +4157,7 @@ class OttaiBleManager(
                     // The count does not say which rows native took (a map too short for the newest
                     // refuses it): only a batch it took whole vouches for its live copies.
                     if (stored >= readings.size) {
-                        lastHistoryNativeMs = maxOf(lastHistoryNativeMs, readings.maxOf { it.sampleMs })
+                        lastHistoryNativeTimes = readings.mapTo(HashSet()) { it.sampleMs }
                     }
                     applyActivatedWearToNative(id)
                     Natives.wakehereonly()
@@ -4367,6 +4374,10 @@ class OttaiBleManager(
         // the delay of the live frame that seeded it, which nothing measured. Whether it has any
         // shows only once records come on time: until then history dated from it could land in
         // the next record's minute (or, the other way, the last), and its start is no activation.
+        if (step.sampleMs < streamStartTimeMs + step.dataNo.toLong() * RECORD_INTERVAL_MS) {
+            currentReadingState.resetForConfirmedRollback()
+            lastHistoryNativeTimes = emptySet()
+        }
         laggedStepNotifiesLeft = 2
         probationNotifyAtMs = 0L
         laggedStepFramesLeft = CLOCK_STEP_PROBATION_FRAMES

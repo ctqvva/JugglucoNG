@@ -98,10 +98,16 @@ class HealthConnection(private val client: HealthConnectClient) {
                 insert = { start, count ->
                     // Time 0: no poll from start on can be exported (invalid, or past Health Connect's
                     // range). The batch is done with no record, rather than one dated 1970.
-                    if ((Natives.streamfromSensorptr(sensorptr, start) and 0xFFFFFFFFL) == 0L) {
+                    val first = Natives.streamfromSensorptr(sensorptr, start)
+                    val end = start + count
+                    // Native scans to the next valid poll. If scanning from end returns
+                    // the very same poll, it belongs to a later batch.
+                    if ((first and 0xFFFFFFFFL) == 0L ||
+                        ((first ushr 48) > end && first == Natives.streamfromSensorptr(sensorptr, end))
+                    ) {
                         true
                     } else {
-                        val batch = GlucoseList(meta, sensorptr, start, count, stablePrefix, startSeconds, System.currentTimeMillis())
+                        val batch = GlucoseList(meta, sensorptr, start, count, stablePrefix, startSeconds, HealthConnectRecordMetadata.exportVersion(stablePrefix))
                         client.insertRecords(batch).recordIdsList.isNotEmpty()
                     }
                 },

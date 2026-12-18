@@ -523,7 +523,7 @@ extern "C" JNIEXPORT void JNICALL fromjava(healthConnectReset)(JNIEnv *env,
     std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
     auto *info = sens->getinfo();
     info->healthconnectiter = info->pollstart;
-    if (info->managedFamilyCode() == 9u)
+    if (info->managedFamilyCode() == 9u || info->managedFamilyCode() == 5u)
       healthConnectBackfillProgress.rewind(sens, info->pollstart, info->healthconnectiter);
   });
 }
@@ -540,7 +540,7 @@ fromjava(healthConnectfromSensorptr)(JNIEnv *env, jclass cl, jlong sensorptr) {
   if (!start) {
     info->healthconnectiter = start = info->pollstart;
   }
-  if (info->managedFamilyCode() == 9u)
+  if (info->managedFamilyCode() == 9u || info->managedFamilyCode() == 5u)
     healthConnectBackfillProgress.begin(hist, start, info->pollcount);
   auto res = start | ((int)info->pollcount << 16);
   LOGGER("healthConnectfromSensorptr=%x\n", res);
@@ -554,7 +554,7 @@ extern "C" JNIEXPORT jboolean JNICALL fromjava(healthConnectWritten)(
   std::lock_guard<std::recursive_mutex> writing(SensorGlucoseData::pollWriteMutex());
   auto *hist = reinterpret_cast<SensorGlucoseData *>(sensorptr);
   auto *info = hist->getinfo();
-  if (info->managedFamilyCode() == 9u)
+  if (info->managedFamilyCode() == 9u || info->managedFamilyCode() == 5u)
     return healthConnectBackfillProgress.acknowledge(hist, pos, info->healthconnectiter)
                ? JNI_TRUE : JNI_FALSE;
   info->healthconnectiter = pos;
@@ -1754,7 +1754,7 @@ static bool storeGlucoseStreamSample(SensorGlucoseData *hist, const char *sensor
                                               preservedTemp)
               : hist->savepollallIDs<60>(timestamp, lifeCount, storedGlucose, trend,
                                          change, preservedRaw, preservedTemp);
-  if (stored && changesPollGlucose && managedLibre3)
+  if (stored && changesPollGlucose && (managedLibre3 || info->managedFamilyCode() == 5u))
     healthConnectBackfillProgress.rewind(hist, lifeCount, info->healthconnectiter);
   if (stored && lifeCount <= UINT16_MAX) {
     if (changesEarlierLibre3Slot)
