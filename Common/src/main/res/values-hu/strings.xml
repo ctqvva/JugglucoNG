@@ -1735,7 +1735,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="calibration_from_journal_subtitle">A naplóban rögzített, mérőből származó vagy kézzel megadott vércukorérték szintén kalibrációs pontnak számít.</string>
     <string name="calibration_from_journal_badge">Naplóból</string>
     <string name="calibration_auto_meter_title">Automatikus kalibrálás csatlakoztatott mérőről</string>
-    <string name="calibration_auto_meter_subtitle">A csatlakoztatott mérő értéke automatikusan kalibrál, de csak stabil vércukor és az érzékelő értékéhez közeli eredmény esetén. Egyébként csak a naplóban marad.</string>
+    <string name="calibration_auto_meter_subtitle">A csatlakoztatott mérő értéke automatikusan kalibrál, de csak stabil vércukor és az érzékelő értékéhez közeli eredmény esetén. Egyébként csak a naplóban marad. Bekapcsolása kikapcsolja a „Kalibráció vércukorbejegyzésekből” lehetőséget.</string>
     <string name="scan_with_follower">A QR-kód szkennelése a követő eszközön</string>
     <string name="sibionics_ble_probe_title">Közeli Sibionics BLE-eszközök (FF30)</string>
     <string name="sibionics_ble_probe_desc">Ha a szenzor itt megjelenik, a Bluetooth működik. A teljes beállításhoz továbbra is a QR-kód szkennelése javasolt.</string>
