@@ -488,6 +488,7 @@ int main() {
         assert(healthConnectWritten(&env, nullptr, ptr, 101));
         // Ottai can replace an exported slot after the phone clock moves back.
         libre3.info.family = 5;
+        libre3.info.healthconnectiter = 80;
         healthConnectfromSensorptr(&env, nullptr, ptr);
         assert(storeGlucoseStreamSample(&libre3, "ottai", start+40*60, 16, 0, 0, false, false, true, nullptr));
         assert(libre3.info.healthconnectiter == 40);
