@@ -1316,6 +1316,7 @@ private fun NavGraphBuilder.appDestinations(
     gatedComposable("settings/insulin-pens") { InsulinPenSettingsScreen(navController) }
     gatedComposable("settings/watch") { WatchSettingsScreen(navController) }
     gatedComposable("settings/phone-apps") { PhoneAppsSettingsScreen(navController, dashboardViewModel) }
+    gatedComposable("settings/health-connect") { HealthConnectSettingsScreen(navController, dashboardViewModel) }
     gatedComposable("settings/sensor-connection") { SensorConnectionSettingsScreen(navController) }
     // Keep legacy route for backward compatibility.
     gatedComposable("settings/weartransport") { WatchSettingsScreen(navController) }

@@ -1817,8 +1817,8 @@ fun InteractiveGlucoseChart(
     }
     val stepBuckets = rememberHealthConnectSteps(healthConnectActivity, centerTimeState, visibleDurationState)
     val observedExercises = rememberHealthConnectExercises(healthConnectActivity)
-    // Heart rate shows only where steps show, on its own scale (never the glucose range).
-    val effectiveHeartRateView = if (healthConnectActivity) heartRateView else HeartRateChartView.OFF
+    // Heart rate renders on its own fixed scale (never the glucose range) whenever enabled.
+    val effectiveHeartRateView = heartRateView
     val heartRateBuckets = rememberHealthConnectHeartRate(effectiveHeartRateView.showsTooltip, centerTimeState, visibleDurationState)
     val latestHeartRate = rememberLatestHeartRate(effectiveHeartRateView.showsTooltip)
     val heartRateLineRuns = remember(heartRateBuckets, effectiveHeartRateView) {

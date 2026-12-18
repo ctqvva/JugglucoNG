@@ -52,6 +52,7 @@ class SettingsSearchCoverageTests {
             "an action or a way into a sub-list, found through the screen that holds it",
             "api_source_settings_title", "lumiflex_manage_followers",
             "mq_follower_settings_title", "sensor_handover_old_action_title", "sendnow",
+            "health_connect_sync_now_title",
         )
         because(
             "credential status and actions on the Libre 3 screen, which is already indexed",
