@@ -154,17 +154,17 @@ page is counted back from its newest record here so its readings do not share a 
 Values of 0 or above 50 mmol/L are dropped. One reading per minute is assumed (the Sibionics
 family's interval).
 
-**Timestamps.** A record's time is `start time + index × 60 s`. The start time is derived once from
-the newest record in the first stored page (`now − age × 60 s − index × 60 s`), persisted, and kept
-immutable thereafter so phone-clock jumps never shift new or replayed indices onto timestamps
-already occupied by stored readings. If a new live reading disagrees with the established anchor by
-more than 3 minutes, the drift is logged (`clock drift=…`) rather than moving the anchor; if a
-backward clock jump makes stable grid timestamps look future-dated (`> now + 2 min`), the page is
-held without advancing the cursor so records are neither overwritten nor lost. The last published
-index survives restart. Index-anchored times make the deliberately overlapping re-requests land on
-the same minutes instead of creating near-duplicates. The newest record of a page is published live
-when its age is 0, its index has advanced and it is within 3 minutes of now; this does not depend
-on the `0x32`/`0x39` distinction, whose vendor-side `isLive` flag could not be read reliably.
+**Timestamps.** A record's time is `start time + index × 60 s`. The start time is derived from the
+newest record in the first stored page (`now − age × 60 s − index × 60 s`) and persisted. Backward
+phone-clock jumps never move the anchor backward (preventing newer indices from colliding with
+already-stored minutes); instead, stable timestamps that look future-dated (`> now + 2 min`) hold
+the page without advancing the cursor until wall-clock time catches up. Forward phone-clock
+corrections (`> 3 min` on a new live record) advance the anchor forward so live readings recover
+immediately, while skipping already-stored indices (`<= lastLiveIndex`) on that page so older
+records are never rewritten under shifted timestamps. The last published index survives restart.
+Index-anchored times make overlapping re-requests land on the same minutes instead of creating
+near-duplicates. The newest record of a page is published live when its age is 0, its index has
+advanced and it is within 3 minutes of now.
 
 ## 5. Timers
 
@@ -227,14 +227,18 @@ First hardware trace (2026-12-18, `SIBI:AAA263101PZ6`, BLE `D4:02:4F:D2:2C:2E`) 
    replied with an encrypted 5-byte ACK `Ack(cmd=0xE2, result=1, arg=0)`. Wire ACKs echo the
    request `cmd` byte (`0xE2`) rather than `requestCmd + 1`, with `result == 1` meaning success
    (`V3_PLAIN` and `V2_RC4` drew generic error `Ack(cmd=0, result=0, arg=0)`).
-3. **SysInfo(3)/SysInfo(15) & record layout — pending next trace.** Next trace will log the full
-   `SysInfo(3)` clock fields, `SysInfo(15)` payload, and candidate glucose/flags fields
-   (`off4Dec`, `off6`, `off8Dec`, `b10`, `b11`, `b14`, raw 16-byte record hex) to confirm whether
-   GS3 CN uses the `libcxm_protocol.so` record layout (`display` at +6, flags at +10) or the
-   legacy Java offsets (+4/+14).
-4. **Live/history & reading interval — pending next trace.** Whether V3 current readings arrive as
-   `0x39` pages with trailer 0 (age 0), whether the `0x39` trailer is a remaining-count, and
-   1-minute record spacing.
-5. **MTU — auth write confirmed, page fragmentation pending.** The link stayed on `mtu=23` and
-   the 38-byte `auth-v3` write still went through; multi-notification page reassembly will be
-   verified once pages arrive.
+3. **Record layout — confirmed `libcxm_protocol.so` format (round 2, `idx=9..13` during warm-up).**
+   Live pushes arrive every 60.0 s as `cmd=0x32` (`count=1`, `trailer=0`), matching the exact
+   16-byte `SibionicsV3Protocol` layout (`temp` +0, `dump` +2, AES-layered `current` +4,
+   `display_glucose` +6 = `0xFF01` sentinel during warm-up, AES-layered `algorithm_glucose` +8,
+   `flags A` +10, `flags B` +11 with `dstate=2` during warm-up, `ce_voltage` +12, `re_voltage` +14
+   constant `0x2B61`). Post-warm-up (`dstate=1`) trace is still needed to compare `current` (+4)
+   vs `display_glucose` (+6) and map V3 trend codes (`b10 & 7`).
+4. **GetData V3 ACK — confirmed.** Asking ahead of the latest index (`idx = last + 1`) returns
+   `Ack(cmd=0x39, result=0, arg=5)` (same `error 5` "startIndex ahead" polarity as GS1 Pro).
+5. **MTU — auth write & 1-record live pushes confirmed; multi-record history pages pending.** The
+   link stayed on `mtu=23`, 38-byte `auth-v3` succeeded, and 24-byte `cmd=0x32` live pushes
+   reassembled cleanly across 20+4 byte notifications.
+6. **Native mirror ID length — fixed.** 12-char GS3 serials (`SIBI:AAA263101PZ6`, 17 chars) exceed
+   C++ `sensornamelen` (16), so native mirroring now uses `SibionicsConstants.nativeMirrorId` (16
+   chars) and `SibionicsConstants.matchesId` recognizes that exact truncated alias.

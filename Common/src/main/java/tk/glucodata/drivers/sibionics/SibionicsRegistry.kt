@@ -569,6 +569,9 @@ object SibionicsRegistry {
         }
         addAlias(record.sensorId)
         addAlias(SibionicsConstants.stripManagedPrefix(record.sensorId))
+        val nativeMirror = SibionicsConstants.nativeMirrorId(record.sensorId)
+        addAlias(nativeMirror)
+        addAlias(SibionicsConstants.stripManagedPrefix(nativeMirror))
         addAlias(record.legacyNativeName)
         addAlias(record.displayName)
         addAlias(record.bleName)

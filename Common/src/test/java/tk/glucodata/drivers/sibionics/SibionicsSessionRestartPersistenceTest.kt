@@ -69,26 +69,28 @@ class SibionicsSessionRestartPersistenceTest {
             val restoredIndex = SibionicsGs3ReadingTime.restoreLastLiveIndex(index, restoredAnchor, restoredTime)
             assertEquals(20, restoredIndex)
             assertFalse(SibionicsGs3ReadingTime.isNewLiveRecord(replay, restoredIndex))
-            assertEquals(anchor, SibionicsGs3ReadingTime.anchor(restoredAnchor, replay, nowForward))
+            assertEquals(anchor, SibionicsGs3ReadingTime.anchor(restoredAnchor, replay, restoredIndex, nowForward))
 
             val fresh = replay.copy(index = 21)
             assertTrue(SibionicsGs3ReadingTime.isNewLiveRecord(fresh, restoredIndex))
-            // Once established, anchor stays immutable on both backward and forward phone-clock jumps
-            // so new indices never overwrite earlier stored timestamps.
-            assertEquals(anchor, SibionicsGs3ReadingTime.anchor(restoredAnchor, fresh, nowBackward))
-            assertEquals(anchor, SibionicsGs3ReadingTime.anchor(restoredAnchor, fresh, nowForward))
+            // Backward phone-clock jump never moves the anchor backward (prevents overwriting stored minutes).
+            assertEquals(anchor, SibionicsGs3ReadingTime.anchor(restoredAnchor, fresh, restoredIndex, nowBackward))
             assertEquals(
                 -11 * SibionicsGs3Protocol.RECORD_INTERVAL_MS,
-                SibionicsGs3ReadingTime.liveClockDriftMs(restoredAnchor, fresh, restoredIndex, nowBackward),
+                SibionicsGs3ReadingTime.backwardClockDriftMs(restoredAnchor, fresh, restoredIndex, nowBackward),
             )
+            // Forward phone-clock correction advances anchor forward so live readings recover immediately.
+            val shiftedForward = SibionicsGs3ReadingTime.anchor(restoredAnchor, fresh, restoredIndex, nowForward)
+            assertEquals(nowForward, shiftedForward + fresh.index * SibionicsGs3Protocol.RECORD_INTERVAL_MS)
+            assertTrue(shiftedForward > anchor)
             assertEquals(
-                4 * SibionicsGs3Protocol.RECORD_INTERVAL_MS,
-                SibionicsGs3ReadingTime.liveClockDriftMs(restoredAnchor, fresh, restoredIndex, nowForward),
+                null,
+                SibionicsGs3ReadingTime.backwardClockDriftMs(restoredAnchor, fresh, restoredIndex, nowForward),
             )
             // Initial anchor (previous == 0) derives index-zero time from reference.
             assertEquals(
                 nowForward - 21 * SibionicsGs3Protocol.RECORD_INTERVAL_MS,
-                SibionicsGs3ReadingTime.anchor(0L, fresh, nowForward),
+                SibionicsGs3ReadingTime.anchor(0L, fresh, restoredIndex, nowForward),
             )
         }
     }

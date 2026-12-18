@@ -320,6 +320,9 @@ class SibionicsGs3SessionTest {
         assertEquals(State.STREAMING, s.state)
         assertTrue(actions.sends().isEmpty())
         assertTrue(actions.filterIsInstance<Action.Note>().single().text.contains("get-data accepted"))
+        val refused = s.onNotification(reply(s, ack(0x39, result = 0, arg = 5)))
+        assertEquals(State.STREAMING, s.state)
+        assertTrue(refused.filterIsInstance<Action.Note>().single().text.contains("get-data refused"))
         assertTrue(s.onStepTimeout().isEmpty())
     }
 

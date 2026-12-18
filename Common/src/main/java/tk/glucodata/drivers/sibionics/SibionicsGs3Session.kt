@@ -285,7 +285,9 @@ internal class SibionicsGs3Session(
                         message.isAckFor(SibionicsGs3Protocol.CMD_GET_DATA_V2)
                     )
             ) {
-                return listOf(Action.Note("get-data accepted result=${message.result} arg=${message.arg}"))
+                val refused = isV3 && message.result != SibionicsGs3Protocol.V3_ACK_RESULT_OK
+                val verb = if (refused) "refused" else "accepted"
+                return listOf(Action.Note("get-data $verb result=${message.result} arg=${message.arg}"))
             }
 
             else -> Unit

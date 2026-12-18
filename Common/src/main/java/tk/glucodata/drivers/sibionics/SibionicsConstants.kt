@@ -181,6 +181,17 @@ object SibionicsConstants {
     fun isValidAlgorithmGlucoseMgdl(value: Float): Boolean =
         value.isFinite() && value > 0f && value <= MAX_ALGORITHM_GLUCOSE_MGDL
 
+    /** Matches C++ `sensornamelen` (16 chars): native `sensorlist().name` stores at most 16 bytes. */
+    const val NATIVE_SENSOR_NAME_MAX_LEN = 16
+
+    /**
+     * Native direct-stream shell key for [sensorId], capped to [NATIVE_SENSOR_NAME_MAX_LEN] so
+     * native `findsensor()` matches `sensorlist().name` on every write instead of creating a new
+     * truncated shell every minute when a `SIBI:<12-char>` ID exceeds 16 bytes.
+     */
+    fun nativeMirrorId(sensorId: String?): String =
+        canonicalSensorId(sensorId).take(NATIVE_SENSOR_NAME_MAX_LEN)
+
     fun canonicalSensorId(raw: String?): String {
         val normalized = normalizeToken(raw)
         if (normalized.isBlank()) return ""
@@ -200,6 +211,14 @@ object SibionicsConstants {
         val a = canonicalSensorId(left).takeIf { it.isNotBlank() } ?: return false
         val b = canonicalSensorId(right).takeIf { it.isNotBlank() } ?: return false
         if (a.equals(b, ignoreCase = true)) return true
+        // Native C++ `sensorlist().name` truncates IDs longer than 16 bytes (e.g.
+        // `SIBI:AAA263101PZ6` -> `SIBI:AAA263101PZ`). Recognize that exact 16-char native alias
+        // without conflating two distinct full-length IDs that share a prefix.
+        if ((a.length > NATIVE_SENSOR_NAME_MAX_LEN && b.equals(a.take(NATIVE_SENSOR_NAME_MAX_LEN), ignoreCase = true)) ||
+            (b.length > NATIVE_SENSOR_NAME_MAX_LEN && a.equals(b.take(NATIVE_SENSOR_NAME_MAX_LEN), ignoreCase = true))
+        ) {
+            return true
+        }
         val ashort = stripManagedPrefix(a)
         val bshort = stripManagedPrefix(b)
         return ashort.isNotBlank() && bshort.isNotBlank() && (

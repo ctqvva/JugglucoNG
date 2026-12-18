@@ -2,7 +2,9 @@ package tk.glucodata.drivers.sibionics
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import tk.glucodata.drivers.sibionics.SibionicsGs3ProtocolTest.Companion.bytes
 
@@ -53,5 +55,15 @@ class SibionicsGs3IdentityTest {
         assertEquals("AA:BB:CC:0D:0E:0F", SibionicsGs3Identity.format(expected))
         assertArrayEquals(expected, SibionicsGs3Identity.parse("AA:BB:CC:0D:0E:0F"))
         assertNull(SibionicsGs3Identity.parse(""))
+    }
+
+    @Test
+    fun `native mirror id truncates 17-char GS3 serials to 16 chars and matches only its own alias`() {
+        assertEquals("SIBI:AAA263101PZ", SibionicsConstants.nativeMirrorId("SIBI:AAA263101PZ6"))
+        assertTrue(SibionicsConstants.matchesId("SIBI:AAA263101PZ6", "SIBI:AAA263101PZ"))
+        assertTrue(SibionicsConstants.matchesId("SIBI:AAA263101PZ6", "AAA263101PZ"))
+        assertTrue(SibionicsConstants.matchesId("AAA263101PZ", "SIBI:AAA263101PZ6"))
+        // Distinct 12-char GS3 serials sharing an 11-char prefix must never collide.
+        assertFalse(SibionicsConstants.matchesId("SIBI:AAA263101PZ6", "SIBI:AAA263101PZ7"))
     }
 }

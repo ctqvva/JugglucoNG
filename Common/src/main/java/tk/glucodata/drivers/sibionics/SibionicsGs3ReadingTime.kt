@@ -1,6 +1,5 @@
 package tk.glucodata.drivers.sibionics
 
-import kotlin.math.abs
 import tk.glucodata.drivers.sibionics.SibionicsGs3Protocol.RECORD_INTERVAL_MS
 
 internal data class SibionicsGs3Reading(
@@ -24,21 +23,31 @@ internal object SibionicsGs3ReadingTime {
         record.ageRecords == 0 && record.index > lastLiveIndex
 
     /**
-     * Index-zero epoch (`sampleMs = anchor + index * RECORD_INTERVAL_MS`). Once established
-     * (`previous > 0`), the anchor is immutable so phone-clock jumps never write new or replayed
-     * indices under shifted timestamps that would overwrite stored readings.
+     * Index-zero epoch (`sampleMs = anchor + index * RECORD_INTERVAL_MS`).
+     *
+     * - Backward phone-clock jumps (`candidate < previous`) NEVER move the anchor backward, so
+     *   new record indices cannot collide with or overwrite earlier stored minutes.
+     * - Forward phone-clock corrections (`candidate > previous + ANCHOR_TOLERANCE_MS`) on a new
+     *   live record advance the anchor forward so live readings recover instead of staying
+     *   permanently stale; callers must only write `index > lastLiveIndex` on that step so older
+     *   indices are never rewritten under shifted timestamps.
      */
     fun anchor(
         previous: Long,
         reference: SibionicsGs3Protocol.Record,
+        lastLiveIndex: Int,
         now: Long,
     ): Long {
-        if (previous > 0) return previous
-        return now - (reference.ageRecords.toLong() + reference.index) * RECORD_INTERVAL_MS
+        val candidate = now - (reference.ageRecords.toLong() + reference.index) * RECORD_INTERVAL_MS
+        if (previous <= 0) return candidate
+        if (isNewLiveRecord(reference, lastLiveIndex) && candidate - previous > ANCHOR_TOLERANCE_MS) {
+            return candidate
+        }
+        return previous
     }
 
-    /** Signed clock drift (`candidate - anchor`) when a new live record exceeds tolerance, else null. */
-    fun liveClockDriftMs(
+    /** Signed backward clock drift (`candidate - anchor`) when a new live record lags by > tolerance. */
+    fun backwardClockDriftMs(
         anchor: Long,
         reference: SibionicsGs3Protocol.Record,
         lastLiveIndex: Int,
@@ -47,6 +56,6 @@ internal object SibionicsGs3ReadingTime {
         if (anchor <= 0 || !isNewLiveRecord(reference, lastLiveIndex)) return null
         val candidate = now - (reference.ageRecords.toLong() + reference.index) * RECORD_INTERVAL_MS
         val drift = candidate - anchor
-        return drift.takeIf { abs(it) > ANCHOR_TOLERANCE_MS }
+        return drift.takeIf { it < -ANCHOR_TOLERANCE_MS }
     }
 }

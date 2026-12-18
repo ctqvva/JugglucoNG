@@ -656,6 +656,7 @@ class SibionicsGs3BleManager(
                 is SibionicsGs3Session.Action.Page -> {
                     if (current == null) return
                     lastPageMs = System.currentTimeMillis()
+                    if (phase == Phase.STREAMING) scheduleStaleDataCheck()
                     val stored = current.storePage(action.page) { nextCursor ->
                         processPage(current, action.page, nextCursor)
                     }
@@ -918,17 +919,21 @@ class SibionicsGs3BleManager(
         }
         val previousStart = startTimeMs
         val reference = plausible.minByOrNull { it.ageRecords }
-        val anchor = reference?.let { SibionicsGs3ReadingTime.anchor(previousStart, it, now) }
+        val anchor = reference?.let { SibionicsGs3ReadingTime.anchor(previousStart, it, lastLiveIndex, now) }
             ?: previousStart
-        reference?.let { SibionicsGs3ReadingTime.liveClockDriftMs(anchor, it, lastLiveIndex, now) }?.let { driftMs ->
+        reference?.let { SibionicsGs3ReadingTime.backwardClockDriftMs(anchor, it, lastLiveIndex, now) }?.let { driftMs ->
             Log.w(
                 TAG,
-                "clock drift=${driftMs}ms; keeping anchor=$anchor ref idx=${reference.index} " +
+                "backward clock drift=${driftMs}ms; keeping anchor=$anchor ref idx=${reference.index} " +
                     "age=${reference.ageRecords} serial=$SerialNumber",
             )
         }
+        // When a forward clock correction advances the anchor, never rewrite already-stored
+        // indices (<= lastLiveIndex) under the shifted anchor; only new indices move forward.
+        val forwardAnchorShift = previousStart > 0L && anchor > previousStart && lastLiveIndex >= 0
         var futureDriftCount = 0
         val readings = plausible.mapNotNull { rec ->
+            if (forwardAnchorShift && rec.index <= lastLiveIndex) return@mapNotNull null
             val sampleMs = anchor + rec.index * SibionicsGs3Protocol.RECORD_INTERVAL_MS
             when {
                 sampleMs <= 0L -> null
@@ -1002,7 +1007,7 @@ class SibionicsGs3BleManager(
     }
 
     private fun mirrorIntoNative(readings: List<SibionicsGs3Reading>, anchor: Long): Boolean = synchronized(mirrorLock) {
-        val name = SerialNumber ?: return false
+        val name = SibionicsConstants.nativeMirrorId(SerialNumber).takeIf { it.isNotBlank() } ?: return false
         runCatching {
             val startSec = (anchor / 1000L).takeIf { it > 0L }
                 ?: (readings.first().sampleMs / 1000L - 3600L).coerceAtLeast(1L)
@@ -1058,15 +1063,18 @@ class SibionicsGs3BleManager(
         handler.postDelayed(staleDataRunnable, STALE_DATA_CHECK_MS)
     }
 
-    /** Every 90 s: drop a link silent for over 180 s, otherwise ask for the next page. */
+    /** Every 90 s without a page: drop a link silent for over 180 s, otherwise ask for the next page. */
     private val staleDataRunnable = Runnable {
         val current = session ?: return@Runnable
         if (stop || phase != Phase.STREAMING) return@Runnable
-        if (System.currentTimeMillis() - lastPageMs > STALE_DATA_DISCONNECT_MS) {
+        val elapsed = System.currentTimeMillis() - lastPageMs
+        if (elapsed > STALE_DATA_DISCONNECT_MS) {
             reconnectNow("no data for over ${STALE_DATA_DISCONNECT_MS / 1000}s")
             return@Runnable
         }
-        current.requestNextPage()?.let { apply(listOf(it)) }
+        if (elapsed >= STALE_DATA_CHECK_MS) {
+            current.requestNextPage()?.let { apply(listOf(it)) }
+        }
         scheduleStaleDataCheck()
     }
 
