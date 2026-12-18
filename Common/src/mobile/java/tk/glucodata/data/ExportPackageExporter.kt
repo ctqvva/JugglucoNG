@@ -593,6 +593,7 @@ object ExportPackageExporter {
             .put("sensorSerials", JSONArray().also { array -> sealedSerials.forEach(array::put) })
 
         var exportedReadings = 0
+        val observationJoin = ExportObservationJoin(context)
         val readings = StreamedJsonArray { emit ->
             val historyDao = database.historyDao()
             var afterTimestamp = Long.MIN_VALUE
@@ -613,7 +614,9 @@ object ExportPackageExporter {
                 val sealedOf: (HistoryReading) -> ReadingDisplay? = { reading ->
                     sealedByKey[sealedDisplayKey(reading.timestamp)]
                 }
-                page.forEach { emit(it.toJson(isMmol, viewModeOf, sealedOf)) }
+                page.forEach {
+                    emit(it.toJson(isMmol, viewModeOf, sealedOf, observationJoin.observationFor(it)))
+                }
                 if ((exportedReadings + page.size) / PROGRESS_LOG_READINGS > exportedReadings / PROGRESS_LOG_READINGS) {
                     Log.i(TAG, "Exported ${exportedReadings + page.size} readings in ${System.currentTimeMillis() - startedAt} ms")
                 }
@@ -1037,7 +1040,8 @@ object ExportPackageExporter {
     internal fun HistoryReading.toJson(
         isMmol: Boolean,
         viewModeOf: (String?) -> Int,
-        sealedOf: (HistoryReading) -> ReadingDisplay?
+        sealedOf: (HistoryReading) -> ReadingDisplay?,
+        observation: ExportedObservation? = null
     ): JSONObject {
         // A retrospective release retains the winning sensor, but there is
         // no displayed number or lane to export until the next presentation.
@@ -1070,6 +1074,18 @@ object ExportPackageExporter {
             .put("rate", rate?.toDouble() ?: JSONObject.NULL)
             .put("source", source)
             .put("firstStoredAt", firstStoredAt)
+            .apply {
+                if (observation != null) {
+                    put(
+                        "observation",
+                        JSONObject()
+                            .put("mgdl", observation.mgdl.toDouble())
+                            .put("stage", observation.stage)
+                            .put("provenance", observation.provenance)
+                            .put("algorithm", observation.algorithm)
+                    )
+                }
+            }
     }
 
     private fun JournalEntryEntity.toJson(): JSONObject {
@@ -1177,7 +1193,7 @@ object ExportPackageExporter {
         }
     }
 
-    private fun JSONObject.toHistoryReading(): HistoryReading? {
+    internal fun JSONObject.toHistoryReading(): HistoryReading? {
         val timestamp = optLong("timestamp", 0L)
         val sensorSerial = optString("sensorSerial", "").ifBlank { "imported" }
         val value = optDouble("valueMgDl", 0.0).toFloat()
