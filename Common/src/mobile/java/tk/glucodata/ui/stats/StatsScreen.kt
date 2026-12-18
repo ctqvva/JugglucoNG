@@ -592,6 +592,12 @@ private fun cardHasContent(card: StatsCard, uiState: StatsUiState): Boolean = wh
     // the card to get, and a section that comes and goes is worse than a quiet one.
     StatsCard.DAY_BY_DAY -> uiState.summary.days.size >= MIN_CALENDAR_DAYS
     StatsCard.INSIGHTS -> uiState.summary.insights.isNotEmpty()
+    // Yesterday's summary needs a complete day in the window; without one there
+    // is nothing honest to celebrate yet.
+    StatsCard.DAILY_SUMMARY -> uiState.summary.days.any {
+        it.date.isBefore(java.time.LocalDate.now()) &&
+            it.coveragePercent >= DAILY_SUMMARY_MIN_COVERAGE_PERCENT
+    }
     StatsCard.METRICS -> true
     else -> true
 }
@@ -659,6 +665,8 @@ private fun StatsCardContent(
         StatsCard.TEMPERATURE -> TemperatureOverviewCard(
             temperaturePoints = uiState.temperaturePoints
         )
+
+        StatsCard.DAILY_SUMMARY -> DailySummaryCard(summary = uiState.summary, unit = uiState.unit)
 
         StatsCard.INSIGHTS -> InsightsCard(insights = uiState.summary.insights)
     }

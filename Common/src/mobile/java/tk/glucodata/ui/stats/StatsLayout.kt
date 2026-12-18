@@ -17,6 +17,7 @@ import tk.glucodata.R
  */
 enum class StatsCard(@param:StringRes val titleResId: Int) {
     OVERVIEW(R.string.stats_card_overview),
+    DAILY_SUMMARY(R.string.stats_card_daily_summary),
     METRICS(R.string.stats_card_metrics),
     EPISODES(R.string.episodes_title),
     PATTERNS(R.string.stats_patterns),
@@ -32,6 +33,7 @@ enum class StatsCard(@param:StringRes val titleResId: Int) {
          */
         val DEFAULT_ORDER = listOf(
             OVERVIEW,
+            DAILY_SUMMARY,
             METRICS,
             PATTERNS,
             DAY_BY_DAY,
