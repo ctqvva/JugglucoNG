@@ -3855,4 +3855,16 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="previous_sensor_visible">Ku muuji jaantusyada</string>
     <string name="sensor_line_labels">Magacyada dareemayaasha ee xariiqyada jaantuska</string>
     <string name="previous_sensor_delete_confirm">Ma laga tirtiraa qalabkan dhammaan cabbirrada gulukoosta iyo qiimayaasha la soo bandhigay ee loo kaydiyay %1$s? Dareemaha waa laga saarayaa liiskan. Lama soo celin karo.</string>
+    <string name="stats_card_daily_summary">Koobitaanka maalinta &amp; caqabadaha</string>
+    <string name="stats_daily_verdict_great">Maalin fiican — sii wad!</string>
+    <string name="stats_daily_verdict_good">Maalin wanaagsan — hadafkii waa la gaaray.</string>
+    <string name="stats_daily_verdict_steady">Maalin deggan — sii wad.</string>
+    <string name="stats_daily_verdict_tough">Maalin adag — berri waa fursad cusub.</string>
+    <string name="stats_daily_min_max">Ugu yar–ugu badan</string>
+    <string name="stats_daily_hypo_episodes">Hypoglycemia</string>
+    <string name="stats_daily_challenges">Caqabado</string>
+    <string name="stats_challenge_day_in_range">Maalin 70% waqtiga xadka ku jirta</string>
+    <string name="stats_challenge_three_good_days">Saddex maalin oo wanaagsan oo isku xiga</string>
+    <string name="stats_challenge_week_without_hypo">Toddobaad hypoglycemia la’aan ah</string>
+    <string name="stats_challenge_progress">%1$d ka mid ah %2$d</string>
 </resources>
