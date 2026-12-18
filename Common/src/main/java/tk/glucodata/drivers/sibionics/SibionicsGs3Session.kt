@@ -135,9 +135,17 @@ internal class SibionicsGs3Session(
         return getDataRequest()
     }
 
+    /**
+     * Persists [page] and advances [cursor] only when the page extends contiguous stored history.
+     *
+     * Unsolicited `0x32` live pushes can arrive while `0x39` backfill is still catching up; moving
+     * [cursor] straight to a non-contiguous live index would skip the unbacked gap on reconnect.
+     */
     fun storePage(page: Message.GlucosePage, store: (nextCursor: Int) -> Boolean): Boolean {
         if (page.records.isEmpty()) return true
-        val nextCursor = maxOf(cursor, page.startIndex.coerceIn(0, 0xFFFF))
+        val pageStart = page.startIndex.coerceIn(0, 0xFFFF)
+        val contiguous = page.isHistoryPage || pageStart <= SibionicsGs3Protocol.requestStartIndex(cursor)
+        val nextCursor = if (contiguous) maxOf(cursor, pageStart) else cursor
         if (!store(nextCursor)) return false
         cursor = nextCursor
         return true

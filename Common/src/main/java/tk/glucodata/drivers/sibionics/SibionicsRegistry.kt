@@ -58,6 +58,7 @@ object SibionicsRegistry {
     private const val PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX = "sibionics_managed_gs1pro_latest_raw_idx_"
     private const val PREF_GS3_IDENTITY_MAC_PREFIX = "sibionics_managed_gs3_identity_mac_"
     private const val PREF_GS3_LAST_LIVE_INDEX_PREFIX = "sibionics_managed_gs3_last_live_index_"
+    private const val PREF_GS3_ANCHOR_MIN_INDEX_PREFIX = "sibionics_managed_gs3_anchor_min_index_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
         "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})(?:\u001D?240([A-Z0-9]{8,20}))?\u001D?$",
@@ -534,6 +535,7 @@ object SibionicsRegistry {
                 remove(PREF_INTEGRATED_CALIBRATION_BASELINE_PREFIX + id)
                 remove(PREF_GS3_IDENTITY_MAC_PREFIX + id)
                 remove(PREF_GS3_LAST_LIVE_INDEX_PREFIX + id)
+                remove(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + id)
                 // Goes with the start date it guards: a re-added sensor that keeps the old
                 // session's start must also keep the backoff after the reset it was sent.
                 remove(PREF_AUTO_RESET_NOT_BEFORE_PREFIX + id)
@@ -611,8 +613,15 @@ object SibionicsRegistry {
         val b = right?.trim().orEmpty()
         if (a.isBlank() || b.isBlank()) return false
         if (a.equals(b, ignoreCase = true)) return true
-        return SibionicsConstants.stripManagedPrefix(a)
-            .equals(SibionicsConstants.stripManagedPrefix(b), ignoreCase = true)
+        val aShort = SibionicsConstants.stripManagedPrefix(a)
+        val bShort = SibionicsConstants.stripManagedPrefix(b)
+        if (aShort.equals(bShort, ignoreCase = true)) return true
+        val aMirror = SibionicsConstants.nativeMirrorId(a)
+        val bMirror = SibionicsConstants.nativeMirrorId(b)
+        return a.equals(bMirror, ignoreCase = true) ||
+            b.equals(aMirror, ignoreCase = true) ||
+            aShort.equals(SibionicsConstants.stripManagedPrefix(bMirror), ignoreCase = true) ||
+            bShort.equals(SibionicsConstants.stripManagedPrefix(aMirror), ignoreCase = true)
     }
 
     internal fun reconcileOrphanedNativeMirrors(context: Context) {
@@ -1195,15 +1204,20 @@ object SibionicsRegistry {
     internal fun loadGs3LastLiveIndex(context: Context, sensorId: String): Int =
         prefs(context).getInt(PREF_GS3_LAST_LIVE_INDEX_PREFIX + sensorId, -1)
 
+    internal fun loadGs3AnchorMinIndex(context: Context, sensorId: String): Int =
+        prefs(context).getInt(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + sensorId, 0).coerceAtLeast(0)
+
     internal fun saveGs3Page(
         context: Context,
         sensorId: String,
         cursor: Int,
         startTimeMs: Long,
         live: SibionicsGs3Reading?,
+        anchorMinIndex: Int = 0,
     ): Boolean = prefs(context).edit().apply {
         putInt(PREF_LAST_INDEX_PREFIX + sensorId, cursor)
         if (startTimeMs > 0L) putLong(PREF_START_TIME_PREFIX + sensorId, startTimeMs)
+        if (anchorMinIndex > 0) putInt(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + sensorId, anchorMinIndex)
         if (live != null) {
             putInt(PREF_GS3_LAST_LIVE_INDEX_PREFIX + sensorId, live.index)
             putLong(PREF_LAST_READING_TIME_PREFIX + sensorId, live.sampleMs)
@@ -1423,12 +1437,20 @@ object SibionicsManagedSensorIdentityAdapter : tk.glucodata.drivers.ManagedSenso
         SibionicsRegistry.removeSensor(context, sensorId)
     }
 
-    override fun resolveNativeHistorySensorNames(sensorId: String?): List<String> =
-        SibionicsRegistry.findRecord(Applic.app, sensorId)
-            ?.legacyNativeName
-            ?.takeIf { it.isNotBlank() }
-            ?.let(::listOf)
-            .orEmpty()
+    override fun resolveNativeHistorySensorNames(sensorId: String?): List<String> {
+        val record = SibionicsRegistry.findRecord(Applic.app, sensorId)
+        val out = LinkedHashSet<String>()
+        record?.legacyNativeName?.takeIf { it.isNotBlank() }?.let(out::add)
+        val canonical = record?.sensorId
+            ?: sensorId?.takeIf { hasExplicitPrefix(it) }?.let(SibionicsConstants::canonicalSensorId)
+        if (!canonical.isNullOrBlank()) {
+            val mirror = SibionicsConstants.nativeMirrorId(canonical)
+            if (mirror.isNotBlank() && !mirror.equals(canonical, ignoreCase = true)) {
+                out.add(mirror)
+            }
+        }
+        return out.toList()
+    }
 
     override fun isExternallyManagedBleSensor(sensorId: String?): Boolean =
         SibionicsRegistry.findRecord(Applic.app, sensorId) != null

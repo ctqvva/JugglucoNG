@@ -49,48 +49,119 @@ class SibionicsSessionRestartPersistenceTest {
         val trend = SibionicsProtocol.Trend.NOT_DETERMINED
         val reading = SibionicsGs3Reading(20, time, 108f, trend)
         // The cursor tracks the page's first index, which can be behind the live index.
-        assertTrue(SibionicsRegistry.saveGs3Page(context, sensor, 17, anchor, reading))
+        assertTrue(SibionicsRegistry.saveGs3Page(context, sensor, 17, anchor, reading, anchorMinIndex = 0))
         assertEquals(1, prefs.commits)
 
         val restoredContext = PrefsContext(prefs)
         val restoredAnchor = SibionicsRegistry.loadStartTimeMs(restoredContext, sensor)
+        val restoredMinIndex = SibionicsRegistry.loadGs3AnchorMinIndex(restoredContext, sensor)
         val (restoredTime, restoredGlucose, _) = SibionicsRegistry.loadLastReading(restoredContext, sensor)
         val savedIndex = SibionicsRegistry.loadGs3LastLiveIndex(restoredContext, sensor)
         assertEquals(17, SibionicsRegistry.loadLastIndex(restoredContext, sensor))
+        assertEquals(0, restoredMinIndex)
         assertEquals(time, restoredTime)
         assertEquals(108f, restoredGlucose, 0f)
         assertEquals(20, savedIndex)
 
         val replay = SibionicsGs3Protocol.Record(20, 60, trend, 0, byteArrayOf())
         val nowForward = time + 5 * SibionicsGs3Protocol.RECORD_INTERVAL_MS
-        val nowBackward = time - 10 * SibionicsGs3Protocol.RECORD_INTERVAL_MS
+        val nowBackwardOverlap = time - 10 * SibionicsGs3Protocol.RECORD_INTERVAL_MS
         // Also cover the timestamp fallback for preferences written by early test builds.
         for (index in listOf(savedIndex, -1)) {
             val restoredIndex = SibionicsGs3ReadingTime.restoreLastLiveIndex(index, restoredAnchor, restoredTime)
             assertEquals(20, restoredIndex)
             assertFalse(SibionicsGs3ReadingTime.isNewLiveRecord(replay, restoredIndex))
-            assertEquals(anchor, SibionicsGs3ReadingTime.anchor(restoredAnchor, replay, restoredIndex, nowForward))
+            assertEquals(
+                SibionicsGs3Anchor(anchor, 0),
+                SibionicsGs3ReadingTime.resolveAnchor(
+                    previousAnchorMs = restoredAnchor,
+                    previousMinIndex = restoredMinIndex,
+                    reference = replay,
+                    lastLiveIndex = restoredIndex,
+                    maxStoredIndex = 17,
+                    latestReadingTimeMs = restoredTime,
+                    now = nowForward,
+                ),
+            )
 
             val fresh = replay.copy(index = 21)
             assertTrue(SibionicsGs3ReadingTime.isNewLiveRecord(fresh, restoredIndex))
-            // Backward phone-clock jump never moves the anchor backward (prevents overwriting stored minutes).
-            assertEquals(anchor, SibionicsGs3ReadingTime.anchor(restoredAnchor, fresh, restoredIndex, nowBackward))
+
+            // Backward phone-clock rollback while overlapping stored minutes keeps anchor unchanged.
+            assertEquals(
+                SibionicsGs3Anchor(anchor, 0),
+                SibionicsGs3ReadingTime.resolveAnchor(
+                    previousAnchorMs = restoredAnchor,
+                    previousMinIndex = restoredMinIndex,
+                    reference = fresh,
+                    lastLiveIndex = restoredIndex,
+                    maxStoredIndex = 17,
+                    latestReadingTimeMs = restoredTime,
+                    now = nowBackwardOverlap,
+                ),
+            )
             assertEquals(
                 -11 * SibionicsGs3Protocol.RECORD_INTERVAL_MS,
-                SibionicsGs3ReadingTime.backwardClockDriftMs(restoredAnchor, fresh, restoredIndex, nowBackward),
+                SibionicsGs3ReadingTime.backwardClockDriftMs(restoredAnchor, fresh, restoredIndex, nowBackwardOverlap),
             )
-            // Forward phone-clock correction advances anchor forward so live readings recover immediately.
-            val shiftedForward = SibionicsGs3ReadingTime.anchor(restoredAnchor, fresh, restoredIndex, nowForward)
-            assertEquals(nowForward, shiftedForward + fresh.index * SibionicsGs3Protocol.RECORD_INTERVAL_MS)
-            assertTrue(shiftedForward > anchor)
+
+            // Once wall time passes latestReadingTimeMs + 1 min after a permanent 10-min rollback,
+            // resolveAnchor re-anchors to now and raises minIndex past all colliding indices.
+            val afterRollback = replay.copy(index = 31)
+            val nowAfterRollback = restoredTime + SibionicsGs3Protocol.RECORD_INTERVAL_MS
+            val recovered = SibionicsGs3ReadingTime.resolveAnchor(
+                previousAnchorMs = restoredAnchor,
+                previousMinIndex = restoredMinIndex,
+                reference = afterRollback,
+                lastLiveIndex = restoredIndex,
+                maxStoredIndex = 17,
+                latestReadingTimeMs = restoredTime,
+                now = nowAfterRollback,
+            )
+            assertEquals(nowAfterRollback, recovered.anchorMs + afterRollback.index * SibionicsGs3Protocol.RECORD_INTERVAL_MS)
+            assertEquals(31, recovered.minIndex)
+            assertTrue(recovered.anchorMs + recovered.minIndex * SibionicsGs3Protocol.RECORD_INTERVAL_MS > restoredTime)
+
+            // Forward phone-clock correction advances anchor forward AND persists minIndex = 21 so
+            // later overlapping pages/reconnects never rewrite indices <= 20 under shifted times.
+            val shiftedForward = SibionicsGs3ReadingTime.resolveAnchor(
+                previousAnchorMs = restoredAnchor,
+                previousMinIndex = restoredMinIndex,
+                reference = fresh,
+                lastLiveIndex = restoredIndex,
+                maxStoredIndex = 17,
+                latestReadingTimeMs = restoredTime,
+                now = nowForward,
+            )
+            assertEquals(nowForward, shiftedForward.anchorMs + fresh.index * SibionicsGs3Protocol.RECORD_INTERVAL_MS)
+            assertEquals(21, shiftedForward.minIndex)
+            assertTrue(shiftedForward.anchorMs > anchor)
             assertEquals(
                 null,
                 SibionicsGs3ReadingTime.backwardClockDriftMs(restoredAnchor, fresh, restoredIndex, nowForward),
             )
+
+            // Persisting the shifted anchor preserves anchorMinIndex across restart.
+            val shiftedLive = SibionicsGs3Reading(21, nowForward, 110f, trend)
+            assertTrue(
+                SibionicsRegistry.saveGs3Page(
+                    context, sensor, 21, shiftedForward.anchorMs, shiftedLive, shiftedForward.minIndex,
+                ),
+            )
+            assertEquals(21, SibionicsRegistry.loadGs3AnchorMinIndex(PrefsContext(prefs), sensor))
+
             // Initial anchor (previous == 0) derives index-zero time from reference.
             assertEquals(
-                nowForward - 21 * SibionicsGs3Protocol.RECORD_INTERVAL_MS,
-                SibionicsGs3ReadingTime.anchor(0L, fresh, restoredIndex, nowForward),
+                SibionicsGs3Anchor(nowForward - 21 * SibionicsGs3Protocol.RECORD_INTERVAL_MS, 0),
+                SibionicsGs3ReadingTime.resolveAnchor(
+                    previousAnchorMs = 0L,
+                    previousMinIndex = 0,
+                    reference = fresh,
+                    lastLiveIndex = restoredIndex,
+                    maxStoredIndex = 0,
+                    latestReadingTimeMs = 0L,
+                    now = nowForward,
+                ),
             )
         }
     }

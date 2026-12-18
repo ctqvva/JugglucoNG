@@ -144,8 +144,9 @@ len = count * 16 + 7
 
 | Record offset | Frame offset (record 0) | Meaning |
 | --- | --- | --- |
-| 4..5 | 9..10 | glucose, mmol/L × 10, LE, under a second layer: AES-OFB with the glucose key and a zero IV |
-| 14 | 19 | trend `(byte >>> 3) & 7` |
+| 4..5 | 9..10 | glucose (`current`), mmol/L × 10, LE, under AES-OFB with the glucose key and zero IV |
+| 10 | 15 | V3 flags A (`trend = b10 & 7`; trend stays `NOT_DETERMINED` until post-warm-up mapping is verified) |
+| 14..15 | 19..20 | `re_voltage` (`0x2B61` on hardware; not V120 trend flags) |
 
 Index = `start + i`. Age in records: `0x39` → `(last + count - 1) - i`, so the trailer is the
 number of records the sensor holds beyond the page; `0x32` → 0 (vendor). A multi-record `0x32`
@@ -155,16 +156,20 @@ Values of 0 or above 50 mmol/L are dropped. One reading per minute is assumed (t
 family's interval).
 
 **Timestamps.** A record's time is `start time + index × 60 s`. The start time is derived from the
-newest record in the first stored page (`now − age × 60 s − index × 60 s`) and persisted. Backward
-phone-clock jumps never move the anchor backward (preventing newer indices from colliding with
-already-stored minutes); instead, stable timestamps that look future-dated (`> now + 2 min`) hold
-the page without advancing the cursor until wall-clock time catches up. Forward phone-clock
-corrections (`> 3 min` on a new live record) advance the anchor forward so live readings recover
-immediately, while skipping already-stored indices (`<= lastLiveIndex`) on that page so older
-records are never rewritten under shifted timestamps. The last published index survives restart.
-Index-anchored times make overlapping re-requests land on the same minutes instead of creating
-near-duplicates. The newest record of a page is published live when its age is 0, its index has
-advanced and it is within 3 minutes of now.
+newest record in the first stored page (`now − age × 60 s − index × 60 s`) and persisted alongside
+a minimum valid index (`anchorMinIndex`).
+- Forward phone-clock corrections (`> 3 min` on a new live record) advance the anchor forward and
+  raise persisted `anchorMinIndex` past already-stored indices so later overlapping pages and
+  reconnects never rewrite older records under shifted timestamps.
+- Backward phone-clock rollbacks (`< −3 min`) keep the anchor fixed while `now` still overlaps
+  previously stored minutes (`now < latestReadingTimeMs + 1 min`), holding future-dated pages
+  without advancing the cursor or disconnecting. Once `now` moves past `latestReadingTimeMs + 1 min`,
+  the anchor re-aligns to `now` and raises `anchorMinIndex` past any colliding indices so live
+  readings recover without overwriting stored minutes.
+- Unsolicited `0x32` live pushes only advance `cursor` when contiguous with stored history
+  (`startIndex <= cursor + 1`), preventing live pushes during backfill from skipping unstored ranges.
+- Validated live readings publish immediately even if Room/native history persistence fails, while
+  `cursor` stays behind the failed write for the next stale-data retry.
 
 ## 5. Timers
 

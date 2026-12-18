@@ -52,7 +52,6 @@ object SibionicsGs3Protocol {
     const val RECORD_SIZE = 16
     private const val PAGE_HEADER_SIZE = 5
     private const val RECORD_GLUCOSE_OFFSET = 4 // frame offset 9..10 for the first record
-    private const val RECORD_TREND_OFFSET = 14 // frame offset 19 for the first record
 
     /**
      * Spacing between consecutive record indices. Ages are counted in records, and the
@@ -366,7 +365,10 @@ object SibionicsGs3Protocol {
             records += Record(
                 index = start + i,
                 glucoseX10 = u16Le(glucose, 0),
-                trend = SibionicsProtocol.Trend.fromFlags(plain[base + RECORD_TREND_OFFSET].toInt() and 0xFF),
+                // Record bytes 14..15 are re_voltage (confirmed 0x2B61 on hardware), not V120
+                // trend flags. Keep trend unavailable until the V3 byte-10 trend code mapping is
+                // verified on post-warm-up GS3 CN captures.
+                trend = SibionicsProtocol.Trend.NOT_DETERMINED,
                 ageRecords = ageRecords(cmd, trailer, count, i),
                 raw = plain.copyOfRange(base, base + RECORD_SIZE),
             )

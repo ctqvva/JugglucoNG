@@ -58,12 +58,31 @@ class SibionicsGs3IdentityTest {
     }
 
     @Test
-    fun `native mirror id truncates 17-char GS3 serials to 16 chars and matches only its own alias`() {
-        assertEquals("SIBI:AAA263101PZ", SibionicsConstants.nativeMirrorId("SIBI:AAA263101PZ6"))
-        assertTrue(SibionicsConstants.matchesId("SIBI:AAA263101PZ6", "SIBI:AAA263101PZ"))
-        assertTrue(SibionicsConstants.matchesId("SIBI:AAA263101PZ6", "AAA263101PZ"))
-        assertTrue(SibionicsConstants.matchesId("AAA263101PZ", "SIBI:AAA263101PZ6"))
-        // Distinct 12-char GS3 serials sharing an 11-char prefix must never collide.
-        assertFalse(SibionicsConstants.matchesId("SIBI:AAA263101PZ6", "SIBI:AAA263101PZ7"))
+    fun `native mirror id hashes long GS3 serials to distinct 16-char aliases without collisions`() {
+        val id6 = "SIBI:AAA263101PZ6"
+        val id7 = "SIBI:AAA263101PZ7"
+        val idB6 = "SIBI:AAB263101PZ6"
+        val mirror6 = SibionicsConstants.nativeMirrorId(id6)
+        val mirror7 = SibionicsConstants.nativeMirrorId(id7)
+        val mirrorB6 = SibionicsConstants.nativeMirrorId(idB6)
+
+        assertEquals(SibionicsConstants.NATIVE_SENSOR_NAME_MAX_LEN, mirror6.length)
+        assertEquals(SibionicsConstants.NATIVE_SENSOR_NAME_MAX_LEN, mirror7.length)
+        assertTrue(mirror6.startsWith(SibionicsConstants.MANAGED_PREFIX))
+        assertTrue(mirror6 != mirror7)
+        assertTrue(mirror6 != mirrorB6)
+        assertEquals(mirror6, SibionicsConstants.nativeMirrorId(id6))
+
+        // Short IDs stay verbatim.
+        assertEquals("SIBI:P225043JMV", SibionicsConstants.nativeMirrorId("SIBI:P225043JMV"))
+
+        // Each long serial matches its own native mirror ID (with or without prefix), and never another sensor's.
+        assertTrue(SibionicsConstants.matchesId(id6, mirror6))
+        assertTrue(SibionicsConstants.matchesId(mirror6, id6))
+        assertTrue(SibionicsConstants.matchesId(id6, SibionicsConstants.stripManagedPrefix(mirror6)))
+        assertFalse(SibionicsConstants.matchesId(id6, id7))
+        assertFalse(SibionicsConstants.matchesId(id6, mirror7))
+        assertFalse(SibionicsConstants.matchesId(id6, mirrorB6))
+        assertFalse(SibionicsConstants.matchesId(id7, mirror6))
     }
 }

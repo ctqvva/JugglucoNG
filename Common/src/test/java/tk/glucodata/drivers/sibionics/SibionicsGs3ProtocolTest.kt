@@ -209,8 +209,10 @@ class SibionicsGs3ProtocolTest {
     }
 
     @Test
-    fun `history page decodes glucose, trend, indices and ages`() {
-        val page = page(cmd = 0x39, start = 100, trailer = 3, glucoseX10 = listOf(56, 61, 123), trendFlags = 0x20)
+    fun `history page decodes glucose, indices and ages without reading re_voltage as trend`() {
+        // Real hardware captures show 0x61 at byte 14 (re_voltage 0x2B61), which previously
+        // decoded as V120 Trend.STABLE; trend stays NOT_DETERMINED until byte-10 mapping is verified.
+        val page = page(cmd = 0x39, start = 100, trailer = 3, glucoseX10 = listOf(56, 61, 123), trendFlags = 0x61)
         assertEquals(3 * 16 + 8, page.size)
         val parsed = SibionicsGs3Protocol.parse(page) as Message.GlucosePage
         assertTrue(parsed.isHistoryPage)
@@ -220,7 +222,7 @@ class SibionicsGs3ProtocolTest {
         assertEquals(listOf(56, 61, 123), parsed.records.map { it.glucoseX10 })
         // (last + count - 1) - i
         assertEquals(listOf(5, 4, 3), parsed.records.map { it.ageRecords })
-        assertEquals(SibionicsProtocol.Trend.STABLE, parsed.records.first().trend)
+        assertEquals(SibionicsProtocol.Trend.NOT_DETERMINED, parsed.records.first().trend)
         assertEquals(12.3f * SibionicsConstants.MGDL_PER_MMOLL, parsed.records.last().mgdl, 0.001f)
     }
 

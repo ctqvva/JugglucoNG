@@ -137,9 +137,11 @@ class SibionicsGs3BleManager(
 
     @Volatile private var cursor: Int = 0
     @Volatile private var startTimeMs: Long = 0L
+    @Volatile private var anchorMinIndex: Int = 0
     @Volatile private var lastPageMs: Long = 0L
     @Volatile private var lastFrameMs: Long = 0L
     @Volatile private var lastLiveIndex: Int = -1
+    @Volatile private var historyRetryPending: Boolean = false
     @Volatile private var latestReadingTimeMs: Long = 0L
     @Volatile private var latestGlucoseMgdl: Float = Float.NaN
     @Volatile private var latestRateMgdlPerMin: Float = Float.NaN
@@ -170,6 +172,7 @@ class SibionicsGs3BleManager(
         restored?.let { mActiveDeviceAddress = it.address.ifBlank { null } }
         cursor = SibionicsRegistry.loadLastIndex(context, SerialNumber).coerceIn(0, 0xFFFF)
         startTimeMs = SibionicsRegistry.loadStartTimeMs(context, SerialNumber)
+        anchorMinIndex = SibionicsRegistry.loadGs3AnchorMinIndex(context, SerialNumber)
         identityMac = SibionicsGs3Identity.parse(SibionicsRegistry.loadGs3IdentityMac(context, SerialNumber))
         val (time, glucose, _) = SibionicsRegistry.loadLastReading(context, SerialNumber)
         lastLiveIndex = SibionicsGs3ReadingTime.restoreLastLiveIndex(
@@ -656,15 +659,11 @@ class SibionicsGs3BleManager(
                 is SibionicsGs3Session.Action.Page -> {
                     if (current == null) return
                     lastPageMs = System.currentTimeMillis()
-                    if (phase == Phase.STREAMING) scheduleStaleDataCheck()
-                    val stored = current.storePage(action.page) { nextCursor ->
+                    current.storePage(action.page) { nextCursor ->
                         processPage(current, action.page, nextCursor)
                     }
-                    if (!stored) {
-                        if (current === session) {
-                            reconnectNow("GS3 page storage failed", FAILED_RECONNECT_DELAY_MS)
-                        }
-                        return
+                    if (phase == Phase.STREAMING && !historyRetryPending) {
+                        scheduleStaleDataCheck()
                     }
                 }
                 is SibionicsGs3Session.Action.Note -> Log.i(TAG, "${action.text} serial=$SerialNumber")
@@ -918,22 +917,33 @@ class SibionicsGs3BleManager(
             Log.w(TAG, "dropped ${page.records.size - plausible.size} implausible record(s) serial=$SerialNumber")
         }
         val previousStart = startTimeMs
+        val previousMinIndex = anchorMinIndex
         val reference = plausible.minByOrNull { it.ageRecords }
-        val anchor = reference?.let { SibionicsGs3ReadingTime.anchor(previousStart, it, lastLiveIndex, now) }
-            ?: previousStart
+        val resolvedAnchor = reference?.let {
+            SibionicsGs3ReadingTime.resolveAnchor(
+                previousAnchorMs = previousStart,
+                previousMinIndex = previousMinIndex,
+                reference = it,
+                lastLiveIndex = lastLiveIndex,
+                maxStoredIndex = cursor,
+                latestReadingTimeMs = latestReadingTimeMs,
+                now = now,
+            )
+        } ?: SibionicsGs3Anchor(previousStart, previousMinIndex)
+        val anchor = resolvedAnchor.anchorMs
+        val minIndex = resolvedAnchor.minIndex
         reference?.let { SibionicsGs3ReadingTime.backwardClockDriftMs(anchor, it, lastLiveIndex, now) }?.let { driftMs ->
             Log.w(
                 TAG,
-                "backward clock drift=${driftMs}ms; keeping anchor=$anchor ref idx=${reference.index} " +
-                    "age=${reference.ageRecords} serial=$SerialNumber",
+                "backward clock drift=${driftMs}ms; holding anchor=$anchor minIndex=$minIndex " +
+                    "ref idx=${reference.index} age=${reference.ageRecords} serial=$SerialNumber",
             )
         }
-        // When a forward clock correction advances the anchor, never rewrite already-stored
-        // indices (<= lastLiveIndex) under the shifted anchor; only new indices move forward.
-        val forwardAnchorShift = previousStart > 0L && anchor > previousStart && lastLiveIndex >= 0
         var futureDriftCount = 0
         val readings = plausible.mapNotNull { rec ->
-            if (forwardAnchorShift && rec.index <= lastLiveIndex) return@mapNotNull null
+            // Indices below minIndex belong to a pre-shift anchor and must never be rewritten
+            // under the shifted clock across later overlapping pages or reconnects.
+            if (rec.index < minIndex) return@mapNotNull null
             val sampleMs = anchor + rec.index * SibionicsGs3Protocol.RECORD_INTERVAL_MS
             when {
                 sampleMs <= 0L -> null
@@ -945,11 +955,12 @@ class SibionicsGs3BleManager(
             }
         }.sortedBy { it.index }
         if (futureDriftCount > 0) {
-            // Phone-clock rollback makes stable sensor-grid timestamps look future-dated: hold the
-            // page without advancing cursor so records are neither overwritten nor permanently lost.
+            // Phone-clock rollback still overlaps previously stored minutes: hold the page without
+            // advancing cursor or tearing down the BLE link. Once phone time moves past
+            // latestReadingTimeMs + 1 min, resolveAnchor re-anchors cleanly without overwrites.
             Log.w(
                 TAG,
-                "page held: $futureDriftCount future-dated record(s) (phone clock rollback?); " +
+                "page held: $futureDriftCount future-dated record(s) (phone clock rollback overlap); " +
                     "cursor unchanged serial=$SerialNumber",
             )
             return false
@@ -966,35 +977,79 @@ class SibionicsGs3BleManager(
         } else {
             Float.NaN
         }
-        // Keep the resume checkpoint behind both stores. Wear has no Room history bridge.
         if (stop || current !== session) return false
-        if (readings.isNotEmpty() && !mirrorIntoNative(readings, anchor)) return false
-        if (HistoryRepositoryAccess.isRegistered()) {
+        val mirrored = readings.isEmpty() || mirrorIntoNative(readings, anchor)
+        val roomStored = if (HistoryRepositoryAccess.isRegistered()) {
             if (stop || current !== session) return false
             val history = if (live != null) readings.dropLast(1) else readings
-            if (!storeHistory(history)) return false
+            val historyOk = storeHistory(history)
             if (stop || current !== session) return false
-            if (live != null && !HistoryRepositoryAccess.storeCurrentReadingBlocking(
-                    live.sampleMs, live.glucoseMgdl, live.glucoseMgdl, rate.takeIf { it.isFinite() } ?: 0f,
-                    SerialNumber,
-                )
-            ) return false
+            val currentOk = live == null || HistoryRepositoryAccess.storeCurrentReadingBlocking(
+                live.sampleMs, live.glucoseMgdl, live.glucoseMgdl, rate.takeIf { it.isFinite() } ?: 0f,
+                SerialNumber,
+            )
+            historyOk && currentOk
+        } else {
+            true
+        }
+        val allStored = mirrored && roomStored
+
+        if (!allStored) {
+            // Keep live delivery independent of Room/native history storage failures: publish the
+            // validated live reading immediately while keeping cursor behind the failed write so
+            // the stale-data timer retries history without interrupting live streaming.
+            historyRetryPending = true
+            Log.e(
+                TAG,
+                "page storage incomplete mirrored=$mirrored room=$roomStored; " +
+                    "cursor unchanged at $cursor serial=$SerialNumber",
+            )
+            if (live != null && !stop && current === session) {
+                synchronized(this) {
+                    if (live.index > lastLiveIndex) lastLiveIndex = live.index
+                }
+                publishLiveReading(live, rate, notifyNativeUpload = mirrored)
+            }
+            if (mirrored && readings.isNotEmpty()) UiRefreshBus.requestDataRefresh()
+            return false
         }
 
+        val previousCursor = cursor
+        var checkpointSaved = true
         synchronized(this) {
             if (stop || current !== session) return false
-            if (nextCursor != cursor || anchor != previousStart || live != null) {
-                val context = Applic.app ?: return false
-                if (!SibionicsRegistry.saveGs3Page(context, SerialNumber, nextCursor, anchor, live)) return false
+            if (nextCursor != cursor || anchor != previousStart || minIndex != previousMinIndex || live != null) {
+                val context = Applic.app
+                checkpointSaved = context != null &&
+                    SibionicsRegistry.saveGs3Page(context, SerialNumber, nextCursor, anchor, live, minIndex)
             }
-            cursor = nextCursor
-            startTimeMs = anchor
-            if (live != null) lastLiveIndex = live.index
+            if (checkpointSaved) {
+                cursor = nextCursor
+                startTimeMs = anchor
+                anchorMinIndex = minIndex
+            }
+            if (live != null && live.index > lastLiveIndex) lastLiveIndex = live.index
         }
-        if (anchor != previousStart) {
-            Log.i(TAG, "session anchor start=$anchor previous=$previousStart ref idx=${reference?.index} age=${reference?.ageRecords}")
+        if (!checkpointSaved) {
+            historyRetryPending = true
+            Log.e(TAG, "failed to persist GS3 checkpoint; cursor unchanged serial=$SerialNumber")
+            if (live != null && !stop && current === session) {
+                publishLiveReading(live, rate, notifyNativeUpload = true)
+            }
+            if (readings.isNotEmpty()) UiRefreshBus.requestDataRefresh()
+            return false
         }
-        if (live != null && !stop && current === session) publishLiveReading(live, rate)
+        if (page.isHistoryPage || nextCursor > previousCursor) {
+            historyRetryPending = false
+        }
+        if (anchor != previousStart || minIndex != previousMinIndex) {
+            Log.i(
+                TAG,
+                "session anchor start=$anchor previous=$previousStart minIndex=$minIndex " +
+                    "ref idx=${reference?.index} age=${reference?.ageRecords}",
+            )
+        }
+        if (live != null && !stop && current === session) publishLiveReading(live, rate, notifyNativeUpload = true)
         if (readings.isNotEmpty()) UiRefreshBus.requestDataRefresh()
         return true
     }
@@ -1033,13 +1088,17 @@ class SibionicsGs3BleManager(
         }.getOrDefault(false)
     }
 
-    private fun publishLiveReading(reading: SibionicsGs3Reading, rateMgdlPerMin: Float) {
+    private fun publishLiveReading(
+        reading: SibionicsGs3Reading,
+        rateMgdlPerMin: Float,
+        notifyNativeUpload: Boolean = true,
+    ) {
         settleConnectionPriority()
         latestReadingTimeMs = reading.sampleMs
         latestGlucoseMgdl = reading.glucoseMgdl
         latestTrend = reading.trend
         latestRateMgdlPerMin = rateMgdlPerMin
-        NightscoutUploadWake.afterLiveNativeWrite("sibionics-gs3", reading.sampleMs)
+        if (notifyNativeUpload) NightscoutUploadWake.afterLiveNativeWrite("sibionics-gs3", reading.sampleMs)
         markLocalReadingAccepted(reading.sampleMs)
         val rate = rateMgdlPerMin.takeIf { it.isFinite() } ?: 0f
         val display = toDisplay(reading.glucoseMgdl)
@@ -1072,7 +1131,8 @@ class SibionicsGs3BleManager(
             reconnectNow("no data for over ${STALE_DATA_DISCONNECT_MS / 1000}s")
             return@Runnable
         }
-        if (elapsed >= STALE_DATA_CHECK_MS) {
+        if (elapsed >= STALE_DATA_CHECK_MS || historyRetryPending) {
+            historyRetryPending = false
             current.requestNextPage()?.let { apply(listOf(it)) }
         }
         scheduleStaleDataCheck()
@@ -1182,6 +1242,7 @@ class SibionicsGs3BleManager(
         writeQueue.clear()
         writeInFlight = false
         writeAttempts = 0
+        historyRetryPending = false
         mtu = 23
         handler.removeCallbacks(discoveryRetryRunnable)
         handler.removeCallbacks(identityReadTimeoutRunnable)

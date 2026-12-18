@@ -231,12 +231,20 @@ class SibionicsGs3SessionTest {
         assertArrayEquals(SibionicsGs3Protocol.buildGetDataV2(1), getData.plain)
         assertArrayEquals(SibionicsProtocol.encrypt(getData.plain), getData.wire)
 
+        // A non-contiguous live push at start=5 while cursor=0 stores the live reading without
+        // skipping history indices 1..4.
         val pageActions = s.onNotification(reply(s, page(0x32, start = 5, trailer = 0, glucoseX10 = listOf(64))))
         val received = pageActions.filterIsInstance<Action.Page>().single().page
         assertEquals(64, received.records.single().glucoseX10)
         assertEquals(0, s.cursor)
         assertTrue(s.storePage(received) { true })
-        assertEquals(5, s.cursor)
+        assertEquals(0, s.cursor)
+
+        // A contiguous live push at start=1 (matching requestStartIndex(0)) advances the cursor.
+        val contiguous = s.onNotification(reply(s, page(0x32, start = 1, trailer = 0, glucoseX10 = listOf(62))))
+            .filterIsInstance<Action.Page>().single().page
+        assertTrue(s.storePage(contiguous) { true })
+        assertEquals(1, s.cursor)
     }
 
     private fun toIdBind(s: SibionicsGs3Session) {
@@ -288,6 +296,38 @@ class SibionicsGs3SessionTest {
         assertTrue(s.storePage(receive(90, 0, emptyList())) { error("empty page must not write") })
         assertEquals(20, s.cursor)
         assertArrayEquals(SibionicsGs3Protocol.buildGetDataV3(21), s.requestNextPage()!!.plain)
+    }
+
+    @Test
+    fun `unsolicited live push during backfill preserves history cursor while contiguous live push advances it`() {
+        val s = streamingV3(cursor = 10)
+        fun receiveLive(start: Int, values: List<Int>) =
+            s.onNotification(reply(s, page(0x32, start, 0, values))).filterIsInstance<Action.Page>().single().page
+        fun receiveHistory(start: Int, trailer: Int, values: List<Int>) =
+            s.onNotification(reply(s, page(0x39, start, trailer, values))).filterIsInstance<Action.Page>().single().page
+
+        // Live push at index 50 arrives while history is still at cursor=10: must NOT jump cursor.
+        assertTrue(s.storePage(receiveLive(50, listOf(65))) { nextCursor ->
+            assertEquals(10, nextCursor)
+            true
+        })
+        assertEquals(10, s.cursor)
+        assertArrayEquals(SibionicsGs3Protocol.buildGetDataV3(11), s.requestNextPage()!!.plain)
+
+        // Backfill catches up to 50.
+        assertTrue(s.storePage(receiveHistory(50, 0, listOf(65))) { nextCursor ->
+            assertEquals(50, nextCursor)
+            true
+        })
+        assertEquals(50, s.cursor)
+
+        // Next contiguous live push (51 == requestStartIndex(50)) advances cursor to 51.
+        assertTrue(s.storePage(receiveLive(51, listOf(66))) { nextCursor ->
+            assertEquals(51, nextCursor)
+            true
+        })
+        assertEquals(51, s.cursor)
+        assertArrayEquals(SibionicsGs3Protocol.buildGetDataV3(52), s.requestNextPage()!!.plain)
     }
 
     @Test
