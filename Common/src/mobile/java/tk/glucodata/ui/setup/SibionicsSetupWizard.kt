@@ -4,6 +4,8 @@ import tk.glucodata.ui.components.SensorWizardHero
 import tk.glucodata.ui.components.rememberSensorHeroCompact
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -848,6 +851,7 @@ fun SelectTypeStep(
 ) {
     val horizontalPadding = 16.dp
     val visibleTypes = remember { SibionicsType.entries.filter { it.setupVisible } }
+    var heroShowsSibionics2 by remember(pairLead) { mutableStateOf(pairLead) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -862,7 +866,9 @@ fun SelectTypeStep(
         SensorWizardHero(
             SensorType.SIBIONICS,
             compact = rememberSensorHeroCompact(sharesScreen = true),
-            pairLead = pairLead,
+            // Touching Sibionics 2 brings its transmitter to the front of the pair;
+            // touching any other model brings the single-piece sensor back forward.
+            pairLead = heroShowsSibionics2,
         )
         Spacer(modifier = Modifier.height(if (compact) 8.dp else 12.dp))
         tk.glucodata.ui.CgmReadinessSetupBanner(onOpenReadiness = onNavigateToReadiness)
@@ -873,7 +879,10 @@ fun SelectTypeStep(
         ) {
             visibleTypes.forEachIndexed { index, type ->
                 SegmentedListItem(
-                    onClick = { onTypeSelected(type) },
+                    onClick = {
+                        heroShowsSibionics2 = type == SibionicsType.SIBIONICS2
+                        onTypeSelected(type)
+                    },
                     shapes = ListItemDefaults.segmentedShapes(
                         index = index,
                         count = visibleTypes.size,
@@ -881,10 +890,25 @@ fun SelectTypeStep(
                     colors = ListItemDefaults.segmentedColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                    modifier = Modifier.pointerInput(type) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            heroShowsSibionics2 = type == SibionicsType.SIBIONICS2
+                        }
+                    },
+                    trailingContent = {
+                        Icon(
+                            imageVector = Symbols.ArrowForwardFilled,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
                     content = {
                         Text(
                             text = stringResource(type.displayNameRes),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMediumEmphasized,
                         )
                     },
                 )

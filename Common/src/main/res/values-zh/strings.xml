@@ -948,7 +948,7 @@
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
-    <string name="gs3cn">Sibionics GS3（中国版）</string>
+    <string name="gs3cn">Sibionics GS3 中国版</string>
     <string name="specifyblood">"请先选择指尖血糖对应的标签"</string>
     <string name="stability">稳定性</string>
     <string name="start_tracking">开始追踪您的血糖以查看统计数据</string>

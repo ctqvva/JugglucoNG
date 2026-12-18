@@ -879,7 +879,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="delete_calibration">Delete calibration?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
     <string name="enternums">Enter amounts on</string>
-    <string name="eusibionics">Sibionics GS1 Global</string>
+    <string name="eusibionics">Sibionics GS1 Глобальный</string>
     <string name="exclude">Exclude</string>
     <string name="factory_reset_confirm">Сбросить к заводским настройкам?</string>
     <string name="factory_reset_message">Удаляет все показания, записи журнала, датчики и настройки, а также выданные разрешения, затем закрывает приложение. Мониторинг глюкозы и оповещения остановятся, пока вы снова не настроите датчик, и отменить это нельзя.</string>
@@ -982,7 +982,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
-    <string name="gs3cn">Sibionics GS3 (Китай)</string>
+    <string name="gs3cn">Sibionics GS3 Китай</string>
     <string name="specifyblood">"First select the label for blood glucose"</string>
     <string name="stability">Стабильность</string>
     <string name="start_tracking">Начните отслеживать уровень глюкозы, чтобы увидеть статистику</string>

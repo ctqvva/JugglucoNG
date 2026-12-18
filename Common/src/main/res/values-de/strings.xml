@@ -1044,7 +1044,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
-    <string name="gs3cn">Sibionics GS3 (China)</string>
+    <string name="gs3cn">Sibionics GS3 China</string>
     <string name="stability">Stabilität</string>
     <string name="start_tracking">Statistiken erscheinen, sobald Glukosewerte erfasst werden</string>
     <string name="statistics_subtitle">Ihre Glukose-Auswertung</string>

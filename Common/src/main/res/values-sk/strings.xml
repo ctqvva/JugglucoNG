@@ -383,13 +383,13 @@
     <string name="humaninsulin">Ľudský inzulín/Humulin R/Novolin R</string>
     <string name="afrezza">Afrezza</string>
     <string name="not">Nie</string>
-    <string name="eusibionics">Sibionics GS1 Global</string>
+    <string name="eusibionics">Sibionics GS1 Globálny</string>
     <string name="chsibionics">Sibionics GS1 Čína</string>
     <string name="hematonix">Hematonix</string>
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
-    <string name="gs3cn">Sibionics GS3 (Čína)</string>
+    <string name="gs3cn">Sibionics GS3 Čína</string>
     <string name="datapresent">"Prítomné údaje: "</string>
     <string name="overwrite">Prepísať?</string>
     <string name="autoqr">Automatický QR</string>

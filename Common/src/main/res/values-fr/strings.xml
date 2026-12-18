@@ -923,7 +923,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
-    <string name="gs3cn">Sibionics GS3 (Chine)</string>
+    <string name="gs3cn">Sibionics GS3 Chine</string>
     <string name="speakalarms">Speak alarms</string>
     <string name="speakglucose">Speak glucose</string>
     <string name="speakmessages">Speak messages</string>
