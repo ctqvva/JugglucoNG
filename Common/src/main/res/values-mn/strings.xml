@@ -3835,13 +3835,12 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="health_connect_status_paused">Түр зогсоосон</string>
     <string name="health_connect_status_paused_desc">Өмнөх тохиргоог сэргээхийн тулд асаана уу</string>
     <string name="health_connect_sync_now_action">Одоо синк хийх</string>
-    <string name="health_connect_permissions_action">Зөвшөөрөл</string>
-    <string name="health_connect_direction_export_title">Health Connect руу экспортлох</string>
-    <string name="health_connect_direction_export_desc">JugglucoNG хэмжилтийг бусад апп-тай хуваалцах</string>
-    <string name="health_connect_direction_import_title">Health Connect-оос импортлох</string>
-    <string name="health_connect_direction_import_desc">Гадны эрүүл мэндийн өгөгдлийг тэмдэглэл ба графикт оруулах</string>
     <string name="health_connect_import_weight_title">Биеийн жин</string>
     <string name="health_connect_weight_permission_needed">Health Connect-д жингийн хандалтыг зөвшөөрнө үү</string>
     <string name="health_connect_weight_journal_off">Импортолсон жинг ашиглахын тулд тэмдэглэлийг асаана уу</string>
     <string name="journal_import_health_weight_desc">Өдрийн тэмдэглэлийн биеийн жинг Health Connect-оос шинэчилж байх</string>
+    <string name="health_connect_section_export">Экспорт</string>
+    <string name="health_connect_section_import">Импорт</string>
+    <string name="health_connect_manage_permissions_title">Зөвшөөрөл удирдах</string>
+    <string name="health_connect_manage_permissions_with_count">Зөвшөөрөл удирдах (%1$d/%2$d)</string>
 </resources>

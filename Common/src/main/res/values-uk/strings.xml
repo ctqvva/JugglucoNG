@@ -3831,13 +3831,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_status_paused">Призупинено</string>
     <string name="health_connect_status_paused_desc">Увімкніть, щоб відновити попередні налаштування</string>
     <string name="health_connect_sync_now_action">Синхронізувати</string>
-    <string name="health_connect_permissions_action">Дозволи</string>
-    <string name="health_connect_direction_export_title">Експорт у Health Connect</string>
-    <string name="health_connect_direction_export_desc">Передавайте показники з JugglucoNG іншим застосункам</string>
-    <string name="health_connect_direction_import_title">Імпорт із Health Connect</string>
-    <string name="health_connect_direction_import_desc">Додавайте зовнішні дані здоров\'я до щоденника й графіка</string>
     <string name="health_connect_import_weight_title">Вага тіла</string>
     <string name="health_connect_weight_permission_needed">Дозвольте доступ до ваги в Health Connect</string>
     <string name="health_connect_weight_journal_off">Увімкніть щоденник, щоб використовувати імпортовану вагу</string>
     <string name="journal_import_health_weight_desc">Підтримувати масу тіла в щоденнику актуальною з Health Connect</string>
+    <string name="health_connect_section_export">Експорт</string>
+    <string name="health_connect_section_import">Імпорт</string>
+    <string name="health_connect_manage_permissions_title">Керування дозволами</string>
+    <string name="health_connect_manage_permissions_with_count">Керування дозволами (%1$d/%2$d)</string>
 </resources>

@@ -3919,13 +3919,12 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="health_connect_status_paused">La hakiyay</string>
     <string name="health_connect_status_paused_desc">Shid si aad u soo celiso dejintii hore</string>
     <string name="health_connect_sync_now_action">Iswaafaji hadda</string>
-    <string name="health_connect_permissions_action">Oggolaanshaha</string>
-    <string name="health_connect_direction_export_title">U dhoofi Health Connect</string>
-    <string name="health_connect_direction_export_desc">La wadaag cabbirrada JugglucoNG app-yada kale</string>
-    <string name="health_connect_direction_import_title">Ka soo deji Health Connect</string>
-    <string name="health_connect_direction_import_desc">Keen xogta caafimaadka dibadda buug-qoraalka iyo jaantuska</string>
     <string name="health_connect_import_weight_title">Miisaanka jirka</string>
     <string name="health_connect_weight_permission_needed">U oggolow gelitaanka miisaanka gudaha Health Connect</string>
     <string name="health_connect_weight_journal_off">Shid buug-qoraalka si aad u isticmaasho miisaanka la soo dejiyay</string>
     <string name="journal_import_health_weight_desc">Ku hay miisaanka jirka ee buugga mid cusub oo ka yimaada Health Connect</string>
+    <string name="health_connect_section_export">Dhoofin</string>
+    <string name="health_connect_section_import">Soo dejin</string>
+    <string name="health_connect_manage_permissions_title">Maamul oggolaanshaha</string>
+    <string name="health_connect_manage_permissions_with_count">Maamul oggolaanshaha (%1$d/%2$d)</string>
 </resources>

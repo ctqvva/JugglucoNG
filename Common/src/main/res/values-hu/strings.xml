@@ -3803,13 +3803,12 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="health_connect_status_paused">Szüneteltetve</string>
     <string name="health_connect_status_paused_desc">Kapcsolja be az előző beállítások visszaállításához</string>
     <string name="health_connect_sync_now_action">Szinkronizálás</string>
-    <string name="health_connect_permissions_action">Engedélyek</string>
-    <string name="health_connect_direction_export_title">Exportálás a Health Connectbe</string>
-    <string name="health_connect_direction_export_desc">A JugglucoNG értékeinek megosztása más alkalmazásokkal</string>
-    <string name="health_connect_direction_import_title">Importálás a Health Connectből</string>
-    <string name="health_connect_direction_import_desc">Külső egészségügyi adatok betöltése a naplóba és grafikonra</string>
     <string name="health_connect_import_weight_title">Testsúly</string>
     <string name="health_connect_weight_permission_needed">Engedélyezze a testsúly-hozzáférést a Health Connectben</string>
     <string name="health_connect_weight_journal_off">Kapcsolja be a naplót az importált testsúly használatához</string>
     <string name="journal_import_health_weight_desc">A napló testtömegének naprakészen tartása a Health Connectből</string>
+    <string name="health_connect_section_export">Exportálás</string>
+    <string name="health_connect_section_import">Importálás</string>
+    <string name="health_connect_manage_permissions_title">Engedélyek kezelése</string>
+    <string name="health_connect_manage_permissions_with_count">Engedélyek kezelése (%1$d/%2$d)</string>
 </resources>

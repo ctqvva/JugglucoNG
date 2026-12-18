@@ -6,12 +6,12 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,10 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -55,13 +52,13 @@ import tk.glucodata.HealthConnectPauseSnapshot
 import tk.glucodata.HealthConnectPermissionState
 import tk.glucodata.HealthConnectSdkState
 import tk.glucodata.R
-import tk.glucodata.ui.components.AdaptiveButtonRow
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.IconButtonTooltip
 import tk.glucodata.ui.components.MasterSwitchCard
 import tk.glucodata.ui.components.RevealSettingsSearchAnchor
+import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsSwitchItem
 import tk.glucodata.ui.components.scrollsUnderTopBar
 import tk.glucodata.ui.symbols.Symbols
@@ -72,9 +69,9 @@ import tk.glucodata.ui.viewmodel.DashboardViewModel
  * Dedicated Health Connect settings:
  * - Non-invasive master switch at the top to pause all active integrations and restore the
  *   previous selection on resume (individual switches remain directly toggleable at all times).
- * - State-aware action buttons (`Sync now`, `Permissions`, or a single `Filled` recovery button
- *   only when permissions or a provider update are required).
- * - Directionally distinct Export (`primary`, outbound) and Import (`tertiary`, inbound) groups.
+ * - Full-width 56dp recovery CTA only when permissions or a provider update are needed.
+ * - Standard Export and Import switch groups, with a section-scoped `Sync now` button under
+ *   Import and a 56dp full-width `Manage permissions` OutlinedButton at the bottom.
  * Chart presentation options (heart rate line/strip/tooltip) remain in Dashboard & charts.
  */
 @Composable
@@ -318,96 +315,46 @@ fun HealthConnectSettingsScreen(
             }
 
             if (effectiveStatus == HealthConnectConnectionStatus.UPDATE_REQUIRED) {
-                item(key = "actions") {
+                item(key = "recovery") {
                     Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = { HealthConnectSettings.openProviderStore(activity) },
                         shapes = ButtonDefaults.shapes(),
                         contentPadding = ButtonDefaults.ContentPadding,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp),
                     ) {
                         Text(stringResource(R.string.health_connect_update_action))
                     }
                 }
-            } else if (permissionState.isAvailable) {
-                item(key = "actions") {
+            } else if (effectiveStatus == HealthConnectConnectionStatus.PERMISSIONS_NEEDED) {
+                item(key = "recovery") {
                     Spacer(Modifier.height(12.dp))
-                    AdaptiveButtonRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        spacing = 8.dp,
+                    Button(
+                        onClick = {
+                            val launched = HealthConnectSettings.requestPermissions(activity, missingToRequest)
+                            if (!launched && !HealthConnectSettings.openPermissions(context)) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.health_connect_unavailable_toast),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = ButtonDefaults.ContentPadding,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp),
                     ) {
-                        if (effectiveStatus == HealthConnectConnectionStatus.PERMISSIONS_NEEDED) {
-                            Button(
-                                onClick = {
-                                    val launched = HealthConnectSettings.requestPermissions(activity, missingToRequest)
-                                    if (!launched && !HealthConnectSettings.openPermissions(context)) {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.health_connect_unavailable_toast),
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
-                                },
-                                shapes = ButtonDefaults.shapes(),
-                                contentPadding = ButtonDefaults.ContentPadding,
-                            ) {
-                                Text(stringResource(R.string.health_connect_grant_permissions))
-                            }
-                        } else if (canSyncNow) {
-                            FilledTonalButton(
-                                onClick = {
-                                    if (HealthConnectSettings.syncNow(activity)) {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.health_connect_sync_started),
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
-                                },
-                                shapes = ButtonDefaults.shapes(),
-                                contentPadding = ButtonDefaults.ContentPadding,
-                            ) {
-                                Icon(
-                                    imageVector = Symbols.SyncFilled,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(ButtonDefaults.IconSize),
-                                )
-                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                Text(stringResource(R.string.health_connect_sync_now_action))
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                if (!HealthConnectSettings.openPermissions(context)) {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.health_connect_unavailable_toast),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            },
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = ButtonDefaults.ContentPadding,
-                        ) {
-                            Icon(
-                                imageVector = Symbols.VerifiedUserFilled,
-                                contentDescription = null,
-                                modifier = Modifier.size(ButtonDefaults.IconSize),
-                            )
-                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                            Text(stringResource(R.string.health_connect_permissions_action))
-                        }
+                        Text(stringResource(R.string.health_connect_grant_permissions))
                     }
                 }
             }
 
-            item(key = "export_header") {
-                HealthConnectDirectionHeader(
-                    icon = Symbols.UploadFilled,
-                    title = stringResource(R.string.health_connect_direction_export_title),
-                    description = stringResource(R.string.health_connect_direction_export_desc),
-                    tint = exportTint,
-                )
+            item(key = "export_label") {
+                SectionLabel(stringResource(R.string.health_connect_section_export))
             }
             item(key = "export") {
                 val glucosePermissionMissing = statusLoaded &&
@@ -438,13 +385,8 @@ fun HealthConnectSettingsScreen(
                 )
             }
 
-            item(key = "import_header") {
-                HealthConnectDirectionHeader(
-                    icon = Symbols.DownloadFilled,
-                    title = stringResource(R.string.health_connect_direction_import_title),
-                    description = stringResource(R.string.health_connect_direction_import_desc),
-                    tint = importTint,
-                )
+            item(key = "import_label") {
+                SectionLabel(stringResource(R.string.health_connect_section_import))
             }
             item(key = "import") {
                 val activityPermissionMissing = statusLoaded &&
@@ -532,43 +474,75 @@ fun HealthConnectSettingsScreen(
                     )
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun HealthConnectDirectionHeader(
-    icon: ImageVector,
-    title: String,
-    description: String,
-    tint: Color,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 24.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmallEmphasized,
-                color = tint,
-            )
+            if (canSyncNow) {
+                item(key = "sync_now") {
+                    Spacer(Modifier.height(12.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            if (HealthConnectSettings.syncNow(activity)) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.health_connect_sync_started),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = ButtonDefaults.ContentPadding,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Symbols.SyncFilled,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                        )
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text(stringResource(R.string.health_connect_sync_now_action))
+                    }
+                }
+            }
+
+            if (permissionState.isAvailable) {
+                item(key = "manage_permissions") {
+                    Spacer(Modifier.height(24.dp))
+                    val permissionsLabel = if (statusLoaded && permissionState.grantedCount > 0) {
+                        stringResource(
+                            R.string.health_connect_manage_permissions_with_count,
+                            permissionState.grantedCount,
+                            permissionState.totalKnownPermissions,
+                        )
+                    } else {
+                        stringResource(R.string.health_connect_manage_permissions_title)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (!HealthConnectSettings.openPermissions(context)) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.health_connect_unavailable_toast),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = ButtonDefaults.ContentPadding,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp),
+                    ) {
+                        Icon(
+                            imageVector = Symbols.VerifiedUserFilled,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                        )
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text(permissionsLabel)
+                    }
+                }
+            }
         }
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }

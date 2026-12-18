@@ -4001,13 +4001,12 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="health_connect_status_paused">En pausa</string>
     <string name="health_connect_status_paused_desc">Actívalo para restaurar los ajustes anteriores</string>
     <string name="health_connect_sync_now_action">Sincronizar</string>
-    <string name="health_connect_permissions_action">Permisos</string>
-    <string name="health_connect_direction_export_title">Exportar a Health Connect</string>
-    <string name="health_connect_direction_export_desc">Comparte lecturas de JugglucoNG con otras apps</string>
-    <string name="health_connect_direction_import_title">Importar desde Health Connect</string>
-    <string name="health_connect_direction_import_desc">Trae datos de salud externos al diario y al gráfico</string>
     <string name="health_connect_import_weight_title">Peso corporal</string>
     <string name="health_connect_weight_permission_needed">Permite el acceso al peso en Health Connect</string>
     <string name="health_connect_weight_journal_off">Activa el diario para usar el peso corporal importado</string>
     <string name="journal_import_health_weight_desc">Mantener actualizado el peso corporal del diario desde Health Connect</string>
+    <string name="health_connect_section_export">Exportar</string>
+    <string name="health_connect_section_import">Importar</string>
+    <string name="health_connect_manage_permissions_title">Gestionar permisos</string>
+    <string name="health_connect_manage_permissions_with_count">Gestionar permisos (%1$d/%2$d)</string>
 </resources>

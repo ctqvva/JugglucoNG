@@ -3725,13 +3725,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_status_paused">In pausa</string>
     <string name="health_connect_status_paused_desc">Riattiva per ripristinare le impostazioni precedenti</string>
     <string name="health_connect_sync_now_action">Sincronizza</string>
-    <string name="health_connect_permissions_action">Autorizzazioni</string>
-    <string name="health_connect_direction_export_title">Esporta in Connessione Salute</string>
-    <string name="health_connect_direction_export_desc">Condividi le letture di JugglucoNG con altre app</string>
-    <string name="health_connect_direction_import_title">Importa da Connessione Salute</string>
-    <string name="health_connect_direction_import_desc">Porta dati sanitari esterni nel diario e sul grafico</string>
     <string name="health_connect_import_weight_title">Peso corporeo</string>
     <string name="health_connect_weight_permission_needed">Consenti l\'accesso al peso in Connessione Salute</string>
     <string name="health_connect_weight_journal_off">Attiva il diario per usare il peso corporeo importato</string>
     <string name="journal_import_health_weight_desc">Mantenere aggiornato il peso corporeo del diario da Health Connect</string>
+    <string name="health_connect_section_export">Esporta</string>
+    <string name="health_connect_section_import">Importa</string>
+    <string name="health_connect_manage_permissions_title">Gestisci autorizzazioni</string>
+    <string name="health_connect_manage_permissions_with_count">Gestisci autorizzazioni (%1$d/%2$d)</string>
 </resources>

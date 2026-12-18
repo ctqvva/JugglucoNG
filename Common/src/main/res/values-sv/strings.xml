@@ -3734,13 +3734,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_status_paused">Pausad</string>
     <string name="health_connect_status_paused_desc">Slå på för att återställa tidigare inställningar</string>
     <string name="health_connect_sync_now_action">Synka nu</string>
-    <string name="health_connect_permissions_action">Behörigheter</string>
-    <string name="health_connect_direction_export_title">Exportera till Health Connect</string>
-    <string name="health_connect_direction_export_desc">Dela mätvärden från JugglucoNG med andra appar</string>
-    <string name="health_connect_direction_import_title">Importera från Health Connect</string>
-    <string name="health_connect_direction_import_desc">Hämta externa hälsodata till dagboken och diagrammet</string>
     <string name="health_connect_import_weight_title">Kroppsvikt</string>
     <string name="health_connect_weight_permission_needed">Tillåt viktåtkomst i Health Connect</string>
     <string name="health_connect_weight_journal_off">Aktivera dagboken för att använda importerad kroppsvikt</string>
     <string name="journal_import_health_weight_desc">Håll dagbokens kroppsvikt uppdaterad från Health Connect</string>
+    <string name="health_connect_section_export">Export</string>
+    <string name="health_connect_section_import">Import</string>
+    <string name="health_connect_manage_permissions_title">Hantera behörigheter</string>
+    <string name="health_connect_manage_permissions_with_count">Hantera behörigheter (%1$d/%2$d)</string>
 </resources>

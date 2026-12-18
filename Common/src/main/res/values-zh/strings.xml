@@ -3896,13 +3896,12 @@
     <string name="health_connect_status_paused">已暂停</string>
     <string name="health_connect_status_paused_desc">重新开启以恢复之前的设置</string>
     <string name="health_connect_sync_now_action">立即同步</string>
-    <string name="health_connect_permissions_action">权限</string>
-    <string name="health_connect_direction_export_title">导出到 Health Connect</string>
-    <string name="health_connect_direction_export_desc">将 JugglucoNG 读数共享给其他应用</string>
-    <string name="health_connect_direction_import_title">从 Health Connect 导入</string>
-    <string name="health_connect_direction_import_desc">将外部健康数据导入日志和图表</string>
     <string name="health_connect_import_weight_title">体重</string>
     <string name="health_connect_weight_permission_needed">请在 Health Connect 中允许读取体重</string>
     <string name="health_connect_weight_journal_off">启用日志以使用导入的体重</string>
     <string name="journal_import_health_weight_desc">从 Health Connect 保持日志中的体重为最新</string>
+    <string name="health_connect_section_export">导出</string>
+    <string name="health_connect_section_import">导入</string>
+    <string name="health_connect_manage_permissions_title">管理权限</string>
+    <string name="health_connect_manage_permissions_with_count">管理权限 (%1$d/%2$d)</string>
 </resources>

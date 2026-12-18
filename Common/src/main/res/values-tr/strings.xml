@@ -3761,13 +3761,12 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="health_connect_status_paused">Duraklatıldı</string>
     <string name="health_connect_status_paused_desc">Önceki ayarları geri yüklemek için açın</string>
     <string name="health_connect_sync_now_action">Şimdi eşitle</string>
-    <string name="health_connect_permissions_action">İzinler</string>
-    <string name="health_connect_direction_export_title">Health Connect\'e dışa aktar</string>
-    <string name="health_connect_direction_export_desc">JugglucoNG ölçümlerini diğer uygulamalarla paylaşın</string>
-    <string name="health_connect_direction_import_title">Health Connect\'ten içe aktar</string>
-    <string name="health_connect_direction_import_desc">Harici sağlık verilerini günlüğe ve grafiğe getirin</string>
     <string name="health_connect_import_weight_title">Vücut ağırlığı</string>
     <string name="health_connect_weight_permission_needed">Health Connect\'te ağırlık erişimine izin verin</string>
     <string name="health_connect_weight_journal_off">İçe aktarılan ağırlığı kullanmak için Günlüğü açın</string>
     <string name="journal_import_health_weight_desc">Günlükteki vücut ağırlığını Health Connect\'ten güncel tut</string>
+    <string name="health_connect_section_export">Dışa aktar</string>
+    <string name="health_connect_section_import">İçe aktar</string>
+    <string name="health_connect_manage_permissions_title">İzinleri yönet</string>
+    <string name="health_connect_manage_permissions_with_count">İzinleri yönet (%1$d/%2$d)</string>
 </resources>
