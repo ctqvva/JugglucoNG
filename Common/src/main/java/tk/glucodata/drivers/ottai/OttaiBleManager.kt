@@ -190,6 +190,8 @@ class OttaiBleManager(
         const val SENSOR_GEN = 0
         // A misframed history frame is at most a few hundred bytes; log all of it (2 hex chars/byte).
         private const val MISFRAMED_PAYLOAD_LOG_HEX_CHARS = 1_024
+        // How many records apart a single record may be from the framed record it continues.
+        private const val FRAMED_TEMPERATURE_MAX_GAP = 5
 
         /**
          * Only a decoded notify proves that notifications can replace the safety-net poll.
@@ -1349,6 +1351,14 @@ class OttaiBleManager(
     // notify was 389 s old, so a notify-based guard would have been inert on exactly the path it is
     // meant to close.
     @Volatile private var lastLiveFrameAtMs = 0L
+    // Temperature by dataNo of records from frames shown to be cut at their real width; a frame of
+    // one record is shown so when it continues one of these.
+    private fun temperatureCache() = object : LinkedHashMap<Int, Double>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Double>?): Boolean = size > 64
+    }
+    // A long backfill must never evict the evidence for the next live notification.
+    private val liveTemperatures = temperatureCache()
+    private val historyTemperatures = temperatureCache()
     private val recentlyRejectedSamples = object : LinkedHashMap<Int, RejectedSample>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, RejectedSample>?): Boolean = size > 64
     }
@@ -3378,6 +3388,34 @@ class OttaiBleManager(
     private fun heldRecordSize(): Int? = learnedRecordSize.takeIf { it > 0 }
 
     /**
+     * Whether [records] were cut at their real record width: the body holds one 8-byte record and
+     * nothing else, or the frame reads as one slowly changing temperature, or its single record
+     * continues a record of such a frame at most [FRAMED_TEMPERATURE_MAX_GAP] away. Padding alone
+     * gives nothing to doubt. The vendor gate count does not show it: a frame cut at the wrong
+     * width can pass three in four.
+     */
+    private fun framingShown(payload: ByteArray, records: List<ByteArray>, live: Boolean): Boolean {
+        val slots = records.map(OttaiParser::parseRecord).filterNot { rec ->
+            (4 until OttaiParser.PARSER_RECORD_SIZE).all { rec.recordBytes[it].toInt() == 0 }
+        }
+        val only = slots.singleOrNull()
+        val shown = when {
+            slots.isEmpty() -> true
+            payload.size - OttaiParser.HEADER_SIZE < OttaiParser.BLE_RECORD_SIZE_E12 -> true
+            only == null -> OttaiOutputFilter.isTemperatureContinuous(slots)
+            else -> sequenceOf(liveTemperatures, historyTemperatures).flatMap { it.entries.asSequence() }.any { (dataNo, celsius) ->
+                abs(only.dataNo - dataNo) in 1..FRAMED_TEMPERATURE_MAX_GAP &&
+                    OttaiOutputFilter.withinTemperatureStep(only.temperatureC, celsius, OttaiOutputFilter.MAX_TEMPERATURE_STEP_C)
+            }
+        }
+        if (shown) {
+            val cache = if (live) liveTemperatures else historyTemperatures
+            slots.forEach { cache[it.dataNo] = it.temperatureC }
+        }
+        return shown
+    }
+
+    /**
      * Adopt the record layout when a payload is big enough to prove it, and say so when a
      * payload would have chosen differently.
      *
@@ -3506,7 +3544,16 @@ class OttaiBleManager(
         } else {
             records.map { OttaiParser.toReading(it, materials.method, materials.coefficients, activeMs) }
         }
-        if (live && source == "notify" && notifyHoldsPollDown(readings)) lastLiveNotifyAtMs = receivedAtMs
+        // A slot read at the wrong width can decode cold (see the constant). A cold record is
+        // believed only from a frame shown to be cut at its real width; until then it is neither
+        // stored nor settled, and its notify does not stand in for the poll that can show it.
+        val widthDoubtful = !framingShown(payload, records, live)
+        val refusedForWidth = { r: OttaiReading ->
+            widthDoubtful && r.record.temperatureC < OttaiOutputFilter.MISFRAMED_COUNTED_MIN_TEMPERATURE_C
+        }
+        if (live && source == "notify" && notifyHoldsPollDown(readings) && !refusedForWidth(readings.last())) {
+            lastLiveNotifyAtMs = receivedAtMs
+        }
         // A history frame decoded at the wrong record width is almost entirely rejects, and the
         // few records that slip through are coincidental grid matches that look like glucose.
         // Judge the frame whole before any of it can be stored or mirrored.
@@ -3550,12 +3597,17 @@ class OttaiBleManager(
         for ((index, r) in plausible.withIndex()) {
             if (!r.valid) {
                 Log.w(TAG, "$kind record rejected dataNo=${r.record.dataNo} runtime=${r.record.runtimeSec} raw=${r.record.rawCurrent}")
-                // Without a method every record decodes invalid: that says nothing about the record.
-                if (materials.method.isNotBlank()) settledDataNos?.add(r.record.dataNo)
+                // Without a method every record decodes invalid, and at a doubtful width a record
+                // can decode invalid for being cut wrong: neither says anything about the record.
+                if (materials.method.isNotBlank() && !widthDoubtful) settledDataNos?.add(r.record.dataNo)
                 continue
             }
             if (materials.method.isBlank()) {
                 Log.w(TAG, "no method — skipping emit (raw only) dataNo=${r.record.dataNo}")
+                continue
+            }
+            if (refusedForWidth(r)) {
+                Log.w(TAG, "$kind record refused dataNo=${r.record.dataNo} temp=${r.record.temperatureC} — width doubtful")
                 continue
             }
             var refused = false
@@ -3565,7 +3617,7 @@ class OttaiBleManager(
                 onRefused = { refused = true },
             )
             if (emitted != null) emittedReadings += emitted
-            if (emitted != null || refused) settledDataNos?.add(r.record.dataNo)
+            if (emitted != null || refused && !widthDoubtful) settledDataNos?.add(r.record.dataNo)
         }
         // Every plausible record that is not settled arrived and is deferred; see RECORD_DEFERRED.
         val historyStates = settledDataNos?.let {
