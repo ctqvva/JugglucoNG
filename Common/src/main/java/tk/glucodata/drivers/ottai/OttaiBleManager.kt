@@ -3544,16 +3544,6 @@ class OttaiBleManager(
         } else {
             records.map { OttaiParser.toReading(it, materials.method, materials.coefficients, activeMs) }
         }
-        // A slot read at the wrong width can decode cold (see the constant). A cold record is
-        // believed only from a frame shown to be cut at its real width; until then it is neither
-        // stored nor settled, and its notify does not stand in for the poll that can show it.
-        val widthDoubtful = !framingShown(payload, records, live)
-        val refusedForWidth = { r: OttaiReading ->
-            widthDoubtful && r.record.temperatureC < OttaiOutputFilter.MISFRAMED_COUNTED_MIN_TEMPERATURE_C
-        }
-        if (live && source == "notify" && notifyHoldsPollDown(readings) && !refusedForWidth(readings.last())) {
-            lastLiveNotifyAtMs = receivedAtMs
-        }
         // A history frame decoded at the wrong record width is almost entirely rejects, and the
         // few records that slip through are coincidental grid matches that look like glucose.
         // Judge the frame whole before any of it can be stored or mirrored.
@@ -3583,6 +3573,21 @@ class OttaiBleManager(
             if (ceiling == Int.MAX_VALUE) readings else readings.filter { it.record.dataNo <= ceiling }
         if (plausible.size < readings.size) {
             Log.w(TAG, "$kind $source dropped ${readings.size - plausible.size} corrupt records dataNo>ceiling=$ceiling")
+        }
+        // A slot read at the wrong width can decode cold (see the constant). A cold record is
+        // believed only from a frame shown to be cut at its real width; until then it is neither
+        // stored nor settled, and its notify does not stand in for the poll that can show it.
+        val widthDoubtful = plausible.size != readings.size || !framingShown(payload, records, live)
+        val refusedForWidth = { r: OttaiReading ->
+            widthDoubtful && r.record.temperatureC < OttaiOutputFilter.MISFRAMED_COUNTED_MIN_TEMPERATURE_C
+        }
+        if (live && source == "notify" && plausible.isNotEmpty() && refusedForWidth(plausible.last())) {
+            // A lone cold notify cannot establish width after restart. Request the multi-record
+            // live read through the normal poll path even if a recent notify suppressed it.
+            lastLiveNotifyAtMs = 0L
+            scheduleLivePoll(5_000L)
+        } else if (live && source == "notify" && notifyHoldsPollDown(plausible)) {
+            lastLiveNotifyAtMs = receivedAtMs
         }
         noteCeilingOutcome(offered = readings.size, kept = plausible.size, ceiling = ceiling)
         // A live frame that survived the ceiling means the app holds the sensor's current
