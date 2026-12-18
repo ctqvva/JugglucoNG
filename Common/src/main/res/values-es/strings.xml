@@ -1843,7 +1843,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="calibration_from_journal_subtitle">La glucosa en sangre registrada en el diario, de un medidor o escrita, también cuenta como punto de calibración.</string>
      <string name="calibration_from_journal_badge">Desde el diario</string>
     <string name="calibration_auto_meter_title">Calibración automática desde el medidor conectado</string>
-    <string name="calibration_auto_meter_subtitle">Una lectura de un medidor conectado calibra automáticamente, pero solo con la glucosa estable y cerca del valor del sensor. Si no, queda solo en el diario.</string>
+    <string name="calibration_auto_meter_subtitle">Una lectura de un medidor conectado calibra automáticamente, pero solo con la glucosa estable y cerca del valor del sensor. Si no, queda solo en el diario. Al activarlo se desactiva «Calibrar desde entradas de glucemia».</string>
      <string name="scan_with_follower">Escanea este código QR en el dispositivo seguidor</string>
      <string name="sibionics_ble_probe_title">Sibionics BLE cercano (FF30)</string>
      <string name="sibionics_ble_probe_desc">Si tu sensor aparece aquí, el Bluetooth está activo. El escaneo de QR sigue siendo preferido para la configuración completa.</string>
