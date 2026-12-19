@@ -538,6 +538,7 @@
     <string name="scan_sensor_instruction">QR-код на коробке вашего сенсора Sibionics</string>
     <string name="scan_sensor_instruction_sibionics2">Отсканируйте код подключения на передатчике Sibionics 2 или выберите передатчик через Bluetooth ниже.</string>
     <string name="scan_sensor_instruction_gs1procn">Отсканируйте код этикетки GS1 Pro или выберите датчик по Bluetooth ниже.</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Китай) подключается по Bluetooth. Держите датчик рядом и выберите его в списке ниже.</string>
     <string name="scan_qr_button">Сканировать QR</string>
     <string name="select_gallery_button">Выбрать из Галереи</string>
     <string name="skip_fake_sensor">Пропустить (Исп. фиктивный сенсор)</string>
@@ -878,7 +879,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="delete_calibration">Delete calibration?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
     <string name="enternums">Enter amounts on</string>
-    <string name="eusibionics">Sibionics GS1 Global</string>
+    <string name="eusibionics">Sibionics GS1 Глобальный</string>
     <string name="exclude">Exclude</string>
     <string name="factory_reset_confirm">Сбросить к заводским настройкам?</string>
     <string name="factory_reset_message">Удаляет все показания, записи журнала, датчики и настройки, а также выданные разрешения, затем закрывает приложение. Мониторинг глюкозы и оповещения остановятся, пока вы снова не настроите датчик, и отменить это нельзя.</string>
@@ -981,6 +982,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
+    <string name="gs3cn">Sibionics GS3 Китай</string>
     <string name="specifyblood">"First select the label for blood glucose"</string>
     <string name="stability">Стабильность</string>
     <string name="start_tracking">Начните отслеживать уровень глюкозы, чтобы увидеть статистику</string>

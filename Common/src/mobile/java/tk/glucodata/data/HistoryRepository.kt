@@ -1,5 +1,6 @@
 package tk.glucodata.data
 
+import tk.glucodata.HistoryLiveRate
 import tk.glucodata.ui.util.toSharedGlucosePoint
 import android.content.Context
 import android.util.Log
@@ -604,18 +605,17 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         /** Resolved by name from [tk.glucodata.HistorySyncAccess] — see [getHistoryTimestampsForSensorBlocking]. */
         @Keep
         @JvmStatic
+        @JvmOverloads
         fun storeHistoryBatchBlocking(
             sensorSerial: String,
             timestamps: LongArray,
             values: FloatArray,
-            rawValues: FloatArray
-        ): Boolean = storeHistoryBatchWithSourceBlocking(
-            sensorSerial,
-            timestamps,
-            values,
-            rawValues,
-            GlucoseReadingSource.SENSOR,
-        )
+            rawValues: FloatArray,
+            liveRate: HistoryLiveRate? = null,
+        ): Boolean = storeHistoryBatch(
+            sensorSerial, timestamps, values, rawValues, GlucoseReadingSource.SENSOR, emptyList(),
+            liveRate = liveRate,
+        ) != BucketReplaceOutcome.FAILED
 
         @Keep
         @JvmStatic
@@ -675,6 +675,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             source: String,
             replacedIntervalsMs: List<LongRange>,
             preserveExistingBuckets: Boolean = false,
+            liveRate: HistoryLiveRate? = null,
             onStored: (List<HistoryReading>) -> Unit = {},
         ): BucketReplaceOutcome {
             val roomSerial = SensorIdentity.resolveRoomStorageSensorId(sensorSerial) ?: sensorSerial
@@ -704,7 +705,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                                 sensorSerial = roomSerial,
                                 value = if (value.isFinite()) value else 0f,
                                 rawValue = if (rawValue.isFinite()) rawValue else 0f,
-                                rate = null,
+                                rate = liveRate?.takeIf { it.timestampMs == timestamp }?.mgdlPerMinute,
                                 source = source,
                             )
                         )
