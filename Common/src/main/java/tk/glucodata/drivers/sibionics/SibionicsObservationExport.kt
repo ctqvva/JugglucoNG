@@ -54,8 +54,11 @@ internal object SibionicsObservationExport {
         )
         val observations = LinkedHashMap<Long, Float>(replay.validSources.size)
         replay.validSources.forEachIndexed { position, sample ->
-            val calibratedMmol = replay.sensorObservations[position]?.calibratedMmol
-                ?: return@forEachIndexed
+            // The display can fall back to a corrected raw value when the core
+            // rejected this sample and still holds an older observation.
+            val observation = replay.sensorObservations[position] ?: return@forEachIndexed
+            if (observation.sensorAgeMinutes != sample.index) return@forEachIndexed
+            val calibratedMmol = observation.calibratedMmol
             val mgdl = calibratedMmol * SibionicsConstants.MGDL_PER_MMOLL
             if (calibratedMmol.isFinite() && calibratedMmol > 0f && mgdl.isFinite()) {
                 observations[sample.timestampMs] = mgdl

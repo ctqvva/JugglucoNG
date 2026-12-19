@@ -48,6 +48,25 @@ class SibionicsObservationExportTests {
     }
 
     @Test
+    fun flaggedSampleCannotReuseThePreviousObservation() {
+        // Seven consecutive jumps trigger V115G's abnormal-current guard.
+        val samples = (1..28).map { index ->
+            if (index <= 21) sample(index)
+            else sample(index).copy(rawMmol = listOf(14f, 20f, 8f)[(index - 22) % 3])
+        }
+        writeJournal(samples)
+        saveConfiguration()
+        val replay = SibionicsAlgorithmRebuilder.replayStock(
+            sensor, samples, SibionicsConstants.Variant.CHINESE, SHORT_CODE, SENSITIVITY,
+        )
+        assertEquals(28, replay.validSources.last().index)
+        assertEquals(27, replay.sensorObservations.last()?.sensorAgeMinutes)
+        val series = requireNotNull(SibionicsObservationExport.observationsForExport(context, sensor))
+        assertTrue(series.timestampMsToMgdl.containsKey(sample(27).timestampMs))
+        assertNull(series.timestampMsToMgdl[sample(28).timestampMs])
+    }
+
+    @Test
     fun missingVariantReturnsNull() {
         writeJournal((1..4).map(::sample))
         SibionicsRegistry.saveShortCode(context, sensor, SHORT_CODE)
