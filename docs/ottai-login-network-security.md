@@ -180,3 +180,31 @@ checks returned `AuthFailed_TokenNull`. The actual mapping for the supplied seri
 has therefore not been verified against a signed-in account. The test mapping to
 `B4893117F817` is synthetic. Tests cover direct typed input, existing hex IDs,
 encrypted POST dispatch, response validation, route retirement and backend errors.
+
+## Ottai Global manual cloud unbind
+
+A December 2026 Global account trace and error screenshot showed HTTP 200
+with business code `Error` and `解绑类型输入不合法` (invalid unbind type) for
+the legacy numeric `unbindType=0`. The binding persisted after signing in again.
+
+The static reference is the local APKPure distribution of `com.ottai.seas`
+1.33.0, `Ottai_1.33.0_APKPure.xapk` (SHA-256
+`bb9e353dea1f0004541cbd1b030357ecb924afee4c2643d3a350e8a98b631955`).
+In `config.armeabi_v7a.apk`, `lib/armeabi-v7a/libapp.so` (SHA-256
+`d23baa40af63d6d4dd225a5ec77007029b9506542d2f0f6b2cce44400c1cbf78`):
+
+- The snapshot at file offset `0x308fb4` pairs enum index 12 with
+  `mine_monitor_end_wear_discard_sync`. This is the closest match for a
+  confirmed permanent account release without a final BLE sync.
+- The no-sync dispatch at `0x1172824` selects case 12 at `0x11728cc`,
+  loading the string `20` from pool offset `0x47e1f`. The manager stores
+  that value at `0x1172a00` and calls `0x1151f54`.
+- Follow `0x1151fc8` and `0x11523f0` to the request builder at `0x1152810`.
+  Pool offsets `0x47ea3`, `0x47ea7` and `0x47eab` identify the endpoint,
+  `cgm` and `unbindType`. The builder parses the type as an integer at
+  `0x11528d8` before storing it in the request.
+
+Use numeric 20 only for explicit Global releases. Temporary material cleanup
+and other regions retain their previous behavior. Never probe additional types
+on rejection. The synthetic encrypted PUT test checks serialization. Current
+server acceptance still needs confirmation on an intended account release.
