@@ -18,11 +18,12 @@ internal object SensorCalibrationEnablementPolicy {
         disabled: Boolean,
         matches: (String, String) -> Boolean
     ): Set<String> {
-        val updated = disabledSensorIds
-            .filterNot { stored -> matches(stored, sensorId) }
-            .toMutableSet()
-        if (disabled) updated.add(sensorId)
-        return updated
+        if (disabled) {
+            // Replaying a disable under another alias must keep the original cutoff.
+            if (disabledSensorIds.any { matches(it, sensorId) }) return disabledSensorIds
+            return disabledSensorIds + sensorId
+        }
+        return disabledSensorIds.filterNotTo(linkedSetOf()) { matches(it, sensorId) }
     }
 
     fun migrateLegacyGlobalState(

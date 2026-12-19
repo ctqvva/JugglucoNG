@@ -574,10 +574,12 @@ object CalibrationManager {
 
     private fun readSensorIdSet(key: String): Set<String> {
         if (!::prefs.isInitialized) return emptySet()
+        // The stored ID also keys the preview cutoff. A driver can learn a
+        // different canonical ID later. Resolve aliases when matching the
+        // switch and keep the original key for both lookup and removal.
         return prefs.getStringSet(key, emptySet())
             .orEmpty()
-            .mapNotNull { normalizeSensorId(it).takeIf(String::isNotBlank) }
-            .toSet()
+            .filterTo(linkedSetOf()) { it.isNotBlank() }
     }
 
     private fun updateDisabledSensorSet(
@@ -593,9 +595,31 @@ object CalibrationManager {
         )
     }
 
-    private fun persistDisabledSensorSet(isRawMode: Boolean, sensorIds: Set<String>) {
-        val key = if (isRawMode) KEY_DISABLED_RAW_SENSOR_IDS else KEY_DISABLED_AUTO_SENSOR_IDS
-        prefs.edit().putStringSet(key, sensorIds.toSet()).apply()
+    private fun disabledSetKey(raw: Boolean) =
+        if (raw) KEY_DISABLED_RAW_SENSOR_IDS else KEY_DISABLED_AUTO_SENSOR_IDS
+
+    private fun previewEndKey(raw: Boolean, sensor: String) = "${disabledSetKey(raw)}_preview_end_$sensor"
+
+    /**
+     * Disabling calibration can reveal previously unseen history. For minutes
+     * already past grace when the switch moved, keep that comparison reversible.
+     * A lane disabled before we tracked the switch has no known boundary and
+     * keeps its usual behaviour.
+     */
+    internal fun disabledHistoryPreview(raw: Boolean, sensor: String): LongRange {
+        val end = synchronized(boundaryLock) {
+            val disabled = if (raw) _disabledRawSensorIds.value else _disabledAutoSensorIds.value
+            val owner = disabled.firstOrNull { SensorIdentity.sharesCalibrations(it, sensor) }
+                ?: return LongRange.EMPTY
+            prefs.getLong(previewEndKey(raw, owner), 0L)
+        }
+        if (end <= 0L) return LongRange.EMPTY
+        // A temporary load failure cannot establish that the lane has no points.
+        if (!ensureCalibrationStateLoaded()) return 0L..end
+        val first = getHistoryAwarePointsForSensor(raw, sensor).minOfOrNull { it.timestamp }
+            ?: return LongRange.EMPTY
+        val start = if (_applyToPast.value) 0L else first - PAST_BLEND_WINDOW_MS
+        return tk.glucodata.data.ReadingDisplay.minuteOf(start)..end
     }
 
     private fun migrateLegacyEnablementIfPossible() {
@@ -892,16 +916,23 @@ object CalibrationManager {
             return
         }
         migrateLegacyEnablementIfPossible()
-        val current = if (isRawMode) _disabledRawSensorIds.value else _disabledAutoSensorIds.value
-        val updated = updateDisabledSensorSet(current, sensorId, disabled = !enabled)
-        if (updated == current) return
-        if (isRawMode) {
-            _disabledRawSensorIds.value = updated
-        } else {
-            _disabledAutoSensorIds.value = updated
+        synchronized(boundaryLock) {
+            val disabled = if (isRawMode) _disabledRawSensorIds else _disabledAutoSensorIds
+            val current = disabled.value
+            val updated = updateDisabledSensorSet(current, sensorId, disabled = !enabled)
+            if (updated == current) return
+            // Persist the boundary with the switch. Reopening the app or using
+            // another alias must not turn a comparison into a permanent lock.
+            val edit = prefs.edit().putStringSet(disabledSetKey(isRawMode), updated)
+            for (removed in current - updated) edit.remove(previewEndKey(isRawMode, removed))
+            if (!enabled) {
+                edit.putLong(previewEndKey(isRawMode, sensorId), System.currentTimeMillis() - displaySealGraceMs())
+            }
+            edit.apply()
+            disabled.value = updated
+            dropComputations()
         }
-        persistDisabledSensorSet(isRawMode, updated)
-        invalidateComputationCache("setEnabledForMode(${if (isRawMode) "raw" else "auto"})")
+        announceRevision("setEnabledForMode(${if (isRawMode) "raw" else "auto"})")
         tk.glucodata.data.HistoryRepository.refreshEditableCalibration(sensorId, isRawMode)
         deferGlucoseAlertsUntilNextReading()
         requestUiRefreshAfterCalibrationChange()

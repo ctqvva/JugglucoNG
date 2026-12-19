@@ -99,6 +99,23 @@ public class AccuGattCallbackTests {
         assertEquals(1, driver.replacements);
     }
 
+    @Test public void expiredSilenceDropsTheCachedAddressForTheScanner() throws Exception {
+        // The sensor rotates its resolvable private address, so a retry that redials the
+        // cached one waits on an address the sensor no longer advertises. The replacement
+        // attempt must go back through the scanner, which only happens when the cached
+        // address is gone, and the stale device handle must go with it: checkdevice()
+        // stops the shared scanner once every callback has a device.
+        driver.mActiveDeviceAddress = "AA:BB:CC:DD:EE:9F";
+        driver.mActiveBluetoothDevice = BluetoothAdapter.getDefaultAdapter().getRemoteDevice("AA:BB:CC:DD:EE:9F");
+        var expire = SuperGattCallback.class.getDeclaredMethod("connectionAttemptExpired", BluetoothGatt.class);
+        expire.setAccessible(true);
+        synchronized (driver) { expire.invoke(driver, gatt); }
+        assertTrue(radio.closed);
+        assertNull(driver.mActiveDeviceAddress);
+        assertNull(driver.mActiveBluetoothDevice);
+        assertEquals(1, driver.replacements);
+    }
+
     @Test public void connectionCancelsDeadlineAndInPlaceReconnectRearmsIt() throws Exception {
         driver.onConnectionStateChange(gatt, 0, STATE_CONNECTED);
         assertNull(watchedAttempt());

@@ -22,9 +22,9 @@ class OttaiOutputFilterTests {
         assertNull(OttaiOutputFilter.hardRejectReason(record(raw = 12_000, temp = 32.0), 7.4f))
         assertTrue(OttaiOutputFilter.hardRejectReason(record(raw = 999), 7.4f)!!.startsWith("raw="))
         assertTrue(OttaiOutputFilter.hardRejectReason(record(temp = 45.1), 7.4f)!!.startsWith("temp="))
-        // Observed corruption decoded high (185.07, 360.93, 421.01 C); nothing stopped the same
-        // garbage decoding cold, so the gate is bounded at both ends now.
-        assertTrue(OttaiOutputFilter.hardRejectReason(record(temp = 14.9), 7.4f)!!.startsWith("temp="))
+        // A sensor outdoors in winter really sits below 15 C; its readings must publish.
+        assertNull(OttaiOutputFilter.hardRejectReason(record(temp = 14.9), 7.4f))
+        assertNull(OttaiOutputFilter.hardRejectReason(record(temp = 0.0), 7.4f))
         assertTrue(OttaiOutputFilter.hardRejectReason(record(temp = -40.0), 7.4f)!!.startsWith("temp="))
         // The whole range the sensor actually reported over 16 days (25.0-41.1 C) still passes.
         assertNull(OttaiOutputFilter.hardRejectReason(record(temp = 25.0), 7.4f))
@@ -121,8 +121,8 @@ class OttaiOutputFilterTests {
 
     @Test
     fun misframedFrame_keepsAColdButCorrectlyFramedFrame() {
-        // Outdoors in winter: 18 records fail the hard gate at 11-14 C, 2 pass at 15.5 C. Every
-        // record is real, so the frame is not misframed and the two good readings are kept.
+        // Outdoors in winter: 18 records at 11-14 C sit below the count's bound, 2 are at 15.5 C.
+        // Every record is real, so the frame is not misframed and its readings are kept.
         val cold = List(20) { index ->
             val passes = index < 2
             OttaiReading(
@@ -133,6 +133,22 @@ class OttaiOutputFilterTests {
             )
         }
         assertFalse(OttaiOutputFilter.isMisframedFrame(cold))
+    }
+
+    @Test
+    fun misframedFrame_coldDecodingSlotsDoNotHideAWrongWidth() {
+        // An 8-byte page read at width 9 (2026-09-26 shape) from a low-current stretch: besides the
+        // 2 coincidences, 4 slots decode voltage or current bytes as 1-14 C with a valid raw value.
+        // They pass the hard gate now that it has no 15 C floor, but must not count for the frame.
+        val misread = List(17) { index ->
+            val temp = when {
+                index < 2 -> 29.6
+                index < 6 -> 1.0 + 3 * (index - 2)
+                else -> 463.6
+            }
+            OttaiReading(record = record(raw = 17_017, temp = temp), adjustGlucose = 4.5, monitorTimeMs = 0L, valid = true)
+        }
+        assertTrue(OttaiOutputFilter.isMisframedFrame(misread))
     }
 
     @Test
@@ -147,6 +163,24 @@ class OttaiOutputFilterTests {
             )
         }
         assertFalse(OttaiOutputFilter.isMisframedFrame(weak))
+    }
+
+    @Test
+    fun temperatureContinuity_allowsThreeDegreesAStepInAShortFrame() {
+        val at = { temps: List<Double> -> temps.map { record(temp = it) } }
+        assertFalse(OttaiOutputFilter.isTemperatureContinuous(at(listOf(30.0))))
+        assertTrue(OttaiOutputFilter.isTemperatureContinuous(at(listOf(30.0, 27.0, 24.0, 21.0))))
+        assertFalse(OttaiOutputFilter.isTemperatureContinuous(at(listOf(30.0, 27.0, 23.99, 21.0))))
+        // Exactly 3 C in hundredths, though not in doubles (4.15 - 1.15 > 3.0).
+        assertTrue(OttaiOutputFilter.isTemperatureContinuous(at(listOf(4.15, 1.15))))
+    }
+
+    @Test
+    fun temperatureContinuity_allowsTenDegreesAStepInALongFrame() {
+        val at = { temps: List<Double> -> temps.map { record(temp = it) } }
+        assertTrue(OttaiOutputFilter.isTemperatureContinuous(at(listOf(30.0, 20.0, 13.0, 9.0, 9.0))))
+        assertFalse(OttaiOutputFilter.isTemperatureContinuous(at(listOf(30.0, 19.99, 13.0, 9.0, 9.0))))
+        assertTrue(OttaiOutputFilter.isTemperatureContinuous(at(listOf(16.01, 6.01, 5.0, 4.0, 3.0))))
     }
 
     @Test

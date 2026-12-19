@@ -345,15 +345,17 @@ object HistorySyncAccess {
     }
 
     @JvmStatic
+    @JvmOverloads
     fun storeSensorHistoryBatchBlocking(
         sensorSerial: String?,
         timestamps: LongArray,
         valuesMgdl: FloatArray,
         rawValuesMgdl: FloatArray,
+        liveRate: HistoryLiveRate? = null,
     ): Boolean {
         if (sensorSerial.isNullOrBlank()) return false
         if (timestamps.isEmpty()) return true
-        return HistoryRepositoryAccess.storeHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl)
+        return HistoryRepositoryAccess.storeHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl, liveRate)
     }
 
     @JvmStatic

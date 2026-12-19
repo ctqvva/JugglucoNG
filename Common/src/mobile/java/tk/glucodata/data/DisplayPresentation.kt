@@ -32,9 +32,12 @@ internal suspend fun ReadingDisplayDao.applyPresentation(
     var inserted = 0
     if (viewport != null) {
         if (existing.any { !it.isUsable }) {
-            val offered = accepted.mapTo(HashSet()) { it.timestamp }
-            existing.filter { !it.isUsable && it.timestamp in offered }
-                .map { it.timestamp }.chunked(500).forEach { clearEmptyForRefill(it) }
+            val offered = accepted.associateBy { it.timestamp }
+            existing.filter { slot ->
+                val replacement = offered[slot.timestamp] ?: return@filter false
+                // Repeated comparisons must leave an owner-only row intact.
+                !slot.isUsable && (!slot.hasOwner || replacement.isUsable)
+            }.map { it.timestamp }.chunked(500).forEach { clearEmptyForRefill(it) }
         }
         accepted.chunked(1000).forEach { inserted += sealAll(it).count { id -> id >= 0L } }
     }
