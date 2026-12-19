@@ -134,6 +134,16 @@ object JournalCalibrationPolicy {
      * been loaded — so it is kept rather than deleted. Without this, a
      * retired sensor whose tail still falls inside the lookback would lose
      * the calibrations from before the cutoff, rewriting historical values.
+     *
+     * [linkedEntries] is the authoritative lookup of the journal entries the
+     * existing derived points link to, loaded by id regardless of age, or
+     * null when that lookup was not done. It separates "not loaded" from
+     * "confirmed gone or excluded": a point whose linked entry no longer
+     * exists as a finger stick, whose source the selected mode excludes, or
+     * whose value is no longer plausible is deleted even when it predates
+     * the checked period or no history covers it. A still-valid linked
+     * entry outside the checked period keeps its point, because pairing and
+     * the auto-meter guards could not be rejudged for it.
      */
     fun plan(
         entries: List<JournalBloodGlucose>,
@@ -147,6 +157,7 @@ object JournalCalibrationPolicy {
         calibrateAllEntries: Boolean = true,
         autoMeterWhenStable: Boolean = false,
         checkedSinceMillis: Long = Long.MIN_VALUE,
+        linkedEntries: List<JournalBloodGlucose>? = null,
     ): Plan {
         if (sensorId.isBlank()) return Plan()
 
@@ -174,8 +185,7 @@ object JournalCalibrationPolicy {
             val rawValue = lanes.rawValue.takeIf { it.isFinite() && it > 0f } ?: autoValue
             if (!calibrateAllEntries &&
                 !(autoMeterWhenStable && entry.fromMeter &&
-                    isStableAt(orderedHistory, entry.timestamp, isMmol) &&
-                    deviationAcceptable(entry.glucoseMgDl, autoValue, isMmol))
+                    autoMeterGuardsPass(orderedHistory, lanes, entry, isMmol))
             ) {
                 return@forEach
             }
@@ -212,18 +222,27 @@ object JournalCalibrationPolicy {
             if (merged != current) updates += merged
         }
 
-        // Only a point this pass could actually judge may be deleted: its
-        // entry was inside the loaded period and its moment inside the
-        // loaded history's span. Anything older or outside that span was
-        // not rechecked, however absent it looks from the desired set.
+        // A point this pass could actually judge may be deleted: its entry
+        // was inside the loaded period and its moment inside the loaded
+        // history's span. Anything older or outside that span was not
+        // rechecked, however absent it looks from the desired set — unless
+        // the linked-entry lookup confirms the entry itself is gone or
+        // excluded, which needs no history to judge.
         val coverageStart = orderedHistory.firstOrNull()?.timestamp?.minus(MATCH_WINDOW_MS)
         val coverageEnd = orderedHistory.lastOrNull()?.timestamp?.plus(MATCH_WINDOW_MS)
+        val linkedByEntryId = linkedEntries?.associateBy { it.entryId }
         val deleteIds = derivedRows
             .filter { it.journalEntryId !in desired.keys }
-            .filter { it.timestamp >= checkedSinceMillis }
-            .filter {
-                coverageStart != null && coverageEnd != null &&
-                    it.timestamp in coverageStart..coverageEnd
+            .filter { row ->
+                linkedEntryConfirmedGoneOrExcluded(
+                    linkedByEntryId,
+                    row.journalEntryId,
+                    nowMillis,
+                    calibrateAllEntries,
+                    autoMeterWhenStable,
+                ) || (row.timestamp >= checkedSinceMillis &&
+                    coverageStart != null && coverageEnd != null &&
+                    row.timestamp in coverageStart..coverageEnd)
             }
             .map { it.id }
 
@@ -262,6 +281,64 @@ object JournalCalibrationPolicy {
             history.forEach { lanes -> byTimestamp.putIfAbsent(lanes.timestamp, lanes) }
         }
         return byTimestamp.values.sortedBy { it.timestamp }
+    }
+
+    /**
+     * Whether the linked-entry lookup proves a derived point's entry is gone
+     * or can no longer calibrate in the selected mode. A null lookup proves
+     * nothing, so the point is judged by the checked period and history
+     * coverage alone; a still-valid linked entry likewise proves nothing
+     * about pairing, so it does not condemn the point by itself.
+     */
+    private fun linkedEntryConfirmedGoneOrExcluded(
+        linkedByEntryId: Map<Long, JournalBloodGlucose>?,
+        journalEntryId: Long?,
+        nowMillis: Long,
+        calibrateAllEntries: Boolean,
+        autoMeterWhenStable: Boolean,
+    ): Boolean {
+        if (linkedByEntryId == null || journalEntryId == null) return false
+        val linked = linkedByEntryId[journalEntryId] ?: return true
+        val sourceEligible = calibrateAllEntries || (autoMeterWhenStable && linked.fromMeter)
+        if (!sourceEligible) return true
+        return linked.timestamp <= 0L ||
+            linked.timestamp > nowMillis + FUTURE_TOLERANCE_MS ||
+            !linked.glucoseMgDl.isFinite() ||
+            linked.glucoseMgDl !in MIN_MGDL..MAX_MGDL
+    }
+
+    /**
+     * The auto-meter guards, judged per lane. A journal-derived point is
+     * consumed by both the auto and the raw calibration lane, so a lane
+     * that is present at the stick must pass its own stability and
+     * deviation checks: auto steady at 100 while raw rises 120 to 160 must
+     * not fit the raw lane to the meter value, including after the user
+     * switches display mode later. A lane with no valid reading at the
+     * stick stores the other lane's value, so there is nothing separate
+     * to judge for it.
+     */
+    private fun autoMeterGuardsPass(
+        orderedHistory: List<SensorLanes>,
+        lanes: SensorLanes,
+        entry: JournalBloodGlucose,
+        isMmol: Boolean,
+    ): Boolean {
+        val auto = lanes.autoValue.takeIf { it.isFinite() && it > 0f }
+        val raw = lanes.rawValue.takeIf { it.isFinite() && it > 0f }
+        if (auto == null && raw == null) return false
+        if (auto != null &&
+            !(isStableAt(orderedHistory, entry.timestamp, isMmol) { it.autoValue } &&
+                deviationAcceptable(entry.glucoseMgDl, auto, isMmol))
+        ) {
+            return false
+        }
+        if (raw != null &&
+            !(isStableAt(orderedHistory, entry.timestamp, isMmol) { it.rawValue } &&
+                deviationAcceptable(entry.glucoseMgDl, raw, isMmol))
+        ) {
+            return false
+        }
+        return true
     }
 
     /**
@@ -339,16 +416,24 @@ object JournalCalibrationPolicy {
             ?: rawValue.takeIf { it.isFinite() && it > 0f }
 
     /**
-     * Whether the sensor curve was flat in the [STABILITY_WINDOW_MS] before
+     * Whether one lane's curve was flat in the [STABILITY_WINDOW_MS] before
      * [timestamp]. Needs enough readings spread over most of the window: with a
-     * gap where the curve could have moved unseen, the answer is no.
+     * gap where the curve could have moved unseen, the answer is no. Only
+     * readings where [laneValue] is valid count, so a lane that was absent
+     * for most of the window cannot borrow the other lane's flatness.
      */
-    internal fun isStableAt(history: List<SensorLanes>, timestamp: Long, isMmol: Boolean): Boolean {
+    internal fun isStableAt(
+        history: List<SensorLanes>,
+        timestamp: Long,
+        isMmol: Boolean,
+        laneValue: (SensorLanes) -> Float = { it.pairedValue() ?: Float.NaN },
+    ): Boolean {
         val window = history.mapNotNull { lanes ->
             if (lanes.timestamp !in (timestamp - STABILITY_WINDOW_MS)..timestamp) {
                 null
             } else {
-                lanes.pairedValue()?.let { lanes.timestamp to mgdl(it, isMmol) }
+                laneValue(lanes).takeIf { it.isFinite() && it > 0f }
+                    ?.let { lanes.timestamp to mgdl(it, isMmol) }
             }
         }.sortedBy { it.first }
         if (window.size < STABILITY_MIN_POINTS) return false

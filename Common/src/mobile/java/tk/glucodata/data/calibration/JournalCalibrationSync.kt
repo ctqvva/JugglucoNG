@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.withLock
 import tk.glucodata.Applic
 import tk.glucodata.NotificationHistorySource
 import tk.glucodata.SensorIdentity
+import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalRepository
 
@@ -93,10 +94,28 @@ object JournalCalibrationSync {
             val since = now - LOOKBACK_MS
             val isMmol = Applic.unit == 1
 
+            val repository = JournalRepository()
             val entries = runCatching {
-                JournalRepository().getGlucoseEntriesSince(since)
+                repository.getGlucoseEntriesSince(since)
             }.getOrElse {
                 Log.w(TAG, "Skipping sync ($reason): journal unavailable", it)
+                return
+            }
+
+            // The entries existing derived points link to, by id and
+            // regardless of age. Without this, deleting a finger stick
+            // older than the lookback — or narrowing the mode so an older
+            // typed entry no longer qualifies — could never remove its
+            // point, because the pass only ever saw recent entries.
+            val linkedIds = CalibrationManager.getCachedCalibrations()
+                .mapNotNull { it.journalEntryId }
+                .distinct()
+            val linkedEntries = runCatching {
+                repository.getGlucoseEntriesByIds(linkedIds)
+            }.getOrElse {
+                // A failed lookup must not read as "every linked entry is
+                // deleted", so the whole pass waits.
+                Log.w(TAG, "Skipping sync ($reason): linked journal entries unavailable", it)
                 return
             }
 
@@ -129,17 +148,32 @@ object JournalCalibrationSync {
                 sensorIds,
                 CalibrationManager::calibrationMatchesSensor,
             )
+            fun bloodGlucose(
+                journalEntries: List<JournalEntry>,
+            ) = journalEntries.map { entry ->
+                JournalCalibrationPolicy.JournalBloodGlucose(
+                    entryId = entry.id,
+                    timestamp = entry.timestamp,
+                    glucoseMgDl = entry.glucoseValueMgDl ?: 0f,
+                    fromMeter = entry.source == JournalEntrySource.METER,
+                )
+            }
+
             groups.forEach { group ->
                 val histories = mutableListOf<List<JournalCalibrationPolicy.SensorLanes>>()
+                var historyUnavailable = false
                 for (sensorId in group) {
                     val history = runCatching {
                         NotificationHistorySource.getDisplayHistory(since, isMmol, sensorId)
                     }.getOrElse {
                         // A partial combined history would judge the missing
                         // record's points against a stretch they are not part
-                        // of, so the whole group waits for the next pass.
-                        Log.w(TAG, "Skipping sensors $group ($reason): history unavailable", it)
-                        return@forEach
+                        // of, so pairing waits for the next pass. The
+                        // linked-entry cleanup below needs no history and
+                        // still runs.
+                        Log.w(TAG, "History unavailable for sensors $group ($reason)", it)
+                        historyUnavailable = true
+                        emptyList()
                     }
                     histories += history.map { point ->
                         JournalCalibrationPolicy.SensorLanes(
@@ -149,23 +183,17 @@ object JournalCalibrationSync {
                         )
                     }
                 }
-                val history = JournalCalibrationPolicy.mergeHistories(histories)
-                if (history.isEmpty()) {
-                    // Nothing to pair against. Planning on an empty history would read
-                    // as "no entry matches any more" and delete every derived point.
-                    Log.d(TAG, "Skipping sensors $group ($reason): no stored history")
-                    return@forEach
+                // With no usable history nothing pairs, and the policy keeps
+                // every point whose linked entry is still valid; only
+                // confirmed deletions and mode exclusions are removed.
+                val history = if (historyUnavailable) {
+                    emptyList()
+                } else {
+                    JournalCalibrationPolicy.mergeHistories(histories)
                 }
 
                 val plan = JournalCalibrationPolicy.plan(
-                    entries = entries.map { entry ->
-                        JournalCalibrationPolicy.JournalBloodGlucose(
-                            entryId = entry.id,
-                            timestamp = entry.timestamp,
-                            glucoseMgDl = entry.glucoseValueMgDl ?: 0f,
-                            fromMeter = entry.source == JournalEntrySource.METER,
-                        )
-                    },
+                    entries = bloodGlucose(entries),
                     history = history,
                     existing = CalibrationManager.getCachedCalibrations(),
                     sensorId = group.first(),
@@ -176,6 +204,7 @@ object JournalCalibrationSync {
                     calibrateAllEntries = CalibrationManager.shouldCalibrateFromJournal(),
                     autoMeterWhenStable = CalibrationManager.shouldAutoMeterCalibration(),
                     checkedSinceMillis = since,
+                    linkedEntries = bloodGlucose(linkedEntries),
                 )
                 CalibrationManager.applyJournalCalibrationPlan(plan, reason)
             }

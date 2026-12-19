@@ -33,6 +33,7 @@ class JournalCalibrationPolicyTests {
         calibrateAllEntries: Boolean = true,
         autoMeterWhenStable: Boolean = false,
         checkedSinceMillis: Long = Long.MIN_VALUE,
+        linkedEntries: List<JournalCalibrationPolicy.JournalBloodGlucose>? = null,
         matchesSensor: (String, String) -> Boolean = exactMatch,
         sensorId: String = sensor,
     ) = JournalCalibrationPolicy.plan(
@@ -47,6 +48,7 @@ class JournalCalibrationPolicyTests {
         calibrateAllEntries = calibrateAllEntries,
         autoMeterWhenStable = autoMeterWhenStable,
         checkedSinceMillis = checkedSinceMillis,
+        linkedEntries = linkedEntries,
     )
 
     /** Auto-meter mode alone: the journal-wide mode is off. */
@@ -55,6 +57,8 @@ class JournalCalibrationPolicyTests {
         existing: List<CalibrationEntity> = emptyList(),
         history: List<JournalCalibrationPolicy.SensorLanes> = history(),
         isMmol: Boolean = false,
+        checkedSinceMillis: Long = Long.MIN_VALUE,
+        linkedEntries: List<JournalCalibrationPolicy.JournalBloodGlucose>? = null,
     ) = plan(
         entries = entries,
         existing = existing,
@@ -62,6 +66,8 @@ class JournalCalibrationPolicyTests {
         isMmol = isMmol,
         calibrateAllEntries = false,
         autoMeterWhenStable = true,
+        checkedSinceMillis = checkedSinceMillis,
+        linkedEntries = linkedEntries,
     )
 
     /** Readings every five minutes, rising [perStep] mg/dL each step towards now. */
@@ -325,8 +331,12 @@ class JournalCalibrationPolicyTests {
 
     @Test
     fun autoMeterAcceptsTheDeviationBoundary() {
-        // 30% of 100 mg/dL is the cap; exactly at it still calibrates.
-        val result = autoPlan(listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 130f, fromMeter = true)))
+        // 30% of 100 mg/dL is the cap; exactly at it still calibrates. Both
+        // lanes sit at 100, so both are exactly at their own boundary.
+        val result = autoPlan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 130f, fromMeter = true)),
+            history = history(autoValue = 100f, rawValue = 100f),
+        )
 
         assertEquals(1, result.inserts.size)
     }
@@ -502,6 +512,128 @@ class JournalCalibrationPolicyTests {
             journalEntryId = 1L,
         )
         val result = plan(entries = emptyList(), existing = listOf(derived))
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun deletingAFingerStickPastThirtyDaysRemovesItsPoint() {
+        // The entry predates the lookback and the loaded history, but the
+        // linked-entry lookup confirms it is gone, so the point goes too.
+        val dayMs = 24L * 60L * 60_000L
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+        )
+        val result = plan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = emptyList(),
+        )
+
+        assertEquals(listOf(3), result.deleteIds)
+    }
+
+    @Test
+    fun narrowingToMeterOnlyRemovesAnOlderTypedPointWithNoHistory() {
+        // No history to pair against, but the linked entry is typed and
+        // meter-only mode excludes it: that alone removes the point.
+        val dayMs = 24L * 60L * 60_000L
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+        )
+        val result = autoPlan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            history = emptyList(),
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = listOf(entry(id = 1L, timestamp = now - 31 * dayMs, mgdl = 112f)),
+        )
+
+        assertEquals(listOf(3), result.deleteIds)
+    }
+
+    @Test
+    fun aStillValidOlderEntryKeepsItsPoint() {
+        // The linked entry exists and stays eligible; it merely fell
+        // outside the lookback, so its point is preserved, not deleted.
+        val dayMs = 24L * 60L * 60_000L
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+        )
+        val result = autoPlan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            history = emptyList(),
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = listOf(
+                entry(id = 1L, timestamp = now - 31 * dayMs, mgdl = 112f, fromMeter = true)
+            ),
+        )
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun autoMeterRejectsDivergentRawHistoryAndDropsThePointAfterModeSwitch() {
+        // Auto is steady at 100, raw rises 120 to 160 over the stability
+        // window, meter reads 105. The auto guards pass, the raw guards
+        // fail both ways, so no point may be created for the raw lane to
+        // consume after the user switches display mode — and a point
+        // derived before this check is removed on the next pass.
+        val divergent = listOf(25L, 20L, 15L, 10L).zip(listOf(120f, 133f, 147f, 160f))
+            .map { (minutes, raw) ->
+                JournalCalibrationPolicy.SensorLanes(minutesAgo(minutes), 100f, raw)
+            }
+        val meter = entry(id = 1L, timestamp = minutesAgo(10), mgdl = 105f, fromMeter = true)
+
+        val created = autoPlan(entries = listOf(meter), history = divergent)
+        assertTrue(created.isEmpty)
+
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = minutesAgo(10),
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 160f,
+            userValue = 105f,
+            journalEntryId = 1L,
+        )
+        val reconciled = autoPlan(
+            entries = listOf(meter),
+            existing = listOf(derived),
+            history = divergent,
+            linkedEntries = listOf(meter),
+        )
+        assertEquals(listOf(3), reconciled.deleteIds)
+    }
+
+    @Test
+    fun autoMeterRejectsAStableRawLaneTooFarFromTheMeter() {
+        // Raw is flat but at 160 against a meter value of 105: stability
+        // passes, deviation fails, so the point must not calibrate raw.
+        val result = autoPlan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 105f, fromMeter = true)),
+            history = history(autoValue = 100f, rawValue = 160f),
+        )
 
         assertTrue(result.isEmpty)
     }
