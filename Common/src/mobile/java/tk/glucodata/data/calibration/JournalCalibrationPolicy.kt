@@ -34,6 +34,53 @@ object JournalCalibrationPolicy {
      */
     const val DUPLICATE_WINDOW_MS = 60L * 1000L
 
+    /**
+     * How far around a finger stick the sensor history is read when deciding
+     * whether the lane was moving fast. Wide enough to see a real rate through
+     * the every-five-minute reporting of a CGM, narrow enough that an hour-old
+     * trend cannot speak for the moment of the measurement.
+     */
+    const val ROC_WINDOW_MS = 15L * 60_000L
+
+    /**
+     * A pair taken while the sensor lane moves faster than this carries an
+     * error of roughly the sensor lag times the rate into the fit, so it is
+     * recorded disabled: the user can still enable it, but a lag-contaminated
+     * point does not steer the curve on its own. Expressed in mg/dL per minute.
+     */
+    const val ROC_GATE_THRESHOLD_MGDL_PER_MIN = 1.0f
+
+    /**
+     * Least-squares slope of the pairing lane around [timestamp], in mg/dL per
+     * minute, or null when the window holds fewer than two usable readings.
+     */
+    internal fun slopeMgdlPerMinute(
+        orderedHistory: List<SensorLanes>,
+        timestamp: Long,
+        isMmol: Boolean,
+    ): Float? {
+        val points = orderedHistory
+            .filter { abs(it.timestamp - timestamp) <= ROC_WINDOW_MS }
+            .mapNotNull { lanes ->
+                val value = lanes.autoValue.takeIf { it.isFinite() && it > 0f }
+                    ?: lanes.rawValue.takeIf { it.isFinite() && it > 0f }
+                    ?: return@mapNotNull null
+                (lanes.timestamp - timestamp) / 60_000f to value
+            }
+        if (points.size < 2) return null
+        val meanMinutes = points.map { it.first }.average().toFloat()
+        val meanValue = points.map { it.second }.average().toFloat()
+        var covariance = 0f
+        var variance = 0f
+        points.forEach { (minutes, value) ->
+            covariance += (minutes - meanMinutes) * (value - meanValue)
+            variance += (minutes - meanMinutes) * (minutes - meanMinutes)
+        }
+        if (variance == 0f) return null
+        val slope = covariance / variance
+        return if (isMmol) slope * MGDL_PER_MMOL else slope
+    }
+
     /** Shared by journal reconciliation and manual-profile import. */
     fun manualPointTakesPrecedence(timestamp: Long, manualTimestamps: Iterable<Long>): Boolean =
         manualTimestamps.any { abs(it - timestamp) <= DUPLICATE_WINDOW_MS }
@@ -108,12 +155,15 @@ object JournalCalibrationPolicy {
                 ?: lanes.rawValue.takeIf { it.isFinite() && it > 0f }
                 ?: return@forEach
             val rawValue = lanes.rawValue.takeIf { it.isFinite() && it > 0f } ?: autoValue
+            val gated = slopeMgdlPerMinute(orderedHistory, entry.timestamp, isMmol)
+                ?.let { abs(it) > ROC_GATE_THRESHOLD_MGDL_PER_MIN } == true
             desired[entry.entryId] = CalibrationEntity(
                 timestamp = entry.timestamp,
                 sensorId = sensorId,
                 sensorValue = autoValue,
                 sensorValueRaw = rawValue,
                 userValue = displayValue(entry.glucoseMgDl, isMmol),
+                isEnabled = !gated,
                 isRawMode = false,
                 journalEntryId = entry.entryId,
                 valueUnit = if (isMmol) 1 else 0,
