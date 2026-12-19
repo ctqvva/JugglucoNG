@@ -1469,6 +1469,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Калібрувати за записами глюкози</string>
     <string name="calibration_from_journal_subtitle">Глюкоза крові з журналу — з глюкометра або введена вручну — теж стає точкою калібрування.</string>
     <string name="calibration_from_journal_badge">З журналу</string>
+    <string name="calibration_auto_meter_title">Автокалібрування з підключеного глюкометра</string>
+    <string name="calibration_auto_meter_subtitle">Показання підключеного глюкометра калібрує автоматично, але лише за стабільної глікемії та близько до значення датчика. Інакше воно лишається тільки в щоденнику. Увімкнення цього вимикає «Калібрувати за записами глюкози».</string>
     <string name="sibionics_ble_probe_title">Поруч Sibionics BLE (FF30)</string>
     <string name="sibionics_ble_probe_desc">Якщо датчик з’явився тут, Bluetooth працює. Для повного налаштування все одно краще сканувати QR.</string>
     <string name="sibionics_ble_probe_empty">Пристрої Sibionics FF30 поки не знайдено.</string>

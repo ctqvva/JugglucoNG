@@ -132,6 +132,7 @@ fun CalibrationListScreen(
     val overwriteSensorValues by CalibrationManager.overwriteSensorValues.collectAsStateWithLifecycle()
     val visualContinuity by CalibrationManager.visualContinuity.collectAsStateWithLifecycle()
     val calibrateFromJournal by CalibrationManager.calibrateFromJournal.collectAsStateWithLifecycle()
+    val autoMeterCalibration by CalibrationManager.autoMeterCalibration.collectAsStateWithLifecycle()
     val weightMode by CalibrationManager.weightMode.collectAsStateWithLifecycle()
 
     val dateFormatter = rememberDisplayDateFormat()
@@ -315,6 +316,7 @@ fun CalibrationListScreen(
                             overwriteSensorValues = overwriteSensorValues,
                             visualContinuity = visualContinuity,
                             calibrateFromJournal = calibrateFromJournal,
+                            autoMeterCalibration = autoMeterCalibration,
                             onToggle = { enabled ->
                                 CalibrationManager.setEnabledForMode(isRawMode, enabled, currentSensor)
                             },
@@ -338,6 +340,9 @@ fun CalibrationListScreen(
                             },
                             onToggleCalibrateFromJournal = { enabled ->
                                 CalibrationManager.setCalibrateFromJournal(enabled)
+                            },
+                            onToggleAutoMeterCalibration = { enabled ->
+                                CalibrationManager.setAutoMeterCalibration(enabled)
                             }
                         )
                     }
@@ -571,6 +576,7 @@ private fun MasterCalibrationCard(
     overwriteSensorValues: Boolean,
     visualContinuity: Boolean,
     calibrateFromJournal: Boolean,
+    autoMeterCalibration: Boolean,
     onToggle: (Boolean) -> Unit,
     onToggleHideInitial: (Boolean) -> Unit,
     onToggleApplyToPast: (Boolean) -> Unit,
@@ -578,7 +584,8 @@ private fun MasterCalibrationCard(
     onToggleKeepDisabledHistory: (Boolean) -> Unit,
     onToggleOverwriteSensorValues: (Boolean) -> Unit,
     onToggleVisualContinuity: (Boolean) -> Unit,
-    onToggleCalibrateFromJournal: (Boolean) -> Unit
+    onToggleCalibrateFromJournal: (Boolean) -> Unit,
+    onToggleAutoMeterCalibration: (Boolean) -> Unit
 ) {
     var expanded by rememberSaveable(initiallyExpanded) { mutableStateOf(initiallyExpanded) }
     LaunchedEffect(initiallyExpanded) {
@@ -729,6 +736,14 @@ private fun MasterCalibrationCard(
                         checked = calibrateFromJournal,
                         enabled = isEnabled,
                         onToggle = onToggleCalibrateFromJournal
+                    )
+                    HorizontalDivider(color = rowDividerColor)
+                    MasterToggleRow(
+                        title = stringResource(R.string.calibration_auto_meter_title),
+                        subtitle = stringResource(R.string.calibration_auto_meter_subtitle),
+                        checked = autoMeterCalibration,
+                        enabled = isEnabled,
+                        onToggle = onToggleAutoMeterCalibration
                     )
                     HorizontalDivider(color = rowDividerColor)
                     MasterToggleRow(

@@ -1497,6 +1497,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Калибровать по записям глюкозы</string>
     <string name="calibration_from_journal_subtitle">Глюкоза крови из журнала — с глюкометра или введённая вручную — тоже становится точкой калибровки.</string>
     <string name="calibration_from_journal_badge">Из журнала</string>
+    <string name="calibration_auto_meter_title">Автокалибровка с подключённого глюкометра</string>
+    <string name="calibration_auto_meter_subtitle">Показание подключённого глюкометра калибрует автоматически, но только при стабильной гликемии и близко к значению датчика. Иначе оно остаётся только в дневнике. Включение этого отключает «Калибровать по записям глюкозы».</string>
     <string name="calibration_apply_past_subtitle">Если выключено, калибровка начинается у первой точки и распространяется вперёд.</string>
     <string name="calibration_overwrite_values_title">Записывать калиброванные значения</string>
     <string name="calibration_overwrite_values_subtitle">Запись в БД для статистики, отчётов и экспорта.</string>
