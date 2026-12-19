@@ -44,6 +44,7 @@ object AlertActions {
             Notify.stopalarm()
             Notify.cancelAlertNotification()
         }
+        if (customId == null && kind >= 0) AlarmActivityAccess.acknowledge(kind)
     }
 
     /** The snooze a plain "Snooze" uses: the alert's configured default, 15 minutes otherwise. */
@@ -74,7 +75,7 @@ object AlertActions {
         } else {
             // A peer can acknowledge before this device has entered the condition.
             // Only an existing local episode can own an episode-long dismissal.
-            if (AlertStateTracker.isEpisodeActive(type)) {
+            if (AlertStateTracker.isEpisodeActive(type) || AlertRuntimeManager.hasStandardEpisode(type)) {
                 AlertStateTracker.onAlertDismissed(type, action.untilMs)
             }
             SnoozeManager.clearSnooze(type, recordCancellation = false)

@@ -42,6 +42,7 @@ object AlertRuntimeManager {
     private var preHighIobSuppressed = false
     private var preHighCoverageSkipLogged: String? = null
     private val standardEpisodes = AlertEpisodeState<AlertType>()
+    private val smartNotificationDelay = SmartNotificationDelay()
     private val sensorExpiryState = SensorExpiryAlertState(AlertRepository.sensorExpiryWarnedStore)
     private var signalRestoredStateHolder: SignalRestoredAlertState? = null
     private val signalRestoredState: SignalRestoredAlertState
@@ -73,6 +74,9 @@ object AlertRuntimeManager {
             standardEpisodes.markPendingDelivery(type)
         }
     }
+
+    internal fun hasStandardEpisode(type: AlertType): Boolean =
+        synchronized(lock) { standardEpisodes.isActive(type) }
 
     /**
      * Calibration can change the dashboard value without producing a new sensor sample.
@@ -226,6 +230,7 @@ object AlertRuntimeManager {
             preHighCoverageSkipLogged = null
             signalRestoredStateHolder = null
             standardEpisodes.clearAll()
+            smartNotificationDelay.observe(emptySet(), null)
             sensorExpiryState.reset()
             fallingDeltaState.reset()
             risingDeltaState.reset()
@@ -253,7 +258,7 @@ object AlertRuntimeManager {
         val standardAlertEvaluation = if (glucoseAlertsBlocked) {
             AlertRuntimeEvaluation()
         } else {
-            evaluateStandardGlucoseAlertsLocked()
+            evaluateStandardGlucoseAlertsLocked(nowMs)
         }
         evaluateMissedReadingLocked(nowMs)
         if (!glucoseAlertsBlocked) {
@@ -305,7 +310,7 @@ object AlertRuntimeManager {
         }
     }
 
-    private fun evaluateStandardGlucoseAlertsLocked(): AlertRuntimeEvaluation {
+    private fun evaluateStandardGlucoseAlertsLocked(nowMs: Long): AlertRuntimeEvaluation {
         val glucoseValue = currentGlucoseValueLocked() ?: run {
             preLowConfidence.reset()
             preLowReturnToBaseline.clear()
@@ -337,9 +342,35 @@ object AlertRuntimeManager {
             clearRuntimeAlert(type, standardClearReason(type, configs[type], glucoseValue, rate))
         }
 
+        // Keep hysteresis for rearming, but remove a visible threshold alert as
+        // soon as a fresh reading actually returns across its trigger threshold.
+        val readingAt = lastDisplaySnapshot?.timeMillis ?: lastReadingTimeMs
+        val readingIsFresh = readingAt in (nowMs - Notify.glucosetimeout)..nowMs
+        if (readingIsFresh) {
+            activeConditions.forEach { (type, condition) ->
+                if (StandardGlucoseAlertEvaluator.hasRecovered(type, condition)) {
+                    Notify.resolveStandardAlert(type.id, "back-across-threshold")
+                }
+            }
+        }
+
+        smartNotificationDelay.observe(activeTypes, readingAt.takeIf { readingIsFresh })
+
         val type = standardGlucoseAlertTypes.firstOrNull { it in activeTypes }
             ?: return AlertRuntimeEvaluation()
         val condition = activeConditions[type] ?: return AlertRuntimeEvaluation()
+        if (StandardGlucoseAlertEvaluator.hasRecovered(type, condition)) {
+            return AlertRuntimeEvaluation(standardGlucoseAlertHandled = true)
+        }
+        if (SmartNotificationDelay.appliesTo(type) && transition.shouldTryFire(type) &&
+            smartNotificationDelay.shouldDefer(
+                type, AlertRepository.loadSmartNotification(), SmartNotification.snapshot().bolusAt,
+                nowMs, readingIsFresh,
+            )
+        ) {
+            standardEpisodes.markPendingDelivery(type)
+            return AlertRuntimeEvaluation(standardGlucoseAlertHandled = true)
+        }
         Notify.refreshRetryReading(type.id, condition.glucoseValue, rate,
             buildStandardAlertMessage(type, condition, configs[type]),
             lastDisplaySnapshot?.timeMillis ?: lastReadingTimeMs)
@@ -365,9 +396,9 @@ object AlertRuntimeManager {
 
         logStandardCondition(type, condition, rate)
 
-        if (SnoozeManager.isSnoozed(type)) {
+        if (SnoozeManager.isSnoozed(type) || tk.glucodata.WearAlertSync.isSuppressed(type.id)) {
             standardEpisodes.markPendingDelivery(type)
-            return AlertRuntimeEvaluation()
+            return AlertRuntimeEvaluation(standardGlucoseAlertHandled = true)
         }
 
         if (suppressedBySameDirectionAlertLocked(type)) {
@@ -976,7 +1007,7 @@ object AlertRuntimeManager {
 
     private fun clearRuntimeAlert(type: AlertType, reason: String) {
         AlertStateTracker.resetState(type)
-        Notify.cancelRetrySession(type.id, reason)
+        Notify.resolveStandardAlert(type.id, reason)
     }
 
     private fun bootstrapLastReadingLocked() {

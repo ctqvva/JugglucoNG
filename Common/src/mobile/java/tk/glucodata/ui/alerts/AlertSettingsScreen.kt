@@ -300,6 +300,9 @@ fun AlertSettingsScreen(
             // so it only appears then - or while a window runs, so it can be ended.
             val anySound = configs.values.any { it.enabled && it.soundEnabled } ||
                 customAlerts.any { it.enabled && it.sound }
+            item(key = "smart-notification") {
+                SmartNotificationSection()
+            }
             val anythingAudible = anySound ||
                 configs.values.any { it.enabled && it.vibrationEnabled } ||
                 customAlerts.any { it.enabled && it.vibrate }

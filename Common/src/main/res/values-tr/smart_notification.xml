@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_notification">Smart Notification</string>
+    <string name="smart_notification_description">Günlüğe kaydedilen hızlı etkili insülin bolusundan kısa süre sonra tetiklenen yüksek veya çok yüksek glikoz alarmlarını erteler. Bekleme sonunda glikoz hâlâ alarm eşiğinin üzerindeyse alarm çalabilir. Düşük glikoz alarmları etkin kalır.</string>
+    <string name="smart_notification_quiet_minutes">Alarm gecikmesi</string>
+    <string name="smart_notification_lookback_minutes">Yakın zamandaki bolus için süre</string>
+</resources>

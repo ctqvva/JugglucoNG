@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_notification">Smart Notification</string>
+    <string name="smart_notification_description">Odloží upozornenie na vysokú alebo veľmi vysokú glukózu, ak sa spustí krátko po podaní bolusu rýchlo pôsobiaceho inzulínu zaznamenaného v denníku. Ak glukóza po uplynutí odkladu stále prekračuje príslušnú hranicu, upozornenie môže zaznieť. Upozornenia na nízku glukózu zostávajú aktívne.</string>
+    <string name="smart_notification_quiet_minutes">Odklad upozornenia</string>
+    <string name="smart_notification_lookback_minutes">Interval pre nedávny bolus</string>
+</resources>

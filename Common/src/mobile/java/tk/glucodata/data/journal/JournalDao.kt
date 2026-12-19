@@ -21,6 +21,17 @@ interface JournalDao {
     @Query("SELECT * FROM journal_entries ORDER BY timestamp DESC, id DESC")
     fun observeEntries(): Flow<List<JournalEntryEntity>>
 
+    @Query("""
+        SELECT MAX(entry.timestamp)
+        FROM journal_entries AS entry
+        LEFT JOIN journal_insulin_presets AS preset ON preset.id = entry.insulinPresetId
+        WHERE entry.entryType = 'insulin' AND entry.source IN ('manual', 'pen')
+            AND entry.amount > 0
+            AND entry.timestamp <= CAST(strftime('%s', 'now') AS INTEGER) * 1000 + 999
+            AND COALESCE(entry.insulinCurveProfileId, preset.curveProfileId) IN (:rapidProfiles)
+    """)
+    fun observeSmartNotificationBolus(rapidProfiles: List<String>): Flow<Long?>
+
     @Query("SELECT * FROM journal_entries WHERE id = :id LIMIT 1")
     suspend fun getEntryById(id: Long): JournalEntryEntity?
 

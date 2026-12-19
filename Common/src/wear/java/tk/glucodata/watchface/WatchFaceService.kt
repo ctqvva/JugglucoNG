@@ -71,7 +71,7 @@ class Mytaplistener: WatchFace.TapListener {
         tapEvent: TapEvent,
         complicationSlot: ComplicationSlot?
 	) {
-	if(tk.glucodata.Natives.turnoffalarm()) tk.glucodata.Notify.stopalarm();
+	if(tk.glucodata.Natives.turnoffalarm()) tk.glucodata.Notify.acknowledgeCurrentAlert()
 	Log.d(LOG_ID,"Tap ${tapEvent.xPos} ${tapEvent.yPos}")
     if(tapEvent.xPos <xtapmax &&tapEvent.yPos>=ytapmin&&tapEvent.yPos<ytapmax) {
         Applic.RunOnUiThread { Applic.startMain() }

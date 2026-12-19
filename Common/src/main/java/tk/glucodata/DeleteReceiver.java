@@ -45,7 +45,7 @@ public class DeleteReceiver extends BroadcastReceiver {
         try {
             if (action != null && action.equals(clearnotification)) {
                 {if(doLog) {Log.i(LOG_ID, clearnotification + " Stop Alarm");};};
-                Notify.stopalarm();
+                if (Natives.getisalarm()) Notify.acknowledgeCurrentAlert();
             } else
                 {if(doLog) {Log.i(LOG_ID, clearnotification);};};
         } catch(Throwable th) {

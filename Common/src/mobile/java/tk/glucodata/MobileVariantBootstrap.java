@@ -4,6 +4,7 @@ import android.app.Application;
 import android.content.Context;
 
 import tk.glucodata.data.ScheduledBackupWorker;
+import tk.glucodata.data.journal.SmartNotificationJournal;
 
 /**
  * The phone's {@link VariantBootstrap}. Everything here used to be a static on
@@ -22,6 +23,7 @@ public class MobileVariantBootstrap implements VariantBootstrap {
         watchdrip.set(Natives.getwatchdrip());
         SuperGattCallback.doGadgetbridge = Natives.getgadgetbridge();
         tk.glucodata.data.HistoryRepository.resumePendingHistoryWrites();
+        SmartNotificationJournal.start(application);
         // Re-arm the nightly backup chain from process start, not only from the
         // settings screen: a chain that died stays dead until someone re-enqueues it.
         ScheduledBackupWorker.initialize(application);

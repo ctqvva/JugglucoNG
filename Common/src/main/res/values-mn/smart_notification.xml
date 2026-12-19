@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_notification">Smart Notification</string>
+    <string name="smart_notification_description">Хурдан үйлдэлтэй инсулины болюсыг тэмдэглэлд бүртгэсний дараахан глюкоз өндөр эсвэл маш өндөр гэсэн дохио идэвхжвэл мэдэгдлийг хойшлуулна. Хүлээлгийн хугацаа дуусахад глюкоз тухайн дохионы босгоос өндөр хэвээр байвал дохио дуугарч болно. Бага глюкозын дохио идэвхтэй хэвээр байна.</string>
+    <string name="smart_notification_quiet_minutes">Дохионы саатал</string>
+    <string name="smart_notification_lookback_minutes">Саяхны болюсыг хайх хугацаа</string>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_notification">Smart Notification</string>
+    <string name="smart_notification_description">如果在日志中记录速效胰岛素追加剂量后不久触发高血糖或极高血糖警报，则延迟通知。延迟结束时，如果血糖仍超过相应的警报阈值，警报可以响起。低血糖警报仍然有效。</string>
+    <string name="smart_notification_quiet_minutes">警报延迟</string>
+    <string name="smart_notification_lookback_minutes">近期追加剂量的回溯时长</string>
+</resources>

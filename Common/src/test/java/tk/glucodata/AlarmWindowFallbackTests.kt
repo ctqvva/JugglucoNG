@@ -19,10 +19,12 @@ class AlarmWindowFallbackTests {
 
     @Before fun reset() {
         compiled.getField("alarmUiVisible").setBoolean(null, false)
+        compiled.getField("isWearable").setBoolean(null, false)
         @Suppress("UNCHECKED_CAST")
         posted = compiled.getField("posted").get(null) as MutableList<String>
         posted.clear()
         (compiled.getField("delayed").get(null) as MutableList<*>).clear()
+        (compiled.getField("cancelled").get(null) as MutableList<*>).clear()
     }
 
     private fun schedule(name: String) = compiled.getMethod("schedule", String::class.java).invoke(null, name)
@@ -48,6 +50,13 @@ class AlarmWindowFallbackTests {
         call("cancelAlertNotification")
         runDelayed()
         assertEquals(emptyList<String>(), posted)
+    }
+
+    @Test fun wearCancellationKeepsTheReadingNotification() {
+        compiled.getField("isWearable").setBoolean(null, true)
+        call("cancelAlertNotification")
+        val wearId = compiled.getDeclaredField("wearGlucoseAlertId").apply { isAccessible = true }.getInt(null)
+        assertEquals(listOf(wearId), compiled.getField("cancelled").get(null))
     }
 
     @Test fun newerNotificationOnlyAlertIsNotReplacedByAnOlderFallback() {
@@ -110,7 +119,9 @@ class AlarmWindowFallbackTests {
             val code = listOf(
                 "private static final long ALARM_WINDOW_CONFIRM_MS",
                 "private static volatile int alarmWindowCheckGeneration",
-                "private static final ThreadLocal<Boolean> buildingTestAlarm"
+                "private static final ThreadLocal<Boolean> buildingTestAlarm",
+                "static private final int wearGlucoseAlertId",
+                "private static volatile String presentedCustomAlertId"
             ).joinToString("\n", transform = ::field) + "\n" + listOf(
                 "public static void setAlarmUiVisible(boolean visible)",
                 "private static void supersedeAlarmWindowFallback()",
@@ -124,15 +135,17 @@ class AlarmWindowFallbackTests {
                 public class AlarmWindowHarness {
                     public static List<String> posted = new ArrayList<>();
                     public static List<Runnable> delayed = new ArrayList<>();
+                    public static List<Integer> cancelled = new ArrayList<>();
                     public static boolean alarmUiVisible;
+                    public static boolean isWearable;
                     static int presentedStandardAlertKind = -1;
                     static boolean presentedCustomAlert;
                     static int glucosealarmid = 81432;
                     static boolean doLog = false;
                     static String LOG_ID = "test";
-                    static AlarmWindowHarness onenot;
-                    NotificationManager notificationManager;
-                    static class NotificationManager { void cancel(int id) {} }
+                    static AlarmWindowHarness onenot = new AlarmWindowHarness();
+                    NotificationManager notificationManager = new NotificationManager();
+                    static class NotificationManager { void cancel(int id) { cancelled.add(id); } }
                     static class Log { static void i(String tag, String message) {} }
                     static class Handler {
                         void postDelayed(Runnable task, long delayMs) { delayed.add(task); }
