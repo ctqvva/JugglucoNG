@@ -115,6 +115,24 @@ internal class SibionicsSampleJournal(
         File(file.parentFile, "${file.name}.tmp").delete()
     }
 
+    // Inspect the append log before normal recovery folds revisions by index.
+    // Read only the original file extent, even if a writer appends during export.
+    fun exportSnapshot(): List<SibionicsSourceSample>? {
+        val records = TreeMap<Int, SibionicsSourceSample>()
+        FileInputStream(file).use { stream ->
+            val count = stream.channel.size() / RECORD_SIZE
+            if (count > Int.MAX_VALUE) return null
+            val input = DataInputStream(BufferedInputStream(stream))
+            repeat(count.toInt()) {
+                val record = readRecord(input) ?: return null
+                if (!isValid(record)) return null
+                val previous = records.put(record.index, record)
+                if (previous != null && previous != record) return null
+            }
+        }
+        return records.values.toList()
+    }
+
     private fun ensureLoaded() {
         if (loaded) return
         loaded = true

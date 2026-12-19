@@ -68,7 +68,7 @@ This is export-only research data:
 - Import ignores the `observation` object. The field is not restored into operational
   history; a package with `observation` objects imports identically to one without them.
 - The export never fails because observation data is unavailable: missing journals,
-  missing configuration or provider errors log and omit the field for the affected
+  missing configuration or provider errors omit the field for the affected
   readings only.
 
 ## Supported families
@@ -87,20 +87,21 @@ context). Each exported reading is joined to an observation by exact timestamp.
   sensor's currently retained variant, short code and sensitivity
   configuration; the selected application algorithm is deliberately not part
   of the label because it does not produce this number.
-- The journal is read through a private snapshot copy, so the live file is
-  never repaired, truncated or compacted by an export.
-- Only source samples matching the retained variant are replayed, and the journal must be
-  contiguous from sensor start (first index 0 or 1, then consecutive). If a reset or
-  session restart mid-journal reuses indices, no observations are produced for that
-  sensor rather than replaying across the discontinuity.
+- Replay requires a retained short code and either a supported sensitivity override
+  or a sensitivity decoded from retained inputs. Export skips the sensor if only
+  the driver's fallback configuration is available.
+- The read-only decoder checks records before folding them by index. Conflicting
+  records at one index, mixed variants, gaps, or timestamps that fail to increase
+  strictly omit the series. Indices must start at 0 or 1. Identical repeats are safe.
+  Compaction can erase earlier revisions, so this check only covers retained evidence.
 
 ### AiDex — `provenance: "retained"`
 
 The observation is the vendor factory glucose value read directly from the retained
 source journal; no algorithm is run. It is joined to a reading by minute
 (`timestamp / 60_000`). Non-finite or non-positive factory values are skipped.
-The journal is read through a private snapshot copy, so the live file is never
-truncated or quarantined by an export. `algorithm` is `"stock-factory"`.
+Revisions within a session follow driver origin precedence. A minute containing
+records from multiple session starts is omitted. `algorithm` is `"stock-factory"`.
 
 ### AnyTime — unavailable in this change
 
@@ -123,12 +124,12 @@ Feasibility evidence recorded for a possible follow-up:
 
 - Source journals and configuration can be cleared or evicted; observations exist only
   for samples the driver actually retained.
-- A missing journal, missing sensor record/configuration, truncated journal, or samples
-  that do not cover a reading's timestamp yields absence of the `observation` object, not
-  an export error.
-- Sibionics reconstruction reflects the **currently retained** configuration (variant,
-  short code, sensitivity, selection), not a guaranteed contemporaneous capture of the
-  configuration in effect at export time.
+- Both providers read complete records from the file extent at open without
+  invoking repair or writing temporary files. A torn final record is ignored.
+- The export caches the four most recently used serials, including misses.
+  Revisiting an evicted sensor reloads its retained data.
+- Sibionics reconstruction uses the currently retained variant, short code and
+  sensitivity. The historical configuration may have differed.
 - Retention applies per sensor: readings from a sensor whose retained data is incomplete
   or absent simply omit `observation`.
 

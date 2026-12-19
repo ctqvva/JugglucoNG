@@ -195,6 +195,7 @@ class ExportPackageCodecTests {
             .put("sensorSerial", "test")
             .put("valueMgDl", 120.0)
             .put("rawValueMgDl", 121.0)
+            .put("firstStoredAt", 1_700_000_001_000L)
         val withObservation = JSONObject(plain.toString()).put(
             "observation",
             JSONObject()

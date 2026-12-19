@@ -145,6 +145,18 @@ class ExportObservationJoinTests {
     }
 
     @Test
+    fun olderSeriesAreEvictedAndCanBeReadAgain() {
+        val serial = "X-222227GOOD01"
+        val first = reading(serial, aidexStart)
+        writeAiDex(serial, AiDexSourceSample(aidexStart, aidexStart, 111f, 80f))
+        assertEquals(111f, join.observationFor(first)?.mgdl)
+        writeAiDex(serial, AiDexSourceSample(aidexStart, aidexStart, 113f, 80f))
+        assertEquals(111f, join.observationFor(first)?.mgdl)
+        repeat(4) { assertNull(join.observationFor(reading("unknown-$it", aidexStart))) }
+        assertEquals(113f, join.observationFor(first)?.mgdl)
+    }
+
+    @Test
     fun providerFailureYieldsNullAndTheExportContinues() {
         val broken = "X-222227BROKEN"
         val brokenJournal = AiDexSourceJournalBackup.file(context.filesDir, broken)

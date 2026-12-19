@@ -1,7 +1,6 @@
 package tk.glucodata.drivers.sibionics
 
 import android.content.Context
-import java.io.File
 
 internal data class SibionicsObservationSeries(
     val timestampMsToMgdl: Map<Long, Float>,
@@ -28,25 +27,22 @@ internal object SibionicsObservationExport {
         // loadVariant() heals prefs when record and cache disagree, which an
         // export must not do. This resolves the same value without writing.
         val variant = SibionicsVariantLock.lockedVariant(record?.variant, retainedVariant)
-        val shortCode = SibionicsRegistry.loadShortCode(context, sensorId)
+        val shortCode = SibionicsRegistry.retainedShortCode(context, sensorId)
+            ?.takeIf { it.isNotBlank() } ?: return null
         val sensitivity = SibionicsRegistry.loadAlgorithmSensitivityOverride(context, sensorId)
-            ?: SibionicsSensitivity.sensitivityFor(
-                shortCode,
-                variant,
-                SibionicsRegistry.loadProbeCode(context, sensorId),
-            )
+            ?: (if (variant == SibionicsConstants.Variant.SIBIONICS2) {
+                SibionicsProbeSensitivity.tryDecode(SibionicsRegistry.loadProbeCode(context, sensorId))
+            } else null)
+            ?: SibionicsSensitivity.tryDecode(shortCode)
+            ?: return null
         val selection = SibionicsRegistry.loadAlgorithmSelection(context, sensorId)
 
-        val journalFile = sampleJournalFile(context, sensorId)
+        val journalFile = SibionicsSampleJournal.fileFor(context, sensorId)
         if (!journalFile.isFile) return null
-        // Reading a journal through its own class can repair it (truncate a torn
-        // tail, compact) on the live file, under a lock the driver does not share.
-        // The export promised read-only, so it reads a copy instead.
-        val samples = readJournalCopy(context, journalFile) {
-            SibionicsSampleJournal(it).snapshot()
-        }?.filter { it.variantId == variant.ordinal } ?: return null
-        // A restart mid-journal reuses indices; replaying across that boundary
-        // advances the stock state with samples from another session.
+        val samples = runCatching { SibionicsSampleJournal(journalFile).exportSnapshot() }
+            .getOrNull() ?: return null
+        if (samples.any { it.variantId != variant.ordinal }) return null
+        if (samples.zipWithNext().any { (a, b) -> b.timestampMs <= a.timestampMs }) return null
         if (!SibionicsAlgorithmRebuilder.isContiguousFromSensorStart(samples)) return null
 
         val replay = SibionicsAlgorithmRebuilder.replayStock(
@@ -73,19 +69,4 @@ internal object SibionicsObservationExport {
             sensitivity = sensitivity,
         )
     }
-
-    private fun sampleJournalFile(context: Context, sensorId: String): File =
-        SibionicsSampleJournal.fileFor(context, sensorId)
-
-    private fun <T> readJournalCopy(context: Context, journal: File, read: (File) -> T): T? =
-        runCatching {
-            File.createTempFile("sibionics-obs", ".bin", context.cacheDir).let { copy ->
-                try {
-                    journal.copyTo(copy, overwrite = true)
-                    read(copy)
-                } finally {
-                    copy.delete()
-                }
-            }
-        }.getOrNull()
 }

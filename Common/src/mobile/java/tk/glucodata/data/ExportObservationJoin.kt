@@ -27,8 +27,12 @@ internal class ExportObservationJoin(private val context: Context) {
         data class AiDex(val series: AiDexObservationSeries) : SensorSeries
     }
 
-    // Null is cached too: a sensor without data costs one lookup per export.
-    private val seriesBySerial = HashMap<String, SensorSeries?>()
+    // History pages are chronological. Keep overlapping sensors hot without
+    // retaining every past session's full observation map until export ends.
+    private val seriesBySerial = object : LinkedHashMap<String, SensorSeries?>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SensorSeries?>): Boolean =
+            size > 4
+    }
 
     fun observationFor(reading: HistoryReading): ExportedObservation? {
         val serial = reading.sensorSerial

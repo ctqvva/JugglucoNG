@@ -74,22 +74,28 @@ class AiDexObservationExportTests {
     }
 
     @Test
-    fun aQuarantinedCopyLeavesNoResidueInTheCache() {
+    fun corruptJournalIsNeitherQuarantinedNorCopied() {
         writeJournal(sample(0, 101f))
         val journal = AiDexSourceJournalBackup.file(context.filesDir, sensor)
-        // A full record of garbage fails its checksum, so the journal's reader
-        // quarantines (renames) what it reads. That must stay the export's
-        // private copy, deleted with its quarantine, never the live file.
+        // A full corrupt record would trigger recovery in the operational reader.
         journal.appendBytes(ByteArray(journal.length().toInt()) { 0x7f })
         val bytesBefore = journal.readBytes()
 
-        AiDexObservationExport.observationsForExport(context, sensor)
+        assertNull(AiDexObservationExport.observationsForExport(context, sensor))
 
         assertTrue(journal.readBytes().contentEquals(bytesBefore))
         assertEquals(1, journal.parentFile!!.list()!!.size)
         assertTrue(
             context.cacheDir.listFiles().orEmpty().none { it.name.startsWith("aidex-obs") },
         )
+    }
+
+    @Test
+    fun conflictingSessionsOmitOnlyTheAmbiguousMinute() {
+        writeJournal(sample(0), sample(1))
+        writeJournal(sample(0, 110f).copy(sessionStartMs = start - 60_000L))
+        val series = requireNotNull(AiDexObservationExport.observationsForExport(context, sensor))
+        assertEquals(mapOf(start / 60_000L + 1 to 100f), series.minuteToFactoryMgDl)
     }
 
     @Test

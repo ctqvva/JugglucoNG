@@ -996,10 +996,12 @@ object SibionicsRegistry {
     }
 
     fun loadShortCode(context: Context, sensorId: String): String =
+        retainedShortCode(context, sensorId) ?: SibionicsConstants.Variant.EU.fallbackShortCode
+
+    internal fun retainedShortCode(context: Context, sensorId: String): String? =
         prefs(context).getString(PREF_SHORT_CODE_PREFIX + sensorId, null)
             ?.takeIf { it.isNotBlank() }
             ?: findRecord(context, sensorId)?.shortCode
-            ?: SibionicsConstants.Variant.EU.fallbackShortCode
 
     internal fun loadProbeCode(context: Context, sensorId: String): String? {
         // A live callback can retain its BLE/manual alias after setup replaces

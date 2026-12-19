@@ -56,6 +56,30 @@ class SibionicsObservationExportTests {
     }
 
     @Test
+    fun retainedVariantAloneCannotSupplyReplayConfiguration() {
+        writeJournal((1..8).map(::sample))
+        SibionicsRegistry.saveVariant(context, sensor, SibionicsConstants.Variant.CHINESE)
+        assertNull(SibionicsObservationExport.observationsForExport(context, sensor))
+        SibionicsRegistry.saveShortCode(context, sensor, "????")
+        assertNull(SibionicsObservationExport.observationsForExport(context, sensor))
+    }
+
+    @Test
+    fun conflictingIndexIsRejectedBeforeFolding() {
+        writeJournal((1..8).map(::sample))
+        writeJournal(listOf(sample(1).copy(rawMmol = 10f)))
+        saveConfiguration()
+        assertNull(SibionicsObservationExport.observationsForExport(context, sensor))
+    }
+
+    @Test
+    fun duplicateTimestampCannotIdentifyAnObservation() {
+        writeJournal(listOf(sample(1), sample(2).copy(timestampMs = sample(1).timestampMs)))
+        saveConfiguration()
+        assertNull(SibionicsObservationExport.observationsForExport(context, sensor))
+    }
+
+    @Test
     fun missingJournalReturnsNull() {
         saveConfiguration()
 
