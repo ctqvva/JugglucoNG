@@ -890,7 +890,6 @@ fun SelectTypeStep(
                     colors = ListItemDefaults.segmentedColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
                     modifier = Modifier.pointerInput(type) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
