@@ -195,18 +195,31 @@ internal fun rememberActivityChartHistory(
     chartVisible: Boolean,
     heartRate: Boolean = false,
 ): ActivityChartHistory? {
-    if (!enabled) return null
+    if (!enabled && !heartRate) return null
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val history = remember { ActivityChartHistory() }
-    LaunchedEffect(context, owner, history, chartVisible, heartRate) {
+    LaunchedEffect(context, owner, history, enabled, chartVisible, heartRate) {
         if (!chartVisible) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
                 coroutineScope {
-                    launch { refreshChartSteps(context, history) }
-                    launch { refreshChartExercises(context, history) }
-                    if (heartRate) launch { refreshChartHeartRate(context, history) }
+                    if (enabled) {
+                        launch { refreshChartSteps(context, history) }
+                        launch { refreshChartExercises(context, history) }
+                    } else {
+                        history.stepsReadable.value = false
+                        history.exercisesReadable.value = false
+                        history.steps.clear()
+                        history.exercises.value = emptyList()
+                    }
+                    if (heartRate) {
+                        launch { refreshChartHeartRate(context, history) }
+                    } else {
+                        history.heartRateReadable.value = false
+                        history.heartRate.clear()
+                        history.latestHeartRate.value = null
+                    }
                 }
             } finally {
                 history.stepsReadable.value = false

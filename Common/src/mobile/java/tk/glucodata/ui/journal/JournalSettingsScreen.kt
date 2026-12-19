@@ -175,14 +175,11 @@ fun JournalSettingsScreen(
     val journalQuickAddAlwaysNow by viewModel.journalQuickAddAlwaysNow.collectAsStateWithLifecycle()
     val journalDashboardQuickAddButton by viewModel.journalDashboardQuickAddButton.collectAsStateWithLifecycle()
     val journalHealthConnectActivityEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val journalHealthConnectWeightEnabled by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
     val aapsJournalImportEnabled by viewModel.aapsJournalImportEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
-    val heartRatePermissionNeeded by viewModel.heartRatePermissionNeeded.collectAsStateWithLifecycle()
-    // The Health Connect dialog returns to this screen; re-check what it granted.
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
-        viewModel.refreshHeartRatePermission()
-        onPauseOrDispose { }
-    }
+    val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
+    val healthConnectSupported = tk.glucodata.ui.HealthConnectSettings.isSupported
     val allPresets by viewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val allFoods by viewModel.journalFoods.collectAsStateWithLifecycle()
     val activePresets = remember(allPresets) { allPresets.filter { !it.isArchived } }
@@ -221,8 +218,6 @@ fun JournalSettingsScreen(
                 SettingsSearchAnchors.forRow(R.string.journal_quickadd_always_now_title),
                 SettingsSearchAnchors.JOURNAL_INSULIN_CHART,
                 SettingsSearchAnchors.JOURNAL_DOSE_CALCULATOR,
-                SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY,
-                SettingsSearchAnchors.JOURNAL_HEART_RATE,
                 SettingsSearchAnchors.JOURNAL_AAPS_IMPORT,
             )
         )
@@ -385,52 +380,29 @@ fun JournalSettingsScreen(
             }
 
             item(key = "import") {
+                val healthConnectSummary = buildList {
+                    if (journalHealthConnectActivityEnabled) {
+                        add(stringResource(R.string.health_connect_import_activity_title))
+                    }
+                    if (journalHealthConnectWeightEnabled) {
+                        add(stringResource(R.string.health_connect_import_weight_title))
+                    }
+                    if (heartRateEnabled) {
+                        add(stringResource(R.string.health_connect_import_heart_rate_title))
+                    }
+                }.joinToString(" · ").ifEmpty { stringResource(R.string.journal_health_connect_manage_desc) }
                 Column {
                     SectionLabel(text = stringResource(R.string.journal_section_import), topPadding = 8.dp)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.journal_import_health_activity),
-                            subtitle = stringResource(R.string.journal_import_health_activity_desc),
-                            checked = journalHealthConnectActivityEnabled,
-                            onCheckedChange = { viewModel.setJournalHealthConnectActivityEnabled(it) },
-                            icon = Symbols.DirectionsRunFilled,
-                            iconTint = MaterialTheme.colorScheme.secondary,
-                            position = CardPosition.TOP,
-                            enabled = journalEnabled,
-                            searchAnchor = SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY
-                        )
-                        if (journalEnabled && journalHealthConnectActivityEnabled) {
-                            SettingsControlsCard(position = CardPosition.MIDDLE) {
-                                SettingsChoice(
-                                    title = stringResource(R.string.heart_rate_chart_title),
-                                    options = HeartRateChartView.entries,
-                                    labels = listOf(
-                                        stringResource(R.string.heart_rate_chart_off),
-                                        stringResource(R.string.heart_rate_chart_line),
-                                        stringResource(R.string.heart_rate_chart_strip),
-                                        stringResource(R.string.heart_rate_chart_tooltip),
-                                    ),
-                                    selectedOption = heartRateChartView,
-                                    onOptionSelected = { viewModel.setHeartRateChartView(it) },
-                                    searchAnchor = SettingsSearchAnchors.JOURNAL_HEART_RATE,
-                                )
-                                Text(
-                                    text = stringResource(
-                                        if (heartRateChartView != HeartRateChartView.OFF && heartRatePermissionNeeded) {
-                                            R.string.heart_rate_chart_permission_needed
-                                        } else {
-                                            R.string.heart_rate_chart_desc
-                                        }
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (heartRateChartView != HeartRateChartView.OFF && heartRatePermissionNeeded) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.padding(bottom = 8.dp),
-                                )
-                            }
+                        if (healthConnectSupported) {
+                            SettingsItem(
+                                title = stringResource(R.string.health_connect_title),
+                                subtitle = healthConnectSummary,
+                                onClick = { navController.navigate("settings/health-connect") },
+                                icon = Symbols.HealthAndSafetyFilled,
+                                iconTint = MaterialTheme.colorScheme.secondary,
+                                position = CardPosition.TOP,
+                            )
                         }
                         SettingsSwitchItem(
                             title = stringResource(R.string.journal_aaps_import_title),
@@ -439,7 +411,7 @@ fun JournalSettingsScreen(
                             onCheckedChange = { viewModel.setAapsJournalImportEnabled(it) },
                             icon = Symbols.RestoreFilled,
                             iconTint = MaterialTheme.colorScheme.secondary,
-                            position = CardPosition.BOTTOM,
+                            position = if (healthConnectSupported) CardPosition.BOTTOM else CardPosition.SINGLE,
                             enabled = journalEnabled,
                             searchAnchor = SettingsSearchAnchors.JOURNAL_AAPS_IMPORT
                         )
