@@ -68,11 +68,9 @@ class DashboardStatusBarTests {
     @Test
     fun portraitTopPaddingReclaimsRedundantGapWithoutEnteringSafeInset() {
         assertEquals(12.dp, portraitDashboardTopPadding(0.dp))
-        assertEquals(4.dp, portraitDashboardTopPadding(24.dp))
-        assertEquals(4.dp, portraitDashboardTopPadding(31.dp))
-        assertEquals(0.dp, portraitDashboardTopPadding(32.dp))
-        assertEquals(0.dp, portraitDashboardTopPadding(48.dp))
-        assertEquals(0.dp, portraitDashboardTopPadding(64.dp))
+        assertEquals(8.dp, portraitDashboardTopPadding(24.dp))
+        assertEquals(8.dp, portraitDashboardTopPadding(48.dp))
+        assertEquals(8.dp, portraitDashboardTopPadding(64.dp))
         for (inset in listOf(0, 16, 24, 32, 48, 64)) {
             assertTrue(
                 "Hero must stay below the safe top inset for ${inset}dp",
@@ -85,12 +83,11 @@ class DashboardStatusBarTests {
     fun tabScreenTopPaddingReclaimsCutoutSpaceWhilePreservingHeaderClearance() {
         assertEquals(16.dp, TabScreenDefaults.topPaddingForInset(0.dp))
         assertEquals(8.dp, TabScreenDefaults.topPaddingForInset(24.dp))
-        assertEquals(8.dp, TabScreenDefaults.topPaddingForInset(31.dp))
-        assertEquals(4.dp, TabScreenDefaults.topPaddingForInset(32.dp))
-        assertEquals(4.dp, TabScreenDefaults.topPaddingForInset(64.dp))
+        assertEquals(8.dp, TabScreenDefaults.topPaddingForInset(48.dp))
+        assertEquals(8.dp, TabScreenDefaults.topPaddingForInset(64.dp))
 
         assertEquals(16.dp, TabScreenDefaults.contentPadding().calculateTopPadding())
         assertEquals(32.dp, TabScreenDefaults.contentPadding(topInset = 24.dp).calculateTopPadding())
-        assertEquals(68.dp, TabScreenDefaults.contentPadding(topInset = 64.dp).calculateTopPadding())
+        assertEquals(72.dp, TabScreenDefaults.contentPadding(topInset = 64.dp).calculateTopPadding())
     }
 }

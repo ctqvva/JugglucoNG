@@ -2576,16 +2576,12 @@ fun DashboardScreen(
 /**
  * Extra portrait breathing room below the system top inset ([WindowInsets.safeDrawing]).
  *
- * The status bar inset on cutout/pill devices already includes bottom clearance below the icons,
- * so adding another 16dp pushes the hero away from the top edge and steals height from the chart.
- * Compact 24dp status bars get a 4dp buffer; zero-inset windows (immersive or lower split pane)
- * keep a 12dp margin.
+ * Uses M3's 8dp compact separation below a visible status bar (reclaiming 8dp for the chart
+ * compared to the previous 16dp gap without crowding tight cutouts), and keeps 12dp on
+ * zero-inset windows (immersive or lower split pane).
  */
-internal fun portraitDashboardTopPadding(topContentInset: Dp): Dp = when {
-    topContentInset <= 0.dp -> 12.dp
-    topContentInset < 32.dp -> 4.dp
-    else -> 0.dp
-}
+internal fun portraitDashboardTopPadding(topContentInset: Dp): Dp =
+    if (topContentInset > 0.dp) 8.dp else 12.dp
 
 /**
  * Portrait chart slot: drives collapse and height-boost springs from Snapshot state and

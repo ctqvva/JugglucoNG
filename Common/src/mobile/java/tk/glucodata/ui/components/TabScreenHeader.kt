@@ -56,14 +56,11 @@ object TabScreenDefaults {
 
     /**
      * Extra top breathing room below [topInset] for tabs that open with a [TabScreenHeader].
-     * Keeps the header's centered 48dp trailing action button (e.g. Share, Previous) clear of the
-     * status bar while reclaiming dead space below tall cutouts.
+     * Uses 8dp below a visible status bar (reclaiming 8dp while keeping tight cutouts and the
+     * header's centered 48dp trailing action button clear) and [Gutter] on zero-inset windows.
      */
-    internal fun topPaddingForInset(topInset: Dp): Dp = when {
-        topInset <= 0.dp -> Gutter
-        topInset < 32.dp -> 8.dp
-        else -> 4.dp
-    }
+    internal fun topPaddingForInset(topInset: Dp): Dp =
+        if (topInset > 0.dp) 8.dp else Gutter
 
     fun contentPadding(
         hasFab: Boolean = false,
