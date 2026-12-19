@@ -247,6 +247,23 @@ class OttaiRegionalTransportTests {
         assertEquals("001122334455", server.clearBodies.single().getString("mac"))
     }
 
+    @Test fun rejectedSecureUnbindRequiresExplicitlyEmptyAccountBinding() {
+        for (data in listOf("null", "{}", """{"cgmDeviceRespVO":{"mac":"001122334455"}}""",
+            """{"unknown":true}""", """"unexpected"""")) {
+            val server = Server()
+            server.business = JSONObject("""{"code":"AppDevice_EndUsing"}""")
+            val rejection = server.request("PUT", "/deviceBind/unBindDevice", """{"mac":"001122334455"}""")
+            assertNull(rejection.body)
+            val result = OttaiCloudClient.unbindResponseResult(rejection) {
+                server.business = JSONObject("""{"code":"OK","data":$data}""")
+                server.request("GET", "/deviceBind/getBindDevice")
+            }
+            assertEquals(data, data == "null" || data == "{}", result.released)
+            if (result.released) assertNull(result.failure) else assertEquals(rejection.failure, result.failure)
+            assertEquals(1, server.calls.count { it.method == "PUT" })
+        }
+    }
+
     @Test fun typedBoxSerialReachesTheEncryptedLookupBeforeAnySensorOperation() {
         for (base in listOf(OttaiConstants.API_BASE_SYAI, OttaiConstants.API_BASE_GLOBAL)) {
             val server = Server(base)
