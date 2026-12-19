@@ -283,19 +283,50 @@ class SibionicsGs3SessionTest {
     }
 
     @Test
-    fun `stored pages move the cursor to their first index and never back`() {
+    fun `stored pages move the cursor to their last index and never back`() {
         val s = streamingV3(cursor = 10)
         fun receive(start: Int, trailer: Int, values: List<Int>) =
             s.onNotification(reply(s, page(0x39, start, trailer, values))).filterIsInstance<Action.Page>().single().page
 
         assertTrue(s.storePage(receive(20, 0, listOf(50, 51))) { true })
-        assertEquals(20, s.cursor)
+        assertEquals(21, s.cursor)
         assertTrue(s.storePage(receive(12, 9, listOf(50))) { true })
-        assertEquals(20, s.cursor)
+        assertEquals(21, s.cursor)
         // An empty page carries no index to resume from.
         assertTrue(s.storePage(receive(90, 0, emptyList())) { error("empty page must not write") })
-        assertEquals(20, s.cursor)
-        assertArrayEquals(SibionicsGs3Protocol.buildGetDataV3(21), s.requestNextPage()!!.plain)
+        assertEquals(21, s.cursor)
+        assertArrayEquals(SibionicsGs3Protocol.buildGetDataV3(22), s.requestNextPage()!!.plain)
+    }
+
+    @Test
+    fun `multi-record final history page advances cursor to last record so live pushes stay contiguous`() {
+        // Reproduces hardware trace (SIBI:AAA263101PZ6): 0x39 start=705 count=3 (705..707)
+        // followed by live 0x32 start=708 and start=709.
+        val s = streamingV3(cursor = 697)
+        val finalHistory = s.onNotification(reply(s, page(0x39, start = 705, trailer = 0, glucoseX10 = listOf(57, 61, 65))))
+            .filterIsInstance<Action.Page>().single().page
+        assertTrue(s.storePage(finalHistory) { nextCursor ->
+            assertEquals(707, nextCursor)
+            true
+        })
+        assertEquals(707, s.cursor)
+
+        val live708 = s.onNotification(reply(s, page(0x32, start = 708, trailer = 0, glucoseX10 = listOf(64))))
+            .filterIsInstance<Action.Page>().single().page
+        assertTrue(s.storePage(live708) { nextCursor ->
+            assertEquals(708, nextCursor)
+            true
+        })
+        assertEquals(708, s.cursor)
+
+        val live709 = s.onNotification(reply(s, page(0x32, start = 709, trailer = 0, glucoseX10 = listOf(63))))
+            .filterIsInstance<Action.Page>().single().page
+        assertTrue(s.storePage(live709) { nextCursor ->
+            assertEquals(709, nextCursor)
+            true
+        })
+        assertEquals(709, s.cursor)
+        assertArrayEquals(SibionicsGs3Protocol.buildGetDataV3(710), s.requestNextPage()!!.plain)
     }
 
     @Test
@@ -336,13 +367,13 @@ class SibionicsGs3SessionTest {
         val wire = reply(s, page(0x39, start = 20, trailer = 0, glucoseX10 = listOf(50, 51)))
         val received = s.onNotification(wire).filterIsInstance<Action.Page>().single().page
         assertFalse(s.storePage(received) { nextCursor ->
-            assertEquals(20, nextCursor)
+            assertEquals(21, nextCursor)
             assertEquals(10, s.cursor)
             false
         })
         assertArrayEquals(SibionicsGs3Protocol.buildGetDataV3(11), s.requestNextPage()!!.plain)
         assertTrue(s.storePage(received) { true })
-        assertArrayEquals(SibionicsGs3Protocol.buildGetDataV3(21), s.requestNextPage()!!.plain)
+        assertArrayEquals(SibionicsGs3Protocol.buildGetDataV3(22), s.requestNextPage()!!.plain)
     }
 
     @Test

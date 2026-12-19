@@ -47,20 +47,21 @@ class SibionicsSessionRestartPersistenceTest {
         val anchor = 1_790_200_000_000L
         val time = anchor + 20 * SibionicsGs3Protocol.RECORD_INTERVAL_MS
         val trend = SibionicsProtocol.Trend.NOT_DETERMINED
-        val reading = SibionicsGs3Reading(20, time, 108f, trend)
-        // The cursor tracks the page's first index, which can be behind the live index.
+        val reading = SibionicsGs3Reading(index = 20, sampleMs = time, autoMgdl = 108f, rawMgdl = 112f, trend = trend)
+        // The cursor tracks the highest contiguous stored index, which can be behind the live index.
         assertTrue(SibionicsRegistry.saveGs3Page(context, sensor, 17, anchor, reading, anchorMinIndex = 0))
         assertEquals(1, prefs.commits)
 
         val restoredContext = PrefsContext(prefs)
         val restoredAnchor = SibionicsRegistry.loadStartTimeMs(restoredContext, sensor)
         val restoredMinIndex = SibionicsRegistry.loadGs3AnchorMinIndex(restoredContext, sensor)
-        val (restoredTime, restoredGlucose, _) = SibionicsRegistry.loadLastReading(restoredContext, sensor)
+        val (restoredTime, restoredGlucose, restoredRaw) = SibionicsRegistry.loadLastReading(restoredContext, sensor)
         val savedIndex = SibionicsRegistry.loadGs3LastLiveIndex(restoredContext, sensor)
         assertEquals(17, SibionicsRegistry.loadLastIndex(restoredContext, sensor))
         assertEquals(0, restoredMinIndex)
         assertEquals(time, restoredTime)
         assertEquals(108f, restoredGlucose, 0f)
+        assertEquals(112f, restoredRaw, 0f)
         assertEquals(20, savedIndex)
 
         val replay = SibionicsGs3Protocol.Record(20, 60, trend, 0, byteArrayOf())
@@ -156,19 +157,53 @@ class SibionicsSessionRestartPersistenceTest {
             )
         }
 
-        // Persisting a shifted anchor independently of cursor keeps the time mapping stable
-        // even when page storage fails and cursor stays behind.
+        // Persisting a shifted anchor independently of cursor keeps both new and pre-shift time
+        // mappings stable even when page storage fails and cursor stays behind.
         val shiftedAnchorMs = nowForward - 21 * SibionicsGs3Protocol.RECORD_INTERVAL_MS
-        assertTrue(SibionicsRegistry.saveGs3Anchor(context, sensor, shiftedAnchorMs, 21))
+        assertTrue(SibionicsRegistry.saveGs3Anchor(context, sensor, shiftedAnchorMs, 21, anchor))
         assertEquals(17, SibionicsRegistry.loadLastIndex(PrefsContext(prefs), sensor))
         assertEquals(shiftedAnchorMs, SibionicsRegistry.loadStartTimeMs(PrefsContext(prefs), sensor))
+        assertEquals(anchor, SibionicsRegistry.loadGs3PreviousStartTimeMs(PrefsContext(prefs), sensor))
         assertEquals(21, SibionicsRegistry.loadGs3AnchorMinIndex(PrefsContext(prefs), sensor))
 
-        // Persisting the shifted anchor with the page preserves cursor + anchorMinIndex across restart.
-        val shiftedLive = SibionicsGs3Reading(21, nowForward, 110f, trend)
-        assertTrue(SibionicsRegistry.saveGs3Page(context, sensor, 21, shiftedAnchorMs, shiftedLive, 21))
+        // Unfinished backfill (18..20, cursor=17 < idx < minIndex=21) keeps the pre-shift anchor,
+        // already-stored indices (<= 17) are skipped, and post-shift indices (>= 21) use the new anchor.
+        assertEquals(
+            null,
+            SibionicsGs3ReadingTime.sampleTimeMs(17, cursor = 17, shiftedAnchorMs, anchor, minIndex = 21),
+        )
+        assertEquals(
+            anchor + 18 * SibionicsGs3Protocol.RECORD_INTERVAL_MS,
+            SibionicsGs3ReadingTime.sampleTimeMs(18, cursor = 17, shiftedAnchorMs, anchor, minIndex = 21),
+        )
+        assertEquals(
+            shiftedAnchorMs + 21 * SibionicsGs3Protocol.RECORD_INTERVAL_MS,
+            SibionicsGs3ReadingTime.sampleTimeMs(21, cursor = 17, shiftedAnchorMs, anchor, minIndex = 21),
+        )
+
+        // Backward clock shift preserves pre-shift missing backfill (11..50) while skipping
+        // overlapped rollback indices (51..60) whose pre-shift timestamps would collide with 61+.
+        val t0 = 1_790_200_000_000L
+        val t1Backward = t0 - 10 * SibionicsGs3Protocol.RECORD_INTERVAL_MS
+        assertEquals(
+            t0 + 49 * SibionicsGs3Protocol.RECORD_INTERVAL_MS,
+            SibionicsGs3ReadingTime.sampleTimeMs(49, cursor = 10, t1Backward, t0, minIndex = 61),
+        )
+        assertEquals(
+            null,
+            SibionicsGs3ReadingTime.sampleTimeMs(51, cursor = 10, t1Backward, t0, minIndex = 61),
+        )
+        assertEquals(
+            t1Backward + 61 * SibionicsGs3Protocol.RECORD_INTERVAL_MS,
+            SibionicsGs3ReadingTime.sampleTimeMs(61, cursor = 10, t1Backward, t0, minIndex = 61),
+        )
+
+        // Persisting the shifted anchor with the page preserves cursor + anchorMinIndex + prevStart across restart.
+        val shiftedLive = SibionicsGs3Reading(index = 21, sampleMs = nowForward, autoMgdl = 110f, trend = trend)
+        assertTrue(SibionicsRegistry.saveGs3Page(context, sensor, 21, shiftedAnchorMs, shiftedLive, 21, anchor))
         assertEquals(21, SibionicsRegistry.loadLastIndex(PrefsContext(prefs), sensor))
         assertEquals(21, SibionicsRegistry.loadGs3AnchorMinIndex(PrefsContext(prefs), sensor))
+        assertEquals(anchor, SibionicsRegistry.loadGs3PreviousStartTimeMs(PrefsContext(prefs), sensor))
     }
 
     @Test

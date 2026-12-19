@@ -130,8 +130,9 @@ the connection, and a failed connection retries after 60 s. Every request actual
 own deadline (the IdBind `seq = 2` retry included); a notification that is ignored does not extend
 the current one.
 
-The data request starts at `cursor == 0 ? 1 : cursor + 1`; after each non-empty page the cursor
-becomes the page's first index (kept monotonic here) and is persisted with the sensor.
+The data request starts at `cursor == 0 ? 1 : cursor + 1`; after each contiguous non-empty page the
+cursor advances to the page's highest record index (kept monotonic here) and is persisted with the
+sensor.
 
 ## 4. Glucose pages
 
@@ -144,8 +145,11 @@ len = count * 16 + 7
 
 | Record offset | Frame offset (record 0) | Meaning |
 | --- | --- | --- |
-| 4..5 | 9..10 | glucose (`current`), mmol/L × 10, LE, under AES-OFB with the glucose key and zero IV |
-| 10 | 15 | V3 flags A (`trend = b10 & 7`; trend stays `NOT_DETERMINED` until post-warm-up mapping is verified) |
+| 4..5 | 9..10 | `current` (1-min uncalibrated intermediate, Raw lane), mmol/L × 10, LE, AES-OFB with glucose key and zero IV |
+| 6..7 | 11..12 | `display_glucose` (firmware-calibrated output), plain LE u16, valid every 5th index (`idx % 5 == 0`), `0xFF01` sentinel in between |
+| 8..9 | 13..14 | `algorithm_glucose` (repeats last `display_glucose`), AES-OFB with glucose key and zero IV |
+| 10 | 15 | V3 flags A: `trend = b10 & 7` (`0` falling rapidly, `1` falling, `2` stable, `3` rising, `4` rising rapidly, `5`/other `NOT_DETERMINED`), `presentCstate = (b10 >> 3) & 1`, `algorithmCstate = b10 >> 4` |
+| 11 | 16 | V3 flags B: `ts = b11 & 3`, `dstate = (b11 >> 2) & 7` (`2` warm-up, `1` active) |
 | 14..15 | 19..20 | `re_voltage` (`0x2B61` on hardware; not V120 trend flags) |
 
 Index = `start + i`. Age in records: `0x39` → `(last + count - 1) - i`, so the trailer is the
@@ -158,14 +162,16 @@ family's interval).
 **Timestamps.** A record's time is `start time + index × 60 s`. The start time is derived from the
 newest record in the first stored page (`now − age × 60 s − index × 60 s`) and persisted alongside
 a minimum valid index (`anchorMinIndex`).
-- Forward phone-clock corrections (`> 3 min` on a new live record) advance the anchor forward and
-  raise persisted `anchorMinIndex` past already-stored indices so later overlapping pages and
-  reconnects never rewrite older records under shifted timestamps.
+- Forward phone-clock corrections (`> 3 min` on a new live record) advance the anchor forward,
+  raise persisted `anchorMinIndex` past already-stored indices, and retain the pre-shift anchor
+  (`previousStartTimeMs`) so already-stored indices (`<= cursor`) are never rewritten while missing
+  backfill (`cursor < index < anchorMinIndex`) keeps its pre-shift timestamps.
 - Backward phone-clock rollbacks (`< −3 min`) keep the anchor fixed while `now` still overlaps
   previously stored minutes (`now < latestReadingTimeMs + 1 min`), holding future-dated pages
   without advancing the cursor or disconnecting. Once `now` moves past `latestReadingTimeMs + 1 min`,
-  the anchor re-aligns to `now` and raises `anchorMinIndex` past any colliding indices so live
-  readings recover without overwriting stored minutes.
+  the anchor re-aligns to `now` and raises `anchorMinIndex` past any colliding indices; missing
+  pre-shift backfill stays strictly before the post-shift boundary (`anchor + minIndex × 60 s`) so
+  overlapped rollback indices never collide with post-shift minutes.
 - Unsolicited `0x32` live pushes only advance `cursor` when contiguous with stored history
   (`startIndex <= cursor + 1`), preventing live pushes during backfill from skipping unstored ranges.
 - Validated live readings publish immediately even if Room/native history persistence fails, while
@@ -205,10 +211,11 @@ The native mirror uses `Natives.ensureSensorShellWithCapacity` (21 days),
 also waits for Room to confirm the history batch and the live reading. The anchor, last live
 reading and resume cursor are checkpointed after those writes, before live publication through
 `processExternalCurrentReading`. If a write fails, reconnect requests data from the last stored
-cursor. The sensor reports
-finished values, so the raw lane carries the same value and no local algorithm, calibration
-integration, journal or reset is offered. The UI reports the model as "Sibionics GS3" so the GS3
-badge applies.
+cursor. V3 records share `SibionicsGs1ProStoragePolicy`: the Auto lane anchors to firmware
+`display_glucose` every 5th record and delta-carries `current` between anchors, while the Raw lane
+keeps decrypted `current` unmodified so the standard Auto / Raw / Auto+Raw / Raw+Auto display modes
+work without a local algorithm, journal, or reset. The UI reports the model as "Sibionics GS3" so
+the GS3 badge applies.
 
 ## 7. Setup
 
@@ -232,18 +239,22 @@ First hardware trace (2026-12-18, `SIBI:AAA263101PZ6`, BLE `D4:02:4F:D2:2C:2E`) 
    replied with an encrypted 5-byte ACK `Ack(cmd=0xE2, result=1, arg=0)`. Wire ACKs echo the
    request `cmd` byte (`0xE2`) rather than `requestCmd + 1`, with `result == 1` meaning success
    (`V3_PLAIN` and `V2_RC4` drew generic error `Ack(cmd=0, result=0, arg=0)`).
-3. **Record layout — confirmed `libcxm_protocol.so` format (round 2, `idx=9..13` during warm-up).**
-   Live pushes arrive every 60.0 s as `cmd=0x32` (`count=1`, `trailer=0`), matching the exact
-   16-byte `SibionicsV3Protocol` layout (`temp` +0, `dump` +2, AES-layered `current` +4,
-   `display_glucose` +6 = `0xFF01` sentinel during warm-up, AES-layered `algorithm_glucose` +8,
-   `flags A` +10, `flags B` +11 with `dstate=2` during warm-up, `ce_voltage` +12, `re_voltage` +14
-   constant `0x2B61`). Post-warm-up (`dstate=1`) trace is still needed to compare `current` (+4)
-   vs `display_glucose` (+6) and map V3 trend codes (`b10 & 7`).
+3. **Record layout — confirmed `libcxm_protocol.so` format (warm-up `idx=9..13` and 8-hour
+   post-warm-up `idx=232..709`, `SIBI:AAA263101PZ6`).**
+   Live pushes arrive every 60.0 s as `cmd=0x32` (`count=1`, `trailer=0`) and history backfill
+   arrives as `cmd=0x39` (`count=8`, trailing partial page `count=3`), matching the exact 16-byte
+   `SibionicsV3Protocol` layout (`temp` +0, `dump` +2, AES-layered `current` +4, plain LE
+   `display_glucose` +6 valid every 5th index and `0xFF01` sentinel in between, AES-layered
+   `algorithm_glucose` +8 repeating last `display_glucose`, `flags A` +10 with confirmed V3 trend
+   `0..4` and warm-up `5`, `flags B` +11 with `dstate=2` in warm-up and `dstate=1` active,
+   `ce_voltage` +12, `re_voltage` +14 `0x2B61`). `current` diverges from `display_glucose` by up to
+   −0.9 mmol/L (`idx=600`: `current=4.5` vs `display=5.4`), confirming the need for
+   `SibionicsGs1ProStoragePolicy`'s 5-min display-anchored Auto + unmodified Raw lanes.
 4. **GetData V3 ACK — confirmed.** Asking ahead of the latest index (`idx = last + 1`) returns
    `Ack(cmd=0x39, result=0, arg=5)` (same `error 5` "startIndex ahead" polarity as GS1 Pro).
-5. **MTU — auth write & 1-record live pushes confirmed; multi-record history pages pending.** The
-   link stayed on `mtu=23`, 38-byte `auth-v3` succeeded, and 24-byte `cmd=0x32` live pushes
-   reassembled cleanly across 20+4 byte notifications.
+5. **MTU — auth write, 1-record live pushes, and 8-record history pages confirmed.** The link stayed
+   on `mtu=23`; 38-byte `auth-v3`, 24-byte `cmd=0x32` live pushes, and 136-byte `cmd=0x39` 8-record
+   history pages all reassembled cleanly across 20-byte notifications.
 6. **Native mirror ID length — fixed.** 12-char GS3 serials (`SIBI:AAA263101PZ6`, 17 chars) exceed
    C++ `sensornamelen` (16), so native mirroring now uses `SibionicsConstants.nativeMirrorId` (16
    chars) and `SibionicsConstants.matchesId` recognizes that exact truncated alias.

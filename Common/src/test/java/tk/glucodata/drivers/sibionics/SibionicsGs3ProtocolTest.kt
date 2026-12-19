@@ -209,10 +209,9 @@ class SibionicsGs3ProtocolTest {
     }
 
     @Test
-    fun `history page decodes glucose, indices and ages without reading re_voltage as trend`() {
-        // Real hardware captures show 0x61 at byte 14 (re_voltage 0x2B61), which previously
-        // decoded as V120 Trend.STABLE; trend stays NOT_DETERMINED until byte-10 mapping is verified.
-        val page = page(cmd = 0x39, start = 100, trailer = 3, glucoseX10 = listOf(56, 61, 123), trendFlags = 0x61)
+    fun `history page decodes glucose, indices, ages and v3 byte-10 trend without reading re_voltage`() {
+        // Real hardware captures carry 0x61 at byte 14 (re_voltage 0x2B61) and V3 trend in byte 10 & 7.
+        val page = page(cmd = 0x39, start = 100, trailer = 3, glucoseX10 = listOf(56, 61, 123), trendFlags = 0x61, v3FlagsA = 0x05)
         assertEquals(3 * 16 + 8, page.size)
         val parsed = SibionicsGs3Protocol.parse(page) as Message.GlucosePage
         assertTrue(parsed.isHistoryPage)
@@ -224,6 +223,58 @@ class SibionicsGs3ProtocolTest {
         assertEquals(listOf(5, 4, 3), parsed.records.map { it.ageRecords })
         assertEquals(SibionicsProtocol.Trend.NOT_DETERMINED, parsed.records.first().trend)
         assertEquals(12.3f * SibionicsConstants.MGDL_PER_MMOLL, parsed.records.last().mgdl, 0.001f)
+    }
+
+    @Test
+    fun `v3 byte-10 trend codes and captured gs3 records feed gs1 pro storage policy`() {
+        assertEquals(SibionicsProtocol.Trend.FALLING_RAPIDLY, SibionicsGs3Protocol.v3Trend(0))
+        assertEquals(SibionicsProtocol.Trend.FALLING, SibionicsGs3Protocol.v3Trend(1))
+        assertEquals(SibionicsProtocol.Trend.STABLE, SibionicsGs3Protocol.v3Trend(2))
+        assertEquals(SibionicsProtocol.Trend.RISING, SibionicsGs3Protocol.v3Trend(3))
+        assertEquals(SibionicsProtocol.Trend.RISING_RAPIDLY, SibionicsGs3Protocol.v3Trend(4))
+        assertEquals(SibionicsProtocol.Trend.NOT_DETERMINED, SibionicsGs3Protocol.v3Trend(5))
+
+        // Captured records from SIBI:AAA263101PZ6 post-warm-up trace (idx=705 anchor, 707, 708).
+        val rec705Raw = bytes("B0 2D 77 27 C5 2C 37 00 CB 2C 01 04 CD 2A 61 2B")
+        val rec707Raw = bytes("B2 2D 70 27 BD 2C 01 FF CB 2C 01 04 D6 2A 61 2B")
+        val rec708Raw = bytes("B3 2D 75 27 BC 2C 01 FF CB 2C 01 04 D6 2A 61 2B")
+        val rec600Raw = bytes("CA 2D 75 27 D1 2C 36 00 CA 2C 02 04 BD 2A 61 2B")
+        val rec696Raw = bytes("B6 2D 77 27 BC 2C 01 FF C6 2C 00 04 C4 2A 61 2B")
+
+        fun parseSingle(cmd: Int, index: Int, raw: ByteArray): SibionicsGs3Protocol.Record {
+            val payload = ByteArray(3 + 16 + 2)
+            payload[0] = 1
+            payload[1] = (index and 0xFF).toByte()
+            payload[2] = (index ushr 8).toByte()
+            raw.copyInto(payload, 3)
+            val parsed = SibionicsGs3Protocol.parse(SibionicsGs3Protocol.frame(cmd, payload)) as Message.GlucosePage
+            return parsed.records.single()
+        }
+
+        val r600 = parseSingle(0x39, 600, rec600Raw)
+        val r696 = parseSingle(0x39, 696, rec696Raw)
+        val r705 = parseSingle(0x39, 705, rec705Raw)
+        val r707 = parseSingle(0x39, 707, rec707Raw)
+        val r708 = parseSingle(0x32, 708, rec708Raw)
+
+        assertEquals(SibionicsProtocol.Trend.STABLE, r600.trend)
+        assertEquals(SibionicsProtocol.Trend.FALLING_RAPIDLY, r696.trend)
+        assertEquals(SibionicsProtocol.Trend.FALLING, r705.trend)
+        assertEquals(SibionicsProtocol.Trend.FALLING, r708.trend)
+
+        val policy = SibionicsGs1ProStoragePolicy()
+        val eval = policy.evaluate(listOfNotNull(r705.toV3GsRecord(), r707.toV3GsRecord(), r708.toV3GsRecord()))
+        assertEquals(3, eval.decisions.size)
+        // idx=705: anchor display=55 (5.5 mmol/L), current=57 (5.7 mmol/L) -> delta = -2
+        assertEquals(5.5f * SibionicsConstants.MGDL_PER_MMOLL, eval.decisions[0].autoMgdl!!, 0.01f)
+        assertEquals(5.7f * SibionicsConstants.MGDL_PER_MMOLL, eval.decisions[0].rawMgdl!!, 0.01f)
+        assertEquals(0f, eval.decisions[0].tempC, 0.001f)
+        // idx=707: display=65281 sentinel, current=65 -> Auto=63 (6.3 mmol/L), Raw=65 (6.5 mmol/L)
+        assertEquals(6.3f * SibionicsConstants.MGDL_PER_MMOLL, eval.decisions[1].autoMgdl!!, 0.01f)
+        assertEquals(6.5f * SibionicsConstants.MGDL_PER_MMOLL, eval.decisions[1].rawMgdl!!, 0.01f)
+        // idx=708: live push, current=64 -> Auto=62 (6.2 mmol/L), Raw=64 (6.4 mmol/L)
+        assertEquals(6.2f * SibionicsConstants.MGDL_PER_MMOLL, eval.decisions[2].autoMgdl!!, 0.01f)
+        assertEquals(6.4f * SibionicsConstants.MGDL_PER_MMOLL, eval.decisions[2].rawMgdl!!, 0.01f)
     }
 
     @Test
@@ -296,6 +347,7 @@ class SibionicsGs3ProtocolTest {
             trailer: Int,
             glucoseX10: List<Int>,
             trendFlags: Int = 0x20,
+            v3FlagsA: Int = 0x05,
         ): ByteArray {
             val count = glucoseX10.size
             val payload = ByteArray(3 + count * 16 + 2)
@@ -311,6 +363,7 @@ class SibionicsGs3ProtocolTest {
                 )
                 payload[base + 4] = enc[0]
                 payload[base + 5] = enc[1]
+                payload[base + 10] = v3FlagsA.toByte()
                 payload[base + 14] = trendFlags.toByte()
             }
             payload[3 + count * 16] = (trailer and 0xFF).toByte()

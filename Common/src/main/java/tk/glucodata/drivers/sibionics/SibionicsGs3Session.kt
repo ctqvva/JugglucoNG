@@ -71,7 +71,7 @@ internal class SibionicsGs3Session(
     var authAttempt: AuthAttempt? = null
         private set
 
-    /** First record index of the newest stored page; the next request starts after it. */
+    /** Highest record index stored contiguously; the next request starts after it. */
     var cursor: Int = initialCursor.coerceIn(0, 0xFFFF)
         private set
     var lastReplyCipher: FrameCipher? = null
@@ -144,8 +144,9 @@ internal class SibionicsGs3Session(
     fun storePage(page: Message.GlucosePage, store: (nextCursor: Int) -> Boolean): Boolean {
         if (page.records.isEmpty()) return true
         val pageStart = page.startIndex.coerceIn(0, 0xFFFF)
+        val pageEnd = page.records.maxOf { it.index }.coerceIn(pageStart, 0xFFFF)
         val contiguous = page.isHistoryPage || pageStart <= SibionicsGs3Protocol.requestStartIndex(cursor)
-        val nextCursor = if (contiguous) maxOf(cursor, pageStart) else cursor
+        val nextCursor = if (contiguous) maxOf(cursor, pageEnd) else cursor
         if (!store(nextCursor)) return false
         cursor = nextCursor
         return true

@@ -313,6 +313,21 @@ object SibionicsGs3Protocol {
             )
     }
 
+    /**
+     * V3 record byte-10 trend codes (`b10 & 7`), confirmed against 8-hour post-warm-up GS3 CN
+     * capture (`SIBI:AAA263101PZ6`, `idx=232..709`):
+     * `0` falling rapidly, `1` falling, `2` stable, `3` rising, `4` rising rapidly;
+     * warm-up/invalid code `5` and any other value map to [SibionicsProtocol.Trend.NOT_DETERMINED].
+     */
+    internal fun v3Trend(code: Int): SibionicsProtocol.Trend = when (code and 0x07) {
+        0 -> SibionicsProtocol.Trend.FALLING_RAPIDLY
+        1 -> SibionicsProtocol.Trend.FALLING
+        2 -> SibionicsProtocol.Trend.STABLE
+        3 -> SibionicsProtocol.Trend.RISING
+        4 -> SibionicsProtocol.Trend.RISING_RAPIDLY
+        else -> SibionicsProtocol.Trend.NOT_DETERMINED
+    }
+
     data class Record(
         val index: Int,
         val glucoseX10: Int,
@@ -325,6 +340,34 @@ object SibionicsGs3Protocol {
         val mgdl: Float get() = mmol * SibionicsConstants.MGDL_PER_MMOLL
         val isPlausible: Boolean
             get() = glucoseX10 > 0 && mmol <= SibionicsConstants.MAX_ALGORITHM_GLUCOSE_MMOL
+
+        /**
+         * Decodes the 16-byte V3 record payload (`SibionicsV3Protocol.Message.GsRecord` layout,
+         * confirmed on GS3 CN hardware) for [SibionicsGs1ProStoragePolicy]. `current` and
+         * `algorithmGlucose` remain AES-layered because the storage policy decrypts `current`.
+         */
+        internal fun toV3GsRecord(): SibionicsV3Protocol.Message.GsRecord? {
+            if (raw.size < RECORD_SIZE) return null
+            val b10 = raw[10].toInt() and 0xFF
+            val b11 = raw[11].toInt() and 0xFF
+            return SibionicsV3Protocol.Message.GsRecord(
+                index = index,
+                reindex = ageRecords,
+                temp = u16Le(raw, 0),
+                dump = u16Le(raw, 2),
+                current = u16Le(raw, 4),
+                displayGlucose = u16Le(raw, 6),
+                algorithmGlucose = u16Le(raw, 8),
+                trend = b10 and 0x07,
+                presentCstate = (b10 ushr 3) and 0x01,
+                algorithmCstate = (b10 ushr 4) and 0x0F,
+                tstate = b11 and 0x03,
+                dstate = (b11 ushr 2) and 0x07,
+                algorithmReserved = (b11 ushr 5) and 0x07,
+                ceVoltage = u16Le(raw, 12),
+                reVoltage = u16Le(raw, 14),
+            )
+        }
     }
 
     fun parse(plain: ByteArray): Message {
@@ -362,13 +405,11 @@ object SibionicsGs3Protocol {
                 ZERO_IV,
                 byteArrayOf(plain[base + RECORD_GLUCOSE_OFFSET], plain[base + RECORD_GLUCOSE_OFFSET + 1]),
             )
+            val flagsA = plain[base + 10].toInt() and 0xFF
             records += Record(
                 index = start + i,
                 glucoseX10 = u16Le(glucose, 0),
-                // Record bytes 14..15 are re_voltage (confirmed 0x2B61 on hardware), not V120
-                // trend flags. Keep trend unavailable until the V3 byte-10 trend code mapping is
-                // verified on post-warm-up GS3 CN captures.
-                trend = SibionicsProtocol.Trend.NOT_DETERMINED,
+                trend = v3Trend(flagsA and 0x07),
                 ageRecords = ageRecords(cmd, trailer, count, i),
                 raw = plain.copyOfRange(base, base + RECORD_SIZE),
             )
