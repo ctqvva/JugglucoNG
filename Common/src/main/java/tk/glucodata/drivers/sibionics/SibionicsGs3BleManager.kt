@@ -1133,14 +1133,7 @@ class SibionicsGs3BleManager(
         val mirrored = batchReadings.isEmpty() || mirrorIntoNative(batchReadings, anchor)
         val roomStored = if (HistoryRepositoryAccess.isRegistered()) {
             if (stop || current !== session) return false
-            val history = if (live != null) batchReadings.filter { it.index != live.index } else batchReadings
-            val historyOk = storeHistory(history)
-            if (stop || current !== session) return false
-            val currentOk = live == null || HistoryRepositoryAccess.storeCurrentReadingBlocking(
-                live.sampleMs, live.storedAutoMgdl, live.storedRawMgdl, rate.takeIf { it.isFinite() } ?: 0f,
-                SerialNumber,
-            )
-            historyOk && currentOk
+            storeHistory(batchReadings)
         } else {
             true
         }
@@ -1303,6 +1296,13 @@ class SibionicsGs3BleManager(
         if (notifyNativeUpload) NightscoutUploadWake.afterLiveNativeWrite("sibionics-gs3", reading.sampleMs)
         markLocalReadingAccepted(reading.sampleMs)
         val rate = rateMgdlPerMin.takeIf { it.isFinite() } ?: 0f
+        HistorySyncAccess.storeCurrentReadingAsync(
+            reading.sampleMs,
+            reading.storedAutoMgdl,
+            reading.storedRawMgdl,
+            rate,
+            SerialNumber,
+        )
         val display = toDisplay(reading.autoMgdl)
         val rawDisplay = if (reading.hasRaw) toDisplay(reading.rawMgdl) else Float.NaN
         val displayRate = if (Applic.unit == 1) rate / SibionicsConstants.MGDL_PER_MMOLL else rate

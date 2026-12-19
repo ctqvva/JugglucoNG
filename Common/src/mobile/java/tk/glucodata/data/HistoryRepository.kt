@@ -748,9 +748,9 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         sensorSerial: String? = null,
         source: String = GlucoseReadingSource.SENSOR,
         writeTicket: Long = batchWriter.ticket(),
-    ): Boolean {
+    ) {
         // Don't store invalid readings
-        if (value <= 0 && rawValue <= 0) return false
+        if (value <= 0 && rawValue <= 0) return
         
         val rawSerial = sensorSerial
             ?: SensorIdentity.resolveMainSensor()
@@ -770,7 +770,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
             source = source,
         )
         reportIfFutureTimestamp(serial, timestamp, writer = "storeReading")
-        return withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             try {
                 batchWriter.exclusive {
                     // A direct live write can wait behind removal without entering the batch queue.
@@ -807,10 +807,8 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     }
                     batchWriter.supersede(serial, listOf(timestamp), writeTicket, retainedOnly = true)
                 }
-                true
             } catch (e: Exception) {
                 Log.e(TAG, "Error storing reading", e)
-                false
             }
         }
     }
