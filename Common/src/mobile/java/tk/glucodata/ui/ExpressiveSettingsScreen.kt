@@ -36,9 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1871,10 +1869,11 @@ private fun hasActiveAiDexSensor(): Boolean = runCatching {
 
 private const val SETTINGS_SEARCH_SLOT_KEY = "search_slot"
 private val SETTINGS_SEARCH_FIELD_FALLBACK_HEIGHT = 56.dp
+private val PINNED_SEARCH_BOTTOM_GAP = 8.dp
 
 internal data class PinnedSearchBarPlacement(
     val topPx: Int,
-    val backdropAlpha: Float,
+    val isPinned: Boolean,
 )
 
 /**
@@ -1889,20 +1888,12 @@ internal fun computePinnedSearchBarPlacement(
     slotOffsetPx: Int?,
     titleBottomOffsetPx: Int?,
     firstVisibleItemIndex: Int,
-    fadeDistancePx: Float,
 ): PinnedSearchBarPlacement {
-    val naturalTopPx = when {
-        slotOffsetPx != null -> pinnedTopPx + slotOffsetPx
-        firstVisibleItemIndex == 0 && titleBottomOffsetPx != null -> pinnedTopPx + titleBottomOffsetPx
-        else -> pinnedTopPx
-    }
-    val topPx = naturalTopPx.coerceAtLeast(pinnedTopPx)
-    val backdropAlpha = if (fadeDistancePx <= 0f) {
-        if (naturalTopPx <= pinnedTopPx) 1f else 0f
-    } else {
-        ((pinnedTopPx + fadeDistancePx - naturalTopPx) / fadeDistancePx).coerceIn(0f, 1f)
-    }
-    return PinnedSearchBarPlacement(topPx = topPx, backdropAlpha = backdropAlpha)
+    val offsetPx = slotOffsetPx ?: if (firstVisibleItemIndex == 0) titleBottomOffsetPx else null
+    return PinnedSearchBarPlacement(
+        topPx = pinnedTopPx + (offsetPx ?: 0).coerceAtLeast(0),
+        isPinned = offsetPx?.let { it <= 0 } ?: (firstVisibleItemIndex > 0),
+    )
 }
 
 @Composable
@@ -1916,10 +1907,9 @@ private fun PinnedSettingsSearchBar(
 ) {
     val density = LocalDensity.current
     val pinnedTopPx = with(density) { pinnedTop.roundToPx() }
-    val fadeDistancePx = with(density) { 16.dp.toPx() }
-    val featherPx = with(density) { 8.dp.toPx() }
+    val bottomGapPx = with(density) { PINNED_SEARCH_BOTTOM_GAP.toPx() }
     val fallbackHeightPx = with(density) { SETTINGS_SEARCH_FIELD_FALLBACK_HEIGHT.toPx() }
-    val placementState = remember(listState, pinnedTopPx, fadeDistancePx) {
+    val placementState = remember(listState, pinnedTopPx) {
         derivedStateOf {
             val visibleItems = listState.layoutInfo.visibleItemsInfo
             val slotItem = visibleItems.firstOrNull { it.key == SETTINGS_SEARCH_SLOT_KEY }
@@ -1933,7 +1923,6 @@ private fun PinnedSettingsSearchBar(
                 slotOffsetPx = slotItem?.offset,
                 titleBottomOffsetPx = titleItem?.let { it.offset + it.size },
                 firstVisibleItemIndex = listState.firstVisibleItemIndex,
-                fadeDistancePx = fadeDistancePx,
             )
         }
     }
@@ -1944,24 +1933,12 @@ private fun PinnedSettingsSearchBar(
             .fillMaxSize()
             .drawBehind {
                 val placement = placementState.value
-                if (placement.backdropAlpha <= 0f) return@drawBehind
+                if (!placement.isPinned) return@drawBehind
                 val barHeightPx = if (measuredHeightPx > 0) measuredHeightPx.toFloat() else fallbackHeightPx
-                val solidBottomPx = (placement.topPx + barHeightPx).coerceAtLeast(0f)
-                val color = backdropColor.copy(alpha = placement.backdropAlpha)
-                drawRect(
-                    color = color,
-                    topLeft = Offset.Zero,
-                    size = Size(size.width, solidBottomPx),
-                )
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(color, color.copy(alpha = 0f)),
-                        startY = solidBottomPx,
-                        endY = solidBottomPx + featherPx,
-                    ),
-                    topLeft = Offset(0f, solidBottomPx),
-                    size = Size(size.width, featherPx),
-                )
+                // Cover underlapping cards with the same flat background as Settings.
+                // Keep a small clean gap below the field instead of fading over card colors.
+                val bottomPx = (placement.topPx + barHeightPx + bottomGapPx).coerceIn(0f, size.height)
+                drawRect(color = backdropColor, size = Size(size.width, bottomPx))
             }
     )
 

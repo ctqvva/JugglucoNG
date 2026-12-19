@@ -92,63 +92,17 @@ class DashboardStatusBarTests {
     }
 
     @Test
-    fun settingsSearchBarTracksSlotThenPinsWithMaskingBackdrop() {
+    fun settingsSearchOnlyShowsHeaderBackdropOncePinned() {
         val pinnedTop = 100
-        val fade = 32f
+        fun placement(slot: Int?, titleBottom: Int? = null, first: Int = 0) =
+            computePinnedSearchBarPlacement(pinnedTop, slot, titleBottom, first)
 
-        // At rest under the Settings title: tracks slot with zero backdrop.
-        val atRest = computePinnedSearchBarPlacement(
-            pinnedTopPx = pinnedTop,
-            slotOffsetPx = 140,
-            titleBottomOffsetPx = null,
-            firstVisibleItemIndex = 0,
-            fadeDistancePx = fade,
-        )
-        assertEquals(240, atRest.topPx)
-        assertEquals(0f, atRest.backdropAlpha, 0.001f)
-
-        // Halfway through the final fade band before pinning.
-        val approaching = computePinnedSearchBarPlacement(
-            pinnedTopPx = pinnedTop,
-            slotOffsetPx = 16,
-            titleBottomOffsetPx = null,
-            firstVisibleItemIndex = 0,
-            fadeDistancePx = fade,
-        )
-        assertEquals(116, approaching.topPx)
-        assertEquals(0.5f, approaching.backdropAlpha, 0.001f)
-
-        // Reaches the pinned slot: locks at pinnedTop with opaque backdrop.
-        val pinned = computePinnedSearchBarPlacement(
-            pinnedTopPx = pinnedTop,
-            slotOffsetPx = 0,
-            titleBottomOffsetPx = null,
-            firstVisibleItemIndex = 1,
-            fadeDistancePx = fade,
-        )
-        assertEquals(pinnedTop, pinned.topPx)
-        assertEquals(1f, pinned.backdropAlpha, 0.001f)
-
-        // Scrolled far down (slot no longer visible): stays pinned with opaque backdrop.
-        val scrolledDeep = computePinnedSearchBarPlacement(
-            pinnedTopPx = pinnedTop,
-            slotOffsetPx = null,
-            titleBottomOffsetPx = null,
-            firstVisibleItemIndex = 10,
-            fadeDistancePx = fade,
-        )
-        assertEquals(pinnedTop, scrolledDeep.topPx)
-        assertEquals(1f, scrolledDeep.backdropAlpha, 0.001f)
-
-        // Tall title pushes search slot below viewport on item 0: stays below title, no backdrop.
-        val belowTallTitle = computePinnedSearchBarPlacement(
-            pinnedTopPx = pinnedTop,
-            slotOffsetPx = null,
-            titleBottomOffsetPx = 400,
-            firstVisibleItemIndex = 0,
-            fadeDistancePx = fade,
-        )
-        assertEquals(500, belowTallTitle.topPx)
-        assertEquals(0f, belowTallTitle.backdropAlpha, 0.001f)
+        assertEquals(PinnedSearchBarPlacement(240, false), placement(slot = 140))
+        assertEquals(PinnedSearchBarPlacement(101, false), placement(slot = 1))
+        assertEquals(PinnedSearchBarPlacement(100, true), placement(slot = 0, first = 1))
+        assertEquals(PinnedSearchBarPlacement(100, true), placement(slot = -30, first = 1))
+        assertEquals(PinnedSearchBarPlacement(100, true), placement(slot = null, first = 10))
+        assertEquals(PinnedSearchBarPlacement(500, false), placement(slot = null, titleBottom = 400))
+        assertEquals(PinnedSearchBarPlacement(100, false), placement(slot = null))
     }
 }
