@@ -183,6 +183,7 @@ struct SensorGlucoseData {
     }
     size_t pollStorageCapacity() const { return capacity; }
     int pollcount() const { noteRead(); return info.pollcount; }
+    const ScanData *beginpolls() const { noteRead(); return polls; }
     void backstream(int) {}
     void backhistory(int) {}
     Info *getinfo() { return &info; }
@@ -219,8 +220,10 @@ struct JNIEnv {
     void ReleaseFloatArrayElements(jfloatArray, float *, int) {}
     // NightscoutCalibration: raw-primary view modes export the raw lane (mmol/L x10), then the
     // lane's calibration applies.
-    int CallStaticIntMethod(jclass, jmethodID, jstring, int viewMode, int value, int raw, jlong) {
+    jlong refuseAtMs = -1; // the poll at this time resolves past Health Connect's range
+    int CallStaticIntMethod(jclass, jmethodID, jstring, int viewMode, int value, int raw, jlong timeMs) {
         ++javaCalls;
+        if (timeMs == refuseAtMs) return 901;
         const int selected = (viewMode == 1 || viewMode == 3) && raw > 0 ? (int)lround(raw * 1.80182) : value;
         return (int)lround(selected * javaScale) + javaOffset;
     }
@@ -377,6 +380,7 @@ using libre3stream = streamdata;
         code += reader("calibrate/calculate.cpp", signature) + "\n"
     code += reader("net/watchserver/common.cpp", "int resolveExportedMgdlAt(")
     code += reader("net/watchserver/common.cpp", "int resolveExportedMgdl(")
+    code += "\njlong " + extract("g.cpp", "fromjava(streamfromSensorptr)(")
     code += reader("net/watchserver/uploader.cpp", "static int getNightscoutCalibrationOverrideForItem(").replace("nightscoutcalibrationclass", "exportvalueclass")
     code += "\nstatic int uploadSmoothingSeconds=600;\n"
     code += "template <class Getvalue>\n" + extract("net/watchserver/uploader.cpp", "static int smoothPollWindow(")
@@ -482,7 +486,16 @@ int main() {
         healthConnectBackfillProgress = HealthConnectBackfillProgress{};
         assert((healthConnectfromSensorptr(&env, nullptr, ptr) & 0xffff) == 40);
         assert(healthConnectWritten(&env, nullptr, ptr, 101));
-        // The new rewind policy is limited to the Libre 3 managed family.
+        // Ottai can replace an exported slot after the phone clock moves back.
+        libre3.info.family = 5;
+        libre3.info.healthconnectiter = 80;
+        healthConnectfromSensorptr(&env, nullptr, ptr);
+        assert(storeGlucoseStreamSample(&libre3, "ottai", start+40*60, 16, 0, 0, false, false, true, nullptr));
+        assert(libre3.info.healthconnectiter == 40);
+        assert(!healthConnectWritten(&env, nullptr, ptr, 101));
+        assert((healthConnectfromSensorptr(&env, nullptr, ptr) & 0xffff) == 40);
+        assert(healthConnectWritten(&env, nullptr, ptr, 101));
+        // Other families retain the original behavior.
         libre3.info.family = 0;
         assert(getSensorManagedFamilyFromSensorptr(&env, nullptr, ptr) == 0);
         assert(storeGlucoseStreamSample(&libre3, "libre3", start+10*60, 12, 0, 0, false, false, true, nullptr));
@@ -937,6 +950,47 @@ int main() {
         for (const auto &sample : output) assert(sample.getmgdL() == 130);
         assert(makecalibratedback(&source, source.polls, output, 3, true).first == output);
         for (const auto &sample : output) assert(sample.getmgdL() == 130);
+        // Health Connect exports the same value as every other output, with or without
+        // the native calibration, and walks the polls in order.
+        for (bool nativeEnabled : {false, true}) {
+            storage.DoCalibrate = nativeEnabled;
+            env.javaOffset = nativeEnabled ? 0 : 15;
+            const auto ptr = reinterpret_cast<jlong>(&source);
+            for (int index = 0; index < 3; ++index) {
+                const jlong packed = streamfromSensorptr(&env, nullptr, ptr, index);
+                assert((uint32_t)(packed & 0xFFFFFFFF) == start + 60 * index);
+                assert(((packed >> 32) & 0xFFFF) == 130);
+                assert(((packed >> 48) & 0xFFFF) == index + 1);
+            }
+            assert(streamfromSensorptr(&env, nullptr, ptr, 3) == ((jlong)3) << 48);
+        }
+        env.javaOffset = -200; // a lane that resolves to nothing leaves the stored value
+        storage.DoCalibrate = false;
+        assert(((streamfromSensorptr(&env, nullptr, reinterpret_cast<jlong>(&source), 0) >> 32) & 0xFFFF) == 115);
+        env.javaOffset = 786; // polls 0 and 1 resolve to 901 mg/dL, past Health Connect's 50 mmol/L
+        {
+            const jlong packed = streamfromSensorptr(&env, nullptr, reinterpret_cast<jlong>(&source), 0);
+            assert((uint32_t)(packed & 0xFFFFFFFF) == start + 120);
+            assert(((packed >> 32) & 0xFFFF) == 130);
+            assert(((packed >> 48) & 0xFFFF) == 3);
+        }
+        env.javaOffset = 785; // 900 mg/dL is still exported
+        assert(((streamfromSensorptr(&env, nullptr, reinterpret_cast<jlong>(&source), 0) >> 32) & 0xFFFF) == 900);
+        env.javaOffset = 15;
+        {
+            // A refused poll is passed over when finding the next one too.
+            const auto ptr = reinterpret_cast<jlong>(&source);
+            env.refuseAtMs = (start + 60) * 1000LL;
+            const jlong first = streamfromSensorptr(&env, nullptr, ptr, 0);
+            assert((uint32_t)(first & 0xFFFFFFFF) == start && ((first >> 48) & 0xFFFF) == 2);
+            // Ending the polls, it leaves nothing to come: the last exportable poll says so, and a
+            // batch starting at it gets time 0, for which no record is written.
+            source.info.pollcount = 2;
+            assert(((streamfromSensorptr(&env, nullptr, ptr, 0) >> 48) & 0xFFFF) == 2);
+            assert(streamfromSensorptr(&env, nullptr, ptr, 1) == ((jlong)2) << 48);
+            source.info.pollcount = 3;
+            env.refuseAtMs = -1;
+        }
     }
     // Clone transports the same bytes, not a sensor-wide flag.
     SensorGlucoseData receiver{"API-123456789ABC"};

@@ -130,6 +130,7 @@ fun ExpressiveSettingsScreen(
     val isRussianLanguage = LocalConfiguration.current.locales[0]?.language == "ru"
     // A cloud follower has no local AiDex sensor to make this entry visible.
     val showLumiflex = isRussianLanguage
+    val showSyai = remember { tk.glucodata.ui.setup.syaiCloudOwner(context) != null }
     // Dexcom Clarity: shown while a Dexcom sensor is active, once an account is signed in,
     // or while a pending sign-in is waiting to finish discovery.
     val showClarity = remember {
@@ -245,7 +246,7 @@ fun ExpressiveSettingsScreen(
     val chartDotsEnabled = GlucoseChartDots.enabled
     val searchCandidates = remember(
         context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
-        showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex,
+        showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex, showSyai,
         notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
@@ -271,6 +272,7 @@ fun ExpressiveSettingsScreen(
                 }
                 SettingsSearchCondition.JOURNAL_QUICK_ADD -> journalEnabled && journalQuickAddButton
                 SettingsSearchCondition.JOURNAL_HEALTH_ACTIVITY -> journalEnabled && healthConnectActivity
+                SettingsSearchCondition.SYAI -> showSyai
                 SettingsSearchCondition.LUMIFLEX -> showLumiflex
                 SettingsSearchCondition.GLUCOSE_CHART_DOTS -> chartDotsEnabled
                 SettingsSearchCondition.NOTIFICATION_CHART -> notificationChartEnabled || notificationRows.collapsedChart
@@ -739,6 +741,18 @@ fun ExpressiveSettingsScreen(
                     position = CardPosition.MIDDLE,
                     modifier = rowGapModifier,
                     onClick = { navController.navigate("settings/lumiflex") }
+                )
+            }
+        }
+        if (showSyai) {
+            item(key = "sharing_syai", contentType = "settings_row") {
+                SettingsItem(
+                    title = stringResource(R.string.syai_cloud),
+                    icon = Symbols.CloudFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.MIDDLE,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/syai") }
                 )
             }
         }

@@ -59,9 +59,17 @@ internal class OttaiRegionalTransport(
     )
 
     companion object {
+        const val SYAI_UPLOAD_PATH = "/cgm/security/data/collect/collect/glucose/v2"
+
         fun route(url: String, headers: Map<String, String> = emptyMap()): Route? {
             val uri = URI(url)
             if (uri.scheme != "https" || uri.port != -1 || uri.userInfo != null || uri.fragment != null) return null
+            if (url == OttaiConstants.API_BASE_SYAI + SYAI_UPLOAD_PATH) {
+                require(headers["packageName"] == "com.syai.tag")
+                return Route(OttaiConstants.API_BASE_SYAI,
+                    OttaiConstants.API_BASE_SYAI + "/cgm/security/app/server/security/exchangeKey",
+                    SYAI_UPLOAD_PATH, emptyMap(), web = false, cn = false, syaiPhone = true)
+            }
             val web = uri.host == "www.syai.com" && uri.path.startsWith("/api/cgm/web/")
             val cn = uri.host == "api.ottai.com" && headers["appName"] == "ottai" &&
                 headers["packageName"] == "com.ottai.tag"

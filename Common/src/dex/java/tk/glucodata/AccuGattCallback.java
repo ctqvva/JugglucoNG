@@ -154,10 +154,10 @@ private boolean discover(BluetoothGatt bluetoothGatt) {
         if(doLog)
            Log.i(LOG_ID,"discover successfull");
         if(isBonded) {
-            tryer(()->enableNotification(bluetoothGatt, CGMMeasurementChar));
+            tryer(bluetoothGatt, ()->enableNotification(bluetoothGatt, CGMMeasurementChar));
             }
         else {
-            tryer( ()->
+            tryer(bluetoothGatt, ()->
                 {
                 var props=CGMStatusChar.getProperties();
                 if(doLog)
@@ -183,7 +183,7 @@ private boolean discover(BluetoothGatt bluetoothGatt) {
 private void askValues(BluetoothGatt mBluetoothGatt) {
     byte[] cmd=Natives.accuAskValues(dataptr);
     if(cmd!=null) {
-        tryer(()->writer(mBluetoothGatt,RecordAccessControlPointChar,cmd));
+        tryer(mBluetoothGatt, ()->writer(mBluetoothGatt,RecordAccessControlPointChar,cmd));
         }
     else {
         disconnect();
@@ -204,6 +204,7 @@ static private boolean writer(BluetoothGatt mBluetoothGatt, BluetoothGattCharact
     @SuppressLint("MissingPermission")
     @Override // android.bluetooth.BluetoothGattCallback
     public void onDescriptorWrite(BluetoothGatt bluetoothGatt, BluetoothGattDescriptor bluetoothGattDescriptor, int status) {
+        if (!activeLink(bluetoothGatt)) return;
         super.onDescriptorWrite(bluetoothGatt, bluetoothGattDescriptor, status);
         BluetoothGattCharacteristic characteristic = bluetoothGattDescriptor.getCharacteristic();
         var uuid=characteristic.getUuid().toString();
@@ -214,10 +215,10 @@ static private boolean writer(BluetoothGatt mBluetoothGatt, BluetoothGattCharact
      switch(uuid) {
         case CGMMeasurementCharUUID: 
 //        PROPERTY_NOTIFY
-                tryer(()->enableIndication(bluetoothGatt, RecordAccessControlPointChar));
+                tryer(bluetoothGatt, ()->enableIndication(bluetoothGatt, RecordAccessControlPointChar));
                 break;
         case RecordAccessControlPointCharUUID:
-                tryer(()->enableIndication(bluetoothGatt, CGMcontrolChar));
+                tryer(bluetoothGatt, ()->enableIndication(bluetoothGatt, CGMcontrolChar));
                 break;
 
         case CGMcontrolCharUUID:
@@ -235,7 +236,7 @@ static private boolean writer(BluetoothGatt mBluetoothGatt, BluetoothGattCharact
                         Log.i(LOG_ID,"CGMcontrolChar PROPERTY_WRITE");
                     }
                  byte[] data={(byte)0x02,(byte)0x95, (byte)0x2C};
-                 tryer(()->writer(bluetoothGatt,CGMcontrolChar,data));
+                 tryer(bluetoothGatt, ()->writer(bluetoothGatt,CGMcontrolChar,data));
                  }
              break;
              }
@@ -244,31 +245,37 @@ static private boolean writer(BluetoothGatt mBluetoothGatt, BluetoothGattCharact
 
 
 
-private boolean connected=false;
-private volatile BluetoothGatt rssiConnectedGatt;
+private volatile BluetoothGatt connectedGatt;
+// Android can reuse one GATT across connections. Guard this counter with the callback monitor.
+private long connectionGeneration;
+private boolean isBonded=false;
+
+@Override
+protected long connectionAttemptTimeoutMillis() {
+    // Background connects can legitimately wait for the next five-minute reading.
+    return autoconnect ? 320_000L : 45_000L;
+}
 
 @Override
 protected boolean isRssiLinkConnected(BluetoothGatt gatt) {
-    return rssiConnectedGatt == gatt;
+    return connectedGatt == gatt;
 }
 
-  private boolean isBonded=false;
+@Override
+protected void onClosingGattTransport() {
+    connectedGatt = null;
+}
+
+private boolean activeLink(BluetoothGatt gatt) {
+    return !stop && gatt != null && gatt == mBluetoothGatt && gatt == connectedGatt;
+}
 
 @SuppressLint("MissingPermission")
 @Override
-public void onConnectionStateChange(BluetoothGatt bluetoothGatt, int status, int newState) {
+public synchronized void onConnectionStateChange(BluetoothGatt bluetoothGatt, int status, int newState) {
+    if (!acceptConnectionAttemptCallback(bluetoothGatt, newState)) return;
     noteFirstGattCallback("onConnectionStateChange", bluetoothGatt);
-    if (bluetoothGatt == mBluetoothGatt) {
-        rssiConnectedGatt = newState == BluetoothProfile.STATE_CONNECTED ? bluetoothGatt : null;
-    }
     long tim = System.currentTimeMillis();
-    if(stop) {
-        constatchange[1] = tim; //Needed? ever displayed?
-        constatstatusstr="Stopped"; //"
-        connected=false;
-        if(doLog) {Log.i(LOG_ID, "onConnectionStateChange stop==true");}
-        return;
-       }
     final var bondstate = bluetoothGatt.getDevice().getBondState();
     if (doLog) {
          final String[] state = {"DISCONNECTED", "CONNECTING", "CONNECTED", "DISCONNECTING"};
@@ -276,65 +283,61 @@ public void onConnectionStateChange(BluetoothGatt bluetoothGatt, int status, int
 
         }
     if(newState == BluetoothProfile.STATE_CONNECTED) {
-         constatchange[0] = tim;
-        isBonded=bondstate==BOND_BONDED;
-         phase=isBonded?2:0;
-         connected=true;
-          if(bondstate == BluetoothDevice.BOND_BONDING) {
-              if(doLog) {Log.i(LOG_ID, "wait BOND_BONDING");};
-
-              }
-         else {
-             if(!discover(bluetoothGatt)) {
-                    tryer(()->bluetoothGatt.discoverServices());
-                    }
-              }
-
-         }
-     else {
-        setConStatus(status);
-         constatchange[1] = tim;
-          connected=false;
-        if(newState == BluetoothProfile.STATE_DISCONNECTED) {
-		   if(!autoconnect) {
-			   bluetoothGatt.close();
-			   mBluetoothGatt = null;
-			   if(!stop) {
-				   var sensorbluetooth=SensorBluetooth.blueone;
-				   if(sensorbluetooth!=null)
-					   sensorbluetooth.connectToActiveDevice(this, 0);
-				   }
-			   }
-		   else {
-			   if(!stop) {
-				   bluetoothGatt.connect();
-				   }
-			   else {
-				   bluetoothGatt.close();
-				   mBluetoothGatt = null;
-				   }
-			   }
-          }
+        constatchange[0] = tim;
+        isBonded = bondstate == BOND_BONDED;
+        phase = isBonded ? 2 : 0;
+        if (connectedGatt != bluetoothGatt) connectionGeneration++;
+        connectedGatt = bluetoothGatt;
+        if (bondstate == BOND_BONDING) {
+            if (doLog) Log.i(LOG_ID, "wait BOND_BONDING");
+        } else if (!discover(bluetoothGatt)) {
+            tryer(bluetoothGatt, bluetoothGatt::discoverServices);
         }
-     }
+    } else {
+        setConStatus(status);
+        constatchange[1] = tim;
+        connectedGatt = null;
+        if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+            if (autoconnect && bluetoothGatt.connect()) {
+                // Reusing a GATT bypasses the shared connectGatt() entry point.
+                watchConnectionAttempt(bluetoothGatt);
+            } else {
+                closeGattTransport();
+                if (autoconnect) {
+                    // Android rejected the reconnect. No callback is due.
+                    connectDevice(1_000L);
+                } else {
+                    var sensors = SensorBluetooth.blueone;
+                    if (sensors != null) sensors.connectToActiveDevice(this, 0);
+                }
+            }
+        }
+    }
+}
 
-private void tryer(Supplier<Boolean> worked) {
-        if(worked.get())
-            return;
-        Applic.scheduler.schedule(() -> { 
-             for(int i=0;i<16;i++) {
-                  if(!connected) {
-                       {if(doLog) {Log.i(LOG_ID,"tryer stops not connected");};};
-                      return;
-                      }
-                  if(worked.get()) return; 
-                  sleep(20) ;
-                 } }, 20, TimeUnit.MILLISECONDS);
-       }
+private synchronized void tryer(BluetoothGatt attempt, Supplier<Boolean> worked) {
+    final long generation = connectionGeneration;
+    if (!activeLink(attempt) || worked.get()) return;
+    scheduleRetry(() -> {
+        for (int i = 0; i < 16; i++) {
+            synchronized (this) {
+                // A disconnect must not slip between validation and starting the operation.
+                if (generation != connectionGeneration || !activeLink(attempt) || worked.get()) return;
+            }
+            sleep(20);
+        }
+    });
+}
+
+void scheduleRetry(Runnable retry) {
+    Applic.scheduler.schedule(retry, 20, TimeUnit.MILLISECONDS);
+}
+
 private boolean discovered=false;
 
     @Override // android.bluetooth.BluetoothGattCallback
     public void onServicesDiscovered(BluetoothGatt bluetoothGatt, int status) {
+        if (!activeLink(bluetoothGatt)) return;
         {if(doLog) {Log.i(LOG_ID, "BLE onServicesDiscovered invoked, status: " + status);};};
         if (status == GATT_SUCCESS) {
             if(!discovered) {
@@ -350,6 +353,7 @@ private boolean discovered=false;
 private int phase=0;
     @Override
     public void onCharacteristicRead(BluetoothGatt bluetoothGatt, BluetoothGattCharacteristic bluetoothGattCharacteristic, int status) {
+        if (!activeLink(bluetoothGatt)) return;
         final var value=bluetoothGattCharacteristic.getValue();
         final var uuid=bluetoothGattCharacteristic.getUuid().toString();
         if(doLog) {Log.d(LOG_ID, bluetoothGatt.getDevice().getAddress() + " onCharacteristicRead, status:" + status + " UUID:" + uuid);};;
@@ -385,7 +389,7 @@ private int phase=0;
                   case 1: bluetoothGatt.readCharacteristic(CGMSessionStartTimeChar);break;
                   default: {
                     byte[] data={(byte)0x05,(byte)0xFF,(byte)0xFF,(byte)0x36,(byte)0xF0};
-                    tryer(()->writer(bluetoothGatt,CGMcontrolChar,data));
+                    tryer(bluetoothGatt, ()->writer(bluetoothGatt,CGMcontrolChar,data));
                     break;
                     }
                   };
@@ -412,7 +416,7 @@ private int phase=0;
                 break;
             case SerialNumberCharUUID:
                 {if(doLog){showbytes("Accu: SerialNumber",value);};}
-                tryer(()->enableNotification(bluetoothGatt, CGMMeasurementChar));
+                tryer(bluetoothGatt, ()->enableNotification(bluetoothGatt, CGMMeasurementChar));
                 break;
             case CGMFeatureCharUUID:
                 phase=1;
@@ -429,7 +433,7 @@ private int phase=0;
             case CGMSessionRunTimeCharUUID:
                 {if(doLog){showbytes("Accu: CGMSessionRunTime",value);};}
                 byte[] data={(byte)0x05,(byte)0x00,(byte)0x00,(byte)0x8E,(byte)0x00};
-                tryer(()->writer(bluetoothGatt,CGMcontrolChar,data));
+                tryer(bluetoothGatt, ()->writer(bluetoothGatt,CGMcontrolChar,data));
 
             };
     }
@@ -437,6 +441,7 @@ private int phase=0;
 
     @Override
     public void onCharacteristicWrite(BluetoothGatt bluetoothGatt, BluetoothGattCharacteristic bluetoothGattCharacteristic, int status) {
+        if (!activeLink(bluetoothGatt)) return;
 //        {if(doLog) {Log.d(LOG_ID, bluetoothGatt.getDevice().getAddress() + " onCharacteristicWrite, status:" + status + " UUID:" + bluetoothGattCharacteristic.getUuid().toString());};};
       if(status!=GATT_SUCCESS) {
             wrotepass[1] = System.currentTimeMillis();
@@ -466,6 +471,7 @@ private  void    processChanged(byte[] value) {
 
     @Override 
     public void onCharacteristicChanged(@NonNull BluetoothGatt gatt, @NonNull BluetoothGattCharacteristic bluetoothGattCharacteristic, @NonNull byte[] value) {
+        if (!activeLink(gatt)) return;
         final var uuid=bluetoothGattCharacteristic.getUuid().toString();
         {if(doLog){showbytes("AccuGattCallback phase="+phase+" onCharacteristicChanged UUID: " + uuid, value);};}
         switch(uuid) {
@@ -532,7 +538,7 @@ private  void    processChanged(byte[] value) {
                 if(Build.VERSION.SDK_INT < 26) {
                     var gatt=mBluetoothGatt;
                     if(gatt!=null)
-                        tryer(()->gatt.readCharacteristic(CGMStatusChar));
+                        tryer(gatt, ()->gatt.readCharacteristic(CGMStatusChar));
                     }
 
                 };break;

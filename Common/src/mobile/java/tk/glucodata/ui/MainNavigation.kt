@@ -1308,6 +1308,7 @@ private fun NavGraphBuilder.appDestinations(
     gatedComposable("settings/clarity/login/{country}") { entry ->
         ClarityLoginScreen(navController, entry.arguments?.getString("country").orEmpty())
     }
+    gatedComposable("settings/syai") { tk.glucodata.ui.setup.SyaiCloudScreen { navController.popBackStack() } }
     gatedComposable("settings/lumiflex") { LumiflexCloudSettingsScreen(navController) }
     gatedComposable("settings/lumiflex/followers") { LumiflexCloudFollowersScreen(navController) }
     gatedComposable("settings/api-source") { ApiSourceSettingsScreen(navController) }
