@@ -37,6 +37,12 @@ class SibionicsGs3ManagerSourceTest {
     }
 
     @Test
+    fun `live publication cannot queue an older write behind a correction`() {
+        assertTrue(source.contains("storeHistory(batchReadings,"))
+        assertFalse(source.contains("storeCurrentReadingAsync("))
+    }
+
+    @Test
     fun `the native window is never rebased`() {
         // rebaseDirectStreamWindow zeroes every stored poll; the cursor has moved past the
         // pages that wrote them, so they would never be written back.

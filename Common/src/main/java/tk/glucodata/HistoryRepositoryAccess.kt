@@ -88,13 +88,15 @@ object HistoryRepositoryAccess {
             .getOrDefault(HistoryWriteOutcome.FAILED)
 
     @JvmStatic
+    @JvmOverloads
     fun storeHistoryBatchBlocking(
         sensorSerial: String,
         timestamps: LongArray,
         valuesMgdl: FloatArray,
         rawValuesMgdl: FloatArray,
+        liveRate: HistoryLiveRate? = null,
     ): Boolean =
-        runCatching { bridge?.storeHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl) }
+        runCatching { bridge?.storeHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl, liveRate) }
             .onFailure { Log.stack(TAG, "storeHistoryBatchBlocking failed", it) }
             .getOrNull() ?: false
 

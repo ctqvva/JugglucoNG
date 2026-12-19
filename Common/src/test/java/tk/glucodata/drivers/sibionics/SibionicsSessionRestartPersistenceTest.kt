@@ -12,6 +12,43 @@ class SibionicsSessionRestartPersistenceTest {
     private val sensor = "SIBI:P225043JMV"
 
     @Test
+    fun repeatedClockCorrectionsKeepEachStoredMinuteAcrossRestartAndRevision() {
+        val prefs = FakePreferences()
+        val context = PrefsContext(prefs)
+        val start = 1_790_200_000_000L
+        val minute = SibionicsGs3Protocol.RECORD_INTERVAL_MS
+        val trend = SibionicsProtocol.Trend.NOT_DETERMINED
+        var state = SibionicsGs3Anchor(start, 0)
+        for (index in 51..53) {
+            val now = start + (index + (index - 50) * 5) * minute
+            state = SibionicsGs3ReadingTime.resolveAnchor(
+                state.anchorMs, state.minIndex, SibionicsGs3Protocol.Record(index, 60, trend, 0, byteArrayOf()),
+                index - 1, 10, now - 6 * minute, now, state.previousAnchorMs, state.boundaries,
+            )
+            assertTrue(SibionicsRegistry.saveGs3Anchor(
+                context, sensor, state.anchorMs, state.minIndex, state.previousAnchorMs, state.boundaries,
+            ))
+            val restored = PrefsContext(prefs)
+            state = SibionicsGs3Anchor(
+                SibionicsRegistry.loadStartTimeMs(restored, sensor),
+                SibionicsRegistry.loadGs3AnchorMinIndex(restored, sensor),
+                SibionicsRegistry.loadGs3PreviousStartTimeMs(restored, sensor),
+                SibionicsRegistry.loadGs3Boundaries(restored, sensor),
+            )
+        }
+        fun time(index: Int, cursor: Int, revision: Boolean = false) =
+            SibionicsGs3ReadingTime.sampleTimeMs(
+                index, cursor, state.anchorMs, state.previousAnchorMs, state.minIndex, revision, state.boundaries,
+            )
+        for (index in 50..53) {
+            val expected = start + (index + (index - 50) * 5) * minute
+            assertEquals(expected, time(index, 10))
+            assertEquals(expected, time(index, 53, revision = true))
+        }
+        assertEquals(null, time(51, 52))
+    }
+
+    @Test
     fun aRestartIsPersistedAsANewlyAddedSensorInOneCommittedWrite() {
         val prefs = FakePreferences()
         val context = PrefsContext(prefs)

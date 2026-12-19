@@ -59,6 +59,7 @@ object SibionicsRegistry {
     private const val PREF_GS3_IDENTITY_MAC_PREFIX = "sibionics_managed_gs3_identity_mac_"
     private const val PREF_GS3_LAST_LIVE_INDEX_PREFIX = "sibionics_managed_gs3_last_live_index_"
     private const val PREF_GS3_ANCHOR_MIN_INDEX_PREFIX = "sibionics_managed_gs3_anchor_min_index_"
+    private const val PREF_GS3_BOUNDARIES_PREFIX = "sibionics_managed_gs3_boundaries_"
     private const val PREF_GS3_PREV_START_TIME_PREFIX = "sibionics_managed_gs3_prev_start_time_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
@@ -537,6 +538,7 @@ object SibionicsRegistry {
                 remove(PREF_GS3_IDENTITY_MAC_PREFIX + id)
                 remove(PREF_GS3_LAST_LIVE_INDEX_PREFIX + id)
                 remove(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + id)
+                remove(PREF_GS3_BOUNDARIES_PREFIX + id)
                 remove(PREF_GS3_PREV_START_TIME_PREFIX + id)
                 // Goes with the start date it guards: a re-added sensor that keeps the old
                 // session's start must also keep the backoff after the reset it was sent.
@@ -1212,13 +1214,25 @@ object SibionicsRegistry {
     internal fun loadGs3PreviousStartTimeMs(context: Context, sensorId: String): Long =
         prefs(context).getLong(PREF_GS3_PREV_START_TIME_PREFIX + sensorId, 0L).coerceAtLeast(0L)
 
+    internal fun loadGs3Boundaries(context: Context, sensorId: String): List<Gs3ClockBoundary> =
+        prefs(context).getString(PREF_GS3_BOUNDARIES_PREFIX + sensorId, null)
+            ?.split(',')?.mapNotNull { entry ->
+                val index = entry.substringBefore(':').toIntOrNull() ?: return@mapNotNull null
+                val anchor = entry.substringAfter(':').toLongOrNull() ?: return@mapNotNull null
+                Gs3ClockBoundary(index, anchor)
+            }.orEmpty()
+
     internal fun saveGs3Anchor(
         context: Context,
         sensorId: String,
         startTimeMs: Long,
         anchorMinIndex: Int,
         previousStartTimeMs: Long = 0L,
+        boundaries: List<Gs3ClockBoundary> = emptyList(),
     ): Boolean = prefs(context).edit().apply {
+        if (boundaries.isNotEmpty()) {
+            putString(PREF_GS3_BOUNDARIES_PREFIX + sensorId, boundaries.joinToString(",") { "${it.minIndex}:${it.anchorMs}" })
+        }
         if (startTimeMs > 0L) putLong(PREF_START_TIME_PREFIX + sensorId, startTimeMs)
         if (anchorMinIndex > 0) putInt(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + sensorId, anchorMinIndex)
         if (previousStartTimeMs > 0L) putLong(PREF_GS3_PREV_START_TIME_PREFIX + sensorId, previousStartTimeMs)
@@ -1232,7 +1246,11 @@ object SibionicsRegistry {
         live: SibionicsGs3Reading?,
         anchorMinIndex: Int = 0,
         previousStartTimeMs: Long = 0L,
+        boundaries: List<Gs3ClockBoundary> = emptyList(),
     ): Boolean = prefs(context).edit().apply {
+        if (boundaries.isNotEmpty()) {
+            putString(PREF_GS3_BOUNDARIES_PREFIX + sensorId, boundaries.joinToString(",") { "${it.minIndex}:${it.anchorMs}" })
+        }
         putInt(PREF_LAST_INDEX_PREFIX + sensorId, cursor)
         if (startTimeMs > 0L) putLong(PREF_START_TIME_PREFIX + sensorId, startTimeMs)
         if (anchorMinIndex > 0) putInt(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + sensorId, anchorMinIndex)

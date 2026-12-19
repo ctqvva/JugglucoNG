@@ -17,6 +17,7 @@ import java.util.UUID
 import kotlin.math.abs
 import tk.glucodata.Applic
 import tk.glucodata.HistoryRepositoryAccess
+import tk.glucodata.HistoryLiveRate
 import tk.glucodata.HistorySyncAccess
 import tk.glucodata.Log
 import tk.glucodata.Natives
@@ -138,6 +139,7 @@ class SibionicsGs3BleManager(
     @Volatile private var cursor: Int = 0
     @Volatile private var startTimeMs: Long = 0L
     @Volatile private var previousStartTimeMs: Long = 0L
+    @Volatile private var clockBoundaries = emptyList<Gs3ClockBoundary>()
     @Volatile private var anchorMinIndex: Int = 0
     @Volatile private var lastPageMs: Long = 0L
     @Volatile private var lastFrameMs: Long = 0L
@@ -180,6 +182,7 @@ class SibionicsGs3BleManager(
         cursor = SibionicsRegistry.loadLastIndex(context, SerialNumber).coerceIn(0, 0xFFFF)
         startTimeMs = SibionicsRegistry.loadStartTimeMs(context, SerialNumber)
         previousStartTimeMs = SibionicsRegistry.loadGs3PreviousStartTimeMs(context, SerialNumber)
+        clockBoundaries = SibionicsRegistry.loadGs3Boundaries(context, SerialNumber)
         anchorMinIndex = SibionicsRegistry.loadGs3AnchorMinIndex(context, SerialNumber)
         identityMac = SibionicsGs3Identity.parse(SibionicsRegistry.loadGs3IdentityMac(context, SerialNumber))
         val progress = SibionicsRegistry.loadGs1ProProgress(context, SerialNumber)
@@ -994,8 +997,9 @@ class SibionicsGs3BleManager(
                 latestReadingTimeMs = latestReadingTimeMs,
                 now = now,
                 priorAnchorMs = previousPriorStart,
+                boundaries = clockBoundaries,
             )
-        } ?: SibionicsGs3Anchor(previousStart, previousMinIndex, previousPriorStart)
+        } ?: SibionicsGs3Anchor(previousStart, previousMinIndex, previousPriorStart, clockBoundaries)
         val anchor = resolvedAnchor.anchorMs
         val minIndex = resolvedAnchor.minIndex
         val priorAnchor = resolvedAnchor.previousAnchorMs
@@ -1020,6 +1024,7 @@ class SibionicsGs3BleManager(
                     cursor = cursor,
                     anchorMs = anchor,
                     previousAnchorMs = priorAnchor,
+                    boundaries = resolvedAnchor.boundaries,
                     minIndex = minIndex,
                     isRevision = false,
                 ) ?: continue
@@ -1043,6 +1048,7 @@ class SibionicsGs3BleManager(
                     cursor = cursor,
                     anchorMs = anchor,
                     previousAnchorMs = priorAnchor,
+                    boundaries = resolvedAnchor.boundaries,
                     minIndex = minIndex,
                     isRevision = true,
                 ) ?: continue
@@ -1063,6 +1069,7 @@ class SibionicsGs3BleManager(
                     cursor = cursor,
                     anchorMs = anchor,
                     previousAnchorMs = priorAnchor,
+                    boundaries = resolvedAnchor.boundaries,
                     minIndex = minIndex,
                     isRevision = false,
                 ) ?: continue
@@ -1118,10 +1125,11 @@ class SibionicsGs3BleManager(
             synchronized(this) {
                 if (stop || current !== session) return false
                 anchorPersisted = Applic.app?.let {
-                    SibionicsRegistry.saveGs3Anchor(it, SerialNumber, anchor, minIndex, priorAnchor)
+                    SibionicsRegistry.saveGs3Anchor(it, SerialNumber, anchor, minIndex, priorAnchor, resolvedAnchor.boundaries)
                 } ?: false
                 startTimeMs = anchor
                 previousStartTimeMs = priorAnchor
+                clockBoundaries = resolvedAnchor.boundaries
                 anchorMinIndex = minIndex
             }
             Log.i(
@@ -1133,7 +1141,7 @@ class SibionicsGs3BleManager(
         val mirrored = batchReadings.isEmpty() || mirrorIntoNative(batchReadings, anchor)
         val roomStored = if (HistoryRepositoryAccess.isRegistered()) {
             if (stop || current !== session) return false
-            storeHistory(batchReadings)
+            storeHistory(batchReadings, live?.let { HistoryLiveRate(it.sampleMs, rate.takeIf { it.isFinite() } ?: 0f) })
         } else {
             true
         }
@@ -1173,7 +1181,7 @@ class SibionicsGs3BleManager(
             val context = Applic.app
             if (nextCursor != cursor || !anchorPersisted || liveToPersist != null) {
                 checkpointSaved = context != null && SibionicsRegistry.saveGs3Page(
-                    context, SerialNumber, nextCursor, anchor, liveToPersist, minIndex, priorAnchor,
+                    context, SerialNumber, nextCursor, anchor, liveToPersist, minIndex, priorAnchor, resolvedAnchor.boundaries,
                 )
             }
             if (checkpointSaved) {
@@ -1241,12 +1249,12 @@ class SibionicsGs3BleManager(
             .onFailure { Log.stack(TAG, "syncNativeViewMode", it) }
     }
 
-    private fun storeHistory(readings: List<SibionicsGs3Reading>): Boolean {
+    private fun storeHistory(readings: List<SibionicsGs3Reading>, liveRate: HistoryLiveRate?): Boolean {
         if (readings.isEmpty()) return true
         val timestamps = LongArray(readings.size) { readings[it].sampleMs }
         val autoValues = FloatArray(readings.size) { readings[it].storedAutoMgdl }
         val rawValues = FloatArray(readings.size) { readings[it].storedRawMgdl }
-        return HistorySyncAccess.storeSensorHistoryBatchBlocking(SerialNumber, timestamps, autoValues, rawValues)
+        return HistorySyncAccess.storeSensorHistoryBatchBlocking(SerialNumber, timestamps, autoValues, rawValues, liveRate)
     }
 
     private fun mirrorIntoNative(readings: List<SibionicsGs3Reading>, anchor: Long): Boolean = synchronized(mirrorLock) {
@@ -1296,13 +1304,8 @@ class SibionicsGs3BleManager(
         if (notifyNativeUpload) NightscoutUploadWake.afterLiveNativeWrite("sibionics-gs3", reading.sampleMs)
         markLocalReadingAccepted(reading.sampleMs)
         val rate = rateMgdlPerMin.takeIf { it.isFinite() } ?: 0f
-        HistorySyncAccess.storeCurrentReadingAsync(
-            reading.sampleMs,
-            reading.storedAutoMgdl,
-            reading.storedRawMgdl,
-            rate,
-            SerialNumber,
-        )
+        // The ordered page batch already includes live data. A second async write could
+        // land after backfill and undo a correction for this minute.
         val display = toDisplay(reading.autoMgdl)
         val rawDisplay = if (reading.hasRaw) toDisplay(reading.rawMgdl) else Float.NaN
         val displayRate = if (Applic.unit == 1) rate / SibionicsConstants.MGDL_PER_MMOLL else rate
