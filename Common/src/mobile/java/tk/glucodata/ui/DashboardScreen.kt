@@ -269,6 +269,7 @@ fun DashboardScreen(
     // around an item even when that item renders nothing. An always-emitted banner item would
     // push the whole dashboard down by one gap whenever there is no update to announce.
     val appUpdateBannerVisible = rememberAppUpdateBannerVisible()
+    val dismissGlucyRename = rememberGlucyRenameAnnouncement()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
@@ -1667,6 +1668,9 @@ fun DashboardScreen(
                     .padding(padding),
                 readinessContent = {
                     DashboardCgmReadinessBanner(onOpenReadiness = onNavigateToReadiness)
+                    dismissGlucyRename?.let { dismiss ->
+                        DashboardGlucyRenameAnnouncement(dismiss, Modifier.padding(top = 12.dp))
+                    }
                     if (appUpdateBannerVisible) {
                         DashboardAppUpdateBanner(
                             modifier = Modifier.padding(top = 12.dp),
@@ -1782,6 +1786,12 @@ fun DashboardScreen(
 
                     item {
                         DashboardCgmReadinessBanner(onOpenReadiness = onNavigateToReadiness)
+                    }
+
+                    if (dismissGlucyRename != null) {
+                        item(key = "dashboard_glucy_rename") {
+                            DashboardGlucyRenameAnnouncement(dismissGlucyRename)
+                        }
                     }
 
                     if (appUpdateBannerVisible) {
@@ -2145,6 +2155,19 @@ fun DashboardScreen(
                         ),
                         onOpenReadiness = onNavigateToReadiness
                     )
+                }
+
+                if (dismissGlucyRename != null) {
+                    item(key = "dashboard_glucy_rename", contentType = "dashboard_banner") {
+                        DashboardGlucyRenameAnnouncement(
+                            onDismiss = dismissGlucyRename,
+                            modifier = Modifier.padding(
+                                start = contentHorizontalPadding,
+                                top = dashboardItemSpacing,
+                                end = contentHorizontalPadding
+                            )
+                        )
+                    }
                 }
 
                 if (appUpdateBannerVisible) {

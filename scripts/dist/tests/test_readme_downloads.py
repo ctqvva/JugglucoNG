@@ -2,21 +2,24 @@ import base64
 import importlib.util
 from pathlib import Path
 import re
+import sys
 import unittest
 from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).parents[1]))
+
 spec = importlib.util.spec_from_file_location('readme_downloads', Path(__file__).parents[1] / 'update-readme-downloads.py')
 helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)
 
 
-def release(tag='1.2.4-Alpha', **changes):
+def release(tag='1.2.4-Alpha', prefix='JugglucoNG', **changes):
     value = {'tag_name': tag, 'draft': False, 'prerelease': False, 'published_at': '2026-10-14T00:00:00Z',
-             'assets': [{'name': f'JugglucoNG-{tag}{suffix}.apk', 'size': 100, 'state': 'uploaded',
-                         'browser_download_url': f'https://github.com/{helper.REPO}/releases/download/{tag}/JugglucoNG-{tag}{suffix}.apk'}
+             'assets': [{'name': f'{prefix}-{tag}{suffix}.apk', 'size': 100, 'state': 'uploaded',
+                         'browser_download_url': f'https://github.com/{helper.REPO}/releases/download/{tag}/{prefix}-{tag}{suffix}.apk'}
                         for suffix in ['', '-dub', '-wear', '-wear-dub']]}
     return dict(value, **changes)
 
@@ -58,7 +61,7 @@ class Downloads(unittest.TestCase):
             self.assertNotIn('held back', text)
             self.assertNotIn('Auto-update channel', text)
             self.assertNotIn('download-update-channel', text)
-            self.assertIn('Download JugglucoNG 1.2.4-Alpha for Android', text)
+            self.assertIn('Download Glucy 1.2.4-Alpha for Android', text)
             self.assertIn('[![Nightly builds]', text)
         phone = '[download-phone]: https://github.com/ctqvva/JugglucoNG/releases/download/1.2.4-Alpha/JugglucoNG-1.2.4-Alpha.apk'
         self.assertIn(phone, before)
@@ -73,6 +76,15 @@ class Downloads(unittest.TestCase):
         for key, suffix in [('wear', '-wear'), ('phone-dub', '-dub'), ('wear-dub', '-wear-dub')]:
             self.assertIn(f'[download-{key}]: https://github.com/{helper.REPO}/releases/download/1.2.4-Alpha/JugglucoNG-1.2.4-Alpha{suffix}.apk', links)
         self.assertNotIn('download-update-channel', links)
+
+    def test_new_glucy_release_names_and_ambiguous_aliases(self):
+        value = release('1.3.4-Alpha', prefix='Glucy')
+        links = helper.links(value)
+        for suffix in ['', '-wear', '-dub', '-wear-dub']:
+            self.assertIn(f'/1.3.4-Alpha/Glucy-1.3.4-Alpha{suffix}.apk', links)
+        value['assets'].append(release('1.3.4-Alpha')['assets'][0])
+        with self.assertRaises(ValueError):
+            helper.links(value)
 
     def test_draft_nightly_and_unpublished_never_generate_default_downloads(self):
         for changes in [{'draft': True}, {'published_at': None}, {'tag_name': 'nightly-2026-10-14-abc'}]:
@@ -156,7 +168,7 @@ class Downloads(unittest.TestCase):
                  patch.object(helper, 'ROOT', root), patch.object(helper, 'api', return_value=[[OLDER_RELEASE, newer]]):
                 helper.update(local=True)
             text = (root / 'README.md').read_text()
-            self.assertIn('Download JugglucoNG 1.2.5-Alpha for Android', text)
+            self.assertIn('Download Glucy 1.2.5-Alpha for Android', text)
             self.assertIn('download-android.svg?version=1.2.5-Alpha', text)
             self.assertIn('/1.2.5-Alpha/JugglucoNG-1.2.5-Alpha.apk', text)
             version = ET.parse(root / helper.BUTTON_PATH).find('.//{http://www.w3.org/2000/svg}text[@id="download-version"]')

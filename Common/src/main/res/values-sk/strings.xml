@@ -1,7 +1,6 @@
 <resources>
     <string name="language">sk</string>
     <string name="languagename">Jazyk</string>
-    <string name="app_name">JugglucoNG</string>
     <string name="ok">OK</string>
     <string name="cancel">Zrušiť</string>
     <string name="garmin_initialization_error">"Inicializácia Garmin Connect SDK zlyhala: "</string>
@@ -3860,4 +3859,6 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="previous_sensor_visible">Zobraziť v grafoch</string>
     <string name="sensor_line_labels">Označenia senzorov na krivkách</string>
     <string name="previous_sensor_delete_confirm">Odstrániť všetky miestne merania glukózy a uložené zobrazené hodnoty pre %1$s? Senzor sa odstráni z tohto zoznamu. Táto akcia je nevratná.</string>
+    <string name="glucy_rename_title">JugglucoNG sa teraz volá Glucy</string>
+    <string name="glucy_rename_body">Nový názov a ikona. Senzory, merania aj nastavenia zostávajú. Aplikáciu netreba preinštalovať.</string>
 </resources>

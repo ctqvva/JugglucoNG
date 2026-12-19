@@ -325,6 +325,15 @@ private fun UpdateSourceDialog(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (text != UpdateSource.GLUCY_ORG_MANIFEST) {
+                    TextButton(
+                        onClick = { text = UpdateSource.GLUCY_ORG_MANIFEST },
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = ButtonDefaults.TextButtonContentPadding
+                    ) {
+                        Text(stringResource(R.string.app_updates_source_glucy_org))
+                    }
+                }
                 if (!isDefault) {
                     Spacer(Modifier.height(4.dp))
                     TextButton(onClick = { onSave(null) }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) {

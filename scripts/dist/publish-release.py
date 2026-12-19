@@ -3,8 +3,10 @@
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 import dist
 
@@ -94,6 +96,16 @@ def publish_assets(tag, sha, title, prerelease=False, notes_file=None, directory
             out.write(message + '\n')
 
 
+def stage_versioned_release(source, destination):
+    """Rename only the public copies; signed build and Nightly inputs stay canonical."""
+    for flavor, build_type in dist.TARGETS['all']:
+        original = source / dist.filename(flavor, build_type)
+        apk = destination / dist.filename(flavor, build_type, prefix='Glucy')
+        shutil.copyfile(original, apk)
+    manifest = dist.manifest(destination, prefix='Glucy')
+    (destination / 'update-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+
+
 def publish():
     tag = os.environ['TAG']
     repo = os.environ['GITHUB_REPOSITORY']
@@ -101,9 +113,12 @@ def publish():
     if repo != REPO or tag != dist.version()[0]:
         raise ValueError('Release repository/version mismatch')
     tracked_source(sha)
-    verified_assets()
-    preflight()  # Repeat after build/approval, just before publishing.
-    publish_assets(tag, sha, tag, prerelease=os.environ.get('PRERELEASE') == 'true')
+    source = verified_assets()
+    with tempfile.TemporaryDirectory(prefix='glucy-release-') as tmp:
+        destination = Path(tmp)
+        stage_versioned_release(source, destination)
+        preflight()  # Repeat after build/approval, just before publishing.
+        publish_assets(tag, sha, tag, prerelease=os.environ.get('PRERELEASE') == 'true', directory=destination)
 
 
 def main():

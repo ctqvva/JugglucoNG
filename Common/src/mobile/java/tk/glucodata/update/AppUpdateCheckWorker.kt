@@ -27,10 +27,11 @@ class AppUpdateCheckWorker(
 
     override fun doWork(): Result {
         val context = applicationContext
-        if (!AppUpdateSettings.isAutoCheckEnabled(context)) return Result.success()
         if (!UpdateEligibility.isSupported(context)) return Result.success()
+        val source = AppUpdateSettings.updateSource(context)
+        if (AppUpdateSettings.autoCheckDelayMillis(context, source) != 0L) return Result.success()
 
-        val result = UpdateSourceClient.check(AppUpdateSettings.updateSource(context))
+        val result = UpdateSourceClient.check(source)
         AppUpdateSettings.recordCheck(context, result, System.currentTimeMillis())
         AppUpdateController.refreshFromSettings(context)
 
@@ -42,7 +43,7 @@ class AppUpdateCheckWorker(
     companion object {
         private const val WORK_NAME = "app_update_check"
 
-        fun schedule(context: Context) {
+        fun schedule(context: Context, delayMillis: Long) {
             val request = PeriodicWorkRequest.Builder(
                 AppUpdateCheckWorker::class.java,
                 1, TimeUnit.DAYS
@@ -52,7 +53,7 @@ class AppUpdateCheckWorker(
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build()
                 )
-                .setInitialDelay(2, TimeUnit.HOURS)
+                .setInitialDelay(maxOf(delayMillis, TimeUnit.HOURS.toMillis(2)), TimeUnit.MILLISECONDS)
                 .build()
             runCatching {
                 WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
