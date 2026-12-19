@@ -2,6 +2,8 @@ package tk.glucodata.car
 
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidAutoGlucoseFormatterTests {
@@ -14,7 +16,39 @@ class AndroidAutoGlucoseFormatterTests {
         assertEquals("↘", AndroidAutoGlucoseFormatter.arrowForRate(-0.6f))
         assertEquals("↓", AndroidAutoGlucoseFormatter.arrowForRate(-1.1f))
         assertEquals("⇊", AndroidAutoGlucoseFormatter.arrowForRate(-2.1f))
-        assertEquals("→", AndroidAutoGlucoseFormatter.arrowForRate(Float.NaN))
+    }
+
+    @Test
+    fun unavailableTrendGetsNoArrow() {
+        assertEquals("", AndroidAutoGlucoseFormatter.arrowForRate(Float.NaN))
+        assertEquals("", AndroidAutoGlucoseFormatter.arrowForRate(Float.POSITIVE_INFINITY))
+        assertEquals("", AndroidAutoGlucoseFormatter.arrowForRate(Float.NEGATIVE_INFINITY))
+    }
+
+    @Test
+    fun expiredReadingIsNotFresh() {
+        val timeout = 330_000L
+        assertTrue(AndroidAutoGlucoseFormatter.isFresh(1_000_000L, 1_000_000L, timeout))
+        assertTrue(AndroidAutoGlucoseFormatter.isFresh(1_000_000L, 1_330_000L, timeout))
+        assertFalse(AndroidAutoGlucoseFormatter.isFresh(1_000_000L, 1_330_001L, timeout))
+        assertFalse(AndroidAutoGlucoseFormatter.isFresh(0L, 1_000_000L, timeout))
+        assertFalse(AndroidAutoGlucoseFormatter.isFresh(1_000_000L, 1_000_000L, 0L))
+    }
+
+    @Test
+    fun titleCarriesUnitAndKnownArrowOnly() {
+        assertEquals(
+            "5,5 mmol/L →",
+            AndroidAutoGlucoseFormatter.title("5,5", "mmol/L", 0f)
+        )
+        assertEquals(
+            "99 mg/dL",
+            AndroidAutoGlucoseFormatter.title("99", "mg/dL", Float.NaN)
+        )
+        assertEquals(
+            "5,5 mmol/L ↑",
+            AndroidAutoGlucoseFormatter.title("5,5 mmol/L", "mmol/L", 1.1f)
+        )
     }
 
     @Test

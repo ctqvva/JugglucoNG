@@ -96,7 +96,15 @@ private class AndroidAutoGlucoseScreen(carContext: CarContext) : Screen(carConte
         loader.execute {
             val resolved = runCatching {
                 CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout)
-            }.getOrNull()
+            }.getOrNull()?.takeIf { reading ->
+                // resolveCurrent can fall back to stored history well past the glucose
+                // timeout; an expired reading must not be shown as current in the car.
+                AndroidAutoGlucoseFormatter.isFresh(
+                    measuredAtMillis = reading.timeMillis,
+                    nowMillis = System.currentTimeMillis(),
+                    timeoutMillis = Notify.glucosetimeout
+                )
+            }
             mainHandler.post {
                 snapshot = resolved
                 loaded = true
@@ -108,7 +116,15 @@ private class AndroidAutoGlucoseScreen(carContext: CarContext) : Screen(carConte
 
     override fun onGetTemplate(): Template {
         val context = carContext
-        val current = snapshot
+        // Re-check at display time too: a snapshot kept across a stalled refresh
+        // must expire instead of staying on screen as a current value.
+        val current = snapshot?.takeIf { reading ->
+            AndroidAutoGlucoseFormatter.isFresh(
+                measuredAtMillis = reading.timeMillis,
+                nowMillis = System.currentTimeMillis(),
+                timeoutMillis = Notify.glucosetimeout
+            )
+        }
         val pane = Pane.Builder()
         when {
             !loaded -> pane.addRow(
@@ -137,11 +153,17 @@ private class AndroidAutoGlucoseScreen(carContext: CarContext) : Screen(carConte
                 } else {
                     context.getString(R.string.android_auto_minutes_ago, ageMinutes)
                 }
+                val unitLabel = context.getString(
+                    if (current.isMmol) R.string.mmolL else R.string.mgdL
+                )
                 pane.addRow(
                     Row.Builder()
                         .setTitle(
-                            "${current.fullFormatted} " +
-                                AndroidAutoGlucoseFormatter.arrowForRate(current.rate)
+                            AndroidAutoGlucoseFormatter.title(
+                                formattedValue = current.fullFormatted,
+                                unitLabel = unitLabel,
+                                rateMgdlPerMinute = current.rate
+                            )
                         )
                         .addText(
                             context.getString(
@@ -149,9 +171,7 @@ private class AndroidAutoGlucoseScreen(carContext: CarContext) : Screen(carConte
                                 AndroidAutoGlucoseFormatter.formatRate(
                                     rateMgdlPerMinute = current.rate,
                                     isMmol = current.isMmol,
-                                    unitLabel = context.getString(
-                                        if (current.isMmol) R.string.mmolL else R.string.mgdL
-                                    ),
+                                    unitLabel = unitLabel,
                                     locale = locale
                                 )
                             )
@@ -191,9 +211,22 @@ private class AndroidAutoGlucoseScreen(carContext: CarContext) : Screen(carConte
 internal object AndroidAutoGlucoseFormatter {
     private const val MGDL_PER_MMOLL = 18.0182f
 
-    /** Same rate boundaries as the phone trend arrow; [rateMgdlPerMinute] is mg/dL per minute. */
+    /**
+     * Same freshness rule as the phone notification: a reading is current only
+     * within [timeoutMillis] of its measurement time.
+     */
+    fun isFresh(measuredAtMillis: Long, nowMillis: Long, timeoutMillis: Long): Boolean =
+        measuredAtMillis > 0L &&
+            timeoutMillis > 0L &&
+            (nowMillis <= measuredAtMillis || nowMillis - measuredAtMillis <= timeoutMillis)
+
+    /**
+     * Same rate boundaries as the phone trend arrow; [rateMgdlPerMinute] is mg/dL
+     * per minute. An unavailable rate gets no arrow: a flat arrow would tell the
+     * driver glucose is steady when the trend is simply unknown.
+     */
     fun arrowForRate(rateMgdlPerMinute: Float): String {
-        if (!rateMgdlPerMinute.isFinite()) return "→"
+        if (!rateMgdlPerMinute.isFinite()) return ""
         return when (TrendEngine.stateFor(rateMgdlPerMinute)) {
             TrendEngine.TrendState.DoubleUp -> "⇈"
             TrendEngine.TrendState.SingleUp -> "↑"
@@ -202,8 +235,23 @@ internal object AndroidAutoGlucoseFormatter {
             TrendEngine.TrendState.FortyFiveDown -> "↘"
             TrendEngine.TrendState.SingleDown -> "↓"
             TrendEngine.TrendState.DoubleDown -> "⇊"
-            TrendEngine.TrendState.Unknown -> "→"
+            TrendEngine.TrendState.Unknown -> ""
         }
+    }
+
+    /**
+     * Value with its unit, plus the trend arrow when one is known.
+     * [CurrentDisplaySource] formats the value without a unit, so append
+     * [unitLabel] unless it is already there.
+     */
+    fun title(formattedValue: String, unitLabel: String, rateMgdlPerMinute: Float): String {
+        val valueWithUnit = if (unitLabel.isBlank() || formattedValue.endsWith(unitLabel)) {
+            formattedValue
+        } else {
+            "$formattedValue $unitLabel"
+        }
+        val arrow = arrowForRate(rateMgdlPerMinute)
+        return if (arrow.isEmpty()) valueWithUnit else "$valueWithUnit $arrow"
     }
 
     fun ageMinutes(measuredAtMillis: Long, nowMillis: Long): Long =
