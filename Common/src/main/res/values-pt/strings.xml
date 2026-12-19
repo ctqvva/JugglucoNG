@@ -3705,4 +3705,16 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Mostrar nos gráficos</string>
     <string name="sensor_line_labels">Etiquetas dos sensores nas curvas</string>
     <string name="previous_sensor_delete_confirm">Eliminar todas as leituras locais de glicose e os valores apresentados guardados de %1$s? O sensor será removido desta lista. Esta ação é irreversível.</string>
+    <string name="stats_card_daily_summary">Resumo do dia e desafios</string>
+    <string name="stats_daily_verdict_great">Ótimo dia — continue assim!</string>
+    <string name="stats_daily_verdict_good">Bom dia — objetivo alcançado.</string>
+    <string name="stats_daily_verdict_steady">Dia tranquilo — continue.</string>
+    <string name="stats_daily_verdict_tough">Dia difícil — amanhã é uma nova oportunidade.</string>
+    <string name="stats_daily_min_max">Mín.–máx.</string>
+    <string name="stats_daily_hypo_episodes">Hipoglicemias</string>
+    <string name="stats_daily_challenges">Desafios</string>
+    <string name="stats_challenge_day_in_range">Dia com 70% do tempo no intervalo</string>
+    <string name="stats_challenge_three_good_days">Três dias bons seguidos</string>
+    <string name="stats_challenge_week_without_hypo">Uma semana sem hipoglicemias</string>
+    <string name="stats_challenge_progress">%1$d de %2$d</string>
 </resources>

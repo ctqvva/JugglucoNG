@@ -3834,4 +3834,16 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Показывать на графиках</string>
     <string name="sensor_line_labels">Подписи сенсоров на линиях графика</string>
     <string name="previous_sensor_delete_confirm">Удалить с устройства все показания глюкозы и сохранённые значения с экрана для %1$s? Сенсор исчезнет из этого списка. Отменить удаление нельзя.</string>
+    <string name="stats_card_daily_summary">Итог дня и вызовы</string>
+    <string name="stats_daily_verdict_great">Отличный день — так держать!</string>
+    <string name="stats_daily_verdict_good">Хороший день — цель достигнута.</string>
+    <string name="stats_daily_verdict_steady">Спокойный день — продолжайте.</string>
+    <string name="stats_daily_verdict_tough">Трудный день — завтра новый шанс.</string>
+    <string name="stats_daily_min_max">Мин–макс</string>
+    <string name="stats_daily_hypo_episodes">Гипогликемии</string>
+    <string name="stats_daily_challenges">Вызовы</string>
+    <string name="stats_challenge_day_in_range">День с 70% времени в диапазоне</string>
+    <string name="stats_challenge_three_good_days">Три хороших дня подряд</string>
+    <string name="stats_challenge_week_without_hypo">Неделя без гипогликемии</string>
+    <string name="stats_challenge_progress">%1$d из %2$d</string>
 </resources>

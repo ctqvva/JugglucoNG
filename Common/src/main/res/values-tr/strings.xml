@@ -3730,4 +3730,16 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="previous_sensor_visible">Grafiklerde göster</string>
     <string name="sensor_line_labels">Grafik çizgilerinde sensör etiketleri</string>
     <string name="previous_sensor_delete_confirm">%1$s için cihazdaki tüm glikoz ölçümleri ve kaydedilen ekran değerleri silinsin mi? Sensör bu listeden kaldırılacak. Bu işlem geri alınamaz.</string>
+    <string name="stats_card_daily_summary">Gün özeti ve meydan okumalar</string>
+    <string name="stats_daily_verdict_great">Harika bir gün — böyle devam!</string>
+    <string name="stats_daily_verdict_good">İyi bir gün — hedefe ulaşıldı.</string>
+    <string name="stats_daily_verdict_steady">Sakin bir gün — devam edin.</string>
+    <string name="stats_daily_verdict_tough">Zor bir gün — yarın yeni bir şans.</string>
+    <string name="stats_daily_min_max">Min–maks</string>
+    <string name="stats_daily_hypo_episodes">Hipoglisemiler</string>
+    <string name="stats_daily_challenges">Meydan okumalar</string>
+    <string name="stats_challenge_day_in_range">Zamanın %70’i aralıkta geçen gün</string>
+    <string name="stats_challenge_three_good_days">Üç iyi gün üst üste</string>
+    <string name="stats_challenge_week_without_hypo">Hipoglisemisiz bir hafta</string>
+    <string name="stats_challenge_progress">%2$d içinde %1$d</string>
 </resources>

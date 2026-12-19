@@ -3703,4 +3703,16 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Visa i diagram</string>
     <string name="sensor_line_labels">Sensoretiketter på kurvor</string>
     <string name="previous_sensor_delete_confirm">Radera alla lokala glukosavläsningar och sparade visningsvärden för %1$s? Sensorn tas bort från listan. Det går inte att ångra.</string>
+    <string name="stats_card_daily_summary">Dagssammanfattning &amp; utmaningar</string>
+    <string name="stats_daily_verdict_great">Bra dag — fortsätt så!</string>
+    <string name="stats_daily_verdict_good">Bra dag — målet nått.</string>
+    <string name="stats_daily_verdict_steady">Lugn dag — fortsätt.</string>
+    <string name="stats_daily_verdict_tough">Tuff dag — i morgon en ny chans.</string>
+    <string name="stats_daily_min_max">Min–max</string>
+    <string name="stats_daily_hypo_episodes">Hypoglykemier</string>
+    <string name="stats_daily_challenges">Utmaningar</string>
+    <string name="stats_challenge_day_in_range">Dag med 70 % tid i målområdet</string>
+    <string name="stats_challenge_three_good_days">Tre bra dagar i rad</string>
+    <string name="stats_challenge_week_without_hypo">En vecka utan hypoglykemi</string>
+    <string name="stats_challenge_progress">%1$d av %2$d</string>
 </resources>

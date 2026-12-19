@@ -3772,4 +3772,16 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="previous_sensor_visible">Megjelenítés a grafikonokon</string>
     <string name="sensor_line_labels">Szenzorcímkék a görbéken</string>
     <string name="previous_sensor_delete_confirm">Törli a(z) %1$s összes helyi glükózmérését és mentett kijelzett értékét? A szenzor eltűnik a listáról. A törlés nem vonható vissza.</string>
+    <string name="stats_card_daily_summary">Napi összefoglaló és kihívások</string>
+    <string name="stats_daily_verdict_great">Remek nap — csak így tovább!</string>
+    <string name="stats_daily_verdict_good">Jó nap — a cél teljesült.</string>
+    <string name="stats_daily_verdict_steady">Nyugodt nap — folytasd.</string>
+    <string name="stats_daily_verdict_tough">Nehéz nap — holnap új esély.</string>
+    <string name="stats_daily_min_max">Min–max</string>
+    <string name="stats_daily_hypo_episodes">Hipoglikémiák</string>
+    <string name="stats_daily_challenges">Kihívások</string>
+    <string name="stats_challenge_day_in_range">Nap 70% tartományban töltött idővel</string>
+    <string name="stats_challenge_three_good_days">Három jó nap egymás után</string>
+    <string name="stats_challenge_week_without_hypo">Egy hét hipoglikémia nélkül</string>
+    <string name="stats_challenge_progress">%1$d / %2$d</string>
 </resources>

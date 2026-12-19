@@ -3970,4 +3970,16 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="previous_sensor_visible">Mostrar en los gráficos</string>
     <string name="sensor_line_labels">Etiquetas de sensor en las curvas</string>
     <string name="previous_sensor_delete_confirm">¿Eliminar todas las lecturas locales de glucosa y los valores mostrados guardados de %1$s? El sensor se quitará de esta lista. Esta acción es irreversible.</string>
+    <string name="stats_card_daily_summary">Resumen del día y retos</string>
+    <string name="stats_daily_verdict_great">¡Gran día, sigue así!</string>
+    <string name="stats_daily_verdict_good">Buen día: objetivo alcanzado.</string>
+    <string name="stats_daily_verdict_steady">Día tranquilo: sigue así.</string>
+    <string name="stats_daily_verdict_tough">Día difícil: mañana es una nueva oportunidad.</string>
+    <string name="stats_daily_min_max">Mín.–máx.</string>
+    <string name="stats_daily_hypo_episodes">Hipoglucemias</string>
+    <string name="stats_daily_challenges">Retos</string>
+    <string name="stats_challenge_day_in_range">Día con 70 % de tiempo en rango</string>
+    <string name="stats_challenge_three_good_days">Tres días buenos seguidos</string>
+    <string name="stats_challenge_week_without_hypo">Una semana sin hipoglucemias</string>
+    <string name="stats_challenge_progress">%1$d de %2$d</string>
 </resources>

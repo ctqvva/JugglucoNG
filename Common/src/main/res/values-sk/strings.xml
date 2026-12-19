@@ -3860,4 +3860,16 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="previous_sensor_visible">Zobraziť v grafoch</string>
     <string name="sensor_line_labels">Označenia senzorov na krivkách</string>
     <string name="previous_sensor_delete_confirm">Odstrániť všetky miestne merania glukózy a uložené zobrazené hodnoty pre %1$s? Senzor sa odstráni z tohto zoznamu. Táto akcia je nevratná.</string>
+    <string name="stats_card_daily_summary">Súhrn dňa a výzvy</string>
+    <string name="stats_daily_verdict_great">Skvelý deň — len tak ďalej!</string>
+    <string name="stats_daily_verdict_good">Dobrý deň — cieľ splnený.</string>
+    <string name="stats_daily_verdict_steady">Pokojný deň — pokračuj ďalej.</string>
+    <string name="stats_daily_verdict_tough">Ťažký deň — zajtra je nová šanca.</string>
+    <string name="stats_daily_min_max">Min–max</string>
+    <string name="stats_daily_hypo_episodes">Hypoglykémie</string>
+    <string name="stats_daily_challenges">Výzvy</string>
+    <string name="stats_challenge_day_in_range">Deň so 70 % času v rozsahu</string>
+    <string name="stats_challenge_three_good_days">Tri dobré dni po sebe</string>
+    <string name="stats_challenge_week_without_hypo">Týždeň bez hypoglykémie</string>
+    <string name="stats_challenge_progress">%1$d z %2$d</string>
 </resources>

@@ -3795,4 +3795,16 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Паказваць на графіках</string>
     <string name="sensor_line_labels">Подпісы сэнсараў на лініях графіка</string>
     <string name="previous_sensor_delete_confirm">Выдаліць з прылады ўсе паказанні глюкозы і захаваныя значэнні з экрана для %1$s? Сэнсар знікне з гэтага спіса. Адмяніць выдаленне немагчыма.</string>
+    <string name="stats_card_daily_summary">Зводка дня і выклікі</string>
+    <string name="stats_daily_verdict_great">Выдатны дзень — так трымаць!</string>
+    <string name="stats_daily_verdict_good">Добры дзень — мэта дасягнута.</string>
+    <string name="stats_daily_verdict_steady">Спакойны дзень — працягвайце.</string>
+    <string name="stats_daily_verdict_tough">Цяжкі дзень — заўтра новы шанец.</string>
+    <string name="stats_daily_min_max">Мін–макс</string>
+    <string name="stats_daily_hypo_episodes">Гіпаглікеміі</string>
+    <string name="stats_daily_challenges">Выклікі</string>
+    <string name="stats_challenge_day_in_range">Дзень з 70 % часу ў дыяпазоне</string>
+    <string name="stats_challenge_three_good_days">Тры добрыя дні запар</string>
+    <string name="stats_challenge_week_without_hypo">Тыдзень без гіпаглікеміі</string>
+    <string name="stats_challenge_progress">%1$d з %2$d</string>
 </resources>

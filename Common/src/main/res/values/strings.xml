@@ -4029,4 +4029,16 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Show on charts</string>
     <string name="sensor_line_labels">Sensor labels on chart lines</string>
     <string name="previous_sensor_delete_confirm">Delete all local glucose readings and recorded display values for %1$s? This removes the sensor from this list and cannot be undone.</string>
+    <string name="stats_card_daily_summary">Daily summary &amp; challenges</string>
+    <string name="stats_daily_verdict_great">Great day — well done!</string>
+    <string name="stats_daily_verdict_good">Good day — target reached.</string>
+    <string name="stats_daily_verdict_steady">Steady day — keep going.</string>
+    <string name="stats_daily_verdict_tough">Tough day — tomorrow is a new chance.</string>
+    <string name="stats_daily_min_max">Min–max</string>
+    <string name="stats_daily_hypo_episodes">Low episodes</string>
+    <string name="stats_daily_challenges">Challenges</string>
+    <string name="stats_challenge_day_in_range">Day at 70% time in range</string>
+    <string name="stats_challenge_three_good_days">Three good days in a row</string>
+    <string name="stats_challenge_week_without_hypo">A week without lows</string>
+    <string name="stats_challenge_progress">%1$d of %2$d</string>
 </resources>

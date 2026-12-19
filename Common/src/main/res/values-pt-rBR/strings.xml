@@ -3758,4 +3758,16 @@
     <string name="previous_sensor_visible">Mostrar nos gráficos</string>
     <string name="sensor_line_labels">Rótulos dos sensores nas curvas</string>
     <string name="previous_sensor_delete_confirm">Excluir todas as leituras locais de glicose e os valores exibidos salvos de %1$s? O sensor será removido desta lista. Não é possível desfazer esta ação.</string>
+    <string name="stats_card_daily_summary">Resumo do dia e desafios</string>
+    <string name="stats_daily_verdict_great">Ótimo dia — continue assim!</string>
+    <string name="stats_daily_verdict_good">Bom dia — meta alcançada.</string>
+    <string name="stats_daily_verdict_steady">Dia tranquilo — continue.</string>
+    <string name="stats_daily_verdict_tough">Dia difícil — amanhã é uma nova chance.</string>
+    <string name="stats_daily_min_max">Mín.–máx.</string>
+    <string name="stats_daily_hypo_episodes">Hipoglicemias</string>
+    <string name="stats_daily_challenges">Desafios</string>
+    <string name="stats_challenge_day_in_range">Dia com 70% do tempo no intervalo</string>
+    <string name="stats_challenge_three_good_days">Três dias bons seguidos</string>
+    <string name="stats_challenge_week_without_hypo">Uma semana sem hipoglicemias</string>
+    <string name="stats_challenge_progress">%1$d de %2$d</string>
 </resources>

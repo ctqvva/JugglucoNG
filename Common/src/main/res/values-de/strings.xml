@@ -3816,4 +3816,16 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="previous_sensor_visible">In Diagrammen anzeigen</string>
     <string name="sensor_line_labels">Sensorbezeichnungen an Kurven</string>
     <string name="previous_sensor_delete_confirm">Alle lokalen Glukosemesswerte und gespeicherten Anzeigewerte für %1$s löschen? Der Sensor wird aus dieser Liste entfernt. Dies kann nicht rückgängig gemacht werden.</string>
+    <string name="stats_card_daily_summary">Tagesübersicht &amp; Herausforderungen</string>
+    <string name="stats_daily_verdict_great">Toller Tag — weiter so!</string>
+    <string name="stats_daily_verdict_good">Guter Tag — Ziel erreicht.</string>
+    <string name="stats_daily_verdict_steady">Ruhiger Tag — bleib dran.</string>
+    <string name="stats_daily_verdict_tough">Harter Tag — morgen ist eine neue Chance.</string>
+    <string name="stats_daily_min_max">Min–Max</string>
+    <string name="stats_daily_hypo_episodes">Unterzuckerungen</string>
+    <string name="stats_daily_challenges">Herausforderungen</string>
+    <string name="stats_challenge_day_in_range">Tag mit 70 % Zeit im Zielbereich</string>
+    <string name="stats_challenge_three_good_days">Drei gute Tage in Folge</string>
+    <string name="stats_challenge_week_without_hypo">Eine Woche ohne Unterzuckerung</string>
+    <string name="stats_challenge_progress">%1$d von %2$d</string>
 </resources>
