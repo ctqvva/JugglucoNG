@@ -574,10 +574,12 @@ object CalibrationManager {
 
     private fun readSensorIdSet(key: String): Set<String> {
         if (!::prefs.isInitialized) return emptySet()
+        // The stored ID also keys the preview cutoff. A driver can learn a
+        // different canonical ID later. Resolve aliases when matching the
+        // switch and keep the original key for both lookup and removal.
         return prefs.getStringSet(key, emptySet())
             .orEmpty()
-            .mapNotNull { normalizeSensorId(it).takeIf(String::isNotBlank) }
-            .toSet()
+            .filterTo(linkedSetOf()) { it.isNotBlank() }
     }
 
     private fun updateDisabledSensorSet(

@@ -172,6 +172,46 @@ class CalibrationRecordReleaseTests {
     }
 
     @Test
+    fun calibrationPreviewSurvivesLearningTheManagedSensorIdAndReloading() = runBlocking {
+        val short = AIDEX.removePrefix("X-")
+        val registry = Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
+        val previous = registry.getStringSet("aidex_sensors", null)
+        try {
+            assertEquals(short, SensorIdentity.resolveAppSensorId(short))
+            CalibrationManager.setDisplaySealGraceHours(3)
+            addPastCalibration(serial = short)
+            CalibrationManager.setEnabledForMode(false, false, short)
+            val original = CalibrationManager.disabledHistoryPreview(false, short)
+            val minute = now - 5 * HOUR
+            assertTrue(minute in original)
+
+            registry.edit().putStringSet("aidex_sensors", setOf(AIDEX)).apply()
+            SensorIdentity.invalidateCaches()
+            assertEquals(AIDEX, SensorIdentity.resolveAppSensorId(short))
+            CalibrationManager.init(Applic.app)
+            assertTrue(!CalibrationManager.isEnabledForMode(false, AIDEX))
+            assertEquals(original, CalibrationManager.disabledHistoryPreview(false, AIDEX))
+
+            // Replaying the same switch through the new name must not move its cutoff.
+            CalibrationManager.setDisplaySealGraceHours(1)
+            CalibrationManager.setEnabledForMode(false, false, AIDEX)
+            assertEquals(original, CalibrationManager.disabledHistoryPreview(false, short))
+            val shown = HistoryRepository.PresentedMinute(minute, 100f, AIDEX, 0)
+            assertEquals(1, repository.recordPresentedMinutes(listOf(shown)))
+            assertTrue(display.getBetween(minute, minute).single().isOwnershipOnly)
+            CalibrationManager.setEnabledForMode(false, true, AIDEX)
+            CalibrationManager.init(Applic.app)
+            assertTrue(CalibrationManager.isEnabledForMode(false, short))
+            assertTrue(CalibrationManager.disabledHistoryPreview(false, short).isEmpty())
+            assertEquals(1, repository.recordPresentedMinutes(listOf(shown.copy(displayMgdl = 128f))))
+            assertEquals(128f, recorded()[minute])
+        } finally {
+            registry.edit().putStringSet("aidex_sensors", previous).apply()
+            SensorIdentity.invalidateCaches()
+        }
+    }
+
+    @Test
     fun removingACalibrationTakesBackWhatItSealedAfterTheFact() = runBlocking {
         val seenBefore = now - 7 * HOUR
         val hole = now - 6 * HOUR
