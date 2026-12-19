@@ -994,7 +994,7 @@ object OttaiCloudClient {
         // The phone app waits before releasing the temporary binding. More importantly, never
         // return the synthetic activeTime=now from this request as the sensor's historical start.
         runCatching { Thread.sleep(TEMPORARY_UNBIND_DELAY_MS) }
-        val released = runCatching { sendUnbind(ctx, canonical, OttaiRegistry.cloudSession(ctx)).released }
+        val released = runCatching { sendUnbind(ctx, canonical, OttaiRegistry.cloudSession(ctx), temporary = true).released }
             .onFailure { Log.w(TAG, "unbind after material fetch failed: ${it.message}") }
             .getOrDefault(false)
         if (!released) Log.w(TAG, "temporary material binding cleanup was not confirmed")
@@ -1023,15 +1023,24 @@ object OttaiCloudClient {
         )
     }
 
-    private fun sendUnbind(ctx: Context, mac: String, session: OttaiRegistry.CloudSession): UnbindResult {
+    internal fun unbindBody(canonical: String, apiBase: String, temporary: Boolean): JSONObject =
+        JSONObject().apply {
+            put("mac", canonical)
+            put("deviceType", "cgm")
+            // Global manual end-wear without a final sync. See docs/ottai-login-network-security.md.
+            put("unbindType", if (apiBase == OttaiConstants.API_BASE_GLOBAL && !temporary) 20 else 0)
+        }
+
+    private fun sendUnbind(
+        ctx: Context,
+        mac: String,
+        session: OttaiRegistry.CloudSession,
+        temporary: Boolean = false,
+    ): UnbindResult {
         val canonical = OttaiConstants.canonicalSensorId(mac)
         if (canonical.isBlank()) return UnbindResult(false, CloudFailure("unbind requires mac"))
         val ts = now()
-        val body = JSONObject().apply {
-            put("mac", canonical)
-            put("deviceType", "cgm")
-            put("unbindType", 0)
-        }
+        val body = unbindBody(canonical, session.apiBase, temporary)
         val apiBase = session.apiBase
         val requestHeaders = headers(ctx, ts, apiBase, session.accessToken, profileFor(apiBase, session.profile))
         return unbindResponseResult(

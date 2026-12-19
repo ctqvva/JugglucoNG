@@ -240,11 +240,25 @@ class OttaiRegionalTransportTests {
         }
     }
 
-    @Test fun unbindingRetainsPutWithAnEncryptedBody() {
+    @Test fun globalManualUnbindSendsNumericEndWearTypeInEncryptedPut() {
         val server = Server()
-        assertNull(server.request("PUT", "/deviceBind/unBindDevice", """{"mac":"001122334455"}""").failure)
+        val body = OttaiCloudClient.unbindBody("001122334455", server.base, temporary = false)
+        assertNull(server.request("PUT", "/deviceBind/unBindDevice", body.toString()).failure)
         assertEquals("PUT", server.calls.last().method)
-        assertEquals("001122334455", server.clearBodies.single().getString("mac"))
+        val sent = server.clearBodies.single()
+        assertEquals("001122334455", sent.getString("mac"))
+        assertEquals("cgm", sent.getString("deviceType"))
+        assertEquals(20, sent.get("unbindType"))
+    }
+
+    @Test fun temporaryCleanupAndOtherRegionsKeepLegacyUnbindType() {
+        for (base in listOf(OttaiConstants.API_BASE, OttaiConstants.API_BASE_GLOBAL, OttaiConstants.API_BASE_SYAI)) {
+            for (temporary in listOf(true, false)) {
+                if (!temporary && base == OttaiConstants.API_BASE_GLOBAL) continue
+                val body = OttaiCloudClient.unbindBody("001122334455", base, temporary)
+                assertEquals(0, body.get("unbindType"))
+            }
+        }
     }
 
     @Test fun rejectedSecureUnbindRequiresExplicitlyEmptyAccountBinding() {
