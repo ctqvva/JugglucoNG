@@ -66,6 +66,7 @@ internal object SettingsSearchAnchors {
     const val JOURNAL_INSULIN_CHART = "journal/insulin-chart"
     const val JOURNAL_DOSE_CALCULATOR = "journal/dose-calculator"
     const val JOURNAL_HEALTH_ACTIVITY = "journal/health-activity"
+    const val JOURNAL_HEALTH_WEIGHT = "journal/health-weight"
     const val JOURNAL_HEART_RATE = "journal/heart-rate"
     const val JOURNAL_AAPS_IMPORT = "journal/aaps-import"
     const val PREDICTION_MOMENTUM = "prediction/momentum"
@@ -458,6 +459,9 @@ internal object SettingsSearchIndex {
             route("settings/journal"), condition = SettingsSearchCondition.JOURNAL_HEALTH_ACTIVITY,
             keywords = listOf(R.string.heart_rate_chart_desc), terms = listOf("Health Connect", "bpm"),
             anchor = SettingsSearchAnchors.JOURNAL_HEART_RATE, otherwise = SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY),
+        SettingsSearchEntry(R.string.journal_import_health_weight, JOURNAL_IMPORT, Symbols.MonitorWeightFilled, P,
+            route("settings/journal"), keywords = listOf(R.string.journal_import_health_weight_desc),
+            terms = listOf("Health Connect"), anchor = SettingsSearchAnchors.JOURNAL_HEALTH_WEIGHT),
         SettingsSearchEntry(R.string.journal_aaps_import_title, JOURNAL_IMPORT, Symbols.RestoreFilled, P,
             route("settings/journal"), terms = listOf("AAPS", "AndroidAPS"),
             anchor = SettingsSearchAnchors.JOURNAL_AAPS_IMPORT),

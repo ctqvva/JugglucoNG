@@ -1779,6 +1779,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dashboard_types_desc">Скрытые записи пропадают только с графика и из списка показаний на главной. В IOB, COB, прогнозе и подсказках дозы они по-прежнему учитываются.</string>
     <string name="journal_entry_types_order_desc">Меню + и меню добавления на графике показывают их в этом порядке. Перетащите маркер, чтобы переместить.</string>
     <string name="journal_import_health_activity_desc">Добавлять тренировки и шаги в журнал</string>
+    <string name="journal_import_health_weight">Масса тела из Health Connect</string>
+    <string name="journal_import_health_weight_desc">Поддерживать массу тела в журнале актуальной из Health Connect</string>
     <string name="journal_section_main_screen">Главный экран</string>
     <string name="journal_section_dosing">Дозирование</string>
     <string name="journal_section_import">Импорт</string>

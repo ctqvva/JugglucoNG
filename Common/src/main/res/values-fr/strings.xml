@@ -1740,6 +1740,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dashboard_types_desc">Les entrées masquées quittent seulement le graphique principal et la liste des mesures. Elles restent comptées dans l’IOB, le COB, la prévision et les suggestions de dose.</string>
     <string name="journal_entry_types_order_desc">Le menu + et le menu d’ajout du graphique les listent dans cet ordre. Faites glisser une poignée pour en déplacer un.</string>
     <string name="journal_import_health_activity_desc">Ajouter entraînements et pas au journal</string>
+    <string name="journal_import_health_weight">Poids corporel depuis Health Connect</string>
+    <string name="journal_import_health_weight_desc">Garder le poids corporel du journal à jour depuis Health Connect</string>
     <string name="journal_section_main_screen">Écran principal</string>
     <string name="journal_section_dosing">Dosage</string>
     <string name="journal_section_import">Importer</string>

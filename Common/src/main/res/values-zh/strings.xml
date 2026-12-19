@@ -1749,6 +1749,8 @@
     <string name="journal_dashboard_types_desc">隐藏的记录只会从主图表和读数列表中消失，仍会计入 IOB、COB、预测和剂量提示。</string>
     <string name="journal_entry_types_order_desc">+ 菜单和图表的添加菜单按此顺序列出。拖动手柄即可移动。</string>
     <string name="journal_import_health_activity_desc">将锻炼和步数添加到日志</string>
+    <string name="journal_import_health_weight">Health Connect 体重</string>
+    <string name="journal_import_health_weight_desc">从 Health Connect 保持日志中的体重为最新</string>
     <string name="journal_section_main_screen">主屏幕</string>
     <string name="journal_section_dosing">剂量</string>
     <string name="journal_section_import">导入</string>

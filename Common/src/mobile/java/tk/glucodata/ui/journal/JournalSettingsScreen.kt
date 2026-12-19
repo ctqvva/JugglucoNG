@@ -175,6 +175,7 @@ fun JournalSettingsScreen(
     val journalQuickAddAlwaysNow by viewModel.journalQuickAddAlwaysNow.collectAsStateWithLifecycle()
     val journalDashboardQuickAddButton by viewModel.journalDashboardQuickAddButton.collectAsStateWithLifecycle()
     val journalHealthConnectActivityEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val journalHealthConnectWeightEnabled by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
     val aapsJournalImportEnabled by viewModel.aapsJournalImportEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
     val heartRatePermissionNeeded by viewModel.heartRatePermissionNeeded.collectAsStateWithLifecycle()
@@ -222,6 +223,7 @@ fun JournalSettingsScreen(
                 SettingsSearchAnchors.JOURNAL_INSULIN_CHART,
                 SettingsSearchAnchors.JOURNAL_DOSE_CALCULATOR,
                 SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY,
+                SettingsSearchAnchors.JOURNAL_HEALTH_WEIGHT,
                 SettingsSearchAnchors.JOURNAL_HEART_RATE,
                 SettingsSearchAnchors.JOURNAL_AAPS_IMPORT,
             )
@@ -432,6 +434,17 @@ fun JournalSettingsScreen(
                                 )
                             }
                         }
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.journal_import_health_weight),
+                            subtitle = stringResource(R.string.journal_import_health_weight_desc),
+                            checked = journalHealthConnectWeightEnabled,
+                            onCheckedChange = { viewModel.setJournalHealthConnectWeightEnabled(it) },
+                            icon = Symbols.MonitorWeightFilled,
+                            iconTint = MaterialTheme.colorScheme.secondary,
+                            position = CardPosition.MIDDLE,
+                            enabled = journalEnabled,
+                            searchAnchor = SettingsSearchAnchors.JOURNAL_HEALTH_WEIGHT
+                        )
                         SettingsSwitchItem(
                             title = stringResource(R.string.journal_aaps_import_title),
                             subtitle = stringResource(R.string.journal_aaps_import_desc),
