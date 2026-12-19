@@ -17,6 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
+import tk.glucodata.ui.components.TabScreenDefaults
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 33], application = Application::class)
@@ -78,5 +79,18 @@ class DashboardStatusBarTests {
                 portraitDashboardTopPadding(inset.dp) >= 0.dp
             )
         }
+    }
+
+    @Test
+    fun tabScreenTopPaddingReclaimsCutoutSpaceWhilePreservingHeaderClearance() {
+        assertEquals(16.dp, TabScreenDefaults.topPaddingForInset(0.dp))
+        assertEquals(8.dp, TabScreenDefaults.topPaddingForInset(24.dp))
+        assertEquals(8.dp, TabScreenDefaults.topPaddingForInset(31.dp))
+        assertEquals(4.dp, TabScreenDefaults.topPaddingForInset(32.dp))
+        assertEquals(4.dp, TabScreenDefaults.topPaddingForInset(64.dp))
+
+        assertEquals(16.dp, TabScreenDefaults.contentPadding().calculateTopPadding())
+        assertEquals(32.dp, TabScreenDefaults.contentPadding(topInset = 24.dp).calculateTopPadding())
+        assertEquals(68.dp, TabScreenDefaults.contentPadding(topInset = 64.dp).calculateTopPadding())
     }
 }

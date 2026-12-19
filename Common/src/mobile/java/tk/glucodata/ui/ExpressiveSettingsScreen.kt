@@ -53,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import tk.glucodata.ui.components.StatusBarScrollScrim
 import tk.glucodata.ui.components.TabScreenDefaults
 import tk.glucodata.ui.components.TabScreenHeader
 import tk.glucodata.ui.components.AppTopBar
@@ -427,14 +428,14 @@ fun ExpressiveSettingsScreen(
     val rowGapModifier = Modifier.padding(top = 2.dp)
     val everydayTopModifier = Modifier.padding(top = 8.dp)
 
-    LazyColumn(
-        state = settingsListState,
-        cacheWindow = settingsCacheWindow,
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(), // Add status bar padding
-        contentPadding = TabScreenDefaults.contentPadding()
-    ) {
+    val topInset = TabScreenDefaults.statusBarTopInset()
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = settingsListState,
+            cacheWindow = settingsCacheWindow,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = TabScreenDefaults.contentPadding(topInset = topInset)
+        ) {
         item(key = "title") {
             TabScreenHeader(title = stringResource(R.string.settings))
         }
@@ -1056,6 +1057,12 @@ fun ExpressiveSettingsScreen(
                 )
             }
         }
+    }
+        StatusBarScrollScrim(
+            scrollableState = settingsListState,
+            topInset = topInset,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 
     // Dialogs

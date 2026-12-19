@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
@@ -31,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.Slider
+import tk.glucodata.ui.components.StatusBarScrollScrim
 import tk.glucodata.ui.components.StyledSwitch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -40,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.toArgb
@@ -64,7 +63,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.zIndex
@@ -90,7 +88,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import tk.glucodata.SensorIdentity
 import tk.glucodata.ui.util.ConnectedButtonGroup
 import tk.glucodata.ui.util.AdaptiveLayoutDensity
-import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.findActivity
 import tk.glucodata.ui.util.hardRestart
 import tk.glucodata.ui.util.rememberAdaptiveWindowMetrics
@@ -2516,8 +2513,8 @@ fun DashboardScreen(
                     }
                 }
             }
-            DashboardStatusBarScrim(
-                listState = listState,
+            StatusBarScrollScrim(
+                scrollableState = listState,
                 topInset = topContentInset,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
@@ -2588,43 +2585,6 @@ internal fun portraitDashboardTopPadding(topContentInset: Dp): Dp = when {
     topContentInset <= 0.dp -> 12.dp
     topContentInset < 32.dp -> 4.dp
     else -> 0.dp
-}
-
-/**
- * Keeps status bar icons readable once portrait dashboard cards scroll behind the transparent
- * status bar, while staying completely transparent at rest over the full-bleed chart backdrop.
- */
-@Composable
-private fun DashboardStatusBarScrim(
-    listState: LazyListState,
-    topInset: Dp,
-    modifier: Modifier = Modifier,
-) {
-    if (topInset <= 0.dp) return
-    val hasContentUnderBar by remember(listState) {
-        derivedStateOf { listState.canScrollBackward }
-    }
-    val scrimAlpha by animateFloatAsState(
-        targetValue = if (hasContentUnderBar) 1f else 0f,
-        animationSpec = ExpressiveMotion.defaultEffects(),
-        label = "DashboardStatusBarScrim",
-    )
-    val scrimColor = MaterialTheme.colorScheme.background
-    Spacer(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(topInset)
-            .drawBehind {
-                if (scrimAlpha <= 0f) return@drawBehind
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to scrimColor.copy(alpha = 0.88f * scrimAlpha),
-                        0.7f to scrimColor.copy(alpha = 0.6f * scrimAlpha),
-                        1f to scrimColor.copy(alpha = 0f),
-                    )
-                )
-            }
-    )
 }
 
 /**
