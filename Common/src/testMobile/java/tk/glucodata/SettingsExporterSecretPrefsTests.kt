@@ -66,4 +66,41 @@ class SettingsExporterSecretPrefsTests {
                 .getString("some_key", ""),
         )
     }
+
+    @Test
+    fun legacyBackupCannotRestoreDeviceLocalPreferences() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val deviceLocal = tk.glucodata.drivers.libre3.Libre3Persistence.PREFS_NAME
+        context.getSharedPreferences(deviceLocal, Context.MODE_PRIVATE).edit().clear()
+            .putString("pairing", "local").commit()
+        context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE).edit().clear().commit()
+
+        val payload = JSONObject()
+            .put(
+                deviceLocal,
+                JSONObject().put(
+                    "values",
+                    JSONObject().put("pairing", stringEntry("imported")),
+                ),
+            )
+            .put(
+                "tk.glucodata_preferences",
+                JSONObject().put(
+                    "values",
+                    JSONObject().put("some_key", stringEntry("keep")),
+                ),
+            )
+
+        SettingsExporter.importSharedPreferences(context, payload)
+
+        assertEquals(
+            "local",
+            context.getSharedPreferences(deviceLocal, Context.MODE_PRIVATE).getString("pairing", ""),
+        )
+        assertEquals(
+            "keep",
+            context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
+                .getString("some_key", ""),
+        )
+    }
 }
