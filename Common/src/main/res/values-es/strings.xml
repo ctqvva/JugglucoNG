@@ -3972,4 +3972,13 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="previous_sensor_visible">Mostrar en los gráficos</string>
     <string name="sensor_line_labels">Etiquetas de sensor en las curvas</string>
     <string name="previous_sensor_delete_confirm">¿Eliminar todas las lecturas locales de glucosa y los valores mostrados guardados de %1$s? El sensor se quitará de esta lista. Esta acción es irreversible.</string>
+    <string name="android_auto_glucose_title">Glucosa</string>
+    <string name="android_auto_loading">Cargando glucosa…</string>
+    <string name="android_auto_no_current_reading">Sin lectura actual de glucosa</string>
+    <string name="android_auto_open_phone">Abre JugglucoNG en el teléfono y comprueba la conexión del sensor.</string>
+    <string name="android_auto_trend">Tendencia %1$s</string>
+    <string name="android_auto_measured_at">Medido a las %1$s · %2$s</string>
+    <string name="android_auto_just_now">ahora mismo</string>
+    <string name="android_auto_minutes_ago">hace %1$d min</string>
+    <string name="android_auto_refresh">Actualizar</string>
 </resources>

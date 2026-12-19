@@ -3774,4 +3774,13 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="previous_sensor_visible">Megjelenítés a grafikonokon</string>
     <string name="sensor_line_labels">Szenzorcímkék a görbéken</string>
     <string name="previous_sensor_delete_confirm">Törli a(z) %1$s összes helyi glükózmérését és mentett kijelzett értékét? A szenzor eltűnik a listáról. A törlés nem vonható vissza.</string>
+    <string name="android_auto_glucose_title">Glükóz</string>
+    <string name="android_auto_loading">Glükóz betöltése…</string>
+    <string name="android_auto_no_current_reading">Nincs aktuális glükózérték</string>
+    <string name="android_auto_open_phone">Nyisd meg a JugglucoNG alkalmazást a telefonon, és ellenőrizd az érzékelő kapcsolatát.</string>
+    <string name="android_auto_trend">Trend %1$s</string>
+    <string name="android_auto_measured_at">Mérve: %1$s · %2$s</string>
+    <string name="android_auto_just_now">éppen most</string>
+    <string name="android_auto_minutes_ago">%1$d perce</string>
+    <string name="android_auto_refresh">Frissítés</string>
 </resources>
