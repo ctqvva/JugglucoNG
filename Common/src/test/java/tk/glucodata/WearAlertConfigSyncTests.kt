@@ -24,6 +24,25 @@ import tk.glucodata.alerts.AlertRepository
 import tk.glucodata.alerts.AlertType
 import tk.glucodata.alerts.HapticProfile
 
+/**
+ * Resets AlertRepository's one-time migration/cleanup flags and cached
+ * native loss-wait value between Robolectric cases.
+ */
+internal fun resetAlertRepositoryFlags() {
+    listOf(
+        "defaultThresholdMigrationDone",
+        "hiddenLegacyAlertCleanupDone",
+        "rearmMarginUnitMigrationDone",
+    ).forEach { name ->
+        val field = AlertRepository::class.java.getDeclaredField(name)
+        field.isAccessible = true
+        field.setBoolean(AlertRepository, false)
+    }
+    val lossField = AlertRepository::class.java.getDeclaredField("cachedNativeLossWaitMinutes")
+    lossField.isAccessible = true
+    lossField.set(AlertRepository, null)
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [34],
@@ -206,17 +225,6 @@ class WearAlertConfigSyncTests {
         SuperGattCallback.lastfoundL = savedLastFoundL
         Applic.app.getSharedPreferences("tk.glucodata.alerts", Context.MODE_PRIVATE).edit().clear().commit()
         resetAlertRepositoryFlags()
-    }
-
-    private fun resetAlertRepositoryFlags() {
-        listOf("defaultThresholdMigrationDone", "hiddenLegacyAlertCleanupDone").forEach { name ->
-            val field = AlertRepository::class.java.getDeclaredField(name)
-            field.isAccessible = true
-            field.setBoolean(AlertRepository, false)
-        }
-        val lossField = AlertRepository::class.java.getDeclaredField("cachedNativeLossWaitMinutes")
-        lossField.isAccessible = true
-        lossField.set(AlertRepository, null)
     }
 
     @Test

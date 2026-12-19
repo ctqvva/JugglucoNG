@@ -337,8 +337,11 @@ object AlertRuntimeManager {
             clearRuntimeAlert(type, standardClearReason(type, configs[type], glucoseValue, rate))
         }
 
-        val type = standardGlucoseAlertTypes.firstOrNull { it in activeTypes }
-            ?: return AlertRuntimeEvaluation()
+        val type = StandardAlertSelection.deliveryOwner(
+            standardGlucoseAlertTypes,
+            activeTypes,
+            transition::shouldTryFire
+        ) ?: return AlertRuntimeEvaluation()
         val condition = activeConditions[type] ?: return AlertRuntimeEvaluation()
         Notify.refreshRetryReading(type.id, condition.glucoseValue, rate,
             buildStandardAlertMessage(type, condition, configs[type]),
