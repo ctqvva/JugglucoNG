@@ -12,7 +12,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import java.io.File
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -140,13 +139,8 @@ class SibionicsBleManager(
         private const val RESET_COMFORT_RECHECK_MS = 15L * 60L * 1000L
         private const val NATIVE_STREAM_CAPACITY_MINUTES = 46 * 24 * 60
 
-        private fun sampleJournalFile(context: Context, sensorId: String): File {
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(sensorId.toByteArray(Charsets.UTF_8))
-                .take(12)
-                .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
-            return File(context.filesDir, "sibionics-managed/$digest/source-samples-v1.bin")
-        }
+        private fun sampleJournalFile(context: Context, sensorId: String): File =
+            SibionicsSampleJournal.fileFor(context, sensorId)
     }
 
     /**

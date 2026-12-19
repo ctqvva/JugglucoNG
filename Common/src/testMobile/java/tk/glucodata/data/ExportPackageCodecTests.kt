@@ -189,6 +189,48 @@ class ExportPackageCodecTests {
     }
 
     @Test
+    fun importIgnoresTheOptionalObservationObject() {
+        val plain = JSONObject()
+            .put("timestamp", 1_700_000_000_000L)
+            .put("sensorSerial", "test")
+            .put("valueMgDl", 120.0)
+            .put("rawValueMgDl", 121.0)
+            .put("firstStoredAt", 1_700_000_001_000L)
+        val withObservation = JSONObject(plain.toString()).put(
+            "observation",
+            JSONObject()
+                .put("mgdl", 118.0)
+                .put("stage", "vendor-calibrated-observation")
+                .put("provenance", "reconstructed")
+                .put("algorithm", "adaptive_v2/chinese")
+        )
+
+        assertEquals(
+            with(ExportPackageExporter) { plain.toHistoryReading() },
+            with(ExportPackageExporter) { withObservation.toHistoryReading() }
+        )
+    }
+
+    @Test
+    fun observationObjectDoesNotChangeTheImportSummary() {
+        val without = validBackupPayload()
+        val with = validBackupPayload()
+        with.getJSONObject("history").getJSONArray("readings").getJSONObject(0).put(
+            "observation",
+            JSONObject()
+                .put("mgdl", 118.0)
+                .put("stage", "vendor-calibrated-observation")
+                .put("provenance", "reconstructed")
+                .put("algorithm", "adaptive_v2/chinese")
+        )
+
+        assertEquals(
+            ExportPackageExporter.validateBackupPayload(without),
+            ExportPackageExporter.validateBackupPayload(with)
+        )
+    }
+
+    @Test
     fun settingsOnlyBackupDryRunRequiresAndParsesJournalData() {
         val payload = JSONObject()
             .put("schema", SettingsExporter.SCHEMA)

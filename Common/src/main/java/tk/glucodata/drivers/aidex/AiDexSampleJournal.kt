@@ -149,6 +149,15 @@ internal class AiDexSampleJournal(private val file: File) {
                 }
             }
 
+        // Export must never run load() recovery on the live file.
+        fun exportRecords(file: File): List<AiDexSourceSample> = file.inputStream().use { stream ->
+            val length = stream.channel.size()
+            require(length <= MAX_BYTES)
+            val bytes = ByteArray((length / RECORD_BYTES * RECORD_BYTES).toInt())
+            DataInputStream(stream).readFully(bytes)
+            decode(bytes)
+        }
+
         fun decode(bytes: ByteArray): List<AiDexSourceSample> {
             require(bytes.size <= MAX_BYTES && bytes.size % RECORD_BYTES == 0) { "Incomplete AiDex source journal" }
             val result = ArrayList<AiDexSourceSample>(bytes.size / RECORD_BYTES)
