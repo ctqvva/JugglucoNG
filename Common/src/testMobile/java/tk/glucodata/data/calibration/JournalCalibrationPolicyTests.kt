@@ -639,6 +639,33 @@ class JournalCalibrationPolicyTests {
     }
 
     @Test
+    fun advancingTheCutoffToJustBeforeAnAcceptedStickRetainsItsPoint() {
+        // The stick sits five minutes inside the checked period; the sync
+        // loads history from one stability window before the cutoff, so
+        // the full pre-stick curve is still judged and the already
+        // accepted point is retained instead of dropping out of desired.
+        val stick = minutesAgo(10)
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = stick,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+        )
+        val meter = entry(id = 1L, timestamp = stick, mgdl = 112f, fromMeter = true)
+        val result = autoPlan(
+            entries = listOf(meter),
+            existing = listOf(derived),
+            checkedSinceMillis = stick - 5 * 60_000L,
+            linkedEntries = listOf(meter),
+        )
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
     fun recordsSharingCalibrationsGroupTogether() {
         val shares: (String, String) -> Boolean = { a, b ->
             a == b || setOf(a, b) == setOf("LEGACY", "CURRENT")

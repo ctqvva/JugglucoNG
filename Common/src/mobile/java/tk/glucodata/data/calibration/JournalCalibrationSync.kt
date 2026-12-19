@@ -164,7 +164,17 @@ object JournalCalibrationSync {
                 var historyUnavailable = false
                 for (sensorId in group) {
                     val history = runCatching {
-                        NotificationHistorySource.getDisplayHistory(since, isMmol, sensorId)
+                        // History starts one stability window before the
+                        // journal cutoff: a stick just inside the cutoff
+                        // still needs its full pre-stick curve judged, or
+                        // the rolling cutoff would delete a valid point it
+                        // can no longer recreate. The journal query and
+                        // checkedSinceMillis stay at `since`.
+                        NotificationHistorySource.getDisplayHistory(
+                            since - JournalCalibrationPolicy.STABILITY_WINDOW_MS,
+                            isMmol,
+                            sensorId,
+                        )
                     }.getOrElse {
                         // A partial combined history would judge the missing
                         // record's points against a stretch they are not part
