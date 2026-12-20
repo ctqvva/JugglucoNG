@@ -899,14 +899,14 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
      <string name="factory_reset">Restablecer de fábrica</string>
      <string name="factory_reset_desc">Eliminar todo, volver al estado inicial</string>
      <string name="factory_reset_confirm">¿Restablecer de fábrica?</string>
-     <string name="factory_reset_message">Borra todas las lecturas, entradas del diario, sensores y ajustes, así como los permisos concedidos, y cierra la app.</string>
+     <string name="factory_reset_message">Borra todas las lecturas, entradas del diario, sensores y ajustes, así como los permisos concedidos, y cierra la app. La monitorización de glucosa y las alertas se detienen hasta que vuelvas a configurar un sensor. No se puede deshacer.</string>
      <string name="factory_reset_action">Borrar todo</string>
      <string name="factory_reset_failed">No se pudo restablecer la app</string>
      <string name="clean_history_confirm">¿Borrar historial?</string>
      <string name="clear_history_desc">Eliminar lecturas, entradas del diario o ambos</string>
-     <string name="clear_history_scope_readings">Elimina todas las lecturas de glucosa de este teléfono. No se puede deshacer.</string>
-     <string name="clear_history_scope_journal">Elimina todas las entradas del diario, también de Nightscout si se enviaron allí. No se puede deshacer.</string>
-     <string name="clear_history_scope_both">Elimina todas las lecturas de glucosa y entradas del diario, también de Nightscout si se enviaron allí. No se puede deshacer.</string>
+     <string name="clear_history_scope_readings">Elimina todas las lecturas de glucosa de este teléfono. No se puede deshacer. El diario, los sensores y los ajustes se conservan.</string>
+     <string name="clear_history_scope_journal">Elimina todas las entradas del diario, también de Nightscout si se enviaron allí. No se puede deshacer. Las lecturas, los tipos de insulina y los ajustes se conservan.</string>
+     <string name="clear_history_scope_both">Elimina todas las lecturas de glucosa y entradas del diario, también de Nightscout si se enviaron allí. No se puede deshacer. Los sensores, los tipos de insulina y los ajustes se conservan.</string>
      <string name="clear_history_done">Historial borrado</string>
      <string name="clear_history_failed">No se pudo borrar el historial</string>
      
