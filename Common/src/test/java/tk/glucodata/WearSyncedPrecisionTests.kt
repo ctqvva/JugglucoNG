@@ -107,6 +107,50 @@ class WearSyncedPrecisionTests {
     }
 
     @Test
+    fun selectAcceptedPrecisionEntriesRetainsNewSamplesOnProtectedPartialHandoffChunk() {
+        val m1 = 29_948_490L
+        val m2 = m1 + 1L
+        val m3 = m1 + 2L
+        val incoming = mapOf(
+            m1 to WearSyncedPrecisionStore.Entry(1001, 0),
+            m2 to WearSyncedPrecisionStore.Entry(1014, 0),
+            m3 to WearSyncedPrecisionStore.Entry(1028, 0),
+        )
+        // After watch->phone handoff, m1 and m2 already exist locally and are protected by native;
+        // m3 is newly accepted (nativeStored=1 < written=3). Only m3's precision must be kept.
+        val partial = WearSync2.selectAcceptedPrecisionEntries(
+            incomingByMinute = incoming,
+            preExistingNativeMinutes = setOf(m1, m2),
+            written = 3,
+            nativeStored = 1,
+            protectExisting = true,
+        )
+        assertEquals(setOf(m3), partial.keys)
+        assertEquals(1028, partial[m3]!!.autoMgdl10)
+
+        // When native rejects every slot (nativeStored=0), nothing is recorded.
+        assertTrue(
+            WearSync2.selectAcceptedPrecisionEntries(
+                incomingByMinute = incoming,
+                preExistingNativeMinutes = setOf(m1, m2),
+                written = 3,
+                nativeStored = 0,
+                protectExisting = true,
+            ).isEmpty(),
+        )
+
+        // Ordinary peer-only chunk where native accepts all samples keeps every entry (incl. corrections).
+        val full = WearSync2.selectAcceptedPrecisionEntries(
+            incomingByMinute = incoming,
+            preExistingNativeMinutes = setOf(m1, m2),
+            written = 3,
+            nativeStored = 3,
+            protectExisting = false,
+        )
+        assertEquals(incoming, full)
+    }
+
+    @Test
     fun onlyIfMissingPreservesExistingEntriesAndClearSensorDropsThem() {
         val m1 = 29_900_000L
         val m2 = m1 + 1L

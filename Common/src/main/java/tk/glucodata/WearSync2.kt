@@ -1147,12 +1147,13 @@ object WearSync2 {
                 }
                 written++
             }
-            // When the native import protects existing local slots (localOwner or repair),
-            // exclude minutes already present in native history so peer backfill precision
-            // entries are only recorded for gaps actually filled by the native import.
-            if (precisionByMinute != null && precisionByMinute.isNotEmpty() && (localOwner || repair) && minNativeSec < Long.MAX_VALUE) {
-                val occupied = existingNativeMinutes(serial, (minNativeSec - 60L).coerceAtLeast(0L))
-                occupied.forEach { precisionByMinute.remove(it) }
+            // Snapshot occupied native minutes before import so any protected-slot import
+            // (localOwner, repair, or sticky wearHistoryOrigin.protectsExisting after handoff)
+            // records precision only for minutes newly accepted by the native store.
+            val preExistingNativeMinutes = if (precisionByMinute != null && precisionByMinute.isNotEmpty() && minNativeSec < Long.MAX_VALUE) {
+                existingNativeMinutes(serial, (minNativeSec - 60L).coerceAtLeast(0L))
+            } else {
+                emptySet()
             }
             var nativeStored = 0
             if (written > 0 && mirrorNative) {
@@ -1170,15 +1171,20 @@ object WearSync2 {
                 if (doLog) Log.i(LOG_ID, "native stored $nativeStored/$written for $serial managedWatchImport=$managedWatchImport")
             }
             if (precisionByMinute != null && precisionByMinute.isNotEmpty() && nativeStored > 0) {
-                // If C++ silently protected existing local slots (wearHistoryOrigin.protectsExisting)
-                // during a non-repair chunk, skip recording unaccepted slots when partial.
-                val acceptChunkPrecision = localOwner || repair || nativeStored == written
-                if (acceptChunkPrecision) {
+                val protectedPartial = localOwner || repair || nativeStored < written
+                val accepted = selectAcceptedPrecisionEntries(
+                    incomingByMinute = precisionByMinute,
+                    preExistingNativeMinutes = preExistingNativeMinutes,
+                    written = written,
+                    nativeStored = nativeStored,
+                    protectExisting = protectedPartial,
+                )
+                if (accepted.isNotEmpty()) {
                     WearSyncedPrecisionStore.applyChunk(
                         serial = serial,
-                        samplesByMinute = precisionByMinute,
+                        samplesByMinute = accepted,
                         persistNow = repair || final,
-                        onlyIfMissing = localOwner || repair,
+                        onlyIfMissing = protectedPartial,
                     )
                 }
             }
@@ -1231,6 +1237,24 @@ object WearSync2 {
             if ((!repair && written > 0) || nativeStored > 0 || sealedChanged) UiRefreshBus.requestSyncedDataRefresh()
             if (doLog) Log.i(LOG_ID, "ingested $written/$count triples for $serial final=$final")
         }.onFailure { Log.stack(LOG_ID, "onChunk", it) }
+    }
+
+    internal fun selectAcceptedPrecisionEntries(
+        incomingByMinute: Map<Long, WearSyncedPrecisionStore.Entry>,
+        preExistingNativeMinutes: Set<Long>,
+        written: Int,
+        nativeStored: Int,
+        protectExisting: Boolean,
+    ): Map<Long, WearSyncedPrecisionStore.Entry> {
+        if (nativeStored <= 0 || written <= 0 || incomingByMinute.isEmpty()) return emptyMap()
+        if (!protectExisting) return incomingByMinute
+        val accepted = HashMap<Long, WearSyncedPrecisionStore.Entry>(incomingByMinute.size)
+        incomingByMinute.forEach { (minute, entry) ->
+            if (minute !in preExistingNativeMinutes) {
+                accepted[minute] = entry
+            }
+        }
+        return accepted
     }
 
     private fun existingNativeMinutes(serial: String, fromSec: Long): Set<Long> {
