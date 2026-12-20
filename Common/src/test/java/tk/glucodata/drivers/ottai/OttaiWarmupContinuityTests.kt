@@ -45,23 +45,21 @@ class OttaiWarmupContinuityTests {
     @Test
     fun warmupWindow_suppressesTheWholeSettlingRamp() {
         // The false 50 mg/dL (dataNo 3) and everything before the plateau must be inside it.
-        val suppressed = OBSERVED_RAMP.filter {
-            OttaiConstants.isWithinWarmup(ACTIVATION_MS, it.sampleMs)
-        }
+        val suppressed = OBSERVED_RAMP.filter { OttaiConstants.isWarmupRecord(it.dataNo) }
         assertEquals((0..9).toList(), suppressed.map { it.dataNo })
 
         // dataNo 10 is the first sample at the boundary, and by then the ramp has plateaued.
-        val first = OBSERVED_RAMP.first { !OttaiConstants.isWithinWarmup(ACTIVATION_MS, it.sampleMs) }
+        val first = OBSERVED_RAMP.first { !OttaiConstants.isWarmupRecord(it.dataNo) }
         assertEquals(10, first.dataNo)
         assertEquals(6.00f, first.mmol, 0.001f)
     }
 
     @Test
-    fun warmupWindow_isDisabledWithoutATrustedStart() {
-        // A provisional start must never reach the gate; 0 means "no trusted anchor" and has to
-        // fail open, otherwise a vendor-activated sensor is blanked on every fresh connect.
-        assertFalse(OttaiConstants.isWithinWarmup(0L, ACTIVATION_MS + 60_000L))
-        assertFalse(OttaiConstants.isWithinWarmup(ACTIVATION_MS, 0L))
+    fun warmupWindow_leavesASensorStartedLongAgoAlone() {
+        // A sensor the vendor app started two days ago reads past warmup on its first connect,
+        // whatever start the cloud or cgm-info gives; a record with no counter is not judged.
+        assertFalse(OttaiConstants.isWarmupRecord(2_880))
+        assertFalse(OttaiConstants.isWarmupRecord(-1))
     }
 
     @Test

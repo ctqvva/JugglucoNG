@@ -94,6 +94,124 @@ class CalibrationRecordReleaseTests {
     }
 
     @Test
+    fun browsingSeventyOldSamplesWithCalibrationOffDoesNotLockThePreview() = runBlocking {
+        CalibrationManager.setDisplaySealGraceHours(3)
+        val start = now - 9 * HOUR
+        val samples = (0 until 70).map { start + it * 3 * MINUTE }
+        val before = start - 3 * MINUTE
+        val after = samples.last() + 3 * MINUTE
+        val times = listOf(before) + samples + after
+        database.historyDao().insertAll(times.map {
+            HistoryReading(timestamp = it, sensorSerial = OTTAI, value = 100f, rawValue = 90f, rate = null)
+        })
+        addPastCalibration(now - 12 * HOUR)
+        display.sealAll(listOf(record(before, 131f, now - HOUR), record(after, 132f, now - HOUR)))
+        PresentedMinuteRecorder.reset()
+        suspend fun chart() = resolveDashboardChart(ChartResolutionInputs(
+            repository.getHistoryForSensor(OTTAI, before), MultiSensorDisplayData.EMPTY,
+            0, 0, repository.mainSensorOwnership(startTime = before), CalibrationManager.revision.value,
+            0, CalibrationManager.hasActiveCalibration(false, OTTAI), false, OTTAI, 0, isMmol = false,
+            selectionRevision = MultiSensorSelection.revision.value,
+        ))
+        CalibrationManager.setEnabledForMode(false, false, OTTAI)
+        val preview = chart()
+        val visible = preview.chartModel.presentedMainValues(before, after).map {
+            HistoryRepository.PresentedMinute(it.minuteMs, it.value, it.sensorId, it.viewMode)
+        }
+        assertEquals(samples, visible.map { it.minuteMs })
+        assertTrue(visible.all { it.displayMgdl == 100f })
+        PresentedMinuteRecorder.recordVisible(repository, visible, checkNotNull(preview.inputs))
+        CalibrationManager.setEnabledForMode(false, true, OTTAI)
+        val restored = chart()
+        val redrawn = restored.chartModel.presentedMainValues(before, after).map {
+            HistoryRepository.PresentedMinute(it.minuteMs, it.value, it.sensorId, it.viewMode)
+        }
+        assertEquals(samples, redrawn.map { it.minuteMs })
+        val series = checkNotNull(CalibrationManager.seriesCalibrator(false, OTTAI))
+        assertEquals(samples.map { series.calibrate(100f, it) }, redrawn.map { it.displayMgdl })
+        assertTrue(redrawn.all { it.displayMgdl > 100f })
+        assertEquals(70, PresentedMinuteRecorder.recordVisible(repository, redrawn, checkNotNull(restored.inputs)))
+        val locked = recorded()
+        assertEquals(131f, locked[before])
+        assertEquals(132f, locked[after])
+        assertEquals(redrawn.map { it.displayMgdl }, samples.map { locked[it] })
+        assertTrue(chart().chartModel.presentedMainValues(before, after).isEmpty())
+    }
+
+    @Test
+    fun comparisonKeepsOwnershipAcrossRestartAndIsScopedToTheDisabledLaneAndOldMinutes() = runBlocking {
+        CalibrationManager.setDisplaySealGraceHours(3)
+        addPastCalibration(raw = true)
+        CalibrationManager.setEnabledForMode(true, false, OTTAI)
+        // A disabled sensor without any points still records ordinary history.
+        CalibrationManager.setEnabledForMode(true, false, AIDEX)
+        CalibrationManager.init(Applic.app)
+        val old = now - 5 * HOUR
+        val recent = now - 2 * HOUR
+        val preview = HistoryRepository.PresentedMinute(old, 90f, OTTAI, 3)
+        val auto = preview.copy(minuteMs = old + MINUTE, viewMode = 2, displayMgdl = 100f)
+        val peer = preview.copy(minuteMs = old + 2 * MINUTE, sensorSerial = AIDEX)
+        val early = preview.copy(minuteMs = now - 10 * HOUR)
+        val editable = preview.copy(minuteMs = recent)
+        val disabledRevision = CalibrationManager.revision.value
+        val regular = listOf(auto, peer, early, editable)
+        repository.recordPresentedMinutes(regular + preview, disabledRevision)
+        assertEquals(regular.associate { it.minuteMs to it.displayMgdl }, recorded())
+        val owner = display.getBetween(old, old).single()
+        assertTrue(owner.isOwnershipOnly)
+        assertEquals(OTTAI, owner.sensorSerial)
+        assertEquals(CalibrationManager.getIntegratedCalibrationFingerprint(OTTAI, false),
+            display.getBetween(auto.minuteMs, auto.minuteMs).single().calibrationFingerprint)
+        assertEquals(0, repository.recordPresentedMinutes(listOf(preview)))
+        assertEquals(0, repository.recordPresentedMinutes(listOf(preview.copy(sensorSerial = AIDEX))))
+        assertEquals(owner, display.getBetween(old, old).single())
+        CalibrationManager.setEnabledForMode(true, true, OTTAI)
+        assertNull(repository.recordPresentedMinutes(listOf(preview), disabledRevision))
+        assertEquals(1, repository.recordPresentedMinutes(listOf(preview.copy(displayMgdl = 125f))))
+        assertEquals(125f, recorded()[old])
+    }
+
+    @Test
+    fun calibrationPreviewSurvivesLearningTheManagedSensorIdAndReloading() = runBlocking {
+        val short = AIDEX.removePrefix("X-")
+        val registry = Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
+        val previous = registry.getStringSet("aidex_sensors", null)
+        try {
+            assertEquals(short, SensorIdentity.resolveAppSensorId(short))
+            CalibrationManager.setDisplaySealGraceHours(3)
+            addPastCalibration(serial = short)
+            CalibrationManager.setEnabledForMode(false, false, short)
+            val original = CalibrationManager.disabledHistoryPreview(false, short)
+            val minute = now - 5 * HOUR
+            assertTrue(minute in original)
+
+            registry.edit().putStringSet("aidex_sensors", setOf(AIDEX)).apply()
+            SensorIdentity.invalidateCaches()
+            assertEquals(AIDEX, SensorIdentity.resolveAppSensorId(short))
+            CalibrationManager.init(Applic.app)
+            assertTrue(!CalibrationManager.isEnabledForMode(false, AIDEX))
+            assertEquals(original, CalibrationManager.disabledHistoryPreview(false, AIDEX))
+
+            // Replaying the same switch through the new name must not move its cutoff.
+            CalibrationManager.setDisplaySealGraceHours(1)
+            CalibrationManager.setEnabledForMode(false, false, AIDEX)
+            assertEquals(original, CalibrationManager.disabledHistoryPreview(false, short))
+            val shown = HistoryRepository.PresentedMinute(minute, 100f, AIDEX, 0)
+            assertEquals(1, repository.recordPresentedMinutes(listOf(shown)))
+            assertTrue(display.getBetween(minute, minute).single().isOwnershipOnly)
+            CalibrationManager.setEnabledForMode(false, true, AIDEX)
+            CalibrationManager.init(Applic.app)
+            assertTrue(CalibrationManager.isEnabledForMode(false, short))
+            assertTrue(CalibrationManager.disabledHistoryPreview(false, short).isEmpty())
+            assertEquals(1, repository.recordPresentedMinutes(listOf(shown.copy(displayMgdl = 128f))))
+            assertEquals(128f, recorded()[minute])
+        } finally {
+            registry.edit().putStringSet("aidex_sensors", previous).apply()
+            SensorIdentity.invalidateCaches()
+        }
+    }
+
+    @Test
     fun removingACalibrationTakesBackWhatItSealedAfterTheFact() = runBlocking {
         val seenBefore = now - 7 * HOUR
         val hole = now - 6 * HOUR

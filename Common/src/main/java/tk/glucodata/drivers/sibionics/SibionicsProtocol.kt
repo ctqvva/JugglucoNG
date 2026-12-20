@@ -196,7 +196,10 @@ object SibionicsProtocol {
         SibionicsConstants.Variant.GS3,
         // GS1PRO_CN is driven by SibionicsGs1ProBleManager, which offers no reset
         // action; this branch only keeps the when exhaustive.
-        SibionicsConstants.Variant.GS1PRO_CN -> buildResetPacket(0)
+        SibionicsConstants.Variant.GS1PRO_CN,
+        // Never sent: SibionicsGs3BleManager offers no reset, and no GS3 CN reset command
+        // is known. Exhaustive only so a new variant has to be placed here deliberately.
+        SibionicsConstants.Variant.GS3_CN -> buildResetPacket(0)
     }
 
     fun estimateChineseHistoryTotal(

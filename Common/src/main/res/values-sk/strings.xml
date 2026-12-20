@@ -383,12 +383,13 @@
     <string name="humaninsulin">Ľudský inzulín/Humulin R/Novolin R</string>
     <string name="afrezza">Afrezza</string>
     <string name="not">Nie</string>
-    <string name="eusibionics">Sibionics GS1 Global</string>
+    <string name="eusibionics">Sibionics GS1 Globálny</string>
     <string name="chsibionics">Sibionics GS1 Čína</string>
     <string name="hematonix">Hematonix</string>
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
+    <string name="gs3cn">Sibionics GS3 Čína</string>
     <string name="datapresent">"Prítomné údaje: "</string>
     <string name="overwrite">Prepísať?</string>
     <string name="autoqr">Automatický QR</string>
@@ -950,6 +951,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="scan_sensor_instruction">Naskenujte QR kód na krabičke vášho generického senzora Sibionics.</string>
     <string name="scan_sensor_instruction_sibionics2">Naskenujte pripájací kód na vysielači Sibionics 2 alebo vyberte vysielač cez Bluetooth nižšie.</string>
     <string name="scan_sensor_instruction_gs1procn">Naskenujte kód zo štítka GS1 Pro alebo vyberte senzor cez Bluetooth nižšie.</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Čína) sa páruje cez Bluetooth. Držte senzor nablízku a vyberte ho zo zoznamu nižšie.</string>
     <string name="scan_qr_button">Skenovať QR kód</string>
     <string name="select_gallery_button">Vybrať z galérie</string>
     <string name="skip_fake_sensor">Preskočiť (použiť falošný senzor)</string>

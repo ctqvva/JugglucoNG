@@ -360,22 +360,16 @@ object OttaiConstants {
     const val WARMUP_SUPPRESS_MS = 600_000L
 
     /**
-     * Whether a sample falls inside the post-activation settling window and so must not be
+     * Whether a record falls inside the post-activation settling window and so must not be
      * published, stored or exported.
      *
-     * Deliberately a property of the SAMPLE rather than of the wall clock: a history replay of
-     * the same records then reaches the same verdict on every pass and across restarts, instead
-     * of re-admitting during warmup whatever the live path already refused.
-     *
-     * [activationStartMs] must be an authoritative start — pass 0 to disable the gate rather than
-     * feeding it a provisional, which for a vendor-activated sensor always reads "just now" and
-     * would blank ten minutes of good readings on every fresh connect.
+     * Judged by the record's own counter, which restarts at 0 on activation and counts minutes,
+     * rather than by any clock: a history replay, a phone clock step and a restart all reach the
+     * verdict the live path did, and a sensor the vendor app started long ago is far past it
+     * without a trusted start being known.
      */
     @JvmStatic
-    fun isWithinWarmup(activationStartMs: Long, sampleMs: Long): Boolean =
-        activationStartMs > 0L &&
-            sampleMs > 0L &&
-            sampleMs < activationStartMs + WARMUP_SUPPRESS_MS
+    fun isWarmupRecord(dataNo: Int): Boolean = dataNo >= 0 && dataNo * 60_000L < WARMUP_SUPPRESS_MS
 
     // ---- SharedPreferences keys ----
 
@@ -414,6 +408,7 @@ object OttaiConstants {
     const val PREF_RECORD_SIZE_PREFIX = "ottai_record_size_"
     // Requested-but-undelivered history windows: "start:endExclusive:attempts" joined by ';'.
     const val PREF_HISTORY_HOLES_PREFIX = "ottai_history_holes_"
+    const val PREF_DATING_JOURNAL_PREFIX = "ottai_dating_journal_"
     const val PREF_DEVICE_ID_PREFIX = "ottai_device_id_"
     const val PREF_ACTIVATION_ATTEMPTED_PREFIX = "ottai_act_tried_"  // one-shot auto-activate guard
     // "dataNo,sampleMs,tempC*10;" per accepted reading — feeds the stats temperature card.

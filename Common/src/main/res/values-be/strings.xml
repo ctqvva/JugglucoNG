@@ -381,6 +381,7 @@
     <string name="scan_sensor_instruction">Скайнуйце QR-код на скрынцы вашага сэнсара Sibionics.</string>
     <string name="scan_sensor_instruction_sibionics2">Адсканіруйце код падлучэння на перадатчыку Sibionics 2 або выберыце перадатчык праз Bluetooth ніжэй.</string>
     <string name="scan_sensor_instruction_gs1procn">Адсканіруйце код этыкеткі GS1 Pro або абярыце датчык па Bluetooth ніжэй.</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Кітай) спалучаецца праз Bluetooth. Трымайце датчык побач і выберыце яго са спісу ніжэй.</string>
     <string name="scan_qr_button">Сканаваць QR</string>
     <string name="select_gallery_button">Выбраць з Галерэі</string>
     <string name="skip_fake_sensor">Прапусціць (Вык. фіктыўны сэнсар)</string>
@@ -760,7 +761,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="disconnect_sensor_title">Адключыць датчык?</string>
     <string name="enabled_status">Уключана</string>
     <string name="enternums">Enter amounts on</string>
-    <string name="eusibionics">Sibionics GS1 Global</string>
+    <string name="eusibionics">Sibionics GS1 Глабальны</string>
     <string name="exclude">Exclude</string>
     <string name="expired">Expired</string>
     <string name="factory_reset_confirm">Скінуць да завадскіх налад?</string>
@@ -931,6 +932,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
+    <string name="gs3cn">Sibionics GS3 Кітай</string>
     <string name="specifyblood">"First select the label for blood glucose"</string>
     <string name="stability">Стабільнасць</string>
     <string name="start_tracking">Пачніце адсочваць узровень глюкозы, каб убачыць статыстыку</string>

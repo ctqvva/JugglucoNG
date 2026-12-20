@@ -8,18 +8,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -27,6 +21,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -59,80 +54,81 @@ class SibionicsSetupLayoutTests {
     }
 
     @Test
-    fun extraViewportHeightKeepsTheChoicesInPlaceAndAnchorsContinue() {
+    fun allVariantsFitWithoutContinueButtonAndStayStableAcrossHeights() {
         val height = mutableIntStateOf(704)
-        showPicker(width = 448, height = { height.intValue })
+        var picked: SibionicsType? = null
+        showPicker(width = 448, height = { height.intValue }) { picked = it }
         dismissReadiness()
 
         compose.onNodeWithText("Choose sensor variant").assertDoesNotExist()
-        assertChoicesAndContinueFit()
-        // Scroll-independent anchors: card height and horizontal bounds.
-        // Absolute on-screen top depends on scroll state once the column
-        // scrolls (five visible types), so it is not an invariant of the
-        // layout itself; resizing/reflowing the choices would change these.
+        compose.onNodeWithText(string(R.string.continue_action)).assertDoesNotExist()
+        // All 6 visible Sibionics variants fit cleanly in one segmented group without scrolling at 704dp.
+        for (type in SibionicsType.entries.filter { it.setupVisible }) {
+            row(type).assertFullyVisible()
+        }
+
         fun euMetrics(): Triple<androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp, androidx.compose.ui.unit.Dp> {
-            val eu = card(SibionicsType.EU).getUnclippedBoundsInRoot()
+            val eu = row(SibionicsType.EU).getUnclippedBoundsInRoot()
             return Triple(eu.bottom - eu.top, eu.left, eu.right)
         }
         val (firstHeight, firstLeft, firstRight) = euMetrics()
-        val continueButton = compose.onNodeWithText(string(R.string.continue_action))
-        assertEquals(688.dp, continueButton.getBoundsInRoot().bottom)
+        assertTrue("row height must meet 48dp touch target", firstHeight >= 48.dp)
 
         compose.runOnIdle { height.intValue = 792 }
 
-        assertChoicesAndContinueFit()
+        for (type in SibionicsType.entries.filter { it.setupVisible }) {
+            row(type).assertFullyVisible()
+        }
         val (heightAfter, leftAfter, rightAfter) = euMetrics()
         assertEquals(firstHeight, heightAfter)
         assertEquals(firstLeft, leftAfter)
         assertEquals(firstRight, rightAfter)
-        assertEquals(776.dp, continueButton.getBoundsInRoot().bottom)
-        capture("regular")
+        capture("regular-light")
+
+        // Single tap selects and advances immediately without any Continue button.
+        row(SibionicsType.GS3_CN).performClick()
+        compose.runOnIdle { assertEquals(SibionicsType.GS3_CN, picked) }
     }
 
     @Test
-    fun allChoicesFitInPortraitWithEnlargedText() {
+    fun allChoicesFitInPortraitDarkAndEnlargedText() {
         showPicker(width = 408, height = { 704 }, fontScale = 1.5f, dark = true)
         dismissReadiness()
 
-        assertChoicesAndContinueFit()
-        capture("portrait-large-text")
-    }
-
-    private fun assertChoicesAndContinueFit() {
-        // The choices live in the scrollable column above the pinned Continue
-        // button; with five visible types the last card may sit below the fold
-        // at these heights, so scroll each card fully into view to assert it.
+        compose.onNodeWithText(string(R.string.continue_action)).assertDoesNotExist()
         for (type in SibionicsType.entries.filter { it.setupVisible }) {
-            card(type).performScrollTo().assertFullyVisible()
+            row(type).performScrollTo().assertFullyVisible()
         }
-        compose.onNodeWithText(string(R.string.continue_action)).assertFullyVisible()
+        capture("portrait-dark-large-text")
     }
 
     @Test
-    fun shortViewportWithLargeTextScrollsPastReadinessAndKeepsContinuePinned() {
-        var continuedWith: SibionicsType? = null
+    fun portraitDarkRegularFitsAllVariants() {
+        showPicker(width = 408, height = { 704 }, fontScale = 1f, dark = true)
+        dismissReadiness()
+
+        for (type in SibionicsType.entries.filter { it.setupVisible }) {
+            row(type).assertFullyVisible()
+        }
+        capture("portrait-dark")
+    }
+
+    @Test
+    fun shortViewportWithLargeTextAndRtlScrollsAndPicksInOneTap() {
+        var picked: SibionicsType? = null
         showPicker(width = 300, height = { 280 }, fontScale = 2f, dark = true, compact = true, rtl = true) {
-            continuedWith = it
+            picked = it
         }
 
-        val continueButton = compose.onNodeWithText(string(R.string.continue_action))
-        continueButton.assertFullyVisible()
-        val initialButtonBounds = continueButton.getBoundsInRoot()
+        compose.onNodeWithText(string(R.string.continue_action)).assertDoesNotExist()
         compose.onNodeWithText(string(R.string.cgm_readiness_setup_title)).assertExists()
 
-        val lastCard = card(SibionicsType.SIBIONICS2)
-        lastCard.performScrollTo().assertFullyVisible()
-        lastCard.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-        lastCard.assertIsNotSelected().performClick().assertIsSelected()
-        assertEquals(initialButtonBounds, continueButton.getBoundsInRoot())
-        capture("short-large-text")
+        val targetRow = row(SibionicsType.SIBIONICS2)
+        targetRow.performScrollTo().assertFullyVisible()
+        capture("short-rtl-large-text")
 
-        val firstCard = card(SibionicsType.EU)
-        firstCard.performScrollTo().assertFullyVisible()
-        firstCard.assertIsNotSelected()
-        assertEquals(initialButtonBounds, continueButton.getBoundsInRoot())
-        continueButton.performClick()
-        compose.runOnIdle { assertEquals(SibionicsType.SIBIONICS2, continuedWith) }
+        targetRow.performClick()
+        compose.runOnIdle { assertEquals(SibionicsType.SIBIONICS2, picked) }
     }
 
     private fun showPicker(
@@ -142,7 +138,7 @@ class SibionicsSetupLayoutTests {
         dark: Boolean = false,
         compact: Boolean = false,
         rtl: Boolean = false,
-        onNext: (SibionicsType) -> Unit = {},
+        onTypeSelected: (SibionicsType) -> Unit = {},
     ) {
         compose.setContent {
             CompositionLocalProvider(
@@ -158,13 +154,10 @@ class SibionicsSetupLayoutTests {
                             .background(MaterialTheme.colorScheme.surface)
                             .testTag("picker")
                     ) {
-                        var selected by remember { mutableStateOf(SibionicsType.EU) }
                         SelectTypeStep(
                             compact = compact,
-                            selectedType = selected,
                             onNavigateToReadiness = {},
-                            onTypeSelected = { selected = it },
-                            onNext = { onNext(selected) },
+                            onTypeSelected = onTypeSelected,
                         )
                     }
                 }
@@ -177,7 +170,7 @@ class SibionicsSetupLayoutTests {
         compose.onNode(dismiss).performScrollTo().performClick()
     }
 
-    private fun card(type: SibionicsType) = compose.onNodeWithText(string(type.displayNameRes))
+    private fun row(type: SibionicsType) = compose.onNodeWithText(string(type.displayNameRes))
 
     private fun string(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 

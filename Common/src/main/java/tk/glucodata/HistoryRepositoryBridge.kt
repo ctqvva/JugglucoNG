@@ -1,5 +1,7 @@
 package tk.glucodata
 
+data class HistoryLiveRate(val timestampMs: Long, val mgdlPerMinute: Float)
+
 /** NOTHING_TO_STORE: every reading of the batch is one the user deleted. */
 enum class HistoryReplaceOutcome { REPLACED, NOTHING_TO_STORE, FAILED }
 
@@ -45,6 +47,7 @@ interface HistoryRepositoryBridge {
         timestamps: LongArray,
         valuesMgdl: FloatArray,
         rawValuesMgdl: FloatArray,
+        liveRate: HistoryLiveRate? = null,
     ): Boolean
 
     /** Returns the timestamps inserted in vacant minutes, or null on failure. */
@@ -90,6 +93,13 @@ interface HistoryRepositoryBridge {
     ): LongArray?
 
     fun getDeletedHistoryTimestampsForSensorBlocking(
+        sensorSerial: String,
+        startTime: Long,
+        endTime: Long,
+    ): LongArray? = null
+
+    /** As [getDeletedHistoryTimestampsForSensorBlocking], without rows that were in the future when deleted. */
+    fun getDeletedPastHistoryTimestampsForSensorBlocking(
         sensorSerial: String,
         startTime: Long,
         endTime: Long,

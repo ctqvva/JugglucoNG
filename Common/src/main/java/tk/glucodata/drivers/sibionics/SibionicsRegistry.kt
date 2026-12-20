@@ -56,6 +56,11 @@ object SibionicsRegistry {
     private const val PREF_GS1PRO_LATEST_RAW_PREFIX = "sibionics_managed_gs1pro_latest_raw_"
     private const val PREF_GS1PRO_LATEST_AUTO_INDEX_PREFIX = "sibionics_managed_gs1pro_latest_auto_idx_"
     private const val PREF_GS1PRO_LATEST_RAW_INDEX_PREFIX = "sibionics_managed_gs1pro_latest_raw_idx_"
+    private const val PREF_GS3_IDENTITY_MAC_PREFIX = "sibionics_managed_gs3_identity_mac_"
+    private const val PREF_GS3_LAST_LIVE_INDEX_PREFIX = "sibionics_managed_gs3_last_live_index_"
+    private const val PREF_GS3_ANCHOR_MIN_INDEX_PREFIX = "sibionics_managed_gs3_anchor_min_index_"
+    private const val PREF_GS3_BOUNDARIES_PREFIX = "sibionics_managed_gs3_boundaries_"
+    private const val PREF_GS3_PREV_START_TIME_PREFIX = "sibionics_managed_gs3_prev_start_time_"
     private const val SIBIONICS_GTIN_PREFIX = "0697283164"
     private val SENSOR_QR_PATTERN = Regex(
         "^\u001D?01(\\d{14})11\\d{6}17\\d{6}10[A-Z0-9]{8,20}\u001D?21([A-Z0-9]{10,20})(?:\u001D?240([A-Z0-9]{8,20}))?\u001D?$",
@@ -136,6 +141,8 @@ object SibionicsRegistry {
         when (variant) {
             SibionicsConstants.Variant.SIBIONICS2 -> isV120Identity
             SibionicsConstants.Variant.GS3 -> false
+            // No label format is known for GS3 CN: setup binds it from the Bluetooth list.
+            SibionicsConstants.Variant.GS3_CN -> false
             else -> !isV120Identity
         }
 
@@ -389,10 +396,10 @@ object SibionicsRegistry {
         // -> GS1 Pro). updateDevices would keep the existing callback by sensor
         // id, so replace it here when its driver class no longer matches the
         // recorded variant; updateDevices below recreates the right one.
-        val expectedManager = if (record.variant.usesGs1ProProtocol) {
-            SibionicsGs1ProBleManager::class
-        } else {
-            SibionicsBleManager::class
+        val expectedManager = when {
+            record.variant.usesGs1ProProtocol -> SibionicsGs1ProBleManager::class
+            record.variant.usesGs3Protocol -> SibionicsGs3BleManager::class
+            else -> SibionicsBleManager::class
         }
         SensorBluetooth.mygatts()?.filter { record.matchesId(it.SerialNumber) }
             ?.filter { !expectedManager.java.isInstance(it) }
@@ -528,6 +535,11 @@ object SibionicsRegistry {
                 remove(PREF_ALGORITHM_SENSITIVITY_PREFIX + id)
                 remove(PREF_LOCAL_REBUILD_FINGERPRINT_PREFIX + id)
                 remove(PREF_INTEGRATED_CALIBRATION_BASELINE_PREFIX + id)
+                remove(PREF_GS3_IDENTITY_MAC_PREFIX + id)
+                remove(PREF_GS3_LAST_LIVE_INDEX_PREFIX + id)
+                remove(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + id)
+                remove(PREF_GS3_BOUNDARIES_PREFIX + id)
+                remove(PREF_GS3_PREV_START_TIME_PREFIX + id)
                 // Goes with the start date it guards: a re-added sensor that keeps the old
                 // session's start must also keep the backoff after the reset it was sent.
                 remove(PREF_AUTO_RESET_NOT_BEFORE_PREFIX + id)
@@ -563,6 +575,9 @@ object SibionicsRegistry {
         }
         addAlias(record.sensorId)
         addAlias(SibionicsConstants.stripManagedPrefix(record.sensorId))
+        val nativeMirror = SibionicsConstants.nativeMirrorId(record.sensorId)
+        addAlias(nativeMirror)
+        addAlias(SibionicsConstants.stripManagedPrefix(nativeMirror))
         addAlias(record.legacyNativeName)
         addAlias(record.displayName)
         addAlias(record.bleName)
@@ -602,8 +617,15 @@ object SibionicsRegistry {
         val b = right?.trim().orEmpty()
         if (a.isBlank() || b.isBlank()) return false
         if (a.equals(b, ignoreCase = true)) return true
-        return SibionicsConstants.stripManagedPrefix(a)
-            .equals(SibionicsConstants.stripManagedPrefix(b), ignoreCase = true)
+        val aShort = SibionicsConstants.stripManagedPrefix(a)
+        val bShort = SibionicsConstants.stripManagedPrefix(b)
+        if (aShort.equals(bShort, ignoreCase = true)) return true
+        val aMirror = SibionicsConstants.nativeMirrorId(a)
+        val bMirror = SibionicsConstants.nativeMirrorId(b)
+        return a.equals(bMirror, ignoreCase = true) ||
+            b.equals(aMirror, ignoreCase = true) ||
+            aShort.equals(SibionicsConstants.stripManagedPrefix(bMirror), ignoreCase = true) ||
+            bShort.equals(SibionicsConstants.stripManagedPrefix(aMirror), ignoreCase = true)
     }
 
     internal fun reconcileOrphanedNativeMirrors(context: Context) {
@@ -974,10 +996,12 @@ object SibionicsRegistry {
     }
 
     fun loadShortCode(context: Context, sensorId: String): String =
+        retainedShortCode(context, sensorId) ?: SibionicsConstants.Variant.EU.fallbackShortCode
+
+    internal fun retainedShortCode(context: Context, sensorId: String): String? =
         prefs(context).getString(PREF_SHORT_CODE_PREFIX + sensorId, null)
             ?.takeIf { it.isNotBlank() }
             ?: findRecord(context, sensorId)?.shortCode
-            ?: SibionicsConstants.Variant.EU.fallbackShortCode
 
     internal fun loadProbeCode(context: Context, sensorId: String): String? {
         // A live callback can retain its BLE/manual alias after setup replaces
@@ -1017,6 +1041,9 @@ object SibionicsRegistry {
         if (record.variant.usesGs1ProProtocol) {
             return SibionicsGs1ProBleManager(record.sensorId, dataptr)
                 .also { it.restoreFromPersistence(context) }
+        }
+        if (record.variant.usesGs3Protocol) {
+            return SibionicsGs3BleManager(record.sensorId, dataptr).also { it.restoreFromPersistence(context) }
         }
         return SibionicsBleManager(record.sensorId, dataptr).also { it.restoreFromPersistence(context) }
     }
@@ -1171,6 +1198,72 @@ object SibionicsRegistry {
         val r = read?.let { SibionicsConstants.normalizeBleName(it) }.orEmpty()
         return e.isEmpty() || r.isEmpty() || e.equals(r, ignoreCase = true)
     }
+
+    /** The GS3 protocol identity (from 0x2A25 or the advertisement), as AA:BB:CC:DD:EE:FF. */
+    internal fun loadGs3IdentityMac(context: Context, sensorId: String): String? =
+        prefs(context).getString(PREF_GS3_IDENTITY_MAC_PREFIX + sensorId, null)
+
+    internal fun saveGs3IdentityMac(context: Context, sensorId: String, mac: String) {
+        prefs(context).edit().putString(PREF_GS3_IDENTITY_MAC_PREFIX + sensorId, mac).apply()
+    }
+
+    internal fun loadGs3LastLiveIndex(context: Context, sensorId: String): Int =
+        prefs(context).getInt(PREF_GS3_LAST_LIVE_INDEX_PREFIX + sensorId, -1)
+
+    internal fun loadGs3AnchorMinIndex(context: Context, sensorId: String): Int =
+        prefs(context).getInt(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + sensorId, 0).coerceAtLeast(0)
+
+    internal fun loadGs3PreviousStartTimeMs(context: Context, sensorId: String): Long =
+        prefs(context).getLong(PREF_GS3_PREV_START_TIME_PREFIX + sensorId, 0L).coerceAtLeast(0L)
+
+    internal fun loadGs3Boundaries(context: Context, sensorId: String): List<Gs3ClockBoundary> =
+        prefs(context).getString(PREF_GS3_BOUNDARIES_PREFIX + sensorId, null)
+            ?.split(',')?.mapNotNull { entry ->
+                val index = entry.substringBefore(':').toIntOrNull() ?: return@mapNotNull null
+                val anchor = entry.substringAfter(':').toLongOrNull() ?: return@mapNotNull null
+                Gs3ClockBoundary(index, anchor)
+            }.orEmpty()
+
+    internal fun saveGs3Anchor(
+        context: Context,
+        sensorId: String,
+        startTimeMs: Long,
+        anchorMinIndex: Int,
+        previousStartTimeMs: Long = 0L,
+        boundaries: List<Gs3ClockBoundary> = emptyList(),
+    ): Boolean = prefs(context).edit().apply {
+        if (boundaries.isNotEmpty()) {
+            putString(PREF_GS3_BOUNDARIES_PREFIX + sensorId, boundaries.joinToString(",") { "${it.minIndex}:${it.anchorMs}" })
+        }
+        if (startTimeMs > 0L) putLong(PREF_START_TIME_PREFIX + sensorId, startTimeMs)
+        if (anchorMinIndex > 0) putInt(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + sensorId, anchorMinIndex)
+        if (previousStartTimeMs > 0L) putLong(PREF_GS3_PREV_START_TIME_PREFIX + sensorId, previousStartTimeMs)
+    }.commit()
+
+    internal fun saveGs3Page(
+        context: Context,
+        sensorId: String,
+        cursor: Int,
+        startTimeMs: Long,
+        live: SibionicsGs3Reading?,
+        anchorMinIndex: Int = 0,
+        previousStartTimeMs: Long = 0L,
+        boundaries: List<Gs3ClockBoundary> = emptyList(),
+    ): Boolean = prefs(context).edit().apply {
+        if (boundaries.isNotEmpty()) {
+            putString(PREF_GS3_BOUNDARIES_PREFIX + sensorId, boundaries.joinToString(",") { "${it.minIndex}:${it.anchorMs}" })
+        }
+        putInt(PREF_LAST_INDEX_PREFIX + sensorId, cursor)
+        if (startTimeMs > 0L) putLong(PREF_START_TIME_PREFIX + sensorId, startTimeMs)
+        if (anchorMinIndex > 0) putInt(PREF_GS3_ANCHOR_MIN_INDEX_PREFIX + sensorId, anchorMinIndex)
+        if (previousStartTimeMs > 0L) putLong(PREF_GS3_PREV_START_TIME_PREFIX + sensorId, previousStartTimeMs)
+        if (live != null) {
+            putInt(PREF_GS3_LAST_LIVE_INDEX_PREFIX + sensorId, live.index)
+            putLong(PREF_LAST_READING_TIME_PREFIX + sensorId, live.sampleMs)
+            putFloat(PREF_LAST_GLUCOSE_MGDL_PREFIX + sensorId, live.storedAutoMgdl)
+            putFloat(PREF_LAST_RAW_MGDL_PREFIX + sensorId, live.storedRawMgdl)
+        }
+    }.commit()
 
     private fun writeRecords(context: Context, records: List<SensorRecord>) {
         val set = records.map { encodeRecord(it) }.toSet()
@@ -1383,12 +1476,20 @@ object SibionicsManagedSensorIdentityAdapter : tk.glucodata.drivers.ManagedSenso
         SibionicsRegistry.removeSensor(context, sensorId)
     }
 
-    override fun resolveNativeHistorySensorNames(sensorId: String?): List<String> =
-        SibionicsRegistry.findRecord(Applic.app, sensorId)
-            ?.legacyNativeName
-            ?.takeIf { it.isNotBlank() }
-            ?.let(::listOf)
-            .orEmpty()
+    override fun resolveNativeHistorySensorNames(sensorId: String?): List<String> {
+        val record = SibionicsRegistry.findRecord(Applic.app, sensorId)
+        val out = LinkedHashSet<String>()
+        record?.legacyNativeName?.takeIf { it.isNotBlank() }?.let(out::add)
+        val canonical = record?.sensorId
+            ?: sensorId?.takeIf { hasExplicitPrefix(it) }?.let(SibionicsConstants::canonicalSensorId)
+        if (!canonical.isNullOrBlank()) {
+            val mirror = SibionicsConstants.nativeMirrorId(canonical)
+            if (mirror.isNotBlank() && !mirror.equals(canonical, ignoreCase = true)) {
+                out.add(mirror)
+            }
+        }
+        return out.toList()
+    }
 
     override fun isExternallyManagedBleSensor(sensorId: String?): Boolean =
         SibionicsRegistry.findRecord(Applic.app, sensorId) != null

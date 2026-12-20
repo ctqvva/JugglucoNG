@@ -22,6 +22,14 @@ internal data class SibionicsIntegratedCalibrationBaseline(
     val timestamps: LongArray,
 )
 
+internal data class SibionicsStockReplay(
+    val context: SibionicsAlgorithmContext,
+    val validSources: List<SibionicsSourceSample>,
+    val stockMmol: List<Float>,
+    val chemicalSignals: List<SibionicsChemicalSignal?>,
+    val sensorObservations: List<SibionicsSensorObservation?>,
+)
+
 internal object SibionicsAlgorithmRebuilder {
     private const val CALIBRATION_ANCHOR_MATCH_MS = 10L * 60L * 1000L
 
@@ -30,26 +38,27 @@ internal object SibionicsAlgorithmRebuilder {
         return samples.zipWithNext().all { (before, after) -> after.index == before.index + 1 }
     }
 
-    fun rebuild(
+    /**
+     * Replays the exact vendor chemical model over [sourceSamples] on a
+     * throwaway context. The display rebuild and the read-only export
+     * observation provider both consume this one loop.
+     */
+    internal fun replayStock(
         sensorId: String,
         sourceSamples: List<SibionicsSourceSample>,
-        selection: SibionicsAlgorithmSelection,
         variant: SibionicsConstants.Variant,
         shortCode: String,
         sensitivity: Float,
-        unitIsMmol: Boolean,
-        referenceAnchors: List<SibionicsCalibrationAnchor> = emptyList(),
-        calibrateDisplaySeries: (FloatArray, LongArray) -> FloatArray,
-    ): SibionicsReplayResult {
+    ): SibionicsStockReplay {
         val stockContext = SibionicsAlgorithmContext(sensorId).also {
             it.configure(shortCode, sensitivity, variant, SibionicsAlgorithmSelection.STOCK)
         }
         val validSources = ArrayList<SibionicsSourceSample>(sourceSamples.size)
         val stockMmol = ArrayList<Float>(sourceSamples.size)
         val chemicalSignals = ArrayList<SibionicsChemicalSignal?>(sourceSamples.size)
-        // The rebuilt context's exact core is restored from a snapshot and then
-        // never advanced — processPreparedMeasurement deliberately does not run
-        // it — so its own sensor observation is stale. Capture each sample's
+        // The display rebuild restores this exact state and then never advances
+        // its core — processPreparedMeasurement deliberately does not run it —
+        // so its own sensor observation would be stale. Capture each sample's
         // observation from the context that actually produced it.
         val sensorObservations = ArrayList<SibionicsSensorObservation?>(sourceSamples.size)
         sourceSamples.forEach { sample ->
@@ -67,6 +76,26 @@ internal object SibionicsAlgorithmRebuilder {
                 sensorObservations += stockContext.latestSensorObservation()
             }
         }
+        return SibionicsStockReplay(stockContext, validSources, stockMmol, chemicalSignals, sensorObservations)
+    }
+
+    fun rebuild(
+        sensorId: String,
+        sourceSamples: List<SibionicsSourceSample>,
+        selection: SibionicsAlgorithmSelection,
+        variant: SibionicsConstants.Variant,
+        shortCode: String,
+        sensitivity: Float,
+        unitIsMmol: Boolean,
+        referenceAnchors: List<SibionicsCalibrationAnchor> = emptyList(),
+        calibrateDisplaySeries: (FloatArray, LongArray) -> FloatArray,
+    ): SibionicsReplayResult {
+        val stock = replayStock(sensorId, sourceSamples, variant, shortCode, sensitivity)
+        val stockContext = stock.context
+        val validSources = stock.validSources
+        val stockMmol = stock.stockMmol
+        val chemicalSignals = stock.chemicalSignals
+        val sensorObservations = stock.sensorObservations
         if (validSources.isEmpty()) {
             return SibionicsReplayResult(stockContext, emptyList(), sourceSamples)
         }

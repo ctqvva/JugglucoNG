@@ -523,7 +523,8 @@ object OttaiRegistry {
             draftRecords(context).filter { draft -> removed.none { it.matchesId(draft.sensorId) } } + removed,
             PREF_DRAFT_SENSORS_KEY,
         )
-        // Only this session's cursors and transient state go. The start and accepted lifetime stay
+        // Only this session's cursors and transient state go. The dating journal stays with the
+        // Room rows it maps, so deletions hold across a remove/re-add. The start and accepted lifetime stay
         // with the credentials: a sensor two weeks into its life that lost them came back from a
         // remove/re-add reading "Ready to activate" (2026-08-07, 6CA04230E260), and a 28-day unit
         // fell back to the 15-day rated default and read as EXPIRED.
@@ -549,7 +550,7 @@ object OttaiRegistry {
      * so a re-import of the same sensor does not read as unactivated or as a 15-day unit.
      */
     @JvmStatic
-    fun forgetCredentials(context: Context, sensorId: String?) {
+    @Synchronized fun forgetCredentials(context: Context, sensorId: String?) {
         val id = sensorId?.trim() ?: return
         val canonical = OttaiConstants.canonicalSensorId(id).ifEmpty { id }
         if (findRecord(context, canonical) != null) {
@@ -587,12 +588,13 @@ object OttaiRegistry {
     // ---- per-sensor materials ----
 
     @JvmStatic
-    fun saveMaterials(context: Context, sensorId: String, m: DeviceMaterials): Boolean {
+    @Synchronized fun saveMaterials(context: Context, sensorId: String, m: DeviceMaterials): Boolean {
         val id = resolveCanonicalSensorId(context, sensorId)
             ?: OttaiConstants.canonicalSensorId(sensorId).ifEmpty { sensorId }
         val existing = loadMaterials(context, id)
-        val coefficient = m.coefficient.ifBlank { existing.coefficient }
-        val method = OttaiMethodDefaults.resolve(m.method.ifBlank { existing.method }, coefficient)
+        val sameKey = existing.keyAHex.equals(m.keyAHex, ignoreCase = true)
+        val coefficient = m.coefficient.ifBlank { if (sameKey) existing.coefficient else "" }
+        val method = OttaiMethodDefaults.resolve(m.method.ifBlank { if (sameKey) existing.method else "" }, coefficient)
         val activeExpireTimeMs = OttaiConstants.sanitizeActiveExpireMs(m.activeExpireTimeMs)
         val saved = prefs(context).edit().apply {
             putString(OttaiConstants.PREF_KEYA_PREFIX + id, m.keyAHex)
@@ -690,6 +692,23 @@ object OttaiRegistry {
             OttaiConstants.PREF_ACTIVE_TIME_PREFIX + canonical,
             normalizeOttaiActiveTimeMs(activeTimeMs),
         ).apply()
+    }
+
+    /**
+     * Persist just the glucose formula, and only while the stored keyA is still [keyAHex]: false,
+     * with nothing written, when the key was removed or replaced. Everything else on the record,
+     * whoever wrote it meanwhile, is left as it is.
+     */
+    @JvmStatic @Synchronized fun saveFormulaForKey(c: Context, id: String, keyAHex: String, method: String, coefficient: String): Boolean {
+        val canonical = resolveCanonicalSensorId(c, id)
+            ?: OttaiConstants.canonicalSensorId(id).ifEmpty { id }
+        val p = prefs(c)
+        val storedKey = p.getString(OttaiConstants.PREF_KEYA_PREFIX + canonical, null).orEmpty()
+        if (storedKey.isBlank() || !storedKey.equals(keyAHex, ignoreCase = true)) return false
+        return p.edit()
+            .putString(OttaiConstants.PREF_METHOD_PREFIX + canonical, OttaiMethodDefaults.resolve(method, coefficient))
+            .putString(OttaiConstants.PREF_COEFF_PREFIX + canonical, coefficient)
+            .commit()
     }
 
     @JvmStatic fun loadProvisionalActiveTime(c: Context, id: String): Long =
@@ -833,6 +852,14 @@ object OttaiRegistry {
             else Triple(start, endExclusive, attempts)
         }
     }
+
+    /** Which start dated which stored records ([OttaiDatingJournal]), in its own serialized form. */
+    @JvmStatic fun saveDatingJournal(c: Context, id: String, serialized: String) {
+        prefs(c).edit().putString(OttaiConstants.PREF_DATING_JOURNAL_PREFIX + OttaiConstants.canonicalSensorId(id), serialized).apply()
+    }
+
+    @JvmStatic fun loadDatingJournal(c: Context, id: String): String? =
+        prefs(c).getString(OttaiConstants.PREF_DATING_JOURNAL_PREFIX + OttaiConstants.canonicalSensorId(id), null)
 
     /** Last accepted spike-filter baseline, persisted so it survives an app restart. */
     data class ContinuityBaseline(val dataNo: Int, val sampleMs: Long, val mmol: Float, val rawCurrent: Int)
@@ -1159,6 +1186,9 @@ object OttaiRegistry {
             runCatching { Natives.setmaxsensors(SensorBluetooth.gattcallbacks.size) }
         } ?: return
         if (callback is OttaiBleManager) {
+            // Both callers are an explicit user Connect. A card Disconnect leaves the reused
+            // callback paused, and without this setup would wait on it forever.
+            callback.setPause(false)
             val bleAddress = OttaiConstants.normalizeBleAddress(record.address, allowPlain = false)
             callback.mActiveDeviceAddress = bleAddress
             callback.mActiveBluetoothDevice = null
