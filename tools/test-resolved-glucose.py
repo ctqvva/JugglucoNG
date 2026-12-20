@@ -1372,6 +1372,34 @@ int main() {
             batchSensor = nullptr;
             filesystem::remove_all(dir);
         }
+
+        // 5. High sub-552 readings (551.5..551.9 mg/dL) must clamp to 551 instead of
+        //    rounding to the invalid 552 sentinel, while retaining exact tenths.
+        {
+            const string dir = "wear-precision-high";
+            resetDir(dir);
+            SensorGlucoseData high{dir};
+            high.capacity = 64;
+            high.info.starttime = base;
+            high.info.family = 4;
+            batchSensor = &high;
+            vector<jlong> ts{base + 60, base + 120, base + 180};
+            vector<float> vals{55.15f, 55.19f, 55.20f};
+            vector<float> raws{0.f, 0.f, 0.f};
+            vector<float> temps{0.f, 0.f, 0.f};
+            assert(importWearGlucoseStreamBatchWithRawTemp(
+                &env, nullptr, &ts, &vals, &raws, &temps, dir.c_str(), false, 0, false) == 3);
+            assert(high.polls[1].getmgdL() == 551 && high.polls[1].valid());
+            assert(high.polls[2].getmgdL() == 551 && high.polls[2].valid());
+            assert(high.polls[3].getmgdL() == 552 && !high.polls[3].valid());
+            HistorySamples highSamples;
+            appendPollHistory(&high, base, highSamples);
+            assert(highSamples.at(base + 60).first == 5515);
+            assert(highSamples.at(base + 120).first == 5519);
+            assert(highSamples.find(base + 180) == highSamples.end());
+            batchSensor = nullptr;
+            filesystem::remove_all(dir);
+        }
     }
 
     remove(filename);

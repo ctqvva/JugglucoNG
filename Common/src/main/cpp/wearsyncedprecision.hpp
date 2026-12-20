@@ -160,6 +160,10 @@ public:
         storedMgdl == 0) {
       return false;
     }
+    if (storedMgdl == 551u && entry.autoMgdl10 >= 5515u &&
+        entry.autoMgdl10 < 5520u) {
+      return true;
+    }
     return std::abs(static_cast<int>(entry.autoMgdl10) -
                     static_cast<int>(storedMgdl) * 10) <= 5;
   }

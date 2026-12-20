@@ -108,6 +108,73 @@ class WearSyncedPrecisionTests {
         assertEquals(phoneFormatted, watchFormatted)
     }
 
+    @Test
+    fun mergeLivePointRetainsRefinedHistoryAutoInAutoRawWhenRawIsAbsent() {
+        val timestamp = 1_780_000_000_000L
+        val exactMmol = 85.6f / 18.0182f // 4.75075... mmol/L (0.1 mg/dL precision)
+        val quantizedNativeMmol = 4.8f // rounded 1-decimal mmol/L from Natives.lastglucose()
+        val recentPoints = listOf(GlucosePoint(timestamp, exactMmol, 0f))
+        val nativeCurrent = CurrentGlucoseSource.Snapshot(
+            timeMillis = timestamp,
+            valueText = "4.8",
+            numericValue = quantizedNativeMmol,
+            rawNumericValue = Float.NaN,
+            rate = 0f,
+            sensorId = "MDT:12345678",
+            sensorGen = 0,
+            index = 0,
+            source = "native",
+        )
+
+        val processed = CurrentDisplaySource.prepareRecentPointsForCurrent(
+            recentPoints = recentPoints,
+            current = nativeCurrent,
+            historyStart = timestamp - 600_000L,
+            viewMode = 2, // AUTO+RAW, where Medtrum has no raw lane
+            smoothAllData = false,
+            smoothingMinutes = 0,
+            collapseChunks = false,
+        )
+
+        assertEquals(1, processed.size)
+        assertEquals(exactMmol, processed.single().value, 1e-5f)
+        assertEquals(0f, processed.single().rawValue, 1e-5f)
+    }
+
+    @Test
+    fun mergeLivePointRetainsRefinedHistoryAutoWhenNativeSnapshotAddsMissingRaw() {
+        val timestamp = 1_780_000_000_000L
+        val exactMmol = 85.6f / 18.0182f
+        val quantizedNativeMmol = 4.8f
+        val liveRawMmol = 4.4f
+        val recentPoints = listOf(GlucosePoint(timestamp, exactMmol, 0f))
+        val nativeCurrent = CurrentGlucoseSource.Snapshot(
+            timeMillis = timestamp,
+            valueText = "4.8",
+            numericValue = quantizedNativeMmol,
+            rawNumericValue = liveRawMmol,
+            rate = 0f,
+            sensorId = "SIBI:12345678",
+            sensorGen = 0,
+            index = 0,
+            source = "native",
+        )
+
+        val processed = CurrentDisplaySource.prepareRecentPointsForCurrent(
+            recentPoints = recentPoints,
+            current = nativeCurrent,
+            historyStart = timestamp - 600_000L,
+            viewMode = 2,
+            smoothAllData = false,
+            smoothingMinutes = 0,
+            collapseChunks = false,
+        )
+
+        assertEquals(1, processed.size)
+        assertEquals(exactMmol, processed.single().value, 1e-5f)
+        assertEquals(liveRawMmol, processed.single().rawValue, 1e-5f)
+    }
+
     @Implements(Natives::class)
     class ShadowNativesPrecision {
         companion object {

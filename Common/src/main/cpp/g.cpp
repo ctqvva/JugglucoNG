@@ -1686,9 +1686,14 @@ static bool storeGlucoseStreamSample(SensorGlucoseData *hist, const char *sensor
     lifeCount = dexslots ? hist->dexSlotFor(timestamp)
                          : (timestamp - start) / 60;
   const float scaledMg = glucose * 10.0f;
-  const uint16_t mgVal = (std::isfinite(scaledMg) && scaledMg > 0.0f)
+  uint16_t mgVal = (std::isfinite(scaledMg) && scaledMg > 0.0f)
       ? static_cast<uint16_t>(std::min(roundf(scaledMg), static_cast<float>(UINT16_MAX)))
       : 0u;
+  // ScanData::valid() requires getmgdL() < 552. Valid sub-552 inputs such as
+  // 551.5..551.9 mg/dL previously truncated to 551 and must not round up into
+  // the invalid 552 sentinel.
+  if (mgVal == 552u && scaledMg < 552.0f)
+    mgVal = 551u;
   const float scaledAuto10 = glucose * 100.0f;
   const uint16_t autoMgdl10 =
       (mgVal > 0 && std::isfinite(scaledAuto10) && scaledAuto10 > 0.0f)
