@@ -1685,7 +1685,10 @@ static bool storeGlucoseStreamSample(SensorGlucoseData *hist, const char *sensor
   if (start > 0 && timestamp >= start)
     lifeCount = dexslots ? hist->dexSlotFor(timestamp)
                          : (timestamp - start) / 60;
-  const uint16_t mgVal = (uint16_t)(glucose * 10.0f);
+  const float scaledMg = glucose * 10.0f;
+  const uint16_t mgVal = (std::isfinite(scaledMg) && scaledMg > 0.0f)
+      ? static_cast<uint16_t>(std::min(roundf(scaledMg), static_cast<float>(UINT16_MAX)))
+      : 0u;
 
   if (!hist->validPollIndex(lifeCount)) {
     // Capacity failures remain loud even for a bulk reconciliation: unlike a

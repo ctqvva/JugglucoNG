@@ -180,6 +180,7 @@ object WearSync2 {
                 val removedWasCurrent = SensorIdentity.matches(SensorIdentity.resolveMainSensor(), serial)
                 removalTombstones[removalKey(serial)] = System.currentTimeMillis()
                 WearSealedDisplayStore.clearSensor(serial)
+                WearSyncedPrecisionStore.clearSensor(serial)
                 tk.glucodata.drivers.ManagedSensorIdentityRegistry.removePersistedSensor(Applic.app, serial)
                 // removePersistedSensor finishes the managed driver's native
                 // mirror. Remove any live callback as well, then reconcile so
@@ -1123,6 +1124,7 @@ object WearSync2 {
             val raws = FloatArray(count)
             val nativeSecs = LongArray(count)
             val nativeValues = FloatArray(count)
+            val precisionByMinute = if (Applic.isWearable) HashMap<Long, WearSyncedPrecisionStore.Entry>(count) else null
             for (i in 0 until count) {
                 val t = buf.long
                 val auto10 = buf.int
@@ -1135,7 +1137,21 @@ object WearSync2 {
                 stamps[written] = t * 1000L
                 values[written] = auto10 / 10f
                 raws[written] = rawMgdl
+                if (precisionByMinute != null) {
+                    precisionByMinute[t / 60L] = WearSyncedPrecisionStore.Entry(
+                        autoMgdl10 = auto10,
+                        rawMgdl10 = if (raw10 > 0) raw10 else 0,
+                    )
+                }
                 written++
+            }
+            if (precisionByMinute != null && precisionByMinute.isNotEmpty()) {
+                WearSyncedPrecisionStore.applyChunk(
+                    serial = serial,
+                    samplesByMinute = precisionByMinute,
+                    persistNow = repair || final,
+                    onlyIfMissing = localOwner || repair,
+                )
             }
             var nativeStored = 0
             if (written > 0 && mirrorNative) {

@@ -98,6 +98,15 @@ object NotificationHistorySource {
             var rawValue = history[i + 2] / 10f
             if (value <= 0f && rawValue <= 0f) continue
 
+            if (wearSealedSerial != null) {
+                WearSyncedPrecisionStore.lookup(wearSealedSerial, timestamp)?.let { precision ->
+                    // Native poll storage holds whole mg/dL (and 0.1 mmol/L raw steps); restore
+                    // synced 0.1 mg/dL precision only when both values describe the same reading.
+                    value = WearSyncedPrecisionStore.refineMgdl(value, precision.autoMgdl10, maxDeltaMgdl = 1.0f)
+                    rawValue = WearSyncedPrecisionStore.refineMgdl(rawValue, precision.rawMgdl10, maxDeltaMgdl = 2.0f)
+                }
+            }
+
             if (isMmol) {
                 value /= MGDL_PER_MMOL
                 rawValue /= MGDL_PER_MMOL

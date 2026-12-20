@@ -5,6 +5,7 @@ import tk.glucodata.drivers.ManagedSensorRuntime
 object CurrentGlucoseSource {
     private const val DEFAULT_MAX_AGE_MS = 15 * 60 * 1000L
     private const val SECONDS_EPOCH_CUTOFF = 10_000_000_000L
+    private const val MGDL_PER_MMOL = 18.0182f
 
     data class Snapshot(
         val timeMillis: Long,
@@ -235,10 +236,11 @@ object CurrentGlucoseSource {
         if (kotlin.math.abs(now - timeMillis) > maxAgeMillis) {
             return null
         }
+        val refinedValue = refineWearNativeDisplayValue(latest.sensorid, timeMillis, numericValue)
         return Snapshot(
             timeMillis = timeMillis,
             valueText = latest.value ?: "",
-            numericValue = numericValue,
+            numericValue = refinedValue,
             rawNumericValue = Float.NaN,
             calibratedNumericValue = Float.NaN,
             rate = latest.rate,
@@ -247,6 +249,30 @@ object CurrentGlucoseSource {
             index = latest.index,
             source = "native"
         )
+    }
+
+    internal fun refineWearNativeDisplayValue(
+        sensorId: String?,
+        timeMillis: Long,
+        numericValue: Float,
+        isMmol: Boolean = Applic.unit == 1,
+        isWearable: Boolean = Applic.isWearable,
+    ): Float {
+        if (!isWearable) return numericValue
+        val precision = WearSyncedPrecisionStore.lookup(sensorId, timeMillis) ?: return numericValue
+        val approxMgdl = if (isMmol) numericValue * MGDL_PER_MMOL else numericValue
+        // Native lastglucose() formats mmol/L to 1 decimal using 18.0, so allow up to 2.0 mg/dL
+        // in mmol/L mode and 1.0 mg/dL in mg/dL mode before refining to synced 0.1 mg/dL precision.
+        val refinedMgdl = WearSyncedPrecisionStore.refineMgdl(
+            approxMgdl,
+            precision.autoMgdl10,
+            maxDeltaMgdl = if (isMmol) 2.0f else 1.0f,
+        )
+        return if (refinedMgdl != approxMgdl) {
+            if (isMmol) refinedMgdl / MGDL_PER_MMOL else refinedMgdl
+        } else {
+            numericValue
+        }
     }
 
     private fun enrichWithManagedRaw(snapshot: Snapshot?): Snapshot? {
