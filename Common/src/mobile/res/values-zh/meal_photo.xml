@@ -15,4 +15,6 @@
     <string name="meal_photo_item">%1$s · %2$d 克 · 碳水化合物 %3$d–%4$d 克</string>
     <string name="meal_photo_range">估算碳水化合物 %1$d–%2$d 克</string>
     <string name="meal_photo_return">请返回 JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT 拒绝了登录请求（HTTP 403）。请检查账号访问权限，并确认应用和浏览器是否使用同一网络。</string>
+    <string name="meal_photo_login_limited">ChatGPT 限制了登录尝试次数（HTTP 429）。请稍后再试。</string>
 </resources>

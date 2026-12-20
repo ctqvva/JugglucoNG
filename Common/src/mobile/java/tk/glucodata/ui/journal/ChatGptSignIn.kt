@@ -9,6 +9,7 @@ import java.math.BigInteger
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
+import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.KeyFactory
@@ -18,11 +19,14 @@ import java.security.Signature
 import java.security.spec.RSAPublicKeySpec
 import java.util.Base64
 import java.util.UUID
+import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -81,7 +85,7 @@ private inline fun <T> signInStep(step: String, action: () -> T): T = try {
 } catch (e: Exception) {
     // Exception messages, request URLs and response bodies can contain credentials.
     if (e !is CancellationException || e is TimeoutCancellationException) {
-        val reason = if (e is OpenAiHttpError) "HTTP ${e.status}" else e.javaClass.simpleName
+        val reason = if (e is OpenAiHttpError) "HTTP ${e.status}, ${e.category}" else e.javaClass.simpleName
         Log.w("MealPhoto", "ChatGPT $step failed ($reason)")
     }
     throw e
@@ -97,7 +101,7 @@ internal fun chatGptCallback(request: String, state: String, registered: String?
     require(fields["state"] == state && "error" !in fields)
     require("iss" !in fields || fields["iss"] == ISSUER)
     val client = requireNotNull(fields["client_id"] ?: registered)
-    require(client.isNotBlank() && client != INITIAL_CLIENT && (registered == null || client == registered))
+    require(client.matches(Regex("[a-zA-Z0-9_-]{1,200}")) && client != INITIAL_CLIENT && (registered == null || client == registered))
     return client to fields.getValue("code").also { require(it.isNotBlank()) }
 }
 
@@ -133,6 +137,13 @@ private suspend fun ServerSocket.receiveCode(state: String, client: String?, ret
 // The browser grant is distinct from sending a photo. Credentials live only in memory.
 // Retain the host and public registration across restarts, outside Android backups.
 internal object ChatGptSignIn {
+    private val operation = Mutex()
+    // A second dialog must never queue another authorization behind an active one.
+    private suspend fun singleSignIn(action: suspend () -> Unit) = withContext(Dispatchers.IO) {
+        check(operation.tryLock())
+        try { action() } finally { operation.unlock() }
+    }
+
     private data class Session(val token: String, val until: Long)
     @Volatile private var session: Session? = null
     fun token() = session?.takeIf { it.until > System.currentTimeMillis() }?.token
@@ -140,9 +151,17 @@ internal object ChatGptSignIn {
 
     private fun registration(context: Context) = AtomicFile(File(context.noBackupFilesDir, "meal-chatgpt.json"))
 
-    suspend fun hasRegistration(context: Context): Boolean = withContext(Dispatchers.IO) {
+    enum class Registration { NONE, PENDING, VERIFIED }
+
+    suspend fun registrationState(context: Context): Registration = withContext(Dispatchers.IO) {
         val file = registration(context)
-        file.baseFile.exists() && JSONObject(String(file.readFully(), Charsets.UTF_8)).has("client")
+        if (!file.baseFile.exists()) return@withContext Registration.NONE
+        val data = JSONObject(String(file.readFully(), Charsets.UTF_8))
+        when {
+            data.has("client") -> Registration.VERIFIED
+            data.has("pendingClient") -> Registration.PENDING
+            else -> Registration.NONE
+        }
     }
 
     private fun save(context: Context, data: JSONObject) {
@@ -164,13 +183,22 @@ internal object ChatGptSignIn {
     }
 
     suspend fun disconnect(context: Context) = withContext(Dispatchers.IO) {
-        session = null
-        save(context, JSONObject().put("host", load(context).getString("host")))
+        // A cancelled listener may still be closing its socket. Finish local
+        // sign-out once it releases the registration, without starting OAuth.
+        operation.withLock {
+            session = null
+            val data = load(context)
+            for (key in listOf("client", "pendingClient", "subject")) data.remove(key)
+            save(context, data)
+        }
     }
 
-    suspend fun connect(context: Context) = withContext(Dispatchers.IO) {
+    suspend fun connect(context: Context, open: (URL) -> HttpsURLConnection = ::openAiConnection) = singleSignIn {
         val data = signInStep("registration") { load(context) }
+        val retryAt = data.optLong("retryAt")
+        if (retryAt > System.currentTimeMillis()) throw OpenAiHttpError(429, "retry_after", retryAt)
         val registered = data.optString("client").takeIf { it.isNotBlank() }
+            ?: data.optString("pendingClient").takeIf { it.isNotBlank() }
         val state = randomToken()
         val nonce = randomToken()
         val verifier = randomToken()
@@ -193,16 +221,26 @@ internal object ChatGptSignIn {
             }
         }
         val (client, code) = result
+        // The provider already registered this installation. A failed exchange must
+        // neither register it again nor mark the account as verified.
+        if (registered == null) signInStep("save issued client") {
+            save(context, data.put("pendingClient", client))
+        }
         val started = System.currentTimeMillis()
-        val tokens = signInStep("token exchange") {
-            JSONObject(openAiRequest(
-                "$ISSUER/api/accounts/oauth/token",
-                body = form(
-                    "grant_type" to "authorization_code", "code" to code, "client_id" to client,
-                    "redirect_uri" to redirect, "code_verifier" to verifier, "resource" to OPENAI_API
-                ),
-                contentType = "application/x-www-form-urlencoded"
-            ))
+        val tokens = try {
+            signInStep("token exchange") {
+                JSONObject(openAiRequest(
+                    "$ISSUER/api/accounts/oauth/token",
+                    body = form(
+                        "grant_type" to "authorization_code", "code" to code, "client_id" to client,
+                        "redirect_uri" to redirect, "code_verifier" to verifier, "resource" to OPENAI_API
+                    ),
+                    contentType = "application/x-www-form-urlencoded", open = open
+                ))
+            }
+        } catch (e: OpenAiHttpError) {
+            if (e.retryAt > System.currentTimeMillis()) save(context, data.put("retryAt", e.retryAt))
+            throw e
         }
         signInStep("plan access") {
             require(PLAN_SCOPE in tokens.getString("scope").split(Regex("\\s+")))
@@ -212,13 +250,17 @@ internal object ChatGptSignIn {
             val access = (tokens.get("access_token") as String).also { require(it.isNotBlank()) }
             Session(access, chatGptSessionUntil(tokens.getLong("expires_in"), started))
         }
-        val keys = signInStep("signing keys") { JSONObject(openAiRequest("$ISSUER/.well-known/jwks.json")) }
+        val keys = signInStep("signing keys") { JSONObject(openAiRequest("$ISSUER/.well-known/jwks.json", open = open)) }
         val subject = signInStep("identity") {
             digest(verifyChatGptIdentity(tokens.getString("id_token"), keys, client, nonce, System.currentTimeMillis() / 1000))
         }
-        signInStep("account match") { require(registered == null || data.getString("subject") == subject) }
+        signInStep("account match") { require(!data.has("client") || data.getString("subject") == subject) }
         currentCoroutineContext().ensureActive()
-        signInStep("save registration") { save(context, data.put("client", client).put("subject", subject)) }
+        signInStep("save registration") {
+            data.remove("pendingClient")
+            data.remove("retryAt")
+            save(context, data.put("client", client).put("subject", subject))
+        }
         session = grant
     }
 }

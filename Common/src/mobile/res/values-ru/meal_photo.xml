@@ -15,4 +15,6 @@
     <string name="meal_photo_item">%1$s · %2$d г · %3$d–%4$d г углеводов</string>
     <string name="meal_photo_range">Оценка углеводов %1$d–%2$d г</string>
     <string name="meal_photo_return">Вернитесь в JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT отклонил вход (HTTP 403). Проверьте доступ к аккаунту и убедитесь, что приложение и браузер используют одну сеть.</string>
+    <string name="meal_photo_login_limited">ChatGPT ограничил число попыток входа (HTTP 429). Попробуйте позже.</string>
 </resources>

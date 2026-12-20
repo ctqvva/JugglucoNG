@@ -72,14 +72,15 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
     var error by remember { mutableStateOf<Int?>(null) }
     var download by remember { mutableStateOf(false) }
     var signedIn by remember { mutableStateOf(ChatGptSignIn.token() != null) }
-    var registered by remember { mutableStateOf(false) }
+    var registration by remember { mutableStateOf(ChatGptSignIn.Registration.NONE) }
+    var loginDenied by remember { mutableStateOf<Int?>(null) }
 
     // The local registration outlives the in-memory token. Allow switching accounts
     // even after a restart or if the session expires while the picker is open.
     LaunchedEffect(busy) {
         if (!busy) {
             try {
-                registered = ChatGptSignIn.hasRegistration(context)
+                registration = ChatGptSignIn.registrationState(context)
             } catch (_: Exception) {
                 ensureActive()
                 error = R.string.status_connection_failed
@@ -187,9 +188,22 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                 }
                 if (!busy) {
                     Text(stringResource(R.string.meal_photo_cloud))
-                    if (!signedIn) {
+                    val denial = loginDenied
+                    if (!signedIn && denial != null) {
+                        Text(stringResource(denial), color = MaterialTheme.colorScheme.error)
+                    } else if (!signedIn) {
                         PhotoButton(stringResource(R.string.meal_photo_login)) {
-                            runTask(R.string.status_connection_failed) { ChatGptSignIn.connect(context) }
+                            runTask(R.string.status_connection_failed) {
+                                try {
+                                    ChatGptSignIn.connect(context)
+                                } catch (e: OpenAiHttpError) {
+                                    loginDenied = when (e.status) {
+                                        403 -> R.string.meal_photo_login_denied
+                                        429 -> R.string.meal_photo_login_limited
+                                        else -> throw e
+                                    }
+                                }
+                            }
                         }
                     } else if (bitmap != null) {
                         PhotoButton(stringResource(R.string.meal_photo_send)) {
@@ -207,10 +221,21 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                     } else {
                         Text(stringResource(R.string.mq_account_status_signed_in))
                     }
-                    if (registered || signedIn) TextButton(
-                        onClick = { runTask { ChatGptSignIn.disconnect(context) } },
+                    if (signedIn || registration == ChatGptSignIn.Registration.VERIFIED ||
+                        (registration == ChatGptSignIn.Registration.PENDING && denial == null)
+                    ) TextButton(
+                        onClick = {
+                            runTask {
+                                ChatGptSignIn.disconnect(context)
+                                registration = ChatGptSignIn.Registration.NONE
+                            }
+                        },
                         shapes = ButtonDefaults.shapes()
-                    ) { Text(stringResource(R.string.mq_account_sign_out_action)) }
+                    ) {
+                        Text(stringResource(if (registration == ChatGptSignIn.Registration.PENDING) {
+                            R.string.forget
+                        } else R.string.mq_account_sign_out_action))
+                    }
                     TextButton(
                         onClick = {
                             try {

@@ -15,4 +15,6 @@
     <string name="meal_photo_item">%1$s · %2$d г · %3$d–%4$d г нүүрс ус</string>
     <string name="meal_photo_range">Тооцоолсон нүүрс ус %1$d–%2$d г</string>
     <string name="meal_photo_return">JugglucoNG руу буцна уу</string>
+    <string name="meal_photo_login_denied">ChatGPT нэвтрэх хүсэлтийг хүлээн авсангүй (HTTP 403). Бүртгэлийн хандалтын эрх болон апп, хөтөч хоёр ижил сүлжээ ашиглаж байгаа эсэхийг шалгана уу.</string>
+    <string name="meal_photo_login_limited">ChatGPT нэвтрэх оролдлогыг хязгаарлалаа (HTTP 429). Дараа дахин оролдоно уу.</string>
 </resources>

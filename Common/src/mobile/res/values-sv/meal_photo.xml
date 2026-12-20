@@ -15,4 +15,6 @@
     <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g kolhydrater</string>
     <string name="meal_photo_range">Uppskattade kolhydrater %1$d–%2$d g</string>
     <string name="meal_photo_return">Gå tillbaka till JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT nekade inloggningen (HTTP 403). Kontrollera åtkomsten till kontot och att appen och webbläsaren använder samma nätverk.</string>
+    <string name="meal_photo_login_limited">ChatGPT har begränsat antalet inloggningsförsök (HTTP 429). Försök igen senare.</string>
 </resources>

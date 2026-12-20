@@ -82,14 +82,37 @@ class MealPhotoDialogTests {
         }
         val file = File(context.noBackupFilesDir, "meal-chatgpt.json")
         file.writeText("""{"host":"test-host","client":"previous-account","subject":"test-subject"}""")
-        assertEquals(true, runBlocking { ChatGptSignIn.hasRegistration(context) })
+        assertEquals(ChatGptSignIn.Registration.VERIFIED, runBlocking { ChatGptSignIn.registrationState(context) })
         compose.onNodeWithText("Estimate carbs from a photo").performClick()
         compose.waitForIdle()
         compose.waitUntil(5000) { compose.onAllNodes(hasText("Sign out")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Sign out").performScrollTo().performClick()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText("Continue with ChatGPT")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5000) {
+            compose.onAllNodes(hasText("Continue with ChatGPT")).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodes(hasText("Sign out")).fetchSemanticsNodes().isEmpty()
+        }
         compose.onNodeWithText("Sign out").assertDoesNotExist()
         assertEquals("""{"host":"test-host"}""", file.readText())
+    }
+
+    @Test fun rateLimitKeepsLocalOptionsAndDoesNotLaunchBrowser() {
+        val app = RuntimeEnvironment.getApplication()
+        val file = File(app.noBackupFilesDir, "meal-chatgpt.json")
+        val until = System.currentTimeMillis() + 300_000
+        file.writeText("""{"host":"test-host","pendingClient":"oaiapp_fixture","retryAt":$until}""")
+        compose.setContent {
+            JugglucoTheme(ThemeMode.LIGHT) { MealPhotoAction { error("Unexpected confirmation") } }
+        }
+        compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithText("Continue with ChatGPT").performScrollTo().performClick()
+        val warning = "ChatGPT limited sign-in attempts (HTTP 429). Try again later."
+        compose.waitUntil(5000) { compose.onAllNodes(hasText(warning)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(warning).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Continue with ChatGPT").assertDoesNotExist()
+        compose.onNodeWithText("Take a photo").assertExists()
+        compose.onNodeWithText("Forget").assertDoesNotExist()
+        assertNull(shadowOf(app).peekNextStartedActivity())
+        capture("login-limited")
     }
 
     @Test fun loginOpensTheSystemBrowserWithoutAPhoto() {

@@ -15,4 +15,6 @@
     <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g karbonhidrat</string>
     <string name="meal_photo_range">Tahmini karbonhidrat %1$d–%2$d g</string>
     <string name="meal_photo_return">JugglucoNG uygulamasına dönün</string>
+    <string name="meal_photo_login_denied">ChatGPT oturum açma isteğini reddetti (HTTP 403). Hesap erişimini ve uygulama ile tarayıcının aynı ağı kullanıp kullanmadığını kontrol edin.</string>
+    <string name="meal_photo_login_limited">ChatGPT oturum açma denemelerini sınırladı (HTTP 429). Daha sonra tekrar deneyin.</string>
 </resources>

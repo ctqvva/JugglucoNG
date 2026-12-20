@@ -15,4 +15,6 @@
     <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g de carbohidratos</string>
     <string name="meal_photo_range">Carbohidratos estimados %1$d–%2$d g</string>
     <string name="meal_photo_return">Volver a JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT denegó el inicio de sesión (HTTP 403). Comprueba el acceso a la cuenta y si la aplicación y el navegador usan la misma red.</string>
+    <string name="meal_photo_login_limited">ChatGPT limitó los intentos de inicio de sesión (HTTP 429). Inténtalo más tarde.</string>
 </resources>

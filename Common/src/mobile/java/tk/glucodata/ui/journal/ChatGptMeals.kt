@@ -3,15 +3,56 @@ package tk.glucodata.ui.journal
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URL
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
+import tk.glucodata.BuildConfig
 
 internal const val OPENAI_API = "https://api.openai.com/v1"
-internal class OpenAiHttpError(val status: Int) : IOException()
+internal class OpenAiHttpError(val status: Int, val category: String, val retryAt: Long = 0) : IOException()
+
+internal fun openAiConnection(url: URL) = url.openConnection() as HttpsURLConnection
+
+// Only report known codes. A server or intermediary can echo the original request in an error.
+private fun HttpsURLConnection.failure(status: Int): OpenAiHttpError {
+    val retry = getHeaderField("Retry-After")?.trim()
+    val retryAt = retry?.toLongOrNull()?.takeIf { it in 0..Int.MAX_VALUE }?.let {
+        System.currentTimeMillis() + it * 1000
+    } ?: runCatching { ZonedDateTime.parse(retry, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }
+        .getOrDefault(0L)
+    val category = when {
+        getHeaderField("cf-mitigated") == "challenge" -> "challenge"
+        contentType.orEmpty().startsWith("text/html", true) -> "html"
+        contentType.orEmpty().contains("json", true) -> {
+            val json = runCatching {
+                errorStream?.bufferedReader()?.use { reader ->
+                    val buffer = CharArray(8192)
+                    var size = 0
+                    while (size < buffer.size) {
+                        val count = reader.read(buffer, size, buffer.size - size)
+                        if (count < 0) break
+                        size += count
+                    }
+                    JSONObject(String(buffer, 0, size))
+                }
+            }.getOrNull()
+            val code = json?.optJSONObject("error")?.optString("code") ?: json?.optString("error")
+            when (code) {
+                "unsupported_country_region_territory", "subscription_sharing_user_not_eligible",
+                "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context",
+                "invalid_client", "invalid_grant", "access_denied", "rate_limit_exceeded" -> code
+                else -> "json"
+            }
+        }
+        else -> "other"
+    }
+    return OpenAiHttpError(status, category, retryAt)
+}
 
 // No redirects, retries, disk cache, diagnostics or error bodies containing private data.
 internal suspend fun openAiRequest(
@@ -19,20 +60,23 @@ internal suspend fun openAiRequest(
     token: String? = null,
     body: String? = null,
     contentType: String = "application/json",
-    stream: Boolean = false
+    stream: Boolean = false,
+    open: (URL) -> HttpsURLConnection = ::openAiConnection
 ): String {
     val context = currentCoroutineContext()
     context.ensureActive()
-    val connection = URL(url).openConnection() as HttpsURLConnection
+    val connection = open(URL(url))
     try {
         connection.instanceFollowRedirects = false
         connection.useCaches = false
         connection.connectTimeout = 12_000
         connection.readTimeout = 45_000
+        connection.setRequestProperty("User-Agent", "JugglucoNG/${BuildConfig.BASE_VERSION_NAME} (Android)")
         connection.setRequestProperty("Accept", if (stream) "text/event-stream" else "application/json")
         if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
         if (body != null) {
             val bytes = body.toByteArray()
+            connection.requestMethod = "POST"
             connection.doOutput = true
             connection.setFixedLengthStreamingMode(bytes.size)
             connection.setRequestProperty("Content-Type", contentType)
@@ -40,7 +84,7 @@ internal suspend fun openAiRequest(
             connection.outputStream.use { it.write(bytes) }
         }
         val status = connection.responseCode
-        if (status != 200) throw OpenAiHttpError(status)
+        if (status != 200) throw connection.failure(status)
         return connection.inputStream.use { input ->
             val bytes = ByteArrayOutputStream()
             val buffer = ByteArray(8192)
