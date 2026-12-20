@@ -74,14 +74,14 @@ jugglucotext estext{
                  "Cerrar", "Detener alarma"},
     .menustr1 = {"Exportar", "Espejo", estext.newamount, "Lista",
                  "Estadísticas", "Hablar", "Flotante        "},
-    .menustr2 = {"Calibrated", "Escaneos", "Flujos", "Historial", "Cantidades",
+    .menustr2 = {"Calibrado", "Escaneos", "Flujos", "Historial", "Cantidades",
                  "Comidas", "Modo oscuro         "},
 
     .menustr3 = {hourminstr, "Buscar", "Fecha", "Día atrás", "Día después",
                  "Semana atrás", "Semana despues"},
 #else
     .amount = "Cuantía",
-    .menustr0 = {"        Espejo", "Sensor", "Display", "Ajustes",
+    .menustr0 = {"        Espejo", "Sensor", "Pantalla", "Ajustes",
                  "Detener alarma"},
     .menustr2 = {"Fecha ", hourminstr, "Día atrás               ",
                  estext.amount},
@@ -116,7 +116,7 @@ jugglucotext estext{
                         "Inténtelo de nuevo"},
     .libre3wrongID =
         {"Error, ¿ID de cuenta incorrecta?",
-         R"(Debería ser el mismo que cuando se activa el sensor. Use el menú izquierdo->Configuración->Libreview->"Obtener ID de cuenta" para recuperarlo de Libreview.)"},
+         R"(Debería ser el mismo que cuando se activa el sensor. Use el menú izquierdo->Ajustes->Intercambiar datos->Libreview->"Obtener ID de cuenta" para recuperarlo de Libreview.)"},
     .libre3scansuccess = {"Sensor FreeStyle Libre 3",
                           "Juggluco recibirá ahora los valores de glucosa"},
     .unknownNFC = {"Error de escaneo NFC no reconocido", "Inténtelo de nuevo"},
@@ -125,9 +125,9 @@ jugglucotext estext{
          "Descargue la versión correcta de "
          "https://www.juggluco.nl/download.html"},
     .libre3zeroID =
-        {"Error, zero account ID?",
-         R"(Use Left menu->Settings->Exchange data->Libreview->"Get Account ID" to set a non-zero account ID.)"},
-    .needsandroid8 = "Needs minimally Android 8"sv,
+        {"Error: ¿ID de cuenta cero?",
+         R"(Use el menú izquierdo->Ajustes->Intercambiar datos->Libreview->"Obtener ID de cuenta" para establecer un ID de cuenta distinto de cero.)"},
+    .needsandroid8 = "Necesita como mínimo Android 8"sv,
 #ifndef WEAROS
     .advancedstart = R"(<h1>Dispositivo modificado</h1>
 <p>Una de las bibliotecas utilizadas por esta aplicación tiene un ERROR que hace que
