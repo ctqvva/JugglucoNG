@@ -1,5 +1,7 @@
 package tk.glucodata.alerts
 
+import java.util.Locale
+
 /**
  * Pure text rules for how a triggered alert is worded on the notification and
  * the full-screen alarm. Kept free of Android dependencies so the rules are
@@ -9,7 +11,7 @@ package tk.glucodata.alerts
 object AlertDisplayText {
 
     // These alerts embed a duration/lead time in their message ("Sensor expires
-    // in 12 hours", "Missed reading - 30 min", "Forecast low: 33 mg/dL (30 min)");
+    // in 12 hours", "Missed reading - 30 min", "Forecast Low: 3,4 in 20 min");
     // the numbers ARE the payload. The forecast horizon is a number too -
     // stripping digits turned the title into "Forecast low:  ( min)".
     private fun carriesDurationNumbers(type: AlertType?): Boolean =
@@ -19,10 +21,40 @@ object AlertDisplayText {
             type == AlertType.PRE_HIGH
 
     /**
+     * Format a projected glucose value for forecast alert text using the user's
+     * locale decimal separator and no unit label (units are never shown on
+     * glucose values in the app).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun formatForecastGlucose(
+        value: Float,
+        isMmol: Boolean,
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val pattern = if (isMmol) "%.1f" else "%.0f"
+        return String.format(locale, pattern, value)
+    }
+
+    /**
+     * Full message for a forecast alert ("Forecast Low: 3,4 in 20 min").
+     * Keeps the label for notifications (which have no separate header), while
+     * [alarmSupportingText] strips the leading label on the full-screen alarm.
+     */
+    @JvmStatic
+    fun forecastMessage(label: String, detail: String): String {
+        val cleanLabel = label.trim()
+        val cleanDetail = detail.trim()
+        if (cleanLabel.isEmpty()) return cleanDetail
+        if (cleanDetail.isEmpty()) return cleanLabel
+        return "$cleanLabel: $cleanDetail"
+    }
+
+    /**
      * Badge/title of the separate alert notification. Glucose-carrying messages
-     * ("Forecast Low 4.0 mmol/L") lose the value because the notification shows
-     * it in its own row; duration-carrying messages keep their numbers -
-     * stripping them produced "Sensor expires in hours".
+     * ("Low 4.0 mmol/L") lose the value because the notification shows it in
+     * its own row; duration-carrying messages keep their numbers - stripping
+     * them produced "Sensor expires in hours".
      */
     @JvmStatic
     fun notificationBadge(type: AlertType?, isCustomAlert: Boolean, message: String): String {
@@ -58,7 +90,8 @@ object AlertDisplayText {
      * Secondary line on the full-screen alarm. Keeps whatever the alert message
      * adds over the big label and the glucose hero (expiry lead time,
      * missed-reading duration, forecast horizon) and drops messages that merely
-     * repeat "<label> <value>".
+     * repeat "<label> <value>". A leading "<label>:" prefix (as in forecast
+     * messages) is stripped so the big header is not repeated underneath itself.
      */
     @JvmStatic
     fun alarmSupportingText(
@@ -83,7 +116,7 @@ object AlertDisplayText {
                 !withoutValues.equals(alertLabel, ignoreCase = true)
         }
         if (fromMessage != null) {
-            return fromMessage
+            return stripRedundantLabelPrefix(fromMessage, alertLabel)
         }
 
         val fromParsed = parsedValueMessage.takeIf {
@@ -98,5 +131,15 @@ object AlertDisplayText {
         }
 
         return rawValue.takeIf { it.isNotBlank() && it != parsedValueRaw } ?: ""
+    }
+
+    private fun stripRedundantLabelPrefix(message: String, alertLabel: String): String {
+        val label = alertLabel.trim()
+        if (label.isEmpty()) return message
+        val trimmed = message.trim()
+        if (!trimmed.startsWith(label, ignoreCase = true)) return message
+        val rest = trimmed.substring(label.length)
+        if (!rest.startsWith(":")) return message
+        return rest.substring(1).trim().ifEmpty { message }
     }
 }

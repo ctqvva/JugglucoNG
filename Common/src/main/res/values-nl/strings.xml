@@ -798,6 +798,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="aidex_setup_title">AiDex / LinX-installatie</string>
     <string name="alert_amount">Hoeveelheidsalarm</string>
     <string name="alert_forecast_high">Voorspeld hoog</string>
+    <string name="alert_forecast_detail">%1$s over %2$d min</string>
     <string name="alert_forecast_low">Voorspeld laag</string>
     <string name="alert_high">Hoog</string>
     <string name="alert_loss">Signaalverlies</string>

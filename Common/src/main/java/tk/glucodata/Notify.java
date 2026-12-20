@@ -3261,9 +3261,7 @@ public class Notify {
             final String label = alertType != null
                     ? Applic.app.getString(alertType.getNameResId())
                     : "Test Alert";
-            final String message = alertType == AlertType.LOSS || alertType == AlertType.SIGNAL_RESTORED
-                    ? label
-                    : label + " " + glucosestr(dummyValue);
+            final String message = buildTestAlertMessage(alertType, config, label, dummyValue);
 
             if (onenot != null) {
                 if (alertType != null) {
@@ -3285,6 +3283,21 @@ public class Notify {
                 }
             }
         });
+    }
+
+    private static String buildTestAlertMessage(
+            AlertType alertType,
+            AlertConfig config,
+            String label,
+            float dummyValue) {
+        if (alertType == AlertType.LOSS || alertType == AlertType.SIGNAL_RESTORED) {
+            return label;
+        }
+        if (alertType == AlertType.PRE_LOW || alertType == AlertType.PRE_HIGH) {
+            return tk.glucodata.alerts.AlertRuntimeManager.formatForecastAlertMessage(
+                    alertType, dummyValue, config);
+        }
+        return label + " " + glucosestr(dummyValue);
     }
 
     /**

@@ -821,6 +821,7 @@
     <string name="aidex_setup_title">Настройка AiDex/LinX</string>
     <string name="alert_amount">Оповещение о количестве</string>
     <string name="alert_forecast_high">Прогноз высокого</string>
+    <string name="alert_forecast_detail">%1$s через %2$d мин</string>
     <string name="alert_forecast_low">Прогноз низкого</string>
     <string name="alert_high">Высокий</string>
     <string name="alert_loss">Потеря сигнала</string>
