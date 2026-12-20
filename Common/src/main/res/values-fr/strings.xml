@@ -3712,4 +3712,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Afficher sur les graphiques</string>
     <string name="sensor_line_labels">Noms des capteurs sur les courbes</string>
     <string name="previous_sensor_delete_confirm">Supprimer toutes les mesures de glucose locales et les valeurs affichées enregistrées pour %1$s ? Le capteur sera retiré de cette liste. Cette action est irréversible.</string>
+    <string name="android_auto_glucose_title">Glucose</string>
+    <string name="android_auto_loading">Chargement du glucose…</string>
+    <string name="android_auto_no_current_reading">Aucune mesure de glucose actuelle</string>
+    <string name="android_auto_open_phone">Ouvrez JugglucoNG sur le téléphone et vérifiez la connexion du capteur.</string>
+    <string name="android_auto_trend">Tendance %1$s</string>
+    <string name="android_auto_measured_at">Mesuré à %1$s · %2$s</string>
+    <string name="android_auto_just_now">à l’instant</string>
+    <string name="android_auto_minutes_ago">il y a %1$d min</string>
+    <string name="android_auto_refresh">Actualiser</string>
 </resources>

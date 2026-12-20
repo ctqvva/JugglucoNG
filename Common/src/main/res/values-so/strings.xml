@@ -3890,4 +3890,13 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="previous_sensor_visible">Ku muuji jaantusyada</string>
     <string name="sensor_line_labels">Magacyada dareemayaasha ee xariiqyada jaantuska</string>
     <string name="previous_sensor_delete_confirm">Ma laga tirtiraa qalabkan dhammaan cabbirrada gulukoosta iyo qiimayaasha la soo bandhigay ee loo kaydiyay %1$s? Dareemaha waa laga saarayaa liiskan. Lama soo celin karo.</string>
+    <string name="android_auto_glucose_title">Glucose</string>
+    <string name="android_auto_loading">Soo dejinaya glucose…</string>
+    <string name="android_auto_no_current_reading">Ma jirto akhris glucose oo hadda ah</string>
+    <string name="android_auto_open_phone">Fur JugglucoNG telefoonkaaga oo hubi xiriirka dareemaha.</string>
+    <string name="android_auto_trend">Isbeddel %1$s</string>
+    <string name="android_auto_measured_at">Waxaa la cabbiray %1$s · %2$s</string>
+    <string name="android_auto_just_now">hadda</string>
+    <string name="android_auto_minutes_ago">%1$d daqiiqo ka hor</string>
+    <string name="android_auto_refresh">Cusboonaysii</string>
 </resources>

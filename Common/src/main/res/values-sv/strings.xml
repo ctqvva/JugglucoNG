@@ -3705,4 +3705,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Visa i diagram</string>
     <string name="sensor_line_labels">Sensoretiketter på kurvor</string>
     <string name="previous_sensor_delete_confirm">Radera alla lokala glukosavläsningar och sparade visningsvärden för %1$s? Sensorn tas bort från listan. Det går inte att ångra.</string>
+    <string name="android_auto_glucose_title">Glukos</string>
+    <string name="android_auto_loading">Läser in glukos…</string>
+    <string name="android_auto_no_current_reading">Inget aktuellt glukosvärde</string>
+    <string name="android_auto_open_phone">Öppna JugglucoNG på telefonen och kontrollera sensoranslutningen.</string>
+    <string name="android_auto_trend">Trend %1$s</string>
+    <string name="android_auto_measured_at">Mätt kl. %1$s · %2$s</string>
+    <string name="android_auto_just_now">just nu</string>
+    <string name="android_auto_minutes_ago">för %1$d min sedan</string>
+    <string name="android_auto_refresh">Uppdatera</string>
 </resources>

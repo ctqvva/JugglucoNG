@@ -74,6 +74,29 @@
             android:name="com.google.android.gms.version"
             android:value="@integer/google_play_services_version" />
 
+        <!-- Direct Android Auto surface (Car App Library). The descriptor already
+             declares the template capability; without this meta-data Android Auto
+             does not list the app at all. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="6" />
+
+        <!-- Google has no health/CGM Android Auto category. IoT is the closest
+             supported category: a connected sensor exchanging data. This is an
+             experimental surface, not a Play-category claim. -->
+        <service
+            android:name=".car.AndroidAutoGlucoseService"
+            android:exported="true"
+            android:label="@string/android_auto_glucose_title">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.IOT" />
+            </intent-filter>
+        </service>
+
         <activity
             android:name="tk.glucodata.reader.LibreReaderUsbActivity"
             android:exported="true"

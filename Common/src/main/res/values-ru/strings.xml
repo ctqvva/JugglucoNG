@@ -3836,4 +3836,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Показывать на графиках</string>
     <string name="sensor_line_labels">Подписи сенсоров на линиях графика</string>
     <string name="previous_sensor_delete_confirm">Удалить с устройства все показания глюкозы и сохранённые значения с экрана для %1$s? Сенсор исчезнет из этого списка. Отменить удаление нельзя.</string>
+    <string name="android_auto_glucose_title">Глюкоза</string>
+    <string name="android_auto_loading">Загрузка глюкозы…</string>
+    <string name="android_auto_no_current_reading">Нет текущего показания глюкозы</string>
+    <string name="android_auto_open_phone">Откройте JugglucoNG на телефоне и проверьте подключение датчика.</string>
+    <string name="android_auto_trend">Тренд %1$s</string>
+    <string name="android_auto_measured_at">Измерено в %1$s · %2$s</string>
+    <string name="android_auto_just_now">только что</string>
+    <string name="android_auto_minutes_ago">%1$d мин назад</string>
+    <string name="android_auto_refresh">Обновить</string>
 </resources>

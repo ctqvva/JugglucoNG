@@ -3867,4 +3867,13 @@
     <string name="previous_sensor_visible">在图表上显示</string>
     <string name="sensor_line_labels">曲线上的传感器标签</string>
     <string name="previous_sensor_delete_confirm">要删除本机上 %1$s 的所有葡萄糖读数和已保存的显示值吗？该传感器将从列表中移除。此操作无法撤销。</string>
+    <string name="android_auto_glucose_title">葡萄糖</string>
+    <string name="android_auto_loading">正在加载葡萄糖…</string>
+    <string name="android_auto_no_current_reading">没有当前葡萄糖读数</string>
+    <string name="android_auto_open_phone">在手机上打开 JugglucoNG 并检查传感器连接。</string>
+    <string name="android_auto_trend">趋势 %1$s</string>
+    <string name="android_auto_measured_at">测量时间 %1$s · %2$s</string>
+    <string name="android_auto_just_now">刚刚</string>
+    <string name="android_auto_minutes_ago">%1$d 分钟前</string>
+    <string name="android_auto_refresh">刷新</string>
 </resources>

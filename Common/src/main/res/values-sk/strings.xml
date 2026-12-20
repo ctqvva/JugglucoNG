@@ -3862,4 +3862,13 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="previous_sensor_visible">Zobraziť v grafoch</string>
     <string name="sensor_line_labels">Označenia senzorov na krivkách</string>
     <string name="previous_sensor_delete_confirm">Odstrániť všetky miestne merania glukózy a uložené zobrazené hodnoty pre %1$s? Senzor sa odstráni z tohto zoznamu. Táto akcia je nevratná.</string>
+    <string name="android_auto_glucose_title">Glykémia</string>
+    <string name="android_auto_loading">Načítavam glykémiu…</string>
+    <string name="android_auto_no_current_reading">Žiadna aktuálna hodnota glykémie</string>
+    <string name="android_auto_open_phone">Otvor JugglucoNG v telefóne a skontroluj pripojenie senzora.</string>
+    <string name="android_auto_trend">Trend %1$s</string>
+    <string name="android_auto_measured_at">Namerané o %1$s · %2$s</string>
+    <string name="android_auto_just_now">práve teraz</string>
+    <string name="android_auto_minutes_ago">pred %1$d min</string>
+    <string name="android_auto_refresh">Obnoviť</string>
 </resources>
