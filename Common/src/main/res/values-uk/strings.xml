@@ -3675,6 +3675,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">Потік (очікування даних)</string>
     <string name="ottai_status_needs_cloud_bind">Потрібна прив’язка в хмарі</string>
     <string name="anytime_status_fetching_history">Завантаження історії %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Завершення циклу</string>
+    <string name="anytime_status_end_cycle_failed">Не вдалося завершити цикл</string>
     <string name="language_available_title">Доступні мови</string>
 
     <string name="report_style_clinical">Клінічний</string>

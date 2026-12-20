@@ -3578,6 +3578,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">Strömmar (väntar på data)</string>
     <string name="ottai_status_needs_cloud_bind">Kräver molnkoppling</string>
     <string name="anytime_status_fetching_history">Hämtar historik %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Avslutar cykel</string>
+    <string name="anytime_status_end_cycle_failed">Det gick inte att avsluta cykeln</string>
     <string name="language_available_title">Tillgängliga språk</string>
 
     <string name="report_style_clinical">Klinisk</string>

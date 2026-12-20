@@ -2206,7 +2206,7 @@ public class SensorBluetooth {
                             for (var cb : gattcallbacks) {
                                 if (cb.constatchange[1] < cb.constatchange[0]) {
                                     cb.constatchange[1] = System.currentTimeMillis();
-                                    cb.constatstatusstr = "Bluetooth off"; // "
+                                    cb.constatstatusstr = Applic.app != null ? Applic.app.getString(R.string.status_bluetooth_off) : "Bluetooth off";
                                 }
                                 if (cb instanceof ManagedBluetoothSensorDriver managed) {
                                     // Adapter loss is a temporary transport event. Calling a

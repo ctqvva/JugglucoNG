@@ -3546,6 +3546,8 @@
     <string name="sensor_status_streaming_awaiting_data">数据流已建立（等待数据）</string>
     <string name="ottai_status_needs_cloud_bind">需要云端绑定</string>
     <string name="anytime_status_fetching_history">正在获取历史记录 %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">正在结束周期</string>
+    <string name="anytime_status_end_cycle_failed">结束周期失败</string>
 
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>

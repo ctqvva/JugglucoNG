@@ -3585,6 +3585,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">Flux actif (en attente de données)</string>
     <string name="ottai_status_needs_cloud_bind">Liaison cloud requise</string>
     <string name="anytime_status_fetching_history">Récupération de l’historique %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Fin du cycle en cours</string>
+    <string name="anytime_status_end_cycle_failed">Échec de la fin du cycle</string>
     <string name="language_available_title">Langues disponibles</string>
 
     <string name="report_style_clinical">Clinique</string>

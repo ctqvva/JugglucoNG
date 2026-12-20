@@ -3605,6 +3605,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="sensor_status_streaming_awaiting_data">Akış (veri bekleniyor)</string>
     <string name="ottai_status_needs_cloud_bind">Bulut bağlama gerekli</string>
     <string name="anytime_status_fetching_history">Geçmiş alınıyor %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Döngü sonlandırılıyor</string>
+    <string name="anytime_status_end_cycle_failed">Döngü sonlandırılamadı</string>
     <string name="language_available_title">Kullanılabilir diller</string>
 
     <string name="report_style_clinical">Klinik</string>

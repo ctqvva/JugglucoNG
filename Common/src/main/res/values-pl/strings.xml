@@ -3639,6 +3639,8 @@
     <string name="sensor_status_streaming_awaiting_data">Przesyłanie (oczekiwanie na dane)</string>
     <string name="ottai_status_needs_cloud_bind">Wymaga powiązania w chmurze</string>
     <string name="anytime_status_fetching_history">Pobieranie historii %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Kończenie cyklu</string>
+    <string name="anytime_status_end_cycle_failed">Nie udało się zakończyć cyklu</string>
     <string name="language_available_title">Dostępne języki</string>
 
     <string name="report_style_clinical">Kliniczny</string>

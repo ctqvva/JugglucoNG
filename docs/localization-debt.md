@@ -42,9 +42,8 @@ to `constatstatusstr`, and a key reused with a different meaning anywhere but fo
 | `drivers/aidex/native/ble/AiDexBleManager.kt` | ~26 status literals ("Connected", "Disconnected", "Connecting...", "Scanning for broadcasts...", "Fetching history... n/m", "Waiting for first valid reading") | The driver compares its own status text (`constatstatusstr == "Connected"`, `== CONNECTED_BROADCAST_FALLBACK_STATUS`). Labels need separating from state before translating, or the comparisons break. |
 | `drivers/sibionics/SibionicsBleManager.kt:3011-3039` | Phase labels "Discovering", "Subscribing", "Probing", "Authenticating", "Activating", "Syncing time", "Requesting data", "Reset queued/sent" | Sibionics step texts are owner sign-off territory (#993). |
 | `drivers/mq/` | "Searching", "Idle", "Connecting", "Connected", "Waiting for first packet", follower "Waiting for share approval" | MQ is out of scope. |
-| `drivers/anytime/AnytimeBleManager.kt:5575,5734` | "End cycle failed", "Ending cycle" | `constatstatusstr` assignments; outside `getDetailedBleStatus()`. Small, safe next step. |
 | `drivers/icanhealth/ICanHealthBleManager.kt:5107-5108` | "Missed n reading windows — brute-forcing reconnect", "Still acquiring first stable cadence" | Diagnostic wording; decide whether it is user-facing before translating. |
-| `SensorBluetooth.java:794`, `:2163` | "Searching for sensors", "Bluetooth off" | `ManagedSensorStatusPolicy` and Sibionics match "Searching for sensors" in English; `status_bluetooth_off` already exists for the second. |
+| `SensorBluetooth.java:794` | "Searching for sensors" | `ManagedSensorStatusPolicy` and Sibionics match it in English. ("Bluetooth off" here and in AiDex now uses `status_bluetooth_off`; Anytime's end-cycle lines are translated.) |
 | `SuperGattCallback.java:289,440` | "Loss of signal", "Status=<n>" | Compared in logic (`"Loss of signal".equals(…)`, `startsWith("Status=")`); Ottai shows a translated `lossOfSignalText()` instead. |
 | `share/DexcomShareUploader.kt:374` | `Result(true, "Connected")` | Check where the result text is shown. |
 

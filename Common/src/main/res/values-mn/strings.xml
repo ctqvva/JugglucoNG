@@ -3679,6 +3679,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="sensor_status_streaming_awaiting_data">Дамжуулж байна (өгөгдөл хүлээж байна)</string>
     <string name="ottai_status_needs_cloud_bind">Үүлэн холболт шаардлагатай</string>
     <string name="anytime_status_fetching_history">Түүх татаж байна %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Мөчлөгийг дуусгаж байна</string>
+    <string name="anytime_status_end_cycle_failed">Мөчлөгийг дуусгаж чадсангүй</string>
     <string name="language_available_title">Боломжит хэлүүд</string>
 
     <string name="report_style_clinical">Клиник</string>
