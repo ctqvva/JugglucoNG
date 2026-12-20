@@ -698,6 +698,7 @@
     <string name="aidex_setup_title">AiDex / LinX-installation</string>
     <string name="alert_amount">Mängdlarm</string>
     <string name="alert_forecast_high">Prognos hög</string>
+    <string name="alert_forecast_detail">%1$s om %2$d min</string>
     <string name="alert_forecast_low">Prognos låg</string>
     <string name="alert_high">Hög</string>
     <string name="alert_loss">Signalförlust</string>

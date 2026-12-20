@@ -822,6 +822,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="aidex_setup_title">AiDex / LinX einrichten</string>
     <string name="alert_amount">Mengenalarm</string>
     <string name="alert_forecast_high">Vorhersage hoch</string>
+    <string name="alert_forecast_detail">%1$s in %2$d Min</string>
     <string name="alert_forecast_low">Vorhersage niedrig</string>
     <string name="alert_high">Hoch</string>
     <string name="alert_loss">Signalverlust</string>

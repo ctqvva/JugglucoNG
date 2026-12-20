@@ -893,6 +893,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="alert_very_high">Veľmi vysoká</string>
     <string name="alert_forecast_low">Predpovedaná nízka</string>
     <string name="alert_forecast_high">Predpovedaná vysoká</string>
+    <string name="alert_forecast_detail">%1$s o %2$d min</string>
     <string name="alert_loss">Strata signálu</string>
     <string name="alert_signal_restored">Signál obnovený</string>
     <string name="signal_restored_channel_description">Upozornenia, keď sa po strate signálu obnovia čerstvé namerané hodnoty zo senzora</string>

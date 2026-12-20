@@ -946,6 +946,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="alert_very_high">Muy alto</string>
      <string name="alert_forecast_low">Bajo previsto</string>
      <string name="alert_forecast_high">Alto previsto</string>
+     <string name="alert_forecast_detail">%1$s en %2$d min</string>
      <string name="alert_loss">Pérdida de señal</string>
      <string name="alert_signal_restored">Señal restaurada</string>
      <string name="signal_restored_channel_description">Alerta cuando se reanudan las lecturas frescas del sensor tras la pérdida de señal</string>

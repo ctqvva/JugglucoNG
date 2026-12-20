@@ -688,6 +688,7 @@
     <string name="aidex_setup_title">Налада AiDex / LinX</string>
     <string name="alert_amount">Апавяшчэнне аб колькасці</string>
     <string name="alert_forecast_high">Прагноз высокага</string>
+    <string name="alert_forecast_detail">%1$s праз %2$d хв</string>
     <string name="alert_forecast_low">Прагноз нізкага</string>
     <string name="alert_high">Высокі</string>
     <string name="alert_loss">Страта сігналу</string>

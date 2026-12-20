@@ -848,6 +848,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="alert_very_high">Маш өндөр</string>
     <string name="alert_forecast_low">Бага болох таамаг</string>
     <string name="alert_forecast_high">Өндөр болох таамаг</string>
+    <string name="alert_forecast_detail">%1$s %2$d мин дараа</string>
     <string name="alert_loss">Дохио тасрах</string>
     <string name="alert_missed_reading">Уншилт тасрах</string>
     <string name="alert_persistent_high">Удаан хугацаанд өндөр байх</string>

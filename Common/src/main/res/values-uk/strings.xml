@@ -709,6 +709,7 @@
     <string name="aidex_setup_title">Налаштування AiDex / LinX</string>
     <string name="alert_amount">Оповіщення про кількість</string>
     <string name="alert_forecast_high">Прогноз високого</string>
+    <string name="alert_forecast_detail">%1$s через %2$d хв</string>
     <string name="alert_forecast_low">Прогноз низького</string>
     <string name="alert_high">Високий</string>
     <string name="alert_loss">Втрата сигналу</string>

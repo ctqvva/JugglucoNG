@@ -751,6 +751,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="aidex_setup_title">AiDex / LinX Kurulumu</string>
     <string name="alert_amount">Miktar uyarısı</string>
     <string name="alert_forecast_high">Yüksek tahmini</string>
+    <string name="alert_forecast_detail">%1$s %2$d dk içinde</string>
     <string name="alert_forecast_low">Düşük tahmini</string>
     <string name="alert_high">Yüksek</string>
     <string name="alert_loss">Sinyal kaybı</string>

@@ -600,6 +600,7 @@
     <string name="aidex_setup_title">Configuração AiDex/LinX</string>
     <string name="alert_amount">Alerta de quantidade</string>
     <string name="alert_forecast_high">Previsão alta</string>
+    <string name="alert_forecast_detail">%1$s daqui a %2$d min</string>
     <string name="alert_forecast_low">Previsão baixa</string>
     <string name="alert_high">Alto</string>
     <string name="alert_loss">Perda de sinal</string>

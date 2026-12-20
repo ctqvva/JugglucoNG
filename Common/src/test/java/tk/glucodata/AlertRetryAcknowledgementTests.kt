@@ -501,6 +501,11 @@ class AlertRetryAcknowledgementTests {
                     static class AlertTestSample { static Float rate(AlertType type) { return null; } }
                     static void asTestAlarm(Runnable body) { body.run(); }
                     static String glucosestr(float value) { return "" + value; }
+                    static String buildTestAlertMessage(AlertType type, AlertConfig config, String label, float dummyValue) {
+                        return type == AlertType.LOSS || type == AlertType.SIGNAL_RESTORED
+                                ? label
+                                : label + " " + glucosestr(dummyValue);
+                    }
                     static String alertChannelForKind(int kind) { return "test"; }
                     static void allowNextAlertEffectsForTest() {}
                     void arrowglucosealarm(int kind, float value, String message, notGlucose glucose, String type, boolean alarm) {}
