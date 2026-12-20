@@ -175,6 +175,39 @@ class WearSyncedPrecisionTests {
         assertEquals(liveRawMmol, processed.single().rawValue, 1e-5f)
     }
 
+    @Test
+    fun mergeLivePointKeepsPreciseLocalCallbackOverWholeNativeHistoryInAutoRaw() {
+        val timestamp = 1_780_000_000_000L
+        val wholeHistoryMmol = 85.0f / 18.0182f
+        val preciseLiveMmol = 85.4f / 18.0182f
+        val recentPoints = listOf(GlucosePoint(timestamp, wholeHistoryMmol, 0f))
+        val localCallback = CurrentGlucoseSource.Snapshot(
+            timeMillis = timestamp,
+            valueText = "",
+            numericValue = preciseLiveMmol,
+            rawNumericValue = Float.NaN,
+            rate = 0f,
+            sensorId = "MDT:12345678",
+            sensorGen = 0,
+            index = 0,
+            source = "incoming",
+        )
+
+        val processed = CurrentDisplaySource.prepareRecentPointsForCurrent(
+            recentPoints = recentPoints,
+            current = localCallback,
+            historyStart = timestamp - 600_000L,
+            viewMode = 2,
+            smoothAllData = false,
+            smoothingMinutes = 0,
+            collapseChunks = false,
+        )
+
+        assertEquals(1, processed.size)
+        assertEquals(preciseLiveMmol, processed.single().value, 1e-5f)
+        assertEquals(0f, processed.single().rawValue, 1e-5f)
+    }
+
     @Implements(Natives::class)
     class ShadowNativesPrecision {
         companion object {

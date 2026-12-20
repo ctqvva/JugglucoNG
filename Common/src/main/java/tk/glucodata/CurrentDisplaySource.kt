@@ -751,12 +751,13 @@ object CurrentDisplaySource {
         }
         val liveAuto = current.numericValue.takeIf { it.isFinite() && it > 0.1f } ?: Float.NaN
         val liveRawDirect = current.rawNumericValue.takeIf { it.isFinite() && it > 0.1f }
+        val isNativeSnapshot = current.source == "native"
         val latestHistory = points.lastOrNull()
         if (latestHistory != null &&
             kotlin.math.abs(latestHistory.timestamp - current.timeMillis) <= MATCH_WINDOW_MS &&
             (!preferIncomingSample || latestHistory.timestamp == current.timeMillis) &&
             (hasUsableDisplayLane(latestHistory, viewMode) ||
-                !liveAddsMissingLane(latestHistory, liveAuto, liveRawDirect))
+                (isNativeSnapshot && !liveAddsMissingLane(latestHistory, liveAuto, liveRawDirect)))
         ) {
             return points
         }
@@ -782,13 +783,12 @@ object CurrentDisplaySource {
             return listOf(candidate)
         }
 
-        val preferHistoryAuto = current.source == "native"
         val merged = ArrayList<GlucosePoint>(points.size + 1)
         var inserted = false
         points.forEach { point ->
             if (!inserted && candidate.timestamp <= point.timestamp) {
                 if (candidate.timestamp == point.timestamp) {
-                    merged.add(preferRicherLivePoint(point, candidate, liveRawIsFallback, preferHistoryAuto))
+                    merged.add(preferRicherLivePoint(point, candidate, liveRawIsFallback, isNativeSnapshot))
                     inserted = true
                     return@forEach
                 }
