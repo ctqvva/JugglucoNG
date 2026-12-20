@@ -1,8 +1,10 @@
 package tk.glucodata.data.calibration
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tk.glucodata.data.ExportPackageExporter
 
 class JournalCalibrationPolicyTests {
     private val now = 1_700_000_000_000L
@@ -587,6 +589,164 @@ class JournalCalibrationPolicyTests {
             linkedEntries = listOf(
                 entry(id = 1L, timestamp = now - 31 * dayMs, mgdl = 112f, fromMeter = true)
             ),
+        )
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun correctingAnOlderFingerStickUpdatesItsPointWithoutHistory() {
+        // The entry is outside the lookback and no history covers it, but
+        // the linked lookup carries the correction: the point must follow
+        // the edited time and value instead of keeping the stale pair.
+        val dayMs = 24L * 60L * 60_000L
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            isEnabled = false,
+            journalEntryId = 1L,
+            valueUnit = 0,
+        )
+        val correctedAt = now - 31 * dayMs + 2 * 60 * 60_000L
+        val result = plan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            history = emptyList(),
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = listOf(entry(id = 1L, timestamp = correctedAt, mgdl = 145f)),
+        )
+
+        assertTrue(result.deleteIds.isEmpty())
+        val updated = result.updates.single()
+        assertEquals(correctedAt, updated.timestamp)
+        assertEquals(145f, updated.userValue, 0.001f)
+        assertEquals(100f, updated.sensorValue, 0.001f)
+        assertEquals(96f, updated.sensorValueRaw, 0.001f)
+        assertEquals(false, updated.isEnabled)
+    }
+
+    @Test
+    fun correctingAnOlderFingerStickKeepsTheStoredUnit() {
+        val dayMs = 24L * 60L * 60_000L
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 5.6f,
+            sensorValueRaw = 5.3f,
+            userValue = 6.2f,
+            journalEntryId = 1L,
+            valueUnit = 1,
+        )
+        val result = plan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            history = emptyList(),
+            isMmol = false,
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = listOf(
+                entry(id = 1L, timestamp = now - 31 * dayMs, mgdl = 180f)
+            ),
+        )
+
+        val updated = result.updates.single()
+        assertEquals(9.99f, updated.userValue, 0.01f)
+        assertEquals(1, updated.valueUnit)
+        assertEquals(5.6f, updated.sensorValue, 0.001f)
+    }
+
+    @Test
+    fun correctingAnOlderFingerStickRePairsWhenHistoryCoversIt() {
+        // Just before the checked period, but the loaded pre-cutoff
+        // history covers the corrected moment, so the sensor lanes move
+        // with the entry instead of staying at the old pairing.
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = minutesAgo(20),
+            sensorId = sensor,
+            sensorValue = 90f,
+            sensorValueRaw = 86f,
+            userValue = 112f,
+            journalEntryId = 1L,
+            valueUnit = 0,
+        )
+        val result = plan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            checkedSinceMillis = minutesAgo(5),
+            linkedEntries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 145f)),
+        )
+
+        val updated = result.updates.single()
+        assertEquals(minutesAgo(10), updated.timestamp)
+        assertEquals(100f, updated.sensorValue, 0.001f)
+        assertEquals(96f, updated.sensorValueRaw, 0.001f)
+        assertEquals(145f, updated.userValue, 0.001f)
+    }
+
+    @Test
+    fun correctingAnOlderMeterStickTooFarFromTheSensorDropsThePoint() {
+        val dayMs = 24L * 60L * 60_000L
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+            valueUnit = 0,
+        )
+        val result = autoPlan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            history = emptyList(),
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = listOf(
+                entry(id = 1L, timestamp = now - 31 * dayMs, mgdl = 180f, fromMeter = true)
+            ),
+        )
+
+        assertEquals(listOf(3), result.deleteIds)
+        assertTrue(result.updates.isEmpty())
+    }
+
+    @Test
+    fun aCalibrationRestoredWithoutItsJournalSurvivesTheNextSync() {
+        // Calibrations-only restore: the package has the derived point but
+        // not its finger stick. Detaching the missing link at import keeps
+        // the point standalone, so reconciliation does not read the absent
+        // journal entry as a deletion.
+        val restored = CalibrationEntity(
+            id = 3,
+            timestamp = minutesAgo(10),
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 42L,
+            valueUnit = 0,
+        )
+        val detached = ExportPackageExporter
+            .detachCalibrationsFromMissingJournalEntries(listOf(restored), emptySet())
+            .single()
+        assertNull(detached.journalEntryId)
+        assertEquals(
+            42L,
+            ExportPackageExporter
+                .detachCalibrationsFromMissingJournalEntries(listOf(restored), setOf(42L))
+                .single().journalEntryId,
+        )
+
+        val result = plan(
+            entries = emptyList(),
+            existing = listOf(detached),
+            history = emptyList(),
+            linkedEntries = emptyList(),
         )
 
         assertTrue(result.isEmpty)

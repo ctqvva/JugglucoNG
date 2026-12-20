@@ -143,7 +143,8 @@ object JournalCalibrationPolicy {
      * whose value is no longer plausible is deleted even when it predates
      * the checked period or no history covers it. A still-valid linked
      * entry outside the checked period keeps its point, because pairing and
-     * the auto-meter guards could not be rejudged for it.
+     * the auto-meter guards could not be rejudged for it; an edit to its
+     * time or value is still reflected in that point.
      */
     fun plan(
         entries: List<JournalBloodGlucose>,
@@ -231,22 +232,136 @@ object JournalCalibrationPolicy {
         val coverageStart = orderedHistory.firstOrNull()?.timestamp?.minus(MATCH_WINDOW_MS)
         val coverageEnd = orderedHistory.lastOrNull()?.timestamp?.plus(MATCH_WINDOW_MS)
         val linkedByEntryId = linkedEntries?.associateBy { it.entryId }
-        val deleteIds = derivedRows
+        val loadedEntryIds = entries.mapTo(hashSetOf()) { it.entryId }
+        val linkedUpdates = mutableListOf<CalibrationEntity>()
+        val linkedDeleteIds = mutableSetOf<Int>()
+
+        // The linked lookup also carries edits to entries too old to be in
+        // [entries]. Reflect a corrected time or value in the existing
+        // point instead of leaving the stale pair behind; re-pair against
+        // history when the corrected moment is covered, otherwise keep the
+        // stored sensor lanes and update only the journal side.
+        derivedRows
             .filter { it.journalEntryId !in desired.keys }
-            .filter { row ->
-                linkedEntryConfirmedGoneOrExcluded(
-                    linkedByEntryId,
-                    row.journalEntryId,
-                    nowMillis,
-                    calibrateAllEntries,
-                    autoMeterWhenStable,
-                ) || (row.timestamp >= checkedSinceMillis &&
+            .forEach { row ->
+                val entryId = row.journalEntryId ?: return@forEach
+                val linked = linkedByEntryId?.get(entryId) ?: return@forEach
+                if (linkedEntryConfirmedGoneOrExcluded(
+                        linkedByEntryId,
+                        entryId,
+                        nowMillis,
+                        calibrateAllEntries,
+                        autoMeterWhenStable,
+                    )
+                ) {
+                    return@forEach
+                }
+                val judgeable = linked.timestamp >= checkedSinceMillis &&
                     coverageStart != null && coverageEnd != null &&
-                    row.timestamp in coverageStart..coverageEnd)
+                    linked.timestamp in coverageStart..coverageEnd
+                val superseded = manualPointTakesPrecedence(linked.timestamp, settledTimestamps) ||
+                    desired.values.any {
+                        it.journalEntryId != entryId &&
+                            abs(it.timestamp - linked.timestamp) <= DUPLICATE_WINDOW_MS
+                    }
+                if (superseded || (judgeable && entryId in loadedEntryIds)) {
+                    // This pass saw the entry and deliberately did not
+                    // desire it (manual precedence, a duplicate winner, or
+                    // a failed guard), so the old point must not survive
+                    // merely because its previous timestamp was unchecked.
+                    linkedDeleteIds += row.id
+                    return@forEach
+                }
+
+                val rowIsMmol = when (row.valueUnit) {
+                    1 -> true
+                    0 -> false
+                    else -> isMmol
+                }
+                val linkedUserValue = displayValue(linked.glucoseMgDl, rowIsMmol)
+                if (linked.timestamp == row.timestamp &&
+                    abs(linkedUserValue - row.userValue) <= 0.001f
+                ) {
+                    return@forEach
+                }
+
+                val lanes = if (linked.timestamp < checkedSinceMillis) {
+                    if (!calibrateAllEntries && autoMeterWhenStable) {
+                        latestLanesAtOrBefore(orderedHistory, linked.timestamp)
+                    } else {
+                        nearestLanes(orderedHistory, linked.timestamp)
+                    }
+                } else {
+                    null
+                }
+                if (lanes != null) {
+                    val autoValue = lanes.pairedValue()
+                    if (autoValue == null ||
+                        (!calibrateAllEntries &&
+                            !autoMeterGuardsPass(orderedHistory, lanes, linked, isMmol))
+                    ) {
+                        linkedDeleteIds += row.id
+                        return@forEach
+                    }
+                    val rawValue = lanes.rawValue.takeIf { it.isFinite() && it > 0f } ?: autoValue
+                    linkedUpdates += row.copy(
+                        timestamp = linked.timestamp,
+                        sensorValue = autoValue,
+                        sensorValueRaw = rawValue,
+                        userValue = displayValue(linked.glucoseMgDl, isMmol),
+                        isRawMode = false,
+                        valueUnit = if (isMmol) 1 else 0,
+                    )
+                    return@forEach
+                }
+
+                if (!calibrateAllEntries && autoMeterWhenStable) {
+                    // Stability cannot be rejudged without the old curve,
+                    // but a corrected meter value implausibly far from the
+                    // stored lanes no longer qualifies for unseen fitting.
+                    val storedLanes = listOf(row.sensorValue, row.sensorValueRaw)
+                        .filter { it.isFinite() && it > 0f }
+                    if (storedLanes.isEmpty() || storedLanes.any {
+                            !deviationAcceptable(linked.glucoseMgDl, it, rowIsMmol)
+                        }
+                    ) {
+                        linkedDeleteIds += row.id
+                        return@forEach
+                    }
+                }
+                linkedUpdates += row.copy(
+                    timestamp = linked.timestamp,
+                    userValue = linkedUserValue,
+                    valueUnit = if (row.valueUnit == -1) {
+                        if (isMmol) 1 else 0
+                    } else {
+                        row.valueUnit
+                    },
+                )
+            }
+
+        val linkedUpdateIds = linkedUpdates.mapTo(hashSetOf()) { it.id }
+        val deleteIds = derivedRows
+            .filter { it.journalEntryId !in desired.keys && it.id !in linkedUpdateIds }
+            .filter { row ->
+                row.id in linkedDeleteIds ||
+                    linkedEntryConfirmedGoneOrExcluded(
+                        linkedByEntryId,
+                        row.journalEntryId,
+                        nowMillis,
+                        calibrateAllEntries,
+                        autoMeterWhenStable,
+                    ) || (row.timestamp >= checkedSinceMillis &&
+                        coverageStart != null && coverageEnd != null &&
+                        row.timestamp in coverageStart..coverageEnd)
             }
             .map { it.id }
 
-        return Plan(inserts = inserts, updates = updates, deleteIds = deleteIds)
+        return Plan(
+            inserts = inserts,
+            updates = updates + linkedUpdates,
+            deleteIds = deleteIds,
+        )
     }
 
     /**

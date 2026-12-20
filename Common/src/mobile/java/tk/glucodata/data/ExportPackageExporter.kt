@@ -945,7 +945,26 @@ object ExportPackageExporter {
         calibrations: JSONObject
     ): Int {
         CalibrationManager.init(context)
-        val rows = calibrations.optJSONArray("calibrations").toCalibrationEntities()
+        val parsedRows = calibrations.optJSONArray("calibrations").toCalibrationEntities()
+        val linkedEntryIds = parsedRows.mapNotNull { it.journalEntryId }.distinct()
+        val presentEntryIds = if (linkedEntryIds.isEmpty()) {
+            emptySet()
+        } else {
+            // A calibrations-only package carries journal links without the
+            // journal itself. Keep a link only when its finger stick is
+            // actually present after any history section was restored;
+            // otherwise the next journal sync would read the missing entry
+            // as a deletion and remove the restored point. If the journal
+            // cannot be checked, detaching every link preserves the
+            // calibration values at the cost of journal reconciliation.
+            runCatching {
+                val journalDao = HistoryDatabase.getInstance(context).journalDao()
+                linkedEntryIds.chunked(SQLITE_BIND_CHUNK)
+                    .flatMap { chunk -> journalDao.getGlucoseEntriesByIds(chunk) }
+                    .mapTo(hashSetOf()) { it.id }
+            }.getOrDefault(emptySet())
+        }
+        val rows = detachCalibrationsFromMissingJournalEntries(parsedRows, presentEntryIds)
         if (rows.isNotEmpty()) {
             CalibrationDatabase.getInstance(context).calibrationDao().insertAll(rows)
         }
@@ -1033,6 +1052,24 @@ object ExportPackageExporter {
         )
         CalibrationManager.loadCalibrations()
         return rows.size
+    }
+
+    /**
+     * Restored journal-derived calibrations whose finger stick is not in
+     * the journal become standalone points. Their values survive a
+     * calibrations-only restore instead of being deleted by the next
+     * journal reconciliation as if the entry had been removed.
+     */
+    internal fun detachCalibrationsFromMissingJournalEntries(
+        rows: List<CalibrationEntity>,
+        presentJournalEntryIds: Set<Long>,
+    ): List<CalibrationEntity> = rows.map { row ->
+        val entryId = row.journalEntryId
+        if (entryId == null || entryId in presentJournalEntryIds) {
+            row
+        } else {
+            row.copy(journalEntryId = null)
+        }
     }
 
     /** Mirrors HistoryRepository's display key: the minute, and nothing else. */
