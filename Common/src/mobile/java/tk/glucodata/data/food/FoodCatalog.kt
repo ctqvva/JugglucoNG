@@ -8,7 +8,7 @@ import tk.glucodata.data.journal.JournalFood
 
 /**
  * One search over everything on the device: the person's foods, the bundled everyday foods in
- * their language, and the English composition tables. Open Food Facts is asked separately and
+ * their language, and the composition tables (translated where a translation exists). Open Food Facts is asked separately and
  * only on request ([OpenFoodFactsClient]).
  */
 object FoodCatalog {
@@ -64,9 +64,9 @@ object FoodCatalog {
             val active = library.filter { !it.isArchived }
             val mine = searchLibrary(active, needle).map { it.toFoodItem() }
             if (needle.length < MIN_QUERY_LENGTH) return@withContext Shelves(library = mine)
-            val commonMatches = CommonFoods.get(context, appLocale(context))
-                .search(needle, COMMON_LIMIT + active.size)
-            val referenceMatches = ReferenceFoods.search(needle, REFERENCE_LIMIT + active.size)
+            val locale = appLocale(context)
+            val commonMatches = CommonFoods.get(context, locale).search(needle, COMMON_LIMIT + active.size)
+            val referenceMatches = ReferenceFoods.search(context, locale, needle, REFERENCE_LIMIT + active.size)
             val bySource = active.filter { it.sourceKey != null }.associateBy { it.sourceKey }
             val aliases = (commonMatches + referenceMatches).mapNotNull { bySource[it.key] }
                 .distinctBy { it.id }.sortedByDescending { it.useCount }.map { it.toFoodItem() }
