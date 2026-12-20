@@ -3747,7 +3747,15 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="previous_sensor_visible">Tonen in grafieken</string>
     <string name="sensor_line_labels">Sensorlabels op grafieklijnen</string>
     <string name="previous_sensor_delete_confirm">Alle lokale glucosemetingen en opgeslagen weergavewaarden voor %1$s verwijderen? De sensor verdwijnt uit deze lijst. Dit kan niet ongedaan worden gemaakt.</string>
-
+    <string name="android_auto_glucose_title">Glucose</string>
+    <string name="android_auto_loading">Glucose laden…</string>
+    <string name="android_auto_no_current_reading">Geen actuele glucosewaarde</string>
+    <string name="android_auto_open_phone">Open JugglucoNG op je telefoon en controleer de sensorverbinding.</string>
+    <string name="android_auto_trend">Trend %1$s</string>
+    <string name="android_auto_measured_at">Gemeten om %1$s · %2$s</string>
+    <string name="android_auto_just_now">zojuist</string>
+    <string name="android_auto_minutes_ago">%1$d min geleden</string>
+    <string name="android_auto_refresh">Vernieuwen</string>
     <string name="health_connect_open_settings">Health Connect-instellingen</string>
     <string name="health_connect_unavailable_toast">Health Connect is niet beschikbaar op dit apparaat</string>
     <string name="health_connect_status_connected">Verbonden</string>

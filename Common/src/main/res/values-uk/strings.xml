@@ -3802,7 +3802,15 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Показувати на графіках</string>
     <string name="sensor_line_labels">Підписи сенсорів на лініях графіка</string>
     <string name="previous_sensor_delete_confirm">Видалити з пристрою всі показники глюкози та збережені значення з екрана для %1$s? Сенсор зникне з цього списку. Скасувати видалення неможливо.</string>
-
+    <string name="android_auto_glucose_title">Глюкоза</string>
+    <string name="android_auto_loading">Завантаження глюкози…</string>
+    <string name="android_auto_no_current_reading">Немає поточного показання глюкози</string>
+    <string name="android_auto_open_phone">Відкрийте JugglucoNG на телефоні та перевірте підключення датчика.</string>
+    <string name="android_auto_trend">Тренд %1$s</string>
+    <string name="android_auto_measured_at">Виміряно о %1$s · %2$s</string>
+    <string name="android_auto_just_now">щойно</string>
+    <string name="android_auto_minutes_ago">%1$d хв тому</string>
+    <string name="android_auto_refresh">Оновити</string>
     <string name="health_connect_open_settings">Налаштування Health Connect</string>
     <string name="health_connect_unavailable_toast">Health Connect недоступний на цьому пристрої</string>
     <string name="health_connect_status_connected">Підключено</string>

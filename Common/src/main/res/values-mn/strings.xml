@@ -3806,7 +3806,15 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="previous_sensor_visible">График дээр харуулах</string>
     <string name="sensor_line_labels">Графикийн шугам дээрх мэдрэгчийн нэр</string>
     <string name="previous_sensor_delete_confirm">%1$s мэдрэгчийн энэ төхөөрөмж дээрх бүх глюкозын хэмжилт болон хадгалсан дэлгэцийн утгыг устгах уу? Мэдрэгч энэ жагсаалтаас хасагдана. Энэ үйлдлийг буцаах боломжгүй.</string>
-
+    <string name="android_auto_glucose_title">Глюкоз</string>
+    <string name="android_auto_loading">Глюкоз ачаалж байна…</string>
+    <string name="android_auto_no_current_reading">Одоогийн глюкозын хэмжилт алга</string>
+    <string name="android_auto_open_phone">Утсан дээрээ JugglucoNG-г нээж, мэдрэгчийн холболтыг шалгана уу.</string>
+    <string name="android_auto_trend">Чиг хандлага %1$s</string>
+    <string name="android_auto_measured_at">%1$s цагт хэмжсэн · %2$s</string>
+    <string name="android_auto_just_now">дөнгөж сая</string>
+    <string name="android_auto_minutes_ago">%1$d минутын өмнө</string>
+    <string name="android_auto_refresh">Шинэчлэх</string>
     <string name="health_connect_open_settings">Health Connect тохиргоо</string>
     <string name="health_connect_unavailable_toast">Энэ төхөөрөмжид Health Connect байхгүй байна</string>
     <string name="health_connect_status_connected">Холбогдсон</string>

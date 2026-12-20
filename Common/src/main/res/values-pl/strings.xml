@@ -3766,7 +3766,15 @@
     <string name="previous_sensor_visible">Pokaż na wykresach</string>
     <string name="sensor_line_labels">Etykiety sensorów na liniach wykresu</string>
     <string name="previous_sensor_delete_confirm">Usunąć wszystkie lokalne odczyty glukozy i zapisane wartości wyświetlane dla %1$s? Sensor zniknie z tej listy. Tej czynności nie można cofnąć.</string>
-
+    <string name="android_auto_glucose_title">Glukoza</string>
+    <string name="android_auto_loading">Ładowanie glukozy…</string>
+    <string name="android_auto_no_current_reading">Brak bieżącego odczytu glukozy</string>
+    <string name="android_auto_open_phone">Otwórz JugglucoNG w telefonie i sprawdź połączenie czujnika.</string>
+    <string name="android_auto_trend">Trend %1$s</string>
+    <string name="android_auto_measured_at">Zmierzono o %1$s · %2$s</string>
+    <string name="android_auto_just_now">przed chwilą</string>
+    <string name="android_auto_minutes_ago">%1$d min temu</string>
+    <string name="android_auto_refresh">Odśwież</string>
     <string name="health_connect_open_settings">Ustawienia Health Connect</string>
     <string name="health_connect_unavailable_toast">Health Connect jest niedostępny na tym urządzeniu</string>
     <string name="health_connect_status_connected">Połączono</string>
