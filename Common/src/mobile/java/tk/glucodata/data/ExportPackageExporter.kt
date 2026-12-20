@@ -1059,16 +1059,29 @@ object ExportPackageExporter {
      * the journal become standalone points. Their values survive a
      * calibrations-only restore instead of being deleted by the next
      * journal reconciliation as if the entry had been removed.
+     *
+     * A journal-derived point counts in both the auto and raw lanes
+     * ([tk.glucodata.data.calibration.CalibrationManager.matchesMode])
+     * because both lane values were captured when it was paired. A
+     * standalone point belongs to one lane only, so detaching the link
+     * alone would silently drop the raw correction. The point is
+     * therefore restored as one standalone row per lane, preserving the
+     * values each lane fitted against before the restore.
      */
     internal fun detachCalibrationsFromMissingJournalEntries(
         rows: List<CalibrationEntity>,
         presentJournalEntryIds: Set<Long>,
-    ): List<CalibrationEntity> = rows.map { row ->
+    ): List<CalibrationEntity> = rows.flatMap { row ->
         val entryId = row.journalEntryId
         if (entryId == null || entryId in presentJournalEntryIds) {
-            row
+            listOf(row)
         } else {
-            row.copy(journalEntryId = null)
+            listOf(
+                row.copy(journalEntryId = null, isRawMode = false),
+                // A fresh id: the parsed rows carry none, and reusing the
+                // first row's id would replace it on insert.
+                row.copy(id = 0, journalEntryId = null, isRawMode = true),
+            )
         }
     }
 

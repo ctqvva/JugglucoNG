@@ -236,6 +236,57 @@ object JournalCalibrationPolicy {
         val linkedUpdates = mutableListOf<CalibrationEntity>()
         val linkedDeleteIds = mutableSetOf<Int>()
 
+        // Duplicate winners are chosen across the old linked entries too,
+        // not only against [desired]: correcting one pre-cutoff entry's
+        // time to within the duplicate window of another pre-cutoff point
+        // must not leave both calibrations weighting one measurement
+        // twice. The winner rule matches eligibleEntries — newest entry
+        // first, then highest id — and points already superseded by a
+        // manual point or a desired point do not compete.
+        val oldDuplicateLoserIds = run {
+            val candidates = derivedRows.mapNotNull { row ->
+                val entryId = row.journalEntryId ?: return@mapNotNull null
+                if (entryId in desired.keys) return@mapNotNull null
+                val linked = linkedByEntryId?.get(entryId) ?: return@mapNotNull null
+                if (linked.timestamp >= checkedSinceMillis) return@mapNotNull null
+                if (linkedEntryConfirmedGoneOrExcluded(
+                        linkedByEntryId,
+                        entryId,
+                        nowMillis,
+                        calibrateAllEntries,
+                        autoMeterWhenStable,
+                    )
+                ) {
+                    return@mapNotNull null
+                }
+                if (manualPointTakesPrecedence(linked.timestamp, settledTimestamps) ||
+                    desired.values.any {
+                        abs(it.timestamp - linked.timestamp) <= DUPLICATE_WINDOW_MS
+                    }
+                ) {
+                    return@mapNotNull null
+                }
+                row to linked
+            }.sortedWith(
+                compareByDescending<Pair<CalibrationEntity, JournalBloodGlucose>> {
+                    it.second.timestamp
+                }.thenByDescending { it.second.entryId }
+            )
+            val keptTimestamps = mutableListOf<Long>()
+            val losers = mutableSetOf<Int>()
+            candidates.forEach { (row, linked) ->
+                if (keptTimestamps.any {
+                        abs(it - linked.timestamp) <= DUPLICATE_WINDOW_MS
+                    }
+                ) {
+                    losers += row.id
+                } else {
+                    keptTimestamps += linked.timestamp
+                }
+            }
+            losers
+        }
+
         // The linked lookup also carries edits to entries too old to be in
         // [entries]. Reflect a corrected time or value in the existing
         // point instead of leaving the stale pair behind; re-pair against
@@ -264,7 +315,9 @@ object JournalCalibrationPolicy {
                         it.journalEntryId != entryId &&
                             abs(it.timestamp - linked.timestamp) <= DUPLICATE_WINDOW_MS
                     }
-                if (superseded || (judgeable && entryId in loadedEntryIds)) {
+                if (superseded || row.id in oldDuplicateLoserIds ||
+                    (judgeable && entryId in loadedEntryIds)
+                ) {
                     // This pass saw the entry and deliberately did not
                     // desire it (manual precedence, a duplicate winner, or
                     // a failed guard), so the old point must not survive
@@ -285,14 +338,25 @@ object JournalCalibrationPolicy {
                     return@forEach
                 }
 
-                val lanes = if (linked.timestamp < checkedSinceMillis) {
-                    if (!calibrateAllEntries && autoMeterWhenStable) {
-                        latestLanesAtOrBefore(orderedHistory, linked.timestamp)
-                    } else {
-                        nearestLanes(orderedHistory, linked.timestamp)
-                    }
+                val lanes = if (!calibrateAllEntries && autoMeterWhenStable) {
+                    latestLanesAtOrBefore(orderedHistory, linked.timestamp)
                 } else {
-                    null
+                    nearestLanes(orderedHistory, linked.timestamp)
+                }
+                if (lanes == null && linked.timestamp != row.timestamp &&
+                    linked.timestamp >= checkedSinceMillis &&
+                    orderedHistory.isNotEmpty()
+                ) {
+                    // A recent entry moved to a moment with no sensor
+                    // reading to pair against — before the sensor started,
+                    // after it ended, or into a gap. Keeping the point
+                    // would move it to the new time with the old moment's
+                    // sensor lanes, an unrelated pairing. History was
+                    // loaded for the checked period, so the absence is
+                    // evidence, unlike an empty history (unavailable) or
+                    // a pre-cutoff entry whose curve was never loaded.
+                    linkedDeleteIds += row.id
+                    return@forEach
                 }
                 if (lanes != null) {
                     val autoValue = lanes.pairedValue()

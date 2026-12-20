@@ -1,7 +1,6 @@
 package tk.glucodata.data.calibration
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tk.glucodata.data.ExportPackageExporter
@@ -733,8 +732,20 @@ class JournalCalibrationPolicyTests {
         )
         val detached = ExportPackageExporter
             .detachCalibrationsFromMissingJournalEntries(listOf(restored), emptySet())
-            .single()
-        assertNull(detached.journalEntryId)
+        // The journal point fitted both lanes; detaching only the link
+        // would leave an auto-only manual point and lose the raw
+        // correction, so it is restored as one standalone row per lane.
+        assertEquals(2, detached.size)
+        assertTrue(detached.all { it.journalEntryId == null })
+        assertEquals(setOf(false, true), detached.map { it.isRawMode }.toSet())
+        assertTrue(detached.any { CalibrationManager.matchesMode(it, isRawMode = false) })
+        assertTrue(detached.any { CalibrationManager.matchesMode(it, isRawMode = true) })
+        assertTrue(detached.all {
+            it.timestamp == restored.timestamp &&
+                it.sensorValue == restored.sensorValue &&
+                it.sensorValueRaw == restored.sensorValueRaw &&
+                it.userValue == restored.userValue
+        })
         assertEquals(
             42L,
             ExportPackageExporter
@@ -744,12 +755,129 @@ class JournalCalibrationPolicyTests {
 
         val result = plan(
             entries = emptyList(),
-            existing = listOf(detached),
+            existing = detached,
             history = emptyList(),
             linkedEntries = emptyList(),
         )
 
         assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun movingARecentFingerStickOutsideTheHistoryDropsItsPoint() {
+        // The entry was corrected to before the sensor's loaded history
+        // starts. No reading pairs at the new time, so the point must go
+        // instead of moving there with the old moment's sensor lanes.
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = minutesAgo(10),
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+            valueUnit = 0,
+        )
+        val moved = entry(id = 1L, timestamp = minutesAgo(24 * 60), mgdl = 112f)
+        val result = plan(
+            entries = listOf(moved),
+            existing = listOf(derived),
+            checkedSinceMillis = minutesAgo(30 * 24 * 60),
+            linkedEntries = listOf(moved),
+        )
+
+        assertEquals(listOf(3), result.deleteIds)
+        assertTrue(result.updates.isEmpty())
+    }
+
+    @Test
+    fun correctingAnOlderEntryIntoAnotherOlderPointsWindowKeepsOnePoint() {
+        // Both points predate the checked period. Correcting one entry's
+        // time to within a minute of the other must not leave both
+        // calibrations weighting the same measurement twice: the newer
+        // entry wins, as in the loaded-period duplicate rule.
+        val dayMs = 24L * 60L * 60_000L
+        val corrected = CalibrationEntity(
+            id = 3,
+            timestamp = now - 32 * dayMs,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+            valueUnit = 0,
+        )
+        val other = CalibrationEntity(
+            id = 4,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 101f,
+            sensorValueRaw = 97f,
+            userValue = 113f,
+            journalEntryId = 2L,
+            valueUnit = 0,
+        )
+        // Corrected to 30 seconds after the other entry: it is the newer
+        // of the pair, so its point follows the correction and the other
+        // point is removed.
+        val correctedAt = now - 31 * dayMs + 30_000L
+        val result = plan(
+            entries = emptyList(),
+            existing = listOf(corrected, other),
+            history = emptyList(),
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = listOf(
+                entry(id = 1L, timestamp = correctedAt, mgdl = 145f),
+                entry(id = 2L, timestamp = now - 31 * dayMs, mgdl = 113f),
+            ),
+        )
+
+        assertEquals(listOf(4), result.deleteIds)
+        val updated = result.updates.single()
+        assertEquals(3, updated.id)
+        assertEquals(correctedAt, updated.timestamp)
+        assertEquals(145f, updated.userValue, 0.001f)
+    }
+
+    @Test
+    fun correctingAnOlderEntryToJustBeforeAnotherOlderPointDropsTheCorrectedOne() {
+        // Same pair, but the correction lands 30 seconds before the other
+        // entry, making the other the duplicate winner: the corrected
+        // point is removed and the winner is left untouched.
+        val dayMs = 24L * 60L * 60_000L
+        val corrected = CalibrationEntity(
+            id = 3,
+            timestamp = now - 32 * dayMs,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+            valueUnit = 0,
+        )
+        val other = CalibrationEntity(
+            id = 4,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 101f,
+            sensorValueRaw = 97f,
+            userValue = 113f,
+            journalEntryId = 2L,
+            valueUnit = 0,
+        )
+        val result = plan(
+            entries = emptyList(),
+            existing = listOf(corrected, other),
+            history = emptyList(),
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = listOf(
+                entry(id = 1L, timestamp = now - 31 * dayMs - 30_000L, mgdl = 145f),
+                entry(id = 2L, timestamp = now - 31 * dayMs, mgdl = 113f),
+            ),
+        )
+
+        assertEquals(listOf(3), result.deleteIds)
+        assertTrue(result.updates.isEmpty())
     }
 
     @Test
