@@ -178,4 +178,77 @@ class AnytimeCt2GapRepairTests {
         assertEquals(0, countMissingIds(0, 4, setOf(0, 1, 2, 3)))
         assertEquals(2, countMissingIds(0, 4, setOf(0, 2)))
     }
+
+    @Test
+    fun ct2EndOfHistoryPausesAfterAmbiguousTimeoutInsteadOfSkippingNextId() {
+        assertEquals(
+            Ct2EndOfHistoryAction.ADVANCE,
+            ct2EndOfHistoryAction(
+                isCt2 = true,
+                push = false,
+                backfillActive = true,
+                pullInFlight = true,
+                pullStartId = 1386,
+                stopBeforeId = 1394,
+                sentinelAnswerAmbiguous = false,
+            ),
+        )
+        assertEquals(
+            Ct2EndOfHistoryAction.PAUSE_AMBIGUOUS,
+            ct2EndOfHistoryAction(
+                isCt2 = true,
+                push = false,
+                backfillActive = true,
+                pullInFlight = true,
+                pullStartId = 1387,
+                stopBeforeId = 1394,
+                sentinelAnswerAmbiguous = true,
+            ),
+        )
+        assertEquals(
+            Ct2EndOfHistoryAction.IGNORE_LATE,
+            ct2EndOfHistoryAction(
+                isCt2 = true,
+                push = false,
+                backfillActive = true,
+                pullInFlight = false,
+                pullStartId = -1,
+                stopBeforeId = 1394,
+                sentinelAnswerAmbiguous = true,
+            ),
+        )
+        assertEquals(
+            Ct2EndOfHistoryAction.FALL_THROUGH_EMPTY,
+            ct2EndOfHistoryAction(
+                isCt2 = true,
+                push = false,
+                backfillActive = true,
+                pullInFlight = true,
+                pullStartId = 1386,
+                stopBeforeId = Int.MAX_VALUE,
+                sentinelAnswerAmbiguous = true,
+            ),
+        )
+        assertEquals(
+            Ct2EndOfHistoryAction.FALL_THROUGH_EMPTY,
+            ct2EndOfHistoryAction(
+                isCt2 = false,
+                push = false,
+                backfillActive = true,
+                pullInFlight = true,
+                pullStartId = 1386,
+                stopBeforeId = 1394,
+                sentinelAnswerAmbiguous = false,
+            ),
+        )
+    }
+
+    @Test
+    fun ct2ManualBackfillResumesRemainingCursorAfterChunkCompletesBeforeDisconnect() {
+        assertTrue(shouldResumeCt2ManualBackfill(isCt2 = true, interruptedFromId = -1, manualNextStopBefore = 1386))
+        assertFalse(shouldResumeCt2ManualBackfill(isCt2 = true, interruptedFromId = 1389, manualNextStopBefore = 1386))
+        assertFalse(shouldResumeCt2ManualBackfill(isCt2 = true, interruptedFromId = -1, manualNextStopBefore = -1))
+        assertFalse(shouldResumeCt2ManualBackfill(isCt2 = true, interruptedFromId = -1, manualNextStopBefore = 0))
+        assertFalse(shouldResumeCt2ManualBackfill(isCt2 = false, interruptedFromId = -1, manualNextStopBefore = 1386))
+    }
 }

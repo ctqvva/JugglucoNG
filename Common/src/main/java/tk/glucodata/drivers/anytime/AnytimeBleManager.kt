@@ -400,6 +400,13 @@ class AnytimeBleManager(
     @Volatile private var ct2ManualBackfillChecked: Int = 0
     @Volatile private var ct2ManualBackfillRecovered: Int = 0
     @Volatile private var ct2ManualBackfillSentinelIds: Int = 0
+    /**
+     * Set when a CT2 `0x55` pull times out or is dropped on the current GATT
+     * session; cleared in [clearGattReferences]. Because `0x47 id=0xFFFF` carries
+     * no requested id, a later sentinel on the same session cannot be attributed
+     * safely to the current pull id.
+     */
+    @Volatile private var ct2SentinelAdvancementAmbiguous: Boolean = false
     private val ct5SkippedHistoryIds = linkedSetOf<Int>()
     private val ct5ResolvedHistoryIds = linkedSetOf<Int>()
     private var ct5GapFailureTracker = AnytimeCt5GapFailureTracker(CT5_GAP_MAX_FAILED_SESSIONS)
@@ -1027,6 +1034,7 @@ class AnytimeBleManager(
             legacySeriesHistorySupported = false
             Log.w(TAG, "Disabling 0x22 batched history for this session; falling back to 0x08 single-record pulls")
         }
+        if (isCt2()) ct2SentinelAdvancementAmbiguous = true
         historyPullInFlight = false
         historyPullInFlightStartId = -1
         historyPullInFlightCount = 0
@@ -1050,6 +1058,7 @@ class AnytimeBleManager(
         releaseProtocolResponseSlot()
         Log.w(TAG, "Protocol timeout after $tag (${elapsed}ms)")
         if (isAnytimeBackfillWriteTag(tag)) {
+            if (isCt2()) ct2SentinelAdvancementAmbiguous = true
             historyPullInFlight = false
             historyPullInFlightStartId = -1
             if (historyBackfillActive && phase == Phase.STREAMING && !stop) {
@@ -1514,6 +1523,15 @@ class AnytimeBleManager(
             return
         }
         if (isCt2() && completedReason.startsWith("user-requested")) {
+            if (stop) {
+                clearCt2ManualBackfillState()
+                return
+            }
+            if (phase != Phase.STREAMING) {
+                // Disconnected right as the final answer for this chunk arrived;
+                // keep ct2ManualBackfillNextStopBefore so reconnect resumes older chunks.
+                return
+            }
             if (startNextCt2ManualBackfillChunk()) return
             clearCt2ManualBackfillState()
             if (maybeResumeCt2Gap()) return
@@ -1568,9 +1586,15 @@ class AnytimeBleManager(
     }
 
     private fun maybeResumeInterruptedBackfill(): Boolean {
-        val from = interruptedBackfillFromId
-        if (from < 0) return false
         if (historyBackfillActive || phase != Phase.STREAMING) return false
+        val from = interruptedBackfillFromId
+        if (from < 0) {
+            if (shouldResumeCt2ManualBackfill(isCt2(), from, ct2ManualBackfillNextStopBefore)) {
+                Log.i(TAG, "Resuming remaining CT2 manual backfill below id=$ct2ManualBackfillNextStopBefore")
+                return startNextCt2ManualBackfillChunk()
+            }
+            return false
+        }
         val reason = interruptedBackfillReason.ifBlank { "interrupted" }
         val stopBefore = interruptedBackfillStopBeforeId
         interruptedBackfillReason = ""
@@ -1610,8 +1634,10 @@ class AnytimeBleManager(
         }
         notifyGattWriteDropped(pending)
         if (isAnytimeBackfillWriteTag(pending.tag)) {
+            if (isCt2()) ct2SentinelAdvancementAmbiguous = true
             clearHistoryPullTimeout()
             historyPullInFlight = false
+            historyPullInFlightStartId = -1
             historyPullInFlightCount = 0
             historyPullInFlightWasLegacySeries = false
             if (historyBackfillActive && phase == Phase.STREAMING) {
@@ -2308,6 +2334,7 @@ class AnytimeBleManager(
             writeInFlight = false
             protocolResponseInFlight = false
             protocolResponseRequestOpcode = 0
+            ct2SentinelAdvancementAmbiguous = false
             writes
         }
         dropped.forEach(::notifyGattWriteDropped)
@@ -4011,54 +4038,69 @@ class AnytimeBleManager(
     }
 
     private fun handleCt2EndOfHistory(push: Boolean) {
-        if (!push &&
-            historyBackfillActive &&
-            historyPullInFlight &&
-            historyPullInFlightStartId >= 0 &&
-            shouldAdvancePastCt2EndOfHistory(isCt2(), historyStopBeforeId)
-        ) {
-            val sentinelId = historyPullInFlightStartId
-            clearHistoryPullTimeout()
-            historyPullInFlight = false
-            historyPullInFlightStartId = -1
-            historyPullInFlightCount = 0
-            historyPullInFlightWasLegacySeries = false
-            historyEmptyResponsesInARow = 0
-            if (sentinelId > historyLastPulledId) historyLastPulledId = sentinelId
-            ct2RunSentinelIds++
-            ct2ConsecutiveSentinelIds++
-            val isManual = historyBackfillReason.startsWith("user-requested")
-            if (isManual) {
-                ct2ManualBackfillSentinelIds++
-                ct2ManualBackfillChecked++
-            }
-            if (isManual && ct2ConsecutiveSentinelIds >= CT2_MANUAL_MAX_CONSECUTIVE_SENTINELS) {
-                Log.i(
-                    TAG,
-                    "CT2 manual backfill stopped at id=$sentinelId after " +
-                        "$ct2ConsecutiveSentinelIds consecutive end-of-history responses " +
-                        "(recovered=$ct2ManualBackfillRecovered unavailable=$ct2ManualBackfillSentinelIds)",
-                )
-                ct2ManualBackfillNextStopBefore = -1
-                flushPendingHistoryRoomImports()
-                finishHistoryBackfill()
-                UiRefreshBus.requestStatusRefresh()
-                return
-            }
-            Log.d(
-                TAG,
-                "CT2 id=$sentinelId returned end-of-history sentinel during " +
-                    "$historyBackfillReason; continuing bounded range",
+        when (
+            ct2EndOfHistoryAction(
+                isCt2 = isCt2(),
+                push = push,
+                backfillActive = historyBackfillActive,
+                pullInFlight = historyPullInFlight,
+                pullStartId = historyPullInFlightStartId,
+                stopBeforeId = historyStopBeforeId,
+                sentinelAnswerAmbiguous = ct2SentinelAdvancementAmbiguous,
             )
-            handler.postDelayed(historyBackfillRunnable, historyBatchDelayMs())
-            UiRefreshBus.requestStatusRefresh()
-            return
+        ) {
+            Ct2EndOfHistoryAction.ADVANCE -> {
+                val sentinelId = historyPullInFlightStartId
+                clearHistoryPullTimeout()
+                historyPullInFlight = false
+                historyPullInFlightStartId = -1
+                historyPullInFlightCount = 0
+                historyPullInFlightWasLegacySeries = false
+                historyEmptyResponsesInARow = 0
+                if (sentinelId > historyLastPulledId) historyLastPulledId = sentinelId
+                ct2RunSentinelIds++
+                ct2ConsecutiveSentinelIds++
+                val isManual = historyBackfillReason.startsWith("user-requested")
+                if (isManual) {
+                    ct2ManualBackfillSentinelIds++
+                    ct2ManualBackfillChecked++
+                }
+                if (isManual && ct2ConsecutiveSentinelIds >= CT2_MANUAL_MAX_CONSECUTIVE_SENTINELS) {
+                    Log.i(
+                        TAG,
+                        "CT2 manual backfill stopped at id=$sentinelId after " +
+                            "$ct2ConsecutiveSentinelIds consecutive end-of-history responses " +
+                            "(recovered=$ct2ManualBackfillRecovered unavailable=$ct2ManualBackfillSentinelIds)",
+                    )
+                    ct2ManualBackfillNextStopBefore = -1
+                    flushPendingHistoryRoomImports()
+                    finishHistoryBackfill()
+                    UiRefreshBus.requestStatusRefresh()
+                    return
+                }
+                Log.d(
+                    TAG,
+                    "CT2 id=$sentinelId returned end-of-history sentinel during " +
+                        "$historyBackfillReason; continuing bounded range",
+                )
+                handler.postDelayed(historyBackfillRunnable, historyBatchDelayMs())
+                UiRefreshBus.requestStatusRefresh()
+            }
+            Ct2EndOfHistoryAction.PAUSE_AMBIGUOUS -> {
+                val sentinelId = historyPullInFlightStartId
+                Log.w(
+                    TAG,
+                    "CT2 id=$sentinelId returned ambiguous end-of-history sentinel after earlier " +
+                        "pull timeout on this connection; pausing $historyBackfillReason until next session",
+                )
+                stopHistoryBackfill(rememberForReconnect = true)
+                UiRefreshBus.requestStatusRefresh()
+            }
+            Ct2EndOfHistoryAction.IGNORE_LATE -> {
+                // Late sentinel arriving after a timeout already released the pull slot.
+            }
+            Ct2EndOfHistoryAction.FALL_THROUGH_EMPTY -> processRawRecords(emptyList(), push)
         }
-        if (!push && historyBackfillActive && !historyPullInFlight) {
-            // Late sentinel arriving after a timeout already released the pull slot.
-            return
-        }
-        processRawRecords(emptyList(), push)
     }
 
     private fun processRawRecords(records: List<AnytimeRawRecord>, push: Boolean) {
