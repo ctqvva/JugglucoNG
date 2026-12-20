@@ -373,6 +373,50 @@ internal fun backfillCoversRange(
 ): Boolean = nextRequestId <= fromId && stopBeforeId >= gapStopBeforeId
 
 /**
+ * Bounded CT2/CT-14 pulls (`ct2-gap`, manual `user-requested`) ask for ids
+ * already known to lie behind a received live push. A `0x47` id=`0xFFFF`
+ * sentinel for one id therefore does not prove that newer ids before
+ * [stopBeforeId] are absent, whereas an unbounded forward pull must still stop.
+ */
+internal fun shouldAdvancePastCt2EndOfHistory(
+    isCt2: Boolean,
+    stopBeforeId: Int,
+): Boolean = isCt2 && stopBeforeId != Int.MAX_VALUE
+
+/**
+ * Next ascending CT2 manual-backfill chunk within `[0, stopBeforeId)`, choosing
+ * the newest contiguous missing run first (capped to [maxRecords]) so a recent
+ * outage is checked before old unservable holes such as id 5.
+ *
+ * Reuses [ct5NewestMissingRange] so each emitted `0x55` chunk still walks
+ * strictly ascending, matching captured CT-14 traffic.
+ */
+internal fun nextCt2ManualBackfillChunk(
+    stopBeforeId: Int,
+    cachedIds: Set<Int>,
+    maxRecords: Int,
+): AnytimeIdRange? = ct5NewestMissingRange(
+    pendingFromId = 0,
+    pendingStopBeforeId = stopBeforeId,
+    cachedIds = cachedIds,
+    maxRecords = maxRecords,
+)
+
+/** Count missing glucose ids inside `[fromId, stopBeforeId)`. */
+internal fun countMissingIds(
+    fromId: Int,
+    stopBeforeId: Int,
+    cachedIds: Set<Int>,
+): Int {
+    if (fromId < 0 || stopBeforeId <= fromId) return 0
+    var missing = 0
+    for (id in fromId until stopBeforeId) {
+        if (id !in cachedIds) missing++
+    }
+    return missing
+}
+
+/**
  * What is still owed from a persisted gap.
  *
  * Only ids **inside** the range count as progress. This is the whole point:

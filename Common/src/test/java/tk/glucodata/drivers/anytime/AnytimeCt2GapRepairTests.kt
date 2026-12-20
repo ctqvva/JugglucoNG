@@ -129,4 +129,53 @@ class AnytimeCt2GapRepairTests {
         // A finite pass that ends inside the gap cannot cover it.
         assertFalse(backfillCoversRange(nextRequestId = 90, stopBeforeId = 102, fromId = 100, gapStopBeforeId = 103))
     }
+
+    @Test
+    fun boundedCt2PullsAdvancePastEndOfHistorySentinel() {
+        assertTrue(shouldAdvancePastCt2EndOfHistory(isCt2 = true, stopBeforeId = 1430))
+        assertTrue(shouldAdvancePastCt2EndOfHistory(isCt2 = true, stopBeforeId = 1394))
+        assertFalse(shouldAdvancePastCt2EndOfHistory(isCt2 = true, stopBeforeId = Int.MAX_VALUE))
+        assertFalse(shouldAdvancePastCt2EndOfHistory(isCt2 = false, stopBeforeId = 1430))
+    }
+
+    @Test
+    fun ct2ManualBackfillChecksNewestMissingRunsBeforeOldHole() {
+        // Layout mirrors #1217: early hole at id 5 plus two later outage gaps.
+        val cached = (0 until 1430).toMutableSet()
+        cached.remove(5)
+        cached.removeAll(1359..1361)
+        cached.removeAll(1386..1393)
+
+        assertEquals(12, countMissingIds(0, 1430, cached))
+
+        val first = nextCt2ManualBackfillChunk(stopBeforeId = 1430, cachedIds = cached, maxRecords = threeHourCap)
+        assertEquals(AnytimeIdRange(1386, 1394), first)
+
+        val second = nextCt2ManualBackfillChunk(stopBeforeId = first!!.fromId, cachedIds = cached, maxRecords = threeHourCap)
+        assertEquals(AnytimeIdRange(1359, 1362), second)
+
+        val third = nextCt2ManualBackfillChunk(stopBeforeId = second!!.fromId, cachedIds = cached, maxRecords = threeHourCap)
+        assertEquals(AnytimeIdRange(5, 6), third)
+
+        assertNull(nextCt2ManualBackfillChunk(stopBeforeId = third!!.fromId, cachedIds = cached, maxRecords = threeHourCap))
+    }
+
+    @Test
+    fun ct2ManualBackfillCapsLargeMissingSpanToNewestChunk() {
+        val cached = ((0..4) + (1001..1429)).toSet()
+
+        assertEquals(
+            AnytimeIdRange(941, 1001),
+            nextCt2ManualBackfillChunk(stopBeforeId = 1430, cachedIds = cached, maxRecords = threeHourCap),
+        )
+    }
+
+    @Test
+    fun countMissingIdsHandlesBoundaries() {
+        assertEquals(0, countMissingIds(-1, 10, emptySet()))
+        assertEquals(0, countMissingIds(10, 10, emptySet()))
+        assertEquals(0, countMissingIds(10, 5, emptySet()))
+        assertEquals(0, countMissingIds(0, 4, setOf(0, 1, 2, 3)))
+        assertEquals(2, countMissingIds(0, 4, setOf(0, 2)))
+    }
 }

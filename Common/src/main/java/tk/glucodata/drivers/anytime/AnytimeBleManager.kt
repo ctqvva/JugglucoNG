@@ -162,6 +162,13 @@ class AnytimeBleManager(
         private const val CT2_MAX_GAP_REPAIR_RECORDS = 60
 
         /**
+         * Stop a CT-14 manual backfill after this many consecutive valid
+         * `0x47 id=0xFFFF` responses with no recovered reading in between, so
+         * an unservable historical tail cannot burn GATT traffic forever.
+         */
+        private const val CT2_MANUAL_MAX_CONSECUTIVE_SENTINELS = CT2_MAX_GAP_REPAIR_RECORDS
+
+        /**
          * CT5 history waits until the streaming session has held together this
          * long. A 0x37 issued seconds after the handshake — or on top of a live
          * ACK — is exactly what the 2026-08-20 trace turned into a disconnect
@@ -385,6 +392,14 @@ class AnytimeBleManager(
      */
     @Volatile private var ct2PendingGapFromId: Int = -1
     @Volatile private var ct2PendingGapStopBeforeId: Int = -1
+    @Volatile private var ct2RunRecoveredCount: Int = 0
+    @Volatile private var ct2RunSentinelIds: Int = 0
+    @Volatile private var ct2ConsecutiveSentinelIds: Int = 0
+    @Volatile private var ct2ManualBackfillNextStopBefore: Int = -1
+    @Volatile private var ct2ManualBackfillTotalMissing: Int = 0
+    @Volatile private var ct2ManualBackfillChecked: Int = 0
+    @Volatile private var ct2ManualBackfillRecovered: Int = 0
+    @Volatile private var ct2ManualBackfillSentinelIds: Int = 0
     private val ct5SkippedHistoryIds = linkedSetOf<Int>()
     private val ct5ResolvedHistoryIds = linkedSetOf<Int>()
     private var ct5GapFailureTracker = AnytimeCt5GapFailureTracker(CT5_GAP_MAX_FAILED_SESSIONS)
@@ -458,6 +473,7 @@ class AnytimeBleManager(
     @Volatile private var historyEmptyResponsesInARow: Int = 0
     @Volatile private var historyLastPulledId: Int = -1
     @Volatile private var historyPullInFlight: Boolean = false
+    @Volatile private var historyPullInFlightStartId: Int = -1
     @Volatile private var historyPullInFlightCount: Int = 0
     @Volatile private var historyPullInFlightWasLegacySeries: Boolean = false
     @Volatile private var legacySeriesHistorySupported: Boolean = true
@@ -926,6 +942,7 @@ class AnytimeBleManager(
             return@Runnable
         }
         if (nextId >= historyStopBeforeId) {
+            historyLastPulledId = maxOf(historyLastPulledId, nextId - 1)
             Log.i(TAG, "Backfill range complete ($historyBackfillReason, nextId=$nextId stopBefore=$historyStopBeforeId)")
             finishHistoryBackfill()
             return@Runnable
@@ -942,6 +959,7 @@ class AnytimeBleManager(
         }
         historyLastPulledId = nextId - 1
         historyPullInFlight = true
+        historyPullInFlightStartId = nextId
         val count = historyPullCount(nextId)
         historyPullInFlightCount = count
         historyPullInFlightWasLegacySeries = count > 1 && !isCt5()
@@ -949,6 +967,7 @@ class AnytimeBleManager(
         if (!writeFrame(pullGlucoseFrame(nextId, count), anytimeBackfillWriteTag(count))) {
             clearHistoryPullTimeout()
             historyPullInFlight = false
+            historyPullInFlightStartId = -1
             historyPullInFlightCount = 0
             historyPullInFlightWasLegacySeries = false
             handler.postDelayed(historyBackfillRunnable, historyBatchDelayMs())
@@ -969,6 +988,7 @@ class AnytimeBleManager(
             clearProtocolFrameTimeout()
             flushPendingHistoryRoomImports()
             historyPullInFlight = false
+            historyPullInFlightStartId = -1
             historyPullInFlightCount = 0
             historyPullInFlightWasLegacySeries = false
             if (failedCount > 1) {
@@ -1008,6 +1028,7 @@ class AnytimeBleManager(
             Log.w(TAG, "Disabling 0x22 batched history for this session; falling back to 0x08 single-record pulls")
         }
         historyPullInFlight = false
+        historyPullInFlightStartId = -1
         historyPullInFlightCount = 0
         historyPullInFlightWasLegacySeries = false
         handler.postDelayed(historyBackfillRunnable, historyBatchDelayMs())
@@ -1030,6 +1051,7 @@ class AnytimeBleManager(
         Log.w(TAG, "Protocol timeout after $tag (${elapsed}ms)")
         if (isAnytimeBackfillWriteTag(tag)) {
             historyPullInFlight = false
+            historyPullInFlightStartId = -1
             if (historyBackfillActive && phase == Phase.STREAMING && !stop) {
                 handler.postDelayed(historyBackfillRunnable, historyBatchDelayMs())
             }
@@ -1181,8 +1203,14 @@ class AnytimeBleManager(
         historyStopBeforeId = stopId
         historyBackfillStartedAfterGlucoseId = lastGlucoseId
         historyEmptyResponsesInARow = 0
+        ct2RunRecoveredCount = 0
+        ct2RunSentinelIds = 0
+        if (!reason.startsWith("user-requested")) {
+            ct2ConsecutiveSentinelIds = 0
+        }
         historyLastPulledId = startId - 1
         historyPullInFlight = false
+        historyPullInFlightStartId = -1
         handler.postDelayed(historyBackfillRunnable, 250L)
     }
 
@@ -1361,6 +1389,7 @@ class AnytimeBleManager(
         ct5PendingGapFromId = -1
         ct5PendingGapStopBeforeId = -1
         clearCt2Gap()
+        clearCt2ManualBackfillState()
         synchronized(rawAlgorithmWindow) { rawAlgorithmWindow.clear() }
         synchronized(ct5ResolvedHistoryIds) { ct5ResolvedHistoryIds.clear() }
         synchronized(pendingNativeRecomputeIds) { pendingNativeRecomputeIds.clear() }
@@ -1476,10 +1505,19 @@ class AnytimeBleManager(
     private fun finishHistoryBackfill() {
         val completedReason = historyBackfillReason
         val completedStopBeforeId = historyStopBeforeId
+        val completedCt2Recovered = ct2RunRecoveredCount
+        val completedCt2Sentinels = ct2RunSentinelIds
         stopHistoryBackfill()
 
         if (completedReason.startsWith("ct2-gap")) {
-            finishCt2GapRun(completedStopBeforeId)
+            finishCt2GapRun(completedStopBeforeId, completedCt2Recovered, completedCt2Sentinels)
+            return
+        }
+        if (isCt2() && completedReason.startsWith("user-requested")) {
+            if (startNextCt2ManualBackfillChunk()) return
+            clearCt2ManualBackfillState()
+            if (maybeResumeCt2Gap()) return
+            UiRefreshBus.requestStatusRefresh()
             return
         }
         if (completedReason.startsWith("ct5-gap") || completedReason.startsWith("ct5-reconnect-catchup")) {
@@ -1871,27 +1909,73 @@ class AnytimeBleManager(
         ct2PendingGapStopBeforeId = -1
     }
 
+    private fun clearCt2ManualBackfillState() {
+        ct2ConsecutiveSentinelIds = 0
+        ct2ManualBackfillNextStopBefore = -1
+        ct2ManualBackfillTotalMissing = 0
+        ct2ManualBackfillChecked = 0
+        ct2ManualBackfillRecovered = 0
+        ct2ManualBackfillSentinelIds = 0
+    }
+
+    private fun startNextCt2ManualBackfillChunk(): Boolean {
+        if (!isCt2() || phase != Phase.STREAMING || stop) return false
+        val stopBefore = ct2ManualBackfillNextStopBefore
+        if (stopBefore <= 0) return false
+        val cached = synchronized(rawAlgorithmWindow) { rawAlgorithmWindow.keys.toHashSet() }
+        val chunk = nextCt2ManualBackfillChunk(
+            stopBeforeId = stopBefore,
+            cachedIds = cached,
+            maxRecords = CT2_MAX_GAP_REPAIR_RECORDS,
+        )
+        if (chunk == null) {
+            Log.i(
+                TAG,
+                "CT2 manual backfill complete (recovered=$ct2ManualBackfillRecovered " +
+                    "unavailable=$ct2ManualBackfillSentinelIds)",
+            )
+            clearCt2ManualBackfillState()
+            return false
+        }
+        ct2ManualBackfillNextStopBefore = chunk.fromId
+        startHistoryBackfill(
+            reason = "user-requested",
+            fromId = chunk.fromId,
+            stopBeforeId = chunk.stopBeforeId,
+        )
+        return historyBackfillActive
+    }
+
     /**
      * Close out a CT-14 gap pass.
      *
-     * [historyLastPulledId] is the newest id the transmitter actually answered
-     * with, so finishing short of the range means it has nothing to give for the
-     * rest: retrying the same empty range would only burn GATT sessions, so that
-     * hole is accepted and logged. A live jump during the pass is different — the
-     * envelope can now be wider than the range this pass asked for, and the ids
-     * beyond it were never requested, so they stay outstanding.
+     * [historyLastPulledId] advances past every requested id that was recovered,
+     * skipped from cache, or answered with `0x47 id=0xFFFF`. Unservable ids are
+     * logged and accepted instead of being retried in a GATT-session loop. A live
+     * jump during the pass widens the envelope past [runStopBeforeId], so those
+     * never-requested ids stay outstanding.
      */
-    private fun finishCt2GapRun(runStopBeforeId: Int) {
+    private fun finishCt2GapRun(
+        runStopBeforeId: Int,
+        recoveredCount: Int,
+        sentinelIds: Int,
+    ) {
         if (!isCt2()) return
         val reached = (historyLastPulledId + 1).coerceAtLeast(0)
-        if (reached < runStopBeforeId) {
+        if (sentinelIds > 0) {
+            Log.w(
+                TAG,
+                "CT2 gap repair reached id=$reached/$runStopBeforeId: " +
+                    "$recoveredCount recovered, $sentinelIds unavailable on transmitter",
+            )
+        } else if (reached < runStopBeforeId) {
             Log.w(
                 TAG,
                 "CT2 gap repair stopped at id=$reached before $runStopBeforeId; " +
-                        "transmitter has no more history for it",
+                    "transmitter has no more history for it",
             )
         } else {
-            Log.i(TAG, "CT2 gap repair complete through id=$reached")
+            Log.i(TAG, "CT2 gap repair complete through id=$reached ($recoveredCount recovered)")
         }
         val stillOwed = gapRemainder(
             runStopBeforeId = runStopBeforeId,
@@ -2021,6 +2105,7 @@ class AnytimeBleManager(
         if (rememberForReconnect) rememberInterruptedBackfill()
         historyBackfillActive = false
         historyPullInFlight = false
+        historyPullInFlightStartId = -1
         historyPullInFlightCount = 0
         historyPullInFlightWasLegacySeries = false
         historyStopBeforeId = Int.MAX_VALUE
@@ -3907,12 +3992,11 @@ class AnytimeBleManager(
         }
         if (frame.isEndOfHistory) {
             // Transmitter's own end-of-history sentinel (id == 0xFFFF on a pull
-            // response), not a malformed frame and not a real record. Same
-            // termination path as an empty pull response — see the original
-            // POCTech driver's equivalent check (docs/ct14-implementation-plan.md
-            // §5.4.1).
+            // response), not a malformed frame and not a real record. Inside a
+            // bounded CT2 pull, advance past this id so one missing slot cannot
+            // abort later ids before stopBeforeId; unbounded pulls still stop.
             Log.d(TAG, "CT2 backfill reached end-of-history sentinel")
-            processRawRecords(emptyList(), push)
+            handleCt2EndOfHistory(push)
             return
         }
         if (push && phase == Phase.HANDSHAKING) {
@@ -3926,6 +4010,57 @@ class AnytimeBleManager(
         processRawRecords(listOf(frame.record), push)
     }
 
+    private fun handleCt2EndOfHistory(push: Boolean) {
+        if (!push &&
+            historyBackfillActive &&
+            historyPullInFlight &&
+            historyPullInFlightStartId >= 0 &&
+            shouldAdvancePastCt2EndOfHistory(isCt2(), historyStopBeforeId)
+        ) {
+            val sentinelId = historyPullInFlightStartId
+            clearHistoryPullTimeout()
+            historyPullInFlight = false
+            historyPullInFlightStartId = -1
+            historyPullInFlightCount = 0
+            historyPullInFlightWasLegacySeries = false
+            historyEmptyResponsesInARow = 0
+            if (sentinelId > historyLastPulledId) historyLastPulledId = sentinelId
+            ct2RunSentinelIds++
+            ct2ConsecutiveSentinelIds++
+            val isManual = historyBackfillReason.startsWith("user-requested")
+            if (isManual) {
+                ct2ManualBackfillSentinelIds++
+                ct2ManualBackfillChecked++
+            }
+            if (isManual && ct2ConsecutiveSentinelIds >= CT2_MANUAL_MAX_CONSECUTIVE_SENTINELS) {
+                Log.i(
+                    TAG,
+                    "CT2 manual backfill stopped at id=$sentinelId after " +
+                        "$ct2ConsecutiveSentinelIds consecutive end-of-history responses " +
+                        "(recovered=$ct2ManualBackfillRecovered unavailable=$ct2ManualBackfillSentinelIds)",
+                )
+                ct2ManualBackfillNextStopBefore = -1
+                flushPendingHistoryRoomImports()
+                finishHistoryBackfill()
+                UiRefreshBus.requestStatusRefresh()
+                return
+            }
+            Log.d(
+                TAG,
+                "CT2 id=$sentinelId returned end-of-history sentinel during " +
+                    "$historyBackfillReason; continuing bounded range",
+            )
+            handler.postDelayed(historyBackfillRunnable, historyBatchDelayMs())
+            UiRefreshBus.requestStatusRefresh()
+            return
+        }
+        if (!push && historyBackfillActive && !historyPullInFlight) {
+            // Late sentinel arriving after a timeout already released the pull slot.
+            return
+        }
+        processRawRecords(emptyList(), push)
+    }
+
     private fun processRawRecords(records: List<AnytimeRawRecord>, push: Boolean) {
         val context = Applic.app
         val intervalMs = profile.readingIntervalMinutes * 60L * 1000L
@@ -3935,6 +4070,7 @@ class AnytimeBleManager(
             if (!push) {
                 clearHistoryPullTimeout()
                 historyPullInFlight = false
+                historyPullInFlightStartId = -1
                 historyPullInFlightCount = 0
                 historyPullInFlightWasLegacySeries = false
             }
@@ -3955,8 +4091,18 @@ class AnytimeBleManager(
         if (!push) {
             clearHistoryPullTimeout()
             historyPullInFlight = false
+            historyPullInFlightStartId = -1
             historyPullInFlightCount = 0
             historyPullInFlightWasLegacySeries = false
+            ct2ConsecutiveSentinelIds = 0
+            if (isCt2() && historyBackfillActive) {
+                if (historyBackfillReason.startsWith("ct2-gap")) {
+                    ct2RunRecoveredCount += records.size
+                } else if (historyBackfillReason.startsWith("user-requested")) {
+                    ct2ManualBackfillRecovered += records.size
+                    ct2ManualBackfillChecked += records.size
+                }
+            }
             records.maxOfOrNull { it.glucoseId }?.let { maxId ->
                 if (maxId > historyLastPulledId) historyLastPulledId = maxId
             }
@@ -5776,6 +5922,7 @@ class AnytimeBleManager(
             onWritten = {
                 bound = false
                 persistAlgorithmState()
+                clearCt2ManualBackfillState()
                 stopHistoryBackfill()
             },
         )
@@ -5792,6 +5939,23 @@ class AnytimeBleManager(
             synchronized(ct5SkippedHistoryIds) { ct5SkippedHistoryIds.clear() }
             ct5GapFailureTracker.clear()
             persistAlgorithmState()
+        }
+        if (isCt2()) {
+            if (historyBackfillActive) {
+                Log.d(TAG, "requestHistoryBackfill ignored — backfill already active ($historyBackfillReason)")
+                return false
+            }
+            val stopBeforeId = (lastGlucoseId + 1).coerceAtLeast(1)
+            val cached = synchronized(rawAlgorithmWindow) { rawAlgorithmWindow.keys.toHashSet() }
+            val totalMissing = countMissingIds(0, stopBeforeId, cached)
+            if (totalMissing == 0) {
+                Log.i(TAG, "CT2 manual backfill skipped; ids 0..${stopBeforeId - 1} are already cached")
+                return true
+            }
+            clearCt2ManualBackfillState()
+            ct2ManualBackfillNextStopBefore = stopBeforeId
+            ct2ManualBackfillTotalMissing = totalMissing
+            return startNextCt2ManualBackfillChunk()
         }
         val stopBeforeId = (lastGlucoseId + 1).coerceAtLeast(1)
         startHistoryBackfill(
@@ -5880,6 +6044,15 @@ class AnytimeBleManager(
     }
 
     private fun historyProgressStatus(): String {
+        if (isCt2() && historyBackfillReason.startsWith("user-requested") && ct2ManualBackfillTotalMissing > 0) {
+            val done = ct2ManualBackfillChecked.coerceIn(0, ct2ManualBackfillTotalMissing)
+            return ManagedSensorStatusText.get(
+                R.string.anytime_status_fetching_history,
+                "Fetching history $done/$ct2ManualBackfillTotalMissing",
+                done,
+                ct2ManualBackfillTotalMissing,
+            )
+        }
         val next = nextBackfillIdSkippingCached((historyLastPulledId + 1).coerceAtLeast(0))
         val stopExclusive = when {
             historyStopBeforeId != Int.MAX_VALUE -> historyStopBeforeId
