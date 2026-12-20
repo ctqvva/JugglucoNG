@@ -110,7 +110,12 @@ object ExportPackageExporter {
         val readings: Int = 0,
         val journalEntries: Int = 0,
         val journalFoods: Int = 0,
-        val insulinPresets: Int = 0
+        val insulinPresets: Int = 0,
+        // Finger sticks restored from this package. A calibration link is
+        // only trustworthy for these: a local journal id means nothing
+        // across installations, so an id that merely exists locally may
+        // belong to an unrelated entry.
+        val restoredGlucoseEntryIds: Set<Long> = emptySet()
     )
 
     suspend fun exportToUri(
@@ -349,7 +354,11 @@ object ExportPackageExporter {
                         importHistorySection(appContext, uri, history, aidex)
                     } ?: HistoryImportSummary()
                     val calibrationCount = payload.optJSONObject("calibrations")?.let { calibrations ->
-                        importCalibrationSection(appContext, calibrations)
+                        importCalibrationSection(
+                            appContext,
+                            calibrations,
+                            historySummary.restoredGlucoseEntryIds
+                        )
                     } ?: 0
 
                     ImportSummary(
@@ -900,7 +909,11 @@ object ExportPackageExporter {
             readings = importedReadings,
             journalEntries = entries.size,
             journalFoods = foods.size,
-            insulinPresets = insulinPresets.size
+            insulinPresets = insulinPresets.size,
+            // Last row per id wins the upsert, so judge the link by that row.
+            restoredGlucoseEntryIds = entries.associateBy { it.id }.values
+                .filter { it.entryType == "fingerstick" && it.glucoseValueMgDl != null && it.id != 0L }
+                .mapTo(hashSetOf()) { it.id }
         )
     }
 
@@ -942,29 +955,20 @@ object ExportPackageExporter {
 
     private suspend fun importCalibrationSection(
         context: Context,
-        calibrations: JSONObject
+        calibrations: JSONObject,
+        restoredGlucoseEntryIds: Set<Long>
     ): Int {
         CalibrationManager.init(context)
         val parsedRows = calibrations.optJSONArray("calibrations").toCalibrationEntities()
-        val linkedEntryIds = parsedRows.mapNotNull { it.journalEntryId }.distinct()
-        val presentEntryIds = if (linkedEntryIds.isEmpty()) {
-            emptySet()
-        } else {
-            // A calibrations-only package carries journal links without the
-            // journal itself. Keep a link only when its finger stick is
-            // actually present after any history section was restored;
-            // otherwise the next journal sync would read the missing entry
-            // as a deletion and remove the restored point. If the journal
-            // cannot be checked, detaching every link preserves the
-            // calibration values at the cost of journal reconciliation.
-            runCatching {
-                val journalDao = HistoryDatabase.getInstance(context).journalDao()
-                linkedEntryIds.chunked(SQLITE_BIND_CHUNK)
-                    .flatMap { chunk -> journalDao.getGlucoseEntriesByIds(chunk) }
-                    .mapTo(hashSetOf()) { it.id }
-            }.getOrDefault(emptySet())
-        }
-        val rows = detachCalibrationsFromMissingJournalEntries(parsedRows, presentEntryIds)
+        // Keep a journal link only when its finger stick was restored from
+        // this same package. A calibrations-only package carries links
+        // without the journal itself, and a local journal id is not a
+        // stable identity across installations: an entry that merely
+        // exists locally under the same id may be an unrelated stick, and
+        // reconciliation would rewrite the restored point from it. Every
+        // other link is detached, which also keeps the point from being
+        // read as a deletion by the next journal sync.
+        val rows = detachCalibrationsFromMissingJournalEntries(parsedRows, restoredGlucoseEntryIds)
         if (rows.isNotEmpty()) {
             CalibrationDatabase.getInstance(context).calibrationDao().insertAll(rows)
         }
@@ -1027,11 +1031,18 @@ object ExportPackageExporter {
         CalibrationManager.setVisualContinuity(
             calibrations.optBoolean("visualContinuity", CalibrationManager.visualContinuity.value)
         )
-        CalibrationManager.setCalibrateFromJournal(
-            calibrations.optBoolean("calibrateFromJournal", CalibrationManager.calibrateFromJournal.value)
-        )
-        CalibrationManager.setAutoMeterCalibration(
-            calibrations.optBoolean("autoMeterCalibration", CalibrationManager.autoMeterCalibration.value)
+        // Both modes in one step: restoring them one after the other would
+        // pass through "both off" and queue a purge of the linked points
+        // even when the restored state ends with a mode on.
+        CalibrationManager.setJournalCalibrationModes(
+            calibrateFromJournal = calibrations.optBoolean(
+                "calibrateFromJournal",
+                CalibrationManager.calibrateFromJournal.value
+            ),
+            autoMeterCalibration = calibrations.optBoolean(
+                "autoMeterCalibration",
+                CalibrationManager.autoMeterCalibration.value
+            )
         )
         CalibrationManager.setWeightMode(
             CalibrationManager.CalibrationWeightMode.fromStorage(
@@ -1055,10 +1066,12 @@ object ExportPackageExporter {
     }
 
     /**
-     * Restored journal-derived calibrations whose finger stick is not in
-     * the journal become standalone points. Their values survive a
-     * calibrations-only restore instead of being deleted by the next
-     * journal reconciliation as if the entry had been removed.
+     * Restored journal-derived calibrations whose finger stick was not
+     * restored from the same package become standalone points. Their
+     * values survive a calibrations-only restore instead of being
+     * deleted by the next journal reconciliation as if the entry had
+     * been removed, and a local entry that happens to share the id is
+     * never mistaken for the original stick.
      *
      * A journal-derived point counts in both the auto and raw lanes
      * ([tk.glucodata.data.calibration.CalibrationManager.matchesMode])
@@ -1070,10 +1083,10 @@ object ExportPackageExporter {
      */
     internal fun detachCalibrationsFromMissingJournalEntries(
         rows: List<CalibrationEntity>,
-        presentJournalEntryIds: Set<Long>,
+        restoredJournalEntryIds: Set<Long>,
     ): List<CalibrationEntity> = rows.flatMap { row ->
         val entryId = row.journalEntryId
-        if (entryId == null || entryId in presentJournalEntryIds) {
+        if (entryId == null || entryId in restoredJournalEntryIds) {
             listOf(row)
         } else {
             listOf(

@@ -1119,21 +1119,45 @@ object CalibrationManager {
      * are untouched either way.
      */
     fun setCalibrateFromJournal(enabled: Boolean) {
-        if (_calibrateFromJournal.value == enabled &&
-            !(enabled && _autoMeterCalibration.value)
+        setJournalCalibrationModes(
+            calibrateFromJournal = enabled,
+            autoMeterCalibration = if (enabled) false else _autoMeterCalibration.value
+        )
+    }
+
+    /**
+     * Sets both journal-derived modes as one change and only then decides
+     * whether derived points are reconciled or purged. Restoring the two
+     * switches one after the other would pass through "both off" and queue
+     * a purge even when the restored state ends with a mode on; points
+     * older than the sync lookback could not be recreated afterwards.
+     *
+     * The modes are exclusive: with both on, the journal-wide mode would
+     * silently bypass the meter-only mode's stability and deviation
+     * guards, so a request for both resolves to the narrower mode, as
+     * restoring the switches in journal-then-meter order did before.
+     */
+    fun setJournalCalibrationModes(
+        calibrateFromJournal: Boolean,
+        autoMeterCalibration: Boolean
+    ) {
+        val journal = calibrateFromJournal && !autoMeterCalibration
+        if (_calibrateFromJournal.value == journal &&
+            _autoMeterCalibration.value == autoMeterCalibration
         ) return
-        _calibrateFromJournal.value = enabled
-        // Exclusive with the meter-only mode: with both on, this wider mode would
-        // silently bypass the narrower one's stability and deviation guards.
-        if (enabled) _autoMeterCalibration.value = false
+        _calibrateFromJournal.value = journal
+        _autoMeterCalibration.value = autoMeterCalibration
         if (::prefs.isInitialized) {
             prefs.edit()
-                .putBoolean(KEY_CALIBRATE_FROM_JOURNAL, enabled)
-                .putBoolean(KEY_AUTO_METER_CALIBRATION, _autoMeterCalibration.value)
+                .putBoolean(KEY_CALIBRATE_FROM_JOURNAL, journal)
+                .putBoolean(KEY_AUTO_METER_CALIBRATION, autoMeterCalibration)
                 .apply()
         }
-        Log.i(TAG, "Calibrate from journal BG: $enabled")
-        JournalCalibrationSync.onSettingChanged(enabled || _autoMeterCalibration.value)
+        Log.i(
+            TAG,
+            "Journal calibration modes: journal=$journal, autoMeter=$autoMeterCalibration"
+        )
+        JournalCalibrationSync.onSettingChanged(journal || autoMeterCalibration)
     }
 
     fun shouldCalibrateFromJournal(): Boolean {
@@ -1151,21 +1175,10 @@ object CalibrationManager {
      * the points it derived unless "calibrate from BG entries" still wants them.
      */
     fun setAutoMeterCalibration(enabled: Boolean) {
-        if (_autoMeterCalibration.value == enabled &&
-            !(enabled && _calibrateFromJournal.value)
-        ) return
-        _autoMeterCalibration.value = enabled
-        // Exclusive with the journal-wide mode, whose unguarded pairing would
-        // otherwise make this switch's promised limits meaningless.
-        if (enabled) _calibrateFromJournal.value = false
-        if (::prefs.isInitialized) {
-            prefs.edit()
-                .putBoolean(KEY_AUTO_METER_CALIBRATION, enabled)
-                .putBoolean(KEY_CALIBRATE_FROM_JOURNAL, _calibrateFromJournal.value)
-                .apply()
-        }
-        Log.i(TAG, "Auto-calibrate from meter when stable: $enabled")
-        JournalCalibrationSync.onSettingChanged(enabled || _calibrateFromJournal.value)
+        setJournalCalibrationModes(
+            calibrateFromJournal = if (enabled) false else _calibrateFromJournal.value,
+            autoMeterCalibration = enabled
+        )
     }
 
     fun shouldAutoMeterCalibration(): Boolean {

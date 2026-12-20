@@ -64,7 +64,13 @@ object JournalCalibrationSync {
         } else {
             synchronized(scheduleLock) { pending?.cancel() }
             scope.launch {
-                syncLock.withLock { CalibrationManager.purgeJournalCalibrations() }
+                syncLock.withLock {
+                    // Re-check under the lock: a mode switched back on
+                    // while this purge waited must not lose its points.
+                    if (!CalibrationManager.shouldSyncJournalCalibrations()) {
+                        CalibrationManager.purgeJournalCalibrations()
+                    }
+                }
             }
         }
     }

@@ -764,6 +764,37 @@ class JournalCalibrationPolicyTests {
     }
 
     @Test
+    fun restoredCalibrationOnlyKeepsLinksRestoredFromTheSamePackage() {
+        // A calibrations-only restore from another installation: local
+        // entry 42 exists there too, but it is an unrelated stick that was
+        // not in the package, so the link must not survive. Entry 43 was
+        // restored from the same package, so its link stays.
+        fun restored(id: Int, entryId: Long) = CalibrationEntity(
+            id = id,
+            timestamp = minutesAgo(10),
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = entryId,
+            valueUnit = 0,
+        )
+
+        val rows = ExportPackageExporter.detachCalibrationsFromMissingJournalEntries(
+            listOf(restored(id = 3, entryId = 42L), restored(id = 4, entryId = 43L)),
+            restoredJournalEntryIds = setOf(43L),
+        )
+
+        assertEquals(listOf(43L), rows.mapNotNull { it.journalEntryId })
+        // The detached point survives as one standalone row per lane.
+        assertEquals(2, rows.count { it.journalEntryId == null })
+        assertEquals(
+            setOf(false, true),
+            rows.filter { it.journalEntryId == null }.map { it.isRawMode }.toSet(),
+        )
+    }
+
+    @Test
     fun movingARecentFingerStickOutsideTheHistoryDropsItsPoint() {
         // The entry was corrected to before the sensor's loaded history
         // starts. No reading pairs at the new time, so the point must go
