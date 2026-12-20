@@ -276,7 +276,10 @@ fun HealthConnectSettingsScreen(
                                 },
                                 shapes = IconButtonDefaults.shapes(),
                             ) {
-                                Icon(Symbols.SettingsFilled, contentDescription = null)
+                                Icon(
+                                    Symbols.SettingsFilled,
+                                    contentDescription = stringResource(R.string.health_connect_open_settings),
+                                )
                             }
                         }
                     }
