@@ -1,6 +1,7 @@
 package tk.glucodata.ui.journal
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.URL
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
@@ -10,6 +11,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val OPENAI_API = "https://api.openai.com/v1"
+internal class OpenAiHttpError(val status: Int) : IOException()
 
 // No redirects, retries, disk cache, diagnostics or error bodies containing private data.
 internal suspend fun openAiRequest(
@@ -37,7 +39,8 @@ internal suspend fun openAiRequest(
             context.ensureActive()
             connection.outputStream.use { it.write(bytes) }
         }
-        check(connection.responseCode == 200)
+        val status = connection.responseCode
+        if (status != 200) throw OpenAiHttpError(status)
         return connection.inputStream.use { input ->
             val bytes = ByteArrayOutputStream()
             val buffer = ByteArray(8192)

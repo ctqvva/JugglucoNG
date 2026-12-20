@@ -30,6 +30,11 @@ internal suspend fun readMealPhoto(context: Context, uri: Uri): Bitmap = withCon
         }
         output.toByteArray()
     }
+    decodeMealPhoto(bytes)
+}
+
+internal fun decodeMealPhoto(bytes: ByteArray): Bitmap {
+    require(bytes.size in 1..16 * 1024 * 1024)
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     require(options.outWidth in 1..32768 && options.outHeight in 1..32768)
@@ -44,7 +49,7 @@ internal suspend fun readMealPhoto(context: Context, uri: Uri): Bitmap = withCon
         if (exif.isFlipped) postScale(-1f, 1f)
         postRotate(exif.rotationDegrees.toFloat())
     }
-    Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, transform, true)
+    return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, transform, true)
 }
 
 // Encode only the pixels shown in the preview. Never pass the original URI or EXIF to a provider.

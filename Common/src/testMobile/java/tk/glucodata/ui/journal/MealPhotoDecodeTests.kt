@@ -3,8 +3,11 @@ package tk.glucodata.ui.journal
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.exifinterface.media.ExifInterface
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,6 +32,26 @@ class MealPhotoDecodeTests {
         val bitmap = preview(640, 480)
         assertEquals(640, bitmap.width)
         assertEquals(480, bitmap.height)
+    }
+
+    @Test fun inMemoryCameraJpegRotatesOnceAndDropsMetadataBeforeSharing() {
+        val file = File.createTempFile("capture", ".jpg", RuntimeEnvironment.getApplication().cacheDir)
+        try {
+            file.writeBytes(Bitmap.createBitmap(1280, 960, Bitmap.Config.ARGB_8888).mealJpeg())
+            ExifInterface(file).apply {
+                setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
+                setAttribute(ExifInterface.TAG_MAKE, "fixture")
+                saveAttributes()
+            }
+            val bitmap = decodeMealPhoto(file.readBytes())
+            assertEquals(480, bitmap.width)
+            assertEquals(640, bitmap.height)
+            val output = ExifInterface(bitmap.mealJpeg().inputStream())
+            assertEquals(0, output.rotationDegrees)
+            assertNull(output.getAttribute(ExifInterface.TAG_MAKE))
+        } finally {
+            file.delete()
+        }
     }
 
     @Test fun portraitJpegIsSampledDownToPreviewSize() {

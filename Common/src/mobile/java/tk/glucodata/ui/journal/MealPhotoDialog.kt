@@ -29,7 +29,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,8 +42,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.FileProvider
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -115,41 +112,28 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
         }
     }
 
-    var capture by remember { mutableStateOf<File?>(null) }
-    DisposableEffect(Unit) { onDispose { capture?.delete() } }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-        val file = capture ?: return@rememberLauncherForActivityResult
-        if (!success) {
-            file.delete()
-            capture = null
-        } else runTask(R.string.meal_photo_read_error) {
-            try {
-                val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-                photo = readMealPhoto(context, uri)
-            } finally {
-                file.delete()
-                capture = null
-            }
-        }
-    }
-    fun takePhoto() {
-        try {
-            val folder = File(context.cacheDir, "exports/mealPhoto").apply { mkdirs() }
-            folder.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000 }?.forEach { it.delete() }
-            val file = File.createTempFile("meal-", ".jpg", folder)
-            capture = file
-            camera.launch(FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file))
-        } catch (_: Exception) {
-            capture?.delete()
-            capture = null
-            error = R.string.meal_photo_read_error
-        }
-    }
+    var cameraOpen by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) takePhoto() else error = R.string.meal_photo_read_error
+        if (allowed) cameraOpen = true else error = R.string.meal_photo_read_error
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) runTask(R.string.meal_photo_read_error) { photo = readMealPhoto(context, uri) }
+    }
+    if (cameraOpen) {
+        MealPhotoCamera(
+            onDismiss = { cameraOpen = false },
+            onFailure = {
+                cameraOpen = false
+                error = R.string.meal_photo_read_error
+            },
+            onCaptured = { jpeg ->
+                cameraOpen = false
+                runTask(R.string.meal_photo_read_error) {
+                    photo = withContext(Dispatchers.IO) { decodeMealPhoto(jpeg) }
+                }
+            }
+        )
+        return
     }
     val result = foods
     if (result != null) {
@@ -178,7 +162,7 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                     bitmap == null -> {
                         PhotoButton(stringResource(R.string.meal_photo_camera)) {
                             if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                                takePhoto()
+                                cameraOpen = true
                             } else permission.launch(Manifest.permission.CAMERA)
                         }
                         PhotoButton(stringResource(R.string.select_gallery_button)) {

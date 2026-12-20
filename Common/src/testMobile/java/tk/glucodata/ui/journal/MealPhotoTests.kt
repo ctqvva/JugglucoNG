@@ -57,6 +57,14 @@ class MealPhotoTests {
         assertThrows(Exception::class.java) { chatGptCallback(request(good).replace("/auth/", "/other/"), "s", null) }
     }
 
+    @Test fun sessionCapsLocalRetentionForLongGrantsAndNeverExtendsShortOnes() {
+        assertEquals(1000L + 604770000L, chatGptSessionUntil(864000, 1000))
+        assertEquals(1000L + 30000L, chatGptSessionUntil(60, 1000))
+        assertEquals(1500L, chatGptSessionUntil(1, 1000))
+        assertThrows(IllegalArgumentException::class.java) { chatGptSessionUntil(0, 1000) }
+        assertThrows(IllegalArgumentException::class.java) { chatGptSessionUntil(-1, 1000) }
+    }
+
     @Test fun signedIdentityRequiresCorrectAudienceNonceIssuerAndExpiry() {
         val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val key = pair.public as RSAPublicKey
@@ -64,15 +72,25 @@ class MealPhotoTests {
         val n = enc(key.modulus.toByteArray())
         val e = enc(key.publicExponent.toByteArray())
         val keys = JSONObject("""{"keys":[{"kid":"one","kty":"RSA","n":"$n","e":"$e"}]}""")
-        fun token(issuer: String): String {
+        fun token(issuer: String = "https://auth.openai.com", audience: String = "\"client\"", azp: String? = null): String {
             val head = """{"alg":"RS256","kid":"one"}"""
-            val claims = """{"iss":"$issuer","aud":"client","nonce":"nonce","sub":"user","exp":100}"""
+            val claims = JSONObject("""{"iss":"$issuer","aud":$audience,"nonce":"nonce","sub":"user","iat":80,"exp":100}""")
+                .apply { if (azp != null) put("azp", azp) }.toString()
             val body = enc(head.toByteArray()) + "." + enc(claims.toByteArray())
             val sig = Signature.getInstance("SHA256withRSA").apply { initSign(pair.private); update(body.toByteArray()) }
             return body + "." + enc(sig.sign())
         }
-        val jwt = token("https://auth.openai.com")
+        val jwt = token()
         assertEquals("user", verifyChatGptIdentity(jwt, keys, "client", "nonce", 99))
+        val single = """["client"]"""
+        val multiple = """["other","client"]"""
+        assertEquals("user", verifyChatGptIdentity(token(audience = single), keys, "client", "nonce", 99))
+        assertEquals("user", verifyChatGptIdentity(token(audience = multiple, azp = "client"), keys, "client", "nonce", 99))
+        for (invalid in listOf(
+            token(audience = multiple), token(audience = multiple, azp = "other"),
+            token(audience = single, azp = "other"), token(audience = """["other"]""", azp = "client"),
+            token(audience = """["client",1]""", azp = "client"), token(azp = "other")
+        )) assertThrows(Exception::class.java) { verifyChatGptIdentity(invalid, keys, "client", "nonce", 99) }
         assertThrows(Exception::class.java) { verifyChatGptIdentity(jwt, keys, "other", "nonce", 99) }
         assertThrows(Exception::class.java) { verifyChatGptIdentity(jwt, keys, "client", "bad", 99) }
         assertThrows(Exception::class.java) { verifyChatGptIdentity(jwt, keys, "client", "nonce", 100) }

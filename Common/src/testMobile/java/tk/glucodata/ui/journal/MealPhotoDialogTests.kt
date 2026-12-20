@@ -4,8 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Looper
+import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -24,6 +27,7 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -105,6 +109,33 @@ class MealPhotoDialogTests {
         assertEquals("auth.openai.com", url.host)
         assertEquals("/api/accounts/authorize", url.path)
         compose.onNodeWithText("Cancel").performClick()
+    }
+
+    @Test fun cameraPreviewHasSpaceAndShutterWaitsForCamera() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        val ready = mutableStateOf(false)
+        var captures = 0
+        var cancelled = false
+        lateinit var view: PreviewView
+        compose.setContent {
+            val context = LocalContext.current
+            view = remember { PreviewView(context) }
+            JugglucoTheme(ThemeMode.DARK) {
+                MealPhotoViewfinder(view, ready.value, { cancelled = true }) { captures++ }
+            }
+        }
+        val shutter = compose.onNodeWithText("Take a photo")
+        shutter.assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle {
+            assertTrue(view.width > 0 && view.height > 0)
+            ready.value = true
+        }
+        capture("camera")
+        shutter.performClick()
+        assertEquals(1, captures)
+        compose.onNodeWithText("Cancel").assertIsDisplayed().performClick()
+        assertTrue(cancelled)
+        assertEquals(1, captures)
     }
 
     @Test fun cancelBeforeSelectionNeverChangesTheDraft() {

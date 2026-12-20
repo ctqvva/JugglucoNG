@@ -18,12 +18,16 @@ import java.security.Signature
 import java.security.spec.RSAPublicKeySpec
 import java.util.Base64
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
+import tk.glucodata.Log
 import tk.glucodata.R
 
 private const val ISSUER = "https://auth.openai.com"
@@ -53,9 +57,34 @@ internal fun verifyChatGptIdentity(
     signature.update(jwt.substringBeforeLast('.').toByteArray())
     require(signature.verify(decoder.decode(parts[2])))
     val claims = JSONObject(String(decoder.decode(parts[1]), Charsets.UTF_8))
-    require(claims.getString("iss") == ISSUER && claims.get("aud") == client)
-    require(claims.getLong("exp") > nowSeconds && claims.get("nonce") == nonce)
-    return claims.getString("sub").also { require(it.isNotBlank()) }
+    require(claims.get("iss") == ISSUER && claims.get("nonce") == nonce)
+    val audiences = when (val aud = claims.get("aud")) {
+        is String -> listOf(aud)
+        is JSONArray -> (0 until aud.length()).map { aud.get(it) as String }
+        else -> error("Invalid audience")
+    }
+    require(client in audiences)
+    if (audiences.size > 1 || claims.has("azp")) require(claims.get("azp") == client)
+    require(claims.get("iat") is Number && (claims.get("exp") as Number).toLong() > nowSeconds)
+    return (claims.get("sub") as String).also { require(it.isNotBlank()) }
+}
+
+internal fun chatGptSessionUntil(expiresIn: Long, now: Long): Long {
+    require(expiresIn > 0)
+    // Limit local retention without rejecting a longer-lived grant.
+    val ttlMillis = expiresIn.coerceAtMost(7 * 86400L) * 1000
+    return now + ttlMillis - minOf(30_000L, ttlMillis / 2)
+}
+
+private inline fun <T> signInStep(step: String, action: () -> T): T = try {
+    action()
+} catch (e: Exception) {
+    // Exception messages, request URLs and response bodies can contain credentials.
+    if (e !is CancellationException || e is TimeoutCancellationException) {
+        val reason = if (e is OpenAiHttpError) "HTTP ${e.status}" else e.javaClass.simpleName
+        Log.w("MealPhoto", "ChatGPT $step failed ($reason)")
+    }
+    throw e
 }
 
 internal fun chatGptCallback(request: String, state: String, registered: String?): Pair<String, String> {
@@ -140,7 +169,7 @@ internal object ChatGptSignIn {
     }
 
     suspend fun connect(context: Context) = withContext(Dispatchers.IO) {
-        val data = load(context)
+        val data = signInStep("registration") { load(context) }
         val registered = data.optString("client").takeIf { it.isNotBlank() }
         val state = randomToken()
         val nonce = randomToken()
@@ -157,28 +186,39 @@ internal object ChatGptSignIn {
             withContext(Dispatchers.Main) {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$ISSUER/api/accounts/authorize?$query")))
             }
-            callback to withTimeout(180_000) {
-                server.receiveCode(state, registered, context.getString(R.string.meal_photo_return))
+            callback to signInStep("callback") {
+                withTimeout(180_000) {
+                    server.receiveCode(state, registered, context.getString(R.string.meal_photo_return))
+                }
             }
         }
         val (client, code) = result
-        val tokens = JSONObject(openAiRequest(
-            "$ISSUER/api/accounts/oauth/token",
-            body = form(
-                "grant_type" to "authorization_code", "code" to code, "client_id" to client,
-                "redirect_uri" to redirect, "code_verifier" to verifier, "resource" to OPENAI_API
-            ),
-            contentType = "application/x-www-form-urlencoded"
-        ))
-        require(PLAN_SCOPE in tokens.getString("scope").split(' '))
-        val keys = JSONObject(openAiRequest("$ISSUER/.well-known/jwks.json"))
-        val now = System.currentTimeMillis()
-        val subject = digest(verifyChatGptIdentity(tokens.getString("id_token"), keys, client, nonce, now / 1000))
-        require(registered == null || data.getString("subject") == subject)
-        val access = tokens.getString("access_token").also { require(it.isNotBlank()) }
-        val ttl = tokens.getLong("expires_in").also { require(it in 31..604800) }
+        val started = System.currentTimeMillis()
+        val tokens = signInStep("token exchange") {
+            JSONObject(openAiRequest(
+                "$ISSUER/api/accounts/oauth/token",
+                body = form(
+                    "grant_type" to "authorization_code", "code" to code, "client_id" to client,
+                    "redirect_uri" to redirect, "code_verifier" to verifier, "resource" to OPENAI_API
+                ),
+                contentType = "application/x-www-form-urlencoded"
+            ))
+        }
+        signInStep("plan access") {
+            require(PLAN_SCOPE in tokens.getString("scope").split(Regex("\\s+")))
+        }
+        val grant = signInStep("access token") {
+            require(tokens.getString("token_type").equals("Bearer", ignoreCase = true))
+            val access = (tokens.get("access_token") as String).also { require(it.isNotBlank()) }
+            Session(access, chatGptSessionUntil(tokens.getLong("expires_in"), started))
+        }
+        val keys = signInStep("signing keys") { JSONObject(openAiRequest("$ISSUER/.well-known/jwks.json")) }
+        val subject = signInStep("identity") {
+            digest(verifyChatGptIdentity(tokens.getString("id_token"), keys, client, nonce, System.currentTimeMillis() / 1000))
+        }
+        signInStep("account match") { require(registered == null || data.getString("subject") == subject) }
         currentCoroutineContext().ensureActive()
-        save(context, data.put("client", client).put("subject", subject))
-        session = Session(access, now + (ttl - 30) * 1000)
+        signInStep("save registration") { save(context, data.put("client", client).put("subject", subject)) }
+        session = grant
     }
 }
