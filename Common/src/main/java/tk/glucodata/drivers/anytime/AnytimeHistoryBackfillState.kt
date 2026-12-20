@@ -428,6 +428,53 @@ internal fun shouldResumeCt2ManualBackfill(
 ): Boolean = isCt2 && interruptedFromId < 0 && manualNextStopBefore > 0
 
 /**
+ * True when a non-push CT2 `0x47` record matches the currently in-flight pull
+ * request. A late duplicate reply for an earlier id may still be imported, but
+ * must not release the active pull slot, advance `historyLastPulledId`, or
+ * double-count progress across chunk boundaries.
+ */
+internal fun isCt2PullRecordForActiveRequest(
+    isCt2: Boolean,
+    backfillActive: Boolean,
+    pullInFlight: Boolean,
+    pullStartId: Int,
+    recordId: Int,
+): Boolean {
+    if (!isCt2 || !backfillActive) return true
+    return pullInFlight && pullStartId >= 0 && recordId == pullStartId
+}
+
+internal enum class Ct2ManualBackfillContinuation {
+    /** Active chunk completed; start the next older chunk (or finish if none remain). */
+    START_NEXT_CHUNK,
+    /** Disconnected or aborted before finishing the chunk; preserve state and stop for now. */
+    PRESERVE_AND_STOP,
+    /** Manager stopped or hit the sentinel cap; clear manual state and stop. */
+    CLEAR_AND_STOP,
+}
+
+/** Decide whether a finishing CT2 manual chunk should advance, pause, or clear. */
+internal fun ct2ManualBackfillContinuation(
+    stopped: Boolean,
+    streaming: Boolean,
+    rangeCompleted: Boolean,
+    hitSentinelCap: Boolean,
+): Ct2ManualBackfillContinuation = when {
+    stopped || hitSentinelCap -> Ct2ManualBackfillContinuation.CLEAR_AND_STOP
+    !streaming || !rangeCompleted -> Ct2ManualBackfillContinuation.PRESERVE_AND_STOP
+    else -> Ct2ManualBackfillContinuation.START_NEXT_CHUNK
+}
+
+/** True when automatic CT2 gap repair is allowed to start on the current session. */
+internal fun shouldStartCt2GapRepair(
+    isCt2: Boolean,
+    streaming: Boolean,
+    pausedForSession: Boolean,
+    fromId: Int,
+    stopBeforeId: Int,
+): Boolean = isCt2 && streaming && !pausedForSession && fromId >= 0 && stopBeforeId > fromId
+
+/**
  * Next ascending CT2 manual-backfill chunk within `[0, stopBeforeId)`, choosing
  * the newest contiguous missing run first (capped to [maxRecords]) so a recent
  * outage is checked before old unservable holes such as id 5.

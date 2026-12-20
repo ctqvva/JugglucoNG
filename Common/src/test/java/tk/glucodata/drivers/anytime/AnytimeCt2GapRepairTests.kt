@@ -251,4 +251,134 @@ class AnytimeCt2GapRepairTests {
         assertFalse(shouldResumeCt2ManualBackfill(isCt2 = true, interruptedFromId = -1, manualNextStopBefore = 0))
         assertFalse(shouldResumeCt2ManualBackfill(isCt2 = false, interruptedFromId = -1, manualNextStopBefore = 1386))
     }
+
+    @Test
+    fun duplicateValidReplyFromPreviousChunkDoesNotMatchActiveCt2Request() {
+        // Chunk 1386..1393 completed on the first 1393; chunk 1359..1361 is now pulling 1359.
+        assertFalse(
+            isCt2PullRecordForActiveRequest(
+                isCt2 = true,
+                backfillActive = true,
+                pullInFlight = true,
+                pullStartId = 1359,
+                recordId = 1393,
+            ),
+        )
+        assertFalse(
+            isCt2PullRecordForActiveRequest(
+                isCt2 = true,
+                backfillActive = true,
+                pullInFlight = false,
+                pullStartId = -1,
+                recordId = 1393,
+            ),
+        )
+        assertTrue(
+            isCt2PullRecordForActiveRequest(
+                isCt2 = true,
+                backfillActive = true,
+                pullInFlight = true,
+                pullStartId = 1359,
+                recordId = 1359,
+            ),
+        )
+        assertTrue(
+            isCt2PullRecordForActiveRequest(
+                isCt2 = true,
+                backfillActive = false,
+                pullInFlight = false,
+                pullStartId = -1,
+                recordId = 1393,
+            ),
+        )
+        assertTrue(
+            isCt2PullRecordForActiveRequest(
+                isCt2 = false,
+                backfillActive = true,
+                pullInFlight = true,
+                pullStartId = 1359,
+                recordId = 1393,
+            ),
+        )
+    }
+
+    @Test
+    fun rejectedFramesPreserveUnfinishedChunkInsteadOfJumpingToOlderHole() {
+        assertEquals(
+            Ct2ManualBackfillContinuation.PRESERVE_AND_STOP,
+            ct2ManualBackfillContinuation(
+                stopped = false,
+                streaming = true,
+                rangeCompleted = false,
+                hitSentinelCap = false,
+            ),
+        )
+        assertEquals(
+            Ct2ManualBackfillContinuation.PRESERVE_AND_STOP,
+            ct2ManualBackfillContinuation(
+                stopped = false,
+                streaming = false,
+                rangeCompleted = true,
+                hitSentinelCap = false,
+            ),
+        )
+        assertEquals(
+            Ct2ManualBackfillContinuation.CLEAR_AND_STOP,
+            ct2ManualBackfillContinuation(
+                stopped = false,
+                streaming = true,
+                rangeCompleted = false,
+                hitSentinelCap = true,
+            ),
+        )
+        assertEquals(
+            Ct2ManualBackfillContinuation.CLEAR_AND_STOP,
+            ct2ManualBackfillContinuation(
+                stopped = true,
+                streaming = false,
+                rangeCompleted = true,
+                hitSentinelCap = false,
+            ),
+        )
+        assertEquals(
+            Ct2ManualBackfillContinuation.START_NEXT_CHUNK,
+            ct2ManualBackfillContinuation(
+                stopped = false,
+                streaming = true,
+                rangeCompleted = true,
+                hitSentinelCap = false,
+            ),
+        )
+    }
+
+    @Test
+    fun pausedCt2GapDoesNotRestartOnLivePushesUntilNextSession() {
+        assertFalse(
+            shouldStartCt2GapRepair(
+                isCt2 = true,
+                streaming = true,
+                pausedForSession = true,
+                fromId = 1386,
+                stopBeforeId = 1394,
+            ),
+        )
+        assertTrue(
+            shouldStartCt2GapRepair(
+                isCt2 = true,
+                streaming = true,
+                pausedForSession = false,
+                fromId = 1386,
+                stopBeforeId = 1394,
+            ),
+        )
+        assertFalse(
+            shouldStartCt2GapRepair(
+                isCt2 = true,
+                streaming = false,
+                pausedForSession = false,
+                fromId = 1386,
+                stopBeforeId = 1394,
+            ),
+        )
+    }
 }
