@@ -143,8 +143,9 @@ object JournalCalibrationPolicy {
      * whose value is no longer plausible is deleted even when it predates
      * the checked period or no history covers it. A still-valid linked
      * entry outside the checked period keeps its point, because pairing and
-     * the auto-meter guards could not be rejudged for it; an edit to its
-     * time or value is still reflected in that point.
+     * the auto-meter guards could not be rejudged for it; a value edit is
+     * still reflected in that point, and a time edit only when a valid
+     * pairing exists at the corrected time.
      */
     fun plan(
         entries: List<JournalBloodGlucose>,
@@ -168,20 +169,23 @@ object JournalCalibrationPolicy {
             dismissedTimestamps
 
         val orderedHistory = history.sortedBy { it.timestamp }
+        // The guarded auto-meter mode pairs against the last reading at or
+        // before the stick, never one after it: its stability guard only
+        // judged the curve before the stick, so a later sample stored at
+        // the meter timestamp would be validated by a stretch it is not
+        // part of. The broad journal mode keeps nearest-sample pairing.
+        val lanesFor = { timestamp: Long ->
+            if (!calibrateAllEntries && autoMeterWhenStable) {
+                latestLanesAtOrBefore(orderedHistory, timestamp)
+            } else {
+                nearestLanes(orderedHistory, timestamp)
+            }
+        }
         val desired = LinkedHashMap<Long, CalibrationEntity>()
 
         eligibleEntries(entries, nowMillis, calibrateAllEntries, autoMeterWhenStable).forEach { entry ->
             if (manualPointTakesPrecedence(entry.timestamp, settledTimestamps)) return@forEach
-            // The guarded auto-meter mode pairs against the last reading at or
-            // before the stick, never one after it: its stability guard only
-            // judged the curve before the stick, so a later sample stored at
-            // the meter timestamp would be validated by a stretch it is not
-            // part of. The broad journal mode keeps nearest-sample pairing.
-            val lanes = if (!calibrateAllEntries && autoMeterWhenStable) {
-                latestLanesAtOrBefore(orderedHistory, entry.timestamp)
-            } else {
-                nearestLanes(orderedHistory, entry.timestamp)
-            } ?: return@forEach
+            val lanes = lanesFor(entry.timestamp) ?: return@forEach
             val autoValue = lanes.pairedValue() ?: return@forEach
             val rawValue = lanes.rawValue.takeIf { it.isFinite() && it > 0f } ?: autoValue
             if (!calibrateAllEntries &&
@@ -266,6 +270,18 @@ object JournalCalibrationPolicy {
                 ) {
                     return@mapNotNull null
                 }
+                // A retimed entry without a valid pairing at its corrected
+                // time leaves the fit below; it must not first knock out
+                // the still-valid point it now sits beside.
+                if (linked.timestamp != row.timestamp) {
+                    val lanes = lanesFor(linked.timestamp)
+                    if (lanes?.pairedValue() == null ||
+                        (lanes != null && !calibrateAllEntries &&
+                            !autoMeterGuardsPass(orderedHistory, lanes, linked, isMmol))
+                    ) {
+                        return@mapNotNull null
+                    }
+                }
                 row to linked
             }.sortedWith(
                 compareByDescending<Pair<CalibrationEntity, JournalBloodGlucose>> {
@@ -288,10 +304,12 @@ object JournalCalibrationPolicy {
         }
 
         // The linked lookup also carries edits to entries too old to be in
-        // [entries]. Reflect a corrected time or value in the existing
-        // point instead of leaving the stale pair behind; re-pair against
-        // history when the corrected moment is covered, otherwise keep the
-        // stored sensor lanes and update only the journal side.
+        // [entries]. Reflect a corrected value in the existing point
+        // instead of leaving the stale pair behind. A corrected time is
+        // applied only with a valid pairing at the new moment: the stored
+        // sensor lanes belong to the old moment, so moving the point
+        // without re-pairing would fit the stick against readings from
+        // another time.
         derivedRows
             .filter { it.journalEntryId !in desired.keys }
             .forEach { row ->
@@ -338,23 +356,21 @@ object JournalCalibrationPolicy {
                     return@forEach
                 }
 
-                val lanes = if (!calibrateAllEntries && autoMeterWhenStable) {
-                    latestLanesAtOrBefore(orderedHistory, linked.timestamp)
-                } else {
-                    nearestLanes(orderedHistory, linked.timestamp)
-                }
-                if (lanes == null && linked.timestamp != row.timestamp &&
-                    linked.timestamp >= checkedSinceMillis &&
-                    orderedHistory.isNotEmpty()
-                ) {
-                    // A recent entry moved to a moment with no sensor
-                    // reading to pair against — before the sensor started,
-                    // after it ended, or into a gap. Keeping the point
-                    // would move it to the new time with the old moment's
-                    // sensor lanes, an unrelated pairing. History was
-                    // loaded for the checked period, so the absence is
-                    // evidence, unlike an empty history (unavailable) or
-                    // a pre-cutoff entry whose curve was never loaded.
+                val lanes = lanesFor(linked.timestamp)
+                if (lanes == null && linked.timestamp != row.timestamp) {
+                    // The entry moved to a moment with no sensor reading
+                    // to pair against — before the sensor started, after
+                    // it ended, into a gap, or simply outside the loaded
+                    // history. Whether the history is empty, starts after
+                    // the corrected time or never covered it, no valid
+                    // pairing at the corrected time can be established,
+                    // and the stored lanes belong to the old moment.
+                    // Keeping the point would fit the stick against
+                    // readings from hours earlier or later, so the
+                    // mismatched pair leaves the fit; the journal entry
+                    // itself remains and can still be calibrated by hand.
+                    // A value-only edit at the original time does not
+                    // reach this branch and keeps its pairing below.
                     linkedDeleteIds += row.id
                     return@forEach
                 }

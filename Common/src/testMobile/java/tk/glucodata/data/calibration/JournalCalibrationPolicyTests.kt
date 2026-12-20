@@ -595,10 +595,13 @@ class JournalCalibrationPolicyTests {
     }
 
     @Test
-    fun correctingAnOlderFingerStickUpdatesItsPointWithoutHistory() {
-        // The entry is outside the lookback and no history covers it, but
-        // the linked lookup carries the correction: the point must follow
-        // the edited time and value instead of keeping the stale pair.
+    fun correctingAnOlderFingerStickDropsItsPointWithoutHistory() {
+        // The entry is outside the lookback and no history covers the
+        // corrected time, so no pairing at the new moment can be
+        // established. Moving the point there with the old moment's
+        // sensor lanes would fit the stick against readings from two
+        // hours earlier; even a disabled row must not keep that
+        // mismatched pair ready to re-enter the fit.
         val dayMs = 24L * 60L * 60_000L
         val derived = CalibrationEntity(
             id = 3,
@@ -620,13 +623,103 @@ class JournalCalibrationPolicyTests {
             linkedEntries = listOf(entry(id = 1L, timestamp = correctedAt, mgdl = 145f)),
         )
 
+        assertEquals(listOf(3), result.deleteIds)
+        assertTrue(result.updates.isEmpty())
+    }
+
+    @Test
+    fun retimingAnEnabledOlderFingerStickWithoutHistoryDropsThePoint() {
+        // An enabled point whose stick is retimed by two hours with no
+        // history at the corrected time must leave the fit instead of
+        // staying active on the original sensor pairing, well outside
+        // the ten-minute match window.
+        val dayMs = 24L * 60L * 60_000L
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+            valueUnit = 0,
+        )
+        val correctedAt = now - 31 * dayMs + 2 * 60 * 60_000L
+        val result = plan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            history = emptyList(),
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = listOf(entry(id = 1L, timestamp = correctedAt, mgdl = 112f)),
+        )
+
+        assertEquals(listOf(3), result.deleteIds)
+        assertTrue(result.updates.isEmpty())
+    }
+
+    @Test
+    fun retimingAnOlderFingerStickRePairsWhenHistoryExistsAtCorrectedTime() {
+        // The corrected moment is covered by the loaded history, so the
+        // point moves and takes the sensor lanes from the new moment
+        // instead of keeping the pairing from forty minutes earlier.
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = minutesAgo(50),
+            sensorId = sensor,
+            sensorValue = 90f,
+            sensorValueRaw = 86f,
+            userValue = 112f,
+            journalEntryId = 1L,
+            valueUnit = 0,
+        )
+        val result = plan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            checkedSinceMillis = minutesAgo(5),
+            linkedEntries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 112f)),
+        )
+
         assertTrue(result.deleteIds.isEmpty())
         val updated = result.updates.single()
-        assertEquals(correctedAt, updated.timestamp)
+        assertEquals(minutesAgo(10), updated.timestamp)
+        assertEquals(100f, updated.sensorValue, 0.001f)
+        assertEquals(96f, updated.sensorValueRaw, 0.001f)
+        assertEquals(112f, updated.userValue, 0.001f)
+    }
+
+    @Test
+    fun editingOnlyTheValueOfAnOlderFingerStickKeepsItsPairing() {
+        // A value-only edit at the original time needs no new pairing:
+        // the stored sensor lanes were read at that moment, so the point
+        // follows the corrected value and stays in the fit even with no
+        // history loaded.
+        val dayMs = 24L * 60L * 60_000L
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+            valueUnit = 0,
+        )
+        val result = plan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            history = emptyList(),
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = listOf(
+                entry(id = 1L, timestamp = now - 31 * dayMs, mgdl = 145f)
+            ),
+        )
+
+        assertTrue(result.deleteIds.isEmpty())
+        val updated = result.updates.single()
+        assertEquals(now - 31 * dayMs, updated.timestamp)
         assertEquals(145f, updated.userValue, 0.001f)
         assertEquals(100f, updated.sensorValue, 0.001f)
         assertEquals(96f, updated.sensorValueRaw, 0.001f)
-        assertEquals(false, updated.isEnabled)
     }
 
     @Test
@@ -873,8 +966,10 @@ class JournalCalibrationPolicyTests {
     fun correctingAnOlderEntryIntoAnotherOlderPointsWindowKeepsOnePoint() {
         // Both points predate the checked period. Correcting one entry's
         // time to within a minute of the other must not leave both
-        // calibrations weighting the same measurement twice: the newer
-        // entry wins, as in the loaded-period duplicate rule.
+        // calibrations weighting the same measurement twice. With no
+        // history at the corrected time the retimed entry cannot pair
+        // there, so its point leaves the fit and the still-valid point
+        // beside it is the one that stays.
         val dayMs = 24L * 60L * 60_000L
         val corrected = CalibrationEntity(
             id = 3,
@@ -896,9 +991,9 @@ class JournalCalibrationPolicyTests {
             journalEntryId = 2L,
             valueUnit = 0,
         )
-        // Corrected to 30 seconds after the other entry: it is the newer
-        // of the pair, so its point follows the correction and the other
-        // point is removed.
+        // Corrected to 30 seconds after the other entry. It is the newer
+        // of the pair, but without a pairing at the corrected time it
+        // must not knock out the other point before leaving the fit.
         val correctedAt = now - 31 * dayMs + 30_000L
         val result = plan(
             entries = emptyList(),
@@ -911,11 +1006,8 @@ class JournalCalibrationPolicyTests {
             ),
         )
 
-        assertEquals(listOf(4), result.deleteIds)
-        val updated = result.updates.single()
-        assertEquals(3, updated.id)
-        assertEquals(correctedAt, updated.timestamp)
-        assertEquals(145f, updated.userValue, 0.001f)
+        assertEquals(listOf(3), result.deleteIds)
+        assertTrue(result.updates.isEmpty())
     }
 
     @Test
