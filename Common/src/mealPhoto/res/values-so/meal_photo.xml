@@ -1,0 +1,18 @@
+<resources>
+    <string name="meal_photo_title">Ka qiyaas karbohaydraytka sawir</string>
+    <string name="meal_photo_camera">Sawir qaad</string>
+    <string name="meal_photo_nano">Gemini Nano ee qalabkan</string>
+    <string name="meal_photo_download">Soo dejiso Gemini Nano oo falanqee</string>
+    <string name="meal_photo_cloud">ChatGPT waxa uu adeegsadaa qorshahaaga. Markaad dirto, OpenAI waxay helaysaa oo keliya sawirka muuqda iyo codsiga aqoonsiga cuntada.</string>
+    <string name="meal_photo_login">Ku sii wad ChatGPT</string>
+    <string name="meal_photo_send">Sawirka u dir ChatGPT</string>
+    <string name="meal_photo_privacy">Siyaasadda asturnaanta OpenAI</string>
+    <string name="meal_photo_warning">Qiyaastu way khaldami kartaa. Hubi qaybaha iyo karbohaydraytka ka hor intaadan gelin wadarta. Ha ku salayn qiyaasta daawada natiijadan.</string>
+    <string name="meal_photo_total">Karbohaydrayt la hubiyey (g)</string>
+    <string name="meal_photo_failed">Qiyaas lama helin. Isku day sawir kale ama gacanta ku geli karbohaydraytka.</string>
+    <string name="meal_photo_unavailable">Gemini Nano lagama heli karo qalabkan.</string>
+    <string name="meal_photo_read_error">Sawirka lama furi karo. Hubi oggolaanshaha ama dooro sawir kale.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g karbohaydrayt</string>
+    <string name="meal_photo_range">Karbohaydraytka la qiyaasay %1$d–%2$d g</string>
+    <string name="meal_photo_return">Ku noqo JugglucoNG</string>
+</resources>

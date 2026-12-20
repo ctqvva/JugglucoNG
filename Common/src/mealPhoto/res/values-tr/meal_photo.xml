@@ -1,0 +1,18 @@
+<resources>
+    <string name="meal_photo_title">Fotoğraftan karbonhidrat tahmini</string>
+    <string name="meal_photo_camera">Fotoğraf çek</string>
+    <string name="meal_photo_nano">Bu cihazda Gemini Nano</string>
+    <string name="meal_photo_download">Gemini Nano’yu indir ve analiz et</string>
+    <string name="meal_photo_cloud">ChatGPT planınız kullanılır. Gönderdiğinizde OpenAI yalnızca gösterilen fotoğrafı ve yiyecek tanıma isteğini alır.</string>
+    <string name="meal_photo_login">ChatGPT ile devam et</string>
+    <string name="meal_photo_send">Fotoğrafı ChatGPT’ye gönder</string>
+    <string name="meal_photo_privacy">OpenAI gizlilik politikası</string>
+    <string name="meal_photo_warning">Tahmin yanlış olabilir. Toplamı girmeden önce porsiyonları ve karbonhidratları kendiniz doğrulayın. Bu tahmine göre doz belirlemeyin.</string>
+    <string name="meal_photo_total">Doğrulanan karbonhidrat (g)</string>
+    <string name="meal_photo_failed">Tahmin yapılamadı. Başka bir fotoğraf deneyin veya karbonhidratı elle girin.</string>
+    <string name="meal_photo_unavailable">Gemini Nano bu cihazda kullanılamıyor.</string>
+    <string name="meal_photo_read_error">Fotoğraf açılamıyor. İzinleri kontrol edin veya başka bir fotoğraf seçin.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g karbonhidrat</string>
+    <string name="meal_photo_range">Tahmini karbonhidrat %1$d–%2$d g</string>
+    <string name="meal_photo_return">JugglucoNG uygulamasına dönün</string>
+</resources>

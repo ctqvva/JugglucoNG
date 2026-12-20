@@ -1,0 +1,18 @@
+<resources>
+    <string name="meal_photo_title">Зургаас нүүрс усны хэмжээг тооцоолох</string>
+    <string name="meal_photo_camera">Зураг авах</string>
+    <string name="meal_photo_nano">Төхөөрөмж дээрх Gemini Nano</string>
+    <string name="meal_photo_download">Gemini Nano татаж аваад шинжлэх</string>
+    <string name="meal_photo_cloud">ChatGPT таны багцыг ашиглана. Илгээхэд зөвхөн харагдаж буй зураг болон хоол таних хүсэлтийг OpenAI хүлээн авна.</string>
+    <string name="meal_photo_login">ChatGPT ашиглан үргэлжлүүлэх</string>
+    <string name="meal_photo_send">Зургийг ChatGPT руу илгээх</string>
+    <string name="meal_photo_privacy">OpenAI нууцлалын бодлого</string>
+    <string name="meal_photo_warning">Тооцоолол алдаатай байж болно. Нийт дүнг оруулахын өмнө порц болон нүүрс усыг өөрөө шалгана уу. Энэ тооцоонд үндэслэн тун бүү тогтоо.</string>
+    <string name="meal_photo_total">Шалгасан нүүрс ус (г)</string>
+    <string name="meal_photo_failed">Тооцоолж чадсангүй. Өөр зураг сонгох эсвэл нүүрс усыг гараар оруулна уу.</string>
+    <string name="meal_photo_unavailable">Энэ төхөөрөмж дээр Gemini Nano ашиглах боломжгүй.</string>
+    <string name="meal_photo_read_error">Зургийг нээж чадсангүй. Зөвшөөрлөө шалгах эсвэл өөр зураг сонгоно уу.</string>
+    <string name="meal_photo_item">%1$s · %2$d г · %3$d–%4$d г нүүрс ус</string>
+    <string name="meal_photo_range">Тооцоолсон нүүрс ус %1$d–%2$d г</string>
+    <string name="meal_photo_return">JugglucoNG руу буцна уу</string>
+</resources>

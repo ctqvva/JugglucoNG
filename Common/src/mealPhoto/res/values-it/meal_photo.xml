@@ -1,0 +1,18 @@
+<resources>
+    <string name="meal_photo_title">Stima i carboidrati da una foto</string>
+    <string name="meal_photo_camera">Scatta foto</string>
+    <string name="meal_photo_nano">Gemini Nano su questo dispositivo</string>
+    <string name="meal_photo_download">Scarica Gemini Nano e analizza</string>
+    <string name="meal_photo_cloud">ChatGPT usa il tuo piano. Quando invii, OpenAI riceve solo la foto mostrata e la richiesta di identificare gli alimenti.</string>
+    <string name="meal_photo_login">Continua con ChatGPT</string>
+    <string name="meal_photo_send">Invia foto a ChatGPT</string>
+    <string name="meal_photo_privacy">Privacy di OpenAI</string>
+    <string name="meal_photo_warning">La stima può essere errata. Verifica porzioni e carboidrati prima di inserire il totale. Non usare la stima per il dosaggio.</string>
+    <string name="meal_photo_total">Carboidrati verificati (g)</string>
+    <string name="meal_photo_failed">Stima non disponibile. Prova un’altra foto o inserisci i carboidrati a mano.</string>
+    <string name="meal_photo_unavailable">Gemini Nano non è disponibile su questo dispositivo.</string>
+    <string name="meal_photo_read_error">Impossibile aprire la foto. Controlla i permessi o scegli un’altra foto.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g di carboidrati</string>
+    <string name="meal_photo_range">Carboidrati stimati %1$d–%2$d g</string>
+    <string name="meal_photo_return">Torna a JugglucoNG</string>
+</resources>

@@ -1,0 +1,18 @@
+<resources>
+    <string name="meal_photo_title">Оцінити вуглеводи за фото</string>
+    <string name="meal_photo_camera">Зробити фото</string>
+    <string name="meal_photo_nano">Gemini Nano на пристрої</string>
+    <string name="meal_photo_download">Завантажити Gemini Nano й проаналізувати</string>
+    <string name="meal_photo_cloud">ChatGPT використовує ваш тариф. Під час надсилання OpenAI отримає лише показане фото й запит на розпізнавання їжі.</string>
+    <string name="meal_photo_login">Продовжити з ChatGPT</string>
+    <string name="meal_photo_send">Надіслати фото до ChatGPT</string>
+    <string name="meal_photo_privacy">Політика конфіденційності OpenAI</string>
+    <string name="meal_photo_warning">Оцінка може бути хибною. Перевірте порції та вуглеводи, перш ніж вводити суму. Не визначайте дозу за цією оцінкою.</string>
+    <string name="meal_photo_total">Перевірені вуглеводи (г)</string>
+    <string name="meal_photo_failed">Немає придатної оцінки. Спробуйте інше фото або введіть вуглеводи вручну.</string>
+    <string name="meal_photo_unavailable">Gemini Nano недоступна на цьому пристрої.</string>
+    <string name="meal_photo_read_error">Не вдалося відкрити фото. Перевірте дозволи або виберіть інше.</string>
+    <string name="meal_photo_item">%1$s · %2$d г · %3$d–%4$d г вуглеводів</string>
+    <string name="meal_photo_range">Оцінка вуглеводів %1$d–%2$d г</string>
+    <string name="meal_photo_return">Поверніться до JugglucoNG</string>
+</resources>

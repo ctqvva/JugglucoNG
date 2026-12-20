@@ -1,0 +1,18 @@
+<resources>
+    <string name="meal_photo_title">Szénhidrátbecslés fotóról</string>
+    <string name="meal_photo_camera">Fotó készítése</string>
+    <string name="meal_photo_nano">Gemini Nano ezen az eszközön</string>
+    <string name="meal_photo_download">Gemini Nano letöltése és elemzés</string>
+    <string name="meal_photo_cloud">A ChatGPT a csomagodat használja. Küldéskor az OpenAI csak a látható fotót és az ételek azonosítására vonatkozó kérést kapja meg.</string>
+    <string name="meal_photo_login">Folytatás a ChatGPT-vel</string>
+    <string name="meal_photo_send">Fotó küldése a ChatGPT-nek</string>
+    <string name="meal_photo_privacy">Az OpenAI adatvédelmi szabályzata</string>
+    <string name="meal_photo_warning">A becslés téves lehet. Az összeg megadása előtt ellenőrizd az adagokat és a szénhidrátot. Ne határozz meg adagot a becslés alapján.</string>
+    <string name="meal_photo_total">Ellenőrzött szénhidrát (g)</string>
+    <string name="meal_photo_failed">Nincs használható becslés. Próbálj másik fotót, vagy add meg kézzel a szénhidrátot.</string>
+    <string name="meal_photo_unavailable">A Gemini Nano ezen az eszközön nem érhető el.</string>
+    <string name="meal_photo_read_error">A fotó nem nyitható meg. Ellenőrizd az engedélyeket, vagy válassz másik képet.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g szénhidrát</string>
+    <string name="meal_photo_range">Becsült szénhidrát %1$d–%2$d g</string>
+    <string name="meal_photo_return">Vissza a JugglucoNG alkalmazásba</string>
+</resources>
