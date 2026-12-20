@@ -1332,7 +1332,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="show_sensors_only">Mostrar solo sensores</string>
      <string name="see_all_devices">Ver todos los dispositivos</string>
      <string name="aidex_not_recognized">%1$s • no reconocido como AiDex</string>
-     <string name="aidex_selectable_unrecognized">%1$s • dispositivo selectable de la familia AiDex</string>
+     <string name="aidex_selectable_unrecognized">%1$s • dispositivo seleccionable de la familia AiDex</string>
      <string name="aidex_detected_via_ff30">%1$s • seleccionable mediante detección FF30</string>
      
      <!-- Statistics Screen Strings -->
@@ -1377,7 +1377,7 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      
      <!-- Insight Messages -->
      <string name="insight_excellent_control">¡Control excelente!</string>
-     <string name="insight_excellent_control_desc">¡Pases %1$d%% del tiempo en rango — por encima del objetivo del 70%%!</string>
+     <string name="insight_excellent_control_desc">¡Pasas el %1$d%% del tiempo en rango — por encima del objetivo del 70%%!</string>
      <string name="insight_good_progress">Buen progreso</string>
      <string name="insight_good_progress_desc">%1$d%% del tiempo en rango. Apunta a 70%%+ para un control óptimo.</string>
      <string name="insight_room_improvement">Margen de mejora</string>
@@ -2750,11 +2750,11 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="api_source_preset">Preajuste de fuente</string>
      <string name="api_source_preset_sheet_title">Elegir preajuste de fuente</string>
      <string name="api_source_preset_custom_json">Endpoint JSON personalizado</string>
-     <string name="api_source_preset_custom_json_desc">Sonpear una URL que devuelva el esquema JSON normalizado de glucosa.</string>
+     <string name="api_source_preset_custom_json_desc">Consultar periódicamente una URL que devuelva el esquema JSON normalizado de glucosa.</string>
      <string name="api_source_preset_telegram">Actualizaciones de bot de Telegram</string>
-     <string name="api_source_preset_telegram_desc">Sonpear actualizaciones del bot de Telegram e importar lecturas JSON o GV compactas.</string>
+     <string name="api_source_preset_telegram_desc">Consultar periódicamente las actualizaciones del bot de Telegram e importar lecturas JSON o GV compactas.</string>
      <string name="api_source_preset_vk_direct">Historial de mensajes directos VK</string>
-     <string name="api_source_preset_vk_direct_desc">Sonpear mensajes de VK e importar lecturas GV compactas.</string>
+     <string name="api_source_preset_vk_direct_desc">Consultar periódicamente los mensajes de VK e importar lecturas GV compactas.</string>
      <string name="api_source_vk_token">Token VK</string>
      <string name="api_source_vk_sender_id">ID de remitente o peer</string>
      <string name="api_source_vk_note">Usa mensajes compactos de VK. Los mensajes de más de 24 horas pueden desaparecer.</string>
@@ -3462,8 +3462,8 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
      <string name="prediction_analysis_minutes">%1$d min</string>
      <string name="prediction_analysis_not_enough">Aún no suficiente</string>
      <string name="prediction_analysis_early">Estimación temprana</string>
-     <string name="prediction_analysis_compare_title">Comparado con ningún cambio</string>
-     <string name="prediction_analysis_compare_caption">Ningún cambio asume que la glucosa se queda donde estaba. Una previsión útil lo supera.</string>
+     <string name="prediction_analysis_compare_title">Comparado con el escenario sin cambios</string>
+     <string name="prediction_analysis_compare_caption">El escenario sin cambios supone que la glucosa se queda donde estaba. Una previsión útil lo supera.</string>
      <string name="prediction_analysis_model_standard">Previsión estándar</string>
      <string name="prediction_analysis_model_adaptive">Previsión adaptativa</string>
      <string name="prediction_analysis_model_no_change">Sin cambio</string>
@@ -4020,4 +4020,5 @@ Al pulsar OK se generará una conexión en este teléfono y se mostrará un cód
     <string name="health_connect_section_import">Importar</string>
     <string name="health_connect_manage_permissions_title">Gestionar permisos</string>
     <string name="health_connect_manage_permissions_with_count">Gestionar permisos (%1$d/%2$d)</string>
+    <string name="reading_deleted">Lectura eliminada</string>
 </resources>
