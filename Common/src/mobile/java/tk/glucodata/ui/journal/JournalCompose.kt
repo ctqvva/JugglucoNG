@@ -786,11 +786,9 @@ fun JournalEntrySheet(
                     if (existingEntry == null && draft.foodItems.isEmpty() && !draft.pairWithDose &&
                         (draft.amountText.isBlank() || draft.amountSuggested)
                     ) {
-                        mealPhotoAction?.let { action ->
-                            journalSheetItem(formFocus, key = "meal_photo") {
-                                action { confirmedGrams ->
-                                    draft = draft.copy(amountText = confirmedGrams, amountSuggested = false)
-                                }
+                        journalSheetItem(formFocus, key = "meal_photo") {
+                            MealPhotoAction { confirmedGrams ->
+                                draft = draft.copy(amountText = confirmedGrams, amountSuggested = false)
                             }
                         }
                     }

@@ -6,9 +6,6 @@ plugins {
     id 'com.google.devtools.ksp' version '2.3.11'
 }
 
-// Opt-in phone prototype. Keep ML Kit GenAI out of ordinary distributions.
-def mealPhoto = providers.gradleProperty("mealPhoto").map { it.toBoolean() }.getOrElse(false)
-
 // Optional private BloodControl inputs. Missing inputs keep ordinary/CI builds usable.
 // A configured build must supply all four; never print their values in diagnostics.
 def bloodControlNames = ['BC_AIDEX_BEARER_TOKEN', 'BC_AIDEX_ENVELOPE_AES_BASE64',
@@ -373,7 +370,6 @@ android {
     }
 
     sourceSets {
-        if (mealPhoto) testMobile.kotlin.srcDir 'src/testMealPhoto/java'
         // src/dex used to be a flavour source set. Those flavours are gone
         // (everything is built in), so its sources belong to main now.
         main {
@@ -385,8 +381,6 @@ android {
         // been merged into src/mobile/AndroidManifest.xml, since one source set
         // gets one manifest.
         mobile {
-            kotlin.srcDir(mealPhoto ? 'src/mealPhoto/java' : 'src/noMealPhoto/java')
-            if (mealPhoto) res.srcDir 'src/mealPhoto/res'
             java.srcDirs += ['src/mobileSi/java', 'src/mobileSiGoogle/java']
             res.srcDirs += ['src/mobileSi/res']
         }
@@ -696,10 +690,8 @@ dependencies {
     mobileImplementation "androidx.camera:camera-view:$cameraXVersion"
     mobileImplementation 'com.google.guava:guava:33.7.1-android'
     mobileImplementation 'com.google.mlkit:barcode-scanning:17.3.0'
-    if (mealPhoto) {
-        mobileImplementation 'com.google.mlkit:genai-prompt:1.0.0'
-        mobileImplementation 'androidx.exifinterface:exifinterface:1.4.2'
-    }
+    mobileImplementation 'com.google.mlkit:genai-prompt:1.0.0'
+    mobileImplementation 'androidx.exifinterface:exifinterface:1.4.2'
     mobileImplementation 'com.github.luben:zstd-jni:1.5.7-12@aar'
 
     // ---- wear ----

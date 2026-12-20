@@ -51,7 +51,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import tk.glucodata.R
 
-internal val mealPhotoAction: (@Composable (onConfirmed: (String) -> Unit) -> Unit)? = { onConfirmed ->
+@Composable
+internal fun MealPhotoAction(onConfirmed: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = true }, shapes = ButtonDefaults.shapes()) {
         Text(stringResource(R.string.meal_photo_title))

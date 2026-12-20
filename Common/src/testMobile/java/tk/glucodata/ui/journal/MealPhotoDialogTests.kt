@@ -25,6 +25,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import tk.glucodata.Applic
+import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.ui.JugglucoTheme
 import tk.glucodata.ui.ThemeMode
 
@@ -43,10 +44,26 @@ class MealPhotoDialogTests {
         }
     }
 
+    @Test fun newFoodEntryOffersPhotoEstimationInTheStandardEditor() {
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) {
+                JournalEntrySheet(
+                    unit = "mmol/L", selectedTimestamp = 1L, insulinPresets = emptyList(),
+                    initialType = JournalEntryType.CARBS, onDismiss = {},
+                    onSave = { error("Opening the picker must not save a meal") },
+                    sensorSerialProvider = { null }
+                )
+            }
+        }
+        compose.mainClock.advanceTimeBy(1500)
+        compose.onNodeWithText("Estimate carbs from a photo").performScrollTo().performClick()
+        compose.onNodeWithText("Take a photo").assertExists()
+    }
+
     @Test fun cancelBeforeSelectionNeverChangesTheDraft() {
         var applied: String? = null
         compose.setContent {
-            JugglucoTheme(ThemeMode.DARK) { requireNotNull(mealPhotoAction).invoke { applied = it } }
+            JugglucoTheme(ThemeMode.DARK) { MealPhotoAction { applied = it } }
         }
         compose.onNodeWithText("Estimate carbs from a photo").performClick()
         compose.onNodeWithText("Take a photo").assertExists()
