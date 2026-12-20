@@ -3,10 +3,8 @@ package tk.glucodata.ui.journal
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
@@ -16,7 +14,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.unit.Density
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,6 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import tk.glucodata.Applic
@@ -59,15 +57,14 @@ class MealPhotoDialogTests {
     }
 
     @Test fun estimateDoesNotBecomeAConfirmedAmount() {
+        RuntimeEnvironment.setFontScale(1.3f)
         val bitmap = Bitmap.createBitmap(320, 160, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.GRAY) }
         val items = listOf(EstimatedFood("Rice", 150, 32, 50), EstimatedFood("Soup", 300, 10, 15))
         var applied: String? = null
         compose.setContent {
             JugglucoTheme(ThemeMode.LIGHT) {
                 Box(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
-                        MealPhotoReview(bitmap, items, {}) { applied = it }
-                    }
+                    MealPhotoReview(bitmap, items, {}) { applied = it }
                 }
             }
         }

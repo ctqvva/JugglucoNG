@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -132,6 +134,8 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
         return
     }
     AlertDialog(
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
         onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.meal_photo_title)) },
         text = {
@@ -211,6 +215,8 @@ internal fun MealPhotoReview(bitmap: Bitmap, result: List<EstimatedFood>, dismis
     fun close() { if (total.isBlank()) dismiss() else discard = true }
     val confirmed = confirmedCarbs(total)
     AlertDialog(
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
         onDismissRequest = ::close,
         title = { Text(stringResource(R.string.meal_photo_title)) },
         text = {
