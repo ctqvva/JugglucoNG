@@ -1658,7 +1658,7 @@ static bool storeGlucoseStreamSample(SensorGlucoseData *hist, const char *sensor
                                      bool overwriteRaw, bool overwriteTemp,
                                      bool quiet, int *rewindFrom, bool primaryIsResolved = false,
                                      bool onlyIfMissing = false, bool localSource = false,
-                                     int trend = 0) {
+                                     int trend = 0, bool recordWearPrecision = false) {
   if (!hist || hist->error() || timestamp <= 0)
     return false;
   auto *info = hist->getinfo();
@@ -1685,7 +1685,21 @@ static bool storeGlucoseStreamSample(SensorGlucoseData *hist, const char *sensor
   if (start > 0 && timestamp >= start)
     lifeCount = dexslots ? hist->dexSlotFor(timestamp)
                          : (timestamp - start) / 60;
-  const uint16_t mgVal = (uint16_t)(glucose * 10.0f);
+  const float scaledMg = glucose * 10.0f;
+  uint16_t mgVal = (std::isfinite(scaledMg) && scaledMg > 0.0f)
+      ? static_cast<uint16_t>(std::min(roundf(scaledMg), static_cast<float>(UINT16_MAX)))
+      : 0u;
+  // ScanData::valid() requires getmgdL() < 552. Valid sub-552 inputs such as
+  // 551.5..551.9 mg/dL previously truncated to 551 and must not round up into
+  // the invalid 552 sentinel.
+  if (mgVal == 552u && scaledMg < 552.0f)
+    mgVal = 551u;
+  const float scaledAuto10 = glucose * 100.0f;
+  const uint16_t autoMgdl10 =
+      (mgVal > 0 && std::isfinite(scaledAuto10) && scaledAuto10 > 0.0f)
+          ? static_cast<uint16_t>(
+                std::min(roundf(scaledAuto10), static_cast<float>(UINT16_MAX)))
+          : 0u;
 
   if (!hist->validPollIndex(lifeCount)) {
     // Capacity failures remain loud even for a bulk reconciliation: unlike a
@@ -1724,8 +1738,17 @@ static bool storeGlucoseStreamSample(SensorGlucoseData *hist, const char *sensor
       preservedRaw = rawbuf[lifeCount].raw;
     preservedTemp = hist->getTempForPoll(lifeCount);
   }
-  if (overwriteRaw && rawGlucose > 0.0f)
+  uint16_t rawMgdl10 = 0;
+  if (overwriteRaw && std::isfinite(rawGlucose) && rawGlucose > 0.0f) {
     preservedRaw = compactRawMgdl(rawGlucose);
+    if (preservedRaw > 0) {
+      const float scaledRaw10 = rawGlucose * 10.0f;
+      if (std::isfinite(scaledRaw10) && scaledRaw10 > 0.0f) {
+        rawMgdl10 = static_cast<uint16_t>(
+            std::min(roundf(scaledRaw10), static_cast<float>(UINT16_MAX)));
+      }
+    }
+  }
   if (overwriteTemp && temperatureC > 0.0f)
     preservedTemp = static_cast<uint16_t>(temperatureC * 10.0f);
 
@@ -1754,6 +1777,12 @@ static bool storeGlucoseStreamSample(SensorGlucoseData *hist, const char *sensor
                                               preservedTemp)
               : hist->savepollallIDs<60>(timestamp, lifeCount, storedGlucose, trend,
                                          change, preservedRaw, preservedTemp);
+  if (stored && recordWearPrecision && (autoMgdl10 > 0 || rawMgdl10 > 0)) {
+    hist->wearSyncedPrecision.set(hist->getsensordir(),
+                                  hist->pollStorageCapacity(), lifeCount,
+                                  static_cast<uint32_t>(timestamp),
+                                  autoMgdl10, rawMgdl10);
+  }
   if (stored && changesPollGlucose && (managedLibre3 || info->managedFamilyCode() == 5u))
     healthConnectBackfillProgress.rewind(hist, lifeCount, info->healthconnectiter);
   if (stored && lifeCount <= UINT16_MAX) {
@@ -1943,9 +1972,11 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
                                                   std::defer_lock);
   bool protectLocalHistory = forceOnlyMissing;
   bool localSource = false;
+  bool recordWearPrecision = false;
 #ifdef WEAROS
   const bool managed = isManagedDirectStreamSensorId(env, str);
   localSource = !wearPeerImport && managed;
+  recordWearPrecision = wearPeerImport;
 #endif
   SensorGlucoseData *hist = nullptr;
   if (wearPeerImport) {
@@ -2022,7 +2053,7 @@ static jint addGlucoseStreamBatchWithRawTempInternal(
               hist, str, timeValues[index], glucoseValues[index],
               rawValues[index], temperatureValues[index], true, true, true,
               &rewindFrom, primaryIsResolved, protectLocalHistory || repairOnly, localSource,
-              trends ? trendValues[index] : 0)) {
+              trends ? trendValues[index] : 0, recordWearPrecision)) {
         ++stored;
       }
     }
@@ -2519,7 +2550,6 @@ static bool rawOnlyPollValid(const ScanData &item, uint16_t rawVal,
 
 static void appendPollHistory(const SensorGlucoseData *hist, jlong starttime,
                               HistorySamples &samples) {
-  auto polls = hist->getPolldata();
   static const double convfactordL = 18.0182;
   // Libre 1/2: the Raw lane is the sensor's history at the poll's own minute.
   // rawpolls holds only the uncompensated NFC trend minutes (saveScanTrend),
@@ -2528,18 +2558,56 @@ static void appendPollHistory(const SensorGlucoseData *hist, jlong starttime,
   const LibreHistoryPairs history =
       libreLanes ? historyPairs(hist) : LibreHistoryPairs{};
 
-  for (const auto &item : polls) {
-    const uint16_t rawVal = libreLanes ? 0 : hist->getRawForPoll(&item);
-    const bool autoValid = item.valid();
-    if ((!autoValid || item.t <= starttime) &&
-        !rawOnlyPollValid(item, rawVal, starttime)) {
-      continue;
+  // Snapshot polls, rawpolls, and optional Wear peer precision atomically under
+  // pollWriteMutex() (leaf lock), then run calibrateNow() outside the lock.
+  struct PollSnapshotItem {
+    ScanData item;
+    uint16_t rawVal;
+    WearPrecisionEntry precision;
+    bool autoValid;
+  };
+  std::vector<PollSnapshotItem> snapshot;
+  {
+    const std::lock_guard<std::recursive_mutex> reading(
+        SensorGlucoseData::pollWriteMutex());
+    auto polls = hist->getPolldata();
+    const ScanData *pollsBase = hist->beginpolls();
+    const bool hasWearPrecision =
+        hist->wearSyncedPrecision.openExisting(hist->getsensordir());
+    for (const auto &item : polls) {
+      const uint16_t rawVal = libreLanes ? 0 : hist->getRawForPoll(&item);
+      const bool autoValid = item.valid();
+      if ((!autoValid || item.t <= starttime) &&
+          !rawOnlyPollValid(item, rawVal, starttime)) {
+        continue;
+      }
+      WearPrecisionEntry precision{0, 0, 0};
+      if (hasWearPrecision && pollsBase) {
+        const ptrdiff_t slot = &item - pollsBase;
+        if (slot >= 0) {
+          precision = hist->wearSyncedPrecision.readSlot(static_cast<int>(slot));
+        }
+      }
+      snapshot.push_back({item, rawVal, precision, autoValid});
     }
+  }
+
+  for (const auto &snap : snapshot) {
+    const ScanData &item = snap.item;
+    const uint16_t rawVal = snap.rawVal;
+    const bool autoValid = snap.autoValid;
 
     jlong valAuto = 0;
     if (autoValid) {
       double cali = calibrateNow(hist, item);
-      valAuto = !isnan(cali) ? (jlong)(cali * 10) : (jlong)item.getmgdL() * 10;
+      if (!isnan(cali)) {
+        valAuto = (jlong)(cali * 10);
+      } else if (WearSyncedPrecision::matchesAuto(snap.precision, item.t,
+                                                  item.getmgdL())) {
+        valAuto = (jlong)snap.precision.autoMgdl10;
+      } else {
+        valAuto = (jlong)item.getmgdL() * 10;
+      }
     }
 
     jlong valRaw = rawVal > 0 ? (jlong)(rawVal * convfactordL) : 0;
@@ -2553,6 +2621,10 @@ static void appendPollHistory(const SensorGlucoseData *hist, jlong starttime,
         else if (byMinute != history.byClockMinute.end())
           valRaw = byMinute->second;
       }
+    } else if (rawVal > 0 &&
+               WearSyncedPrecision::matchesRaw(snap.precision, item.t, rawVal,
+                                               convfactordL)) {
+      valRaw = (jlong)snap.precision.rawMgdl10;
     }
 
     // BLE polls are the highest-resolution source and win exact timestamp

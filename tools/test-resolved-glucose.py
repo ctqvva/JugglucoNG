@@ -61,14 +61,17 @@ def main():
 #include <ctime>
 #include <fstream>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 using namespace std;
 /* WEAR_HISTORY_ORIGIN */
+/* WEAR_SYNCED_PRECISION */
 /* NIGHTSCOUT_HISTORY */
 #define LOGGER(...) ((void)0)
 #define LOGAR(...) ((void)0)
@@ -135,6 +138,7 @@ struct SensorGlucoseData {
     }
     string id;
     WearHistoryOrigin wearHistoryOrigin;
+    mutable WearSyncedPrecision wearSyncedPrecision;
     NightscoutHistoryProgress nightscoutHistoryProgress;
     string_view getsensordir() const { return id; }
     Info info;
@@ -184,6 +188,12 @@ struct SensorGlucoseData {
     size_t pollStorageCapacity() const { return capacity; }
     int pollcount() const { noteRead(); return info.pollcount; }
     const ScanData *beginpolls() const { noteRead(); return polls; }
+    std::span<const ScanData> getPolldata() const {
+        noteRead();
+        const int count = info.pollcount;
+        const int start = std::min<int>(info.pollstart, count);
+        return std::span<const ScanData>(polls + start, count - start);
+    }
     void backstream(int) {}
     void backhistory(int) {}
     Info *getinfo() { return &info; }
@@ -355,6 +365,7 @@ using libre3stream = streamdata;
         code += extract("net/watchserver/uploader.cpp", signature)
     code += "\njint " + extract("g.cpp", "fromjava(getSensorManagedFamilyFromSensorptr)(")
     code = code.replace("/* WEAR_HISTORY_ORIGIN */", (CPP / "wearhistoryorigin.hpp").read_text().replace('#pragma once', ''))
+    code = code.replace("/* WEAR_SYNCED_PRECISION */", (CPP / "wearsyncedprecision.hpp").read_text().replace('#pragma once', ''))
     code += "\n#define WEAROS\n"
     code += extract("g.cpp", 'extern "C" JNIEXPORT jlong JNICALL fromjava(getdataptr)(')
     code += extract("g.cpp", "static SensorGlucoseData *findSensorByName(")
@@ -380,6 +391,22 @@ using libre3stream = streamdata;
         code += reader("calibrate/calculate.cpp", signature) + "\n"
     code += reader("net/watchserver/common.cpp", "int resolveExportedMgdlAt(")
     code += reader("net/watchserver/common.cpp", "int resolveExportedMgdl(")
+    code += r'''
+using HistorySamples = std::map<jlong, std::pair<jlong, jlong>>;
+struct LibreHistoryPairs {
+    std::unordered_map<int, jlong> byId;
+    std::unordered_map<uint32_t, jlong> byClockMinute;
+};
+static bool hasLibreHistoryLane(const SensorGlucoseData *hist) {
+    return hist && hist->libre2Patch;
+}
+static LibreHistoryPairs historyPairs(const SensorGlucoseData *) { return {}; }
+static double calibrateNow(const SensorGlucoseData *sens, const ScanData &value) {
+    return storage.DoCalibrate ? calibrateNowNoCheck(sens, value) : NAN;
+}
+'''
+    code += extract("g.cpp", "static bool rawOnlyPollValid(")
+    code += extract("g.cpp", "static void appendPollHistory(")
     code += "\njlong " + extract("g.cpp", "fromjava(streamfromSensorptr)(")
     code += reader("net/watchserver/uploader.cpp", "static int getNightscoutCalibrationOverrideForItem(").replace("nightscoutcalibrationclass", "exportvalueclass")
     code += "\nstatic int uploadSmoothingSeconds=600;\n"
@@ -1146,6 +1173,234 @@ int main() {
     assert(!isThinnedOutUpload(noisyData, 3));
     noisy.polls[2] = firstKept;
     uploadIntervalSeconds = 0;
+
+    // Wear synced 0.1 mg/dL precision sidecar: atomic with pollWriteMutex(),
+    // preserved across reopen, never applied to rejected local slots, and
+    // invalidated whenever a local write replaces a slot.
+    {
+        const uint32_t base = 1780000000;
+        const auto resetDir = [](const string &dir) {
+            filesystem::remove_all(dir);
+            filesystem::create_directories(dir);
+        };
+
+        // 1. Peer import preserves 0.1 mg/dL auto/raw, rounds native ScanData.g
+        //    with roundf, and survives reopening SensorGlucoseData from disk.
+        {
+            const string dir = "wear-precision-basic";
+            resetDir(dir);
+            SensorGlucoseData peer{dir};
+            peer.capacity = 64;
+            peer.info.starttime = base;
+            peer.info.family = 4;
+            batchSensor = &peer;
+            vector<jlong> ts{base + 60, base + 120};
+            vector<float> vals{8.56f, 8.54f}; // 85.6 mg/dL -> 86, 85.4 mg/dL -> 85
+            vector<float> raws{82.3f, 81.7f};
+            vector<float> temps{0.f, 0.f};
+            assert(importWearGlucoseStreamBatchWithRawTemp(
+                &env, nullptr, &ts, &vals, &raws, &temps, dir.c_str(), false, 0, false) == 2);
+            assert(peer.polls[1].getmgdL() == 86);
+            assert(peer.polls[2].getmgdL() == 85);
+            HistorySamples samples;
+            appendPollHistory(&peer, base, samples);
+            assert(samples.at(base + 60).first == 856);
+            assert(samples.at(base + 60).second == 823);
+            assert(samples.at(base + 120).first == 854);
+            assert(samples.at(base + 120).second == 817);
+
+            // Reopen a fresh SensorGlucoseData over the same directory and polls.
+            SensorGlucoseData reopened{dir};
+            reopened.capacity = 64;
+            reopened.info = peer.info;
+            copy_n(peer.polls, 64, reopened.polls);
+            copy_n(peer.rawpolls, 64, reopened.rawpolls);
+            HistorySamples reopenedSamples;
+            appendPollHistory(&reopened, base, reopenedSamples);
+            assert(reopenedSamples.at(base + 60).first == 856);
+            assert(reopenedSamples.at(base + 60).second == 823);
+            assert(reopenedSamples.at(base + 120).first == 854);
+            assert(reopenedSamples.at(base + 120).second == 817);
+
+            // External polls.dat mutation (e.g. Clone changing g or t) is rejected.
+            reopened.polls[1].g = 87;
+            reopened.polls[2].t = base + 121;
+            HistorySamples mutated;
+            appendPollHistory(&reopened, base, mutated);
+            assert(mutated.at(base + 60).first == 870);
+            assert(mutated.at(base + 121).first == 850);
+
+            // Native calibrateNow takes precedence over synced auto precision.
+            storage.DoCalibrate = true;
+            SensorGlucoseData calPeer{dir};
+            calPeer.capacity = 64;
+            calPeer.info = peer.info;
+            calPeer.info.caliNr = 1;
+            calPeer.info.caliPara[0].time = base;
+            copy_n(peer.polls, 64, calPeer.polls);
+            copy_n(peer.rawpolls, 64, calPeer.rawpolls);
+            HistorySamples calSamples;
+            appendPollHistory(&calPeer, base, calSamples);
+            assert(calSamples.at(base + 60).first == (86 + 15) * 10);
+            storage.DoCalibrate = false;
+            batchSensor = nullptr;
+            filesystem::remove_all(dir);
+        }
+
+        // 2. Protected local-owner partial chunk: rejected local slot keeps local
+        //    value (peer precision NEVER substituted), newly filled gap keeps 0.1 mg/dL.
+        //    Subsequent local write replacing a peer slot atomically clears precision.
+        {
+            const string dir = "wear-precision-local";
+            resetDir(dir);
+            SensorGlucoseData local{dir};
+            local.capacity = 64;
+            local.info.starttime = base;
+            local.info.family = 4;
+            batchSensor = &local;
+
+            // Local watch writes minute 1 = 101 mg/dL (no peer precision).
+            vector<jlong> localTs{base + 60};
+            vector<float> localVals{10.1f};
+            vector<float> localRaws{99.0f};
+            vector<float> localTemps{0.f};
+            assert(addGlucoseStreamBatchWithRawTemp(
+                &env, nullptr, &localTs, &localVals, &localRaws, &localTemps, dir.c_str()) == 1);
+
+            // Peer backfill covers occupied minute 1 (100.6 -> within 0.5 of 101!)
+            // and empty gap minute 2 (85.6 mg/dL).
+            vector<jlong> peerTs{base + 60, base + 120};
+            vector<float> peerVals{10.06f, 8.56f};
+            vector<float> peerRaws{98.4f, 82.3f};
+            vector<float> peerTemps{0.f, 0.f};
+            assert(importWearGlucoseStreamBatchWithRawTemp(
+                &env, nullptr, &peerTs, &peerVals, &peerRaws, &peerTemps, dir.c_str(), true, 0, false) == 1);
+
+            HistorySamples afterBackfill;
+            appendPollHistory(&local, base, afterBackfill);
+            assert(afterBackfill.at(base + 60).first == 1010); // local 101 kept, NOT 100.6!
+            assert(afterBackfill.at(base + 120).first == 856); // accepted gap retains 85.6
+            assert(afterBackfill.at(base + 120).second == 823);
+
+            // Local driver overwrites minute 2 with local 86.0 -> peer's 85.6 is cleared!
+            vector<jlong> overwriteTs{base + 120};
+            vector<float> overwriteVals{8.6f};
+            vector<float> overwriteRaws{82.8f};
+            vector<float> overwriteTemps{0.f};
+            assert(addGlucoseStreamBatchWithRawTemp(
+                &env, nullptr, &overwriteTs, &overwriteVals, &overwriteRaws, &overwriteTemps, dir.c_str()) == 1);
+
+            HistorySamples afterOverwrite;
+            appendPollHistory(&local, base, afterOverwrite);
+            assert(afterOverwrite.at(base + 120).first == 860); // local 86, NOT stale peer 85.6!
+            batchSensor = nullptr;
+            filesystem::remove_all(dir);
+        }
+
+        // 3. Multithreaded overlap: local writes racing against Wear peer import
+        //    must never leave a rejected or superseded peer precision on a local slot.
+        {
+            const string dir = "wear-precision-race";
+            resetDir(dir);
+            SensorGlucoseData racing{dir};
+            racing.capacity = 128;
+            racing.info.starttime = base;
+            racing.info.family = 4;
+            batchSensor = &racing;
+            constexpr int N = 40;
+            vector<jlong> peerTs(N);
+            vector<float> peerVals(N, 10.04f); // peer rounds to 100, tenth 1004
+            vector<float> peerRaws(N, 98.4f);
+            vector<float> peerTemps(N, 0.f);
+            for (int i = 0; i < N; ++i) peerTs[i] = base + (i + 1) * 60;
+
+            thread peerThread([&] {
+                importWearGlucoseStreamBatchWithRawTemp(
+                    &env, nullptr, &peerTs, &peerVals, &peerRaws, &peerTemps,
+                    dir.c_str(), true, 0, false);
+            });
+            thread localThread([&] {
+                for (int i = 0; i < N; i += 2) {
+                    vector<jlong> ts{base + (i + 1) * 60};
+                    vector<float> vs{10.0f}; // local writes 100.0 (same integer mg/dL as peer's 100.4!)
+                    vector<float> rs{99.0f};
+                    vector<float> tmps{0.f};
+                    addGlucoseStreamBatchWithRawTemp(
+                        &env, nullptr, &ts, &vs, &rs, &tmps, dir.c_str());
+                }
+            });
+            peerThread.join();
+            localThread.join();
+
+            HistorySamples raced;
+            appendPollHistory(&racing, base, raced);
+            for (int i = 0; i < N; ++i) {
+                const jlong t = base + (i + 1) * 60;
+                if (i % 2 == 0) {
+                    // Every locally written even minute MUST be 1000 (local), never 1004 (peer)!
+                    assert(raced.at(t).first == 1000);
+                } else {
+                    // Odd peer-only minutes retain exact 1004 tenths.
+                    assert(raced.at(t).first == 1004);
+                }
+            }
+            batchSensor = nullptr;
+            filesystem::remove_all(dir);
+        }
+
+        // 4. Dexcom occupied 5-minute slot rejection never attaches peer precision.
+        {
+            const string dir = "wear-precision-dex";
+            resetDir(dir);
+            SensorGlucoseData dex{dir};
+            dex.capacity = 64;
+            dex.dex = true;
+            dex.dexSlot = 2;
+            dex.info.starttime = base;
+            dex.polls[2] = {base + 600, 2, 100, 0, 0.f};
+            dex.info.pollcount = 3;
+            batchSensor = &dex;
+            vector<jlong> peerTs{base + 600};
+            vector<float> peerVals{10.04f};
+            vector<float> peerRaws{0.f};
+            vector<float> peerTemps{0.f};
+            assert(importWearGlucoseStreamBatchWithRawTemp(
+                &env, nullptr, &peerTs, &peerVals, &peerRaws, &peerTemps, dir.c_str(), false, 0, false) == 0);
+            HistorySamples dexSamples;
+            appendPollHistory(&dex, base, dexSamples);
+            assert(dexSamples.at(base + 600).first == 1000);
+            batchSensor = nullptr;
+            filesystem::remove_all(dir);
+        }
+
+        // 5. High sub-552 readings (551.5..551.9 mg/dL) must clamp to 551 instead of
+        //    rounding to the invalid 552 sentinel, while retaining exact tenths.
+        {
+            const string dir = "wear-precision-high";
+            resetDir(dir);
+            SensorGlucoseData high{dir};
+            high.capacity = 64;
+            high.info.starttime = base;
+            high.info.family = 4;
+            batchSensor = &high;
+            vector<jlong> ts{base + 60, base + 120, base + 180};
+            vector<float> vals{55.15f, 55.19f, 55.20f};
+            vector<float> raws{0.f, 0.f, 0.f};
+            vector<float> temps{0.f, 0.f, 0.f};
+            assert(importWearGlucoseStreamBatchWithRawTemp(
+                &env, nullptr, &ts, &vals, &raws, &temps, dir.c_str(), false, 0, false) == 3);
+            assert(high.polls[1].getmgdL() == 551 && high.polls[1].valid());
+            assert(high.polls[2].getmgdL() == 551 && high.polls[2].valid());
+            assert(high.polls[3].getmgdL() == 552 && !high.polls[3].valid());
+            HistorySamples highSamples;
+            appendPollHistory(&high, base, highSamples);
+            assert(highSamples.at(base + 60).first == 5515);
+            assert(highSamples.at(base + 120).first == 5519);
+            assert(highSamples.find(base + 180) == highSamples.end());
+            batchSensor = nullptr;
+            filesystem::remove_all(dir);
+        }
+    }
 
     remove(filename);
     puts("Owner backfill, persisted mirror, representation-safe trend, final V1/V3 export and calibration checks passed");
