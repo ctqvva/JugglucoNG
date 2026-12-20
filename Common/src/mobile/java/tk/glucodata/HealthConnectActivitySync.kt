@@ -7,6 +7,7 @@ import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.WeightRecord
 import androidx.lifecycle.lifecycleScope
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -19,16 +20,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import tk.glucodata.data.journal.JournalHumanProfile
 import tk.glucodata.data.journal.JournalRepository
 
 internal object HealthConnectActivitySync {
     private const val TAG = "HealthConnectActivity"
     private const val PREFS = "tk.glucodata_preferences"
     private const val ENABLED = "dashboard_journal_health_connect_activity_enabled"
+    private const val WEIGHT_ENABLED = "dashboard_journal_health_connect_weight_enabled"
     private const val WORK = "health_connect_activity_import"
     private const val INTERVAL_MINUTES = 15L
 
@@ -43,9 +48,13 @@ internal object HealthConnectActivitySync {
 
     fun isEnabled(context: Context) = preferences(context).getBoolean(ENABLED, false)
 
+    fun isWeightEnabled(context: Context) = preferences(context).getBoolean(WEIGHT_ENABLED, false)
+
+    fun isAnyEnabled(context: Context) = isEnabled(context) || isWeightEnabled(context)
+
     @JvmStatic
     fun initialize(context: Context) {
-        if (Build.VERSION.SDK_INT < 28 || !isEnabled(context)) return
+        if (Build.VERSION.SDK_INT < 28 || !isAnyEnabled(context)) return
         scope.launch {
             try {
                 val access = withContext(Dispatchers.IO) { readAccess(context) }
@@ -58,11 +67,19 @@ internal object HealthConnectActivitySync {
         }
     }
 
-    fun setEnabled(context: Context, activity: MainActivity?, enabled: Boolean) {
-        preferences(context).edit().putBoolean(ENABLED, enabled).apply()
+    fun setEnabled(context: Context, activity: MainActivity?, enabled: Boolean) =
+        setImportEnabled(context, activity, ENABLED, enabled)
+
+    fun setWeightEnabled(context: Context, activity: MainActivity?, enabled: Boolean) =
+        setImportEnabled(context, activity, WEIGHT_ENABLED, enabled)
+
+    private fun setImportEnabled(context: Context, activity: MainActivity?, key: String, enabled: Boolean) {
+        preferences(context).edit().putBoolean(key, enabled).apply()
         if (!enabled) {
-            foregroundJob?.cancel()
-            schedule(context, false)
+            if (!isAnyEnabled(context)) {
+                foregroundJob?.cancel()
+                schedule(context, false)
+            }
         } else if (activity != null) {
             refresh(activity, Trigger.ENABLED)
         }
@@ -76,7 +93,7 @@ internal object HealthConnectActivitySync {
     }
 
     fun refresh(activity: MainActivity, trigger: Trigger) {
-        if (Build.VERSION.SDK_INT < 28 || !isEnabled(activity)) return
+        if (Build.VERSION.SDK_INT < 28 || !isAnyEnabled(activity)) return
         foregroundJob?.cancel()
         foregroundActivity = activity
         foregroundJob = activity.lifecycleScope.launch {
@@ -112,7 +129,7 @@ internal object HealthConnectActivitySync {
 
     private fun schedule(context: Context, allowed: Boolean) {
         val workManager = WorkManager.getInstance(context.applicationContext)
-        if (!allowed || !isEnabled(context)) {
+        if (!allowed || !isAnyEnabled(context)) {
             workManager.cancelUniqueWork(WORK)
             return
         }
@@ -132,7 +149,10 @@ internal object HealthConnectActivitySync {
         ) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
         return ActivityAccess(
             client,
-            healthConnectActivityPermissions(client.permissionController.getGrantedPermissions(), supportsBackground),
+            healthConnectActivityPermissions(
+                client.permissionController.getGrantedPermissions(), supportsBackground,
+                isEnabled(context), isWeightEnabled(context),
+            ),
         )
     }
 
@@ -144,7 +164,7 @@ internal object HealthConnectActivitySync {
     suspend fun runPeriodic(context: Context) {
         val trigger = Trigger.PERIODIC
         Log.i(TAG, "import started trigger=$trigger")
-        if (!isEnabled(context)) {
+        if (!isAnyEnabled(context)) {
             Log.i(TAG, "import skipped trigger=$trigger disabled")
             return
         }
@@ -158,34 +178,69 @@ internal object HealthConnectActivitySync {
 
     private suspend fun import(context: Context, access: ActivityAccess, trigger: Trigger) {
         importLock.withLock {
-            if (!isEnabled(context)) return
+            if (!isAnyEnabled(context)) return
             // A run may have waited behind another importer. Check current grants before reading.
             val permissions = healthConnectActivityPermissions(
                 access.client.permissionController.getGrantedPermissions(),
                 access.permissions.supportsBackground,
+                isEnabled(context), isWeightEnabled(context),
             )
             Log.i(TAG, "permissions trigger=$trigger exercise=${permissions.exercise} " +
-                "steps=${permissions.steps} background=${permissions.background}")
-            if (!permissions.exercise && !permissions.steps) return
+                "steps=${permissions.steps} weight=${permissions.weight} background=${permissions.background}")
+            if (!permissions.exercise && !permissions.steps && !permissions.weight) return
             if (trigger == Trigger.PERIODIC && !permissions.canReadInBackground) return
 
             val repository = JournalRepository()
             val importer = HealthConnectActivityImporter(context, access.client, preferences(context))
-            val counts = importer.sync(
-                permissions,
-                isEnabled = { isEnabled(context) },
-                write = repository::upsertHealthConnectActivity,
-            )
-            Log.i(TAG, "import finished trigger=$trigger exercise=${counts.exercise} steps=${counts.steps} " +
-                "inserted=${counts.inserted} updated=${counts.updated} unchanged=${counts.unchanged} " +
-                "filtered=${counts.filtered} deletedAtSource=${counts.deleted}")
-            if (permissions.exercise) {
-                importer.repairLegacyExerciseTitles(
-                    isEnabled = { isEnabled(context) },
-                    hasLegacyTitles = repository::hasLegacyHealthConnectExerciseTitles,
-                    rename = repository::renameLegacyHealthConnectExercise,
-                )
+            // Activity and weight are independent imports: a failure in one must
+            // not block the other. The first failure is rethrown after both have
+            // run so the periodic worker keeps its bounded retry; callers log it.
+            var firstFailure: Exception? = null
+            var cancellation: CancellationException? = null
+            if (isEnabled(context) && (permissions.exercise || permissions.steps)) {
+                try {
+                    val counts = importer.sync(
+                        permissions,
+                        isEnabled = { isEnabled(context) },
+                        write = repository::upsertHealthConnectActivity,
+                    )
+                    Log.i(TAG, "import finished trigger=$trigger exercise=${counts.exercise} steps=${counts.steps} " +
+                        "inserted=${counts.inserted} updated=${counts.updated} unchanged=${counts.unchanged} " +
+                        "filtered=${counts.filtered} deletedAtSource=${counts.deleted}")
+                    if (permissions.exercise) {
+                        importer.repairLegacyExerciseTitles(
+                            isEnabled = { isEnabled(context) },
+                            hasLegacyTitles = repository::hasLegacyHealthConnectExerciseTitles,
+                            rename = repository::renameLegacyHealthConnectExercise,
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    // The importer also throws this when its import was disabled
+                    // mid-run; only a real coroutine cancellation propagates, and
+                    // only after the weight import below has had its turn.
+                    if (!currentCoroutineContext().isActive) cancellation = cancelled
+                } catch (failure: Exception) {
+                    if (firstFailure == null) firstFailure = failure
+                }
             }
+            if (isWeightEnabled(context) && permissions.weight) {
+                try {
+                    val updated = importer.syncLatestWeight(
+                        isEnabled = { isWeightEnabled(context) },
+                        write = { kg -> JournalHumanProfile.setBodyWeightKg(context, kg) },
+                    )
+                    Log.i(TAG, "weight import finished trigger=$trigger updated=$updated")
+                    // The settings screen reads the weight from DashboardViewModel state;
+                    // without this it would keep showing (and could re-save) the old value.
+                    if (updated) UiRefreshBus.requestDataRefresh()
+                } catch (cancelled: CancellationException) {
+                    if (!currentCoroutineContext().isActive) cancellation = cancelled
+                } catch (failure: Exception) {
+                    if (firstFailure == null) firstFailure = failure
+                }
+            }
+            cancellation?.let { throw it }
+            firstFailure?.let { throw it }
         }
     }
 
@@ -197,24 +252,33 @@ internal object HealthConnectActivitySync {
 internal data class ActivityPermissions(
     val exercise: Boolean,
     val steps: Boolean,
+    val weight: Boolean,
     val background: Boolean,
     val supportsBackground: Boolean,
     val missing: Set<String>,
 ) {
-    val canReadInBackground get() = background && (exercise || steps)
+    val canReadInBackground get() = background && (exercise || steps || weight)
 }
 
 internal fun healthConnectActivityPermissions(
     granted: Set<String>,
     supportsBackground: Boolean,
+    activityEnabled: Boolean = true,
+    weightEnabled: Boolean = false,
 ): ActivityPermissions {
     val exercise = HealthPermission.getReadPermission(ExerciseSessionRecord::class)
     val steps = HealthPermission.getReadPermission(StepsRecord::class)
+    val weight = HealthPermission.getReadPermission(WeightRecord::class)
     val background = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
-    val requested = if (supportsBackground) setOf(exercise, steps, background) else setOf(exercise, steps)
+    val reads = buildSet {
+        if (activityEnabled) { add(exercise); add(steps) }
+        if (weightEnabled) add(weight)
+    }
+    val requested = if (supportsBackground) reads + background else reads
     return ActivityPermissions(
-        exercise in granted,
-        steps in granted,
+        activityEnabled && exercise in granted,
+        activityEnabled && steps in granted,
+        weightEnabled && weight in granted,
         supportsBackground && background in granted,
         supportsBackground,
         requested - granted,

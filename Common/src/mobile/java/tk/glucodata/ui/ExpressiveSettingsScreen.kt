@@ -186,7 +186,7 @@ fun ExpressiveSettingsScreen(
     val insulinPensEnabled by tk.glucodata.InsulinPenManager.enabled.collectAsStateWithLifecycle()
     var webServerActive by remember { mutableStateOf(Natives.getusexdripwebserver()) }
     var nightscoutActive by remember { mutableStateOf(isNightscoutActive(context)) }
-    var healthConnectEnabled by remember { mutableStateOf(PhoneAppsSettings.healthConnectEnabled()) }
+    var healthConnectEnabled by remember { mutableStateOf(HealthConnectSettings.glucoseExportEnabled()) }
     var otherTrendConsumer by remember { mutableStateOf(PhoneAppsSettings.hasOtherTrendConsumer()) }
 
     // Auto-refresh data when screen becomes active (e.g. returning from Alerts screen)
@@ -199,7 +199,7 @@ fun ExpressiveSettingsScreen(
                 aodServiceEnabled = isAodAccessibilityEnabled(context)
                 webServerActive = Natives.getusexdripwebserver()
                 nightscoutActive = isNightscoutActive(context)
-                healthConnectEnabled = PhoneAppsSettings.healthConnectEnabled()
+                healthConnectEnabled = HealthConnectSettings.glucoseExportEnabled()
                 otherTrendConsumer = PhoneAppsSettings.hasOtherTrendConsumer()
             }
         }
@@ -250,11 +250,14 @@ fun ExpressiveSettingsScreen(
     val hiddenRows = remember(context) { SettingsSearchIndex.hiddenRows(context) }
     val doseHints by viewModel.stateDoseHintEnabled.collectAsStateWithLifecycle()
     val healthConnectActivity by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val healthConnectWeight by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
+    val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
+    val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
     val chartDotsEnabled = GlucoseChartDots.enabled
     val searchCandidates = remember(
         context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
         showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex, showSyai,
-        notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity
+        notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity, heartRateEnabled
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
             when (condition) {
@@ -265,7 +268,8 @@ fun ExpressiveSettingsScreen(
                 SettingsSearchCondition.CLARITY_JOURNAL -> showClarity && journalEnabled
                 SettingsSearchCondition.MQ_ACCOUNT -> showMqAccount
                 SettingsSearchCondition.OTTAI -> showOttaiSettings
-                SettingsSearchCondition.HEALTH_CONNECT -> PhoneAppsSettings.healthConnectSupported
+                SettingsSearchCondition.HEALTH_CONNECT -> HealthConnectSettings.isSupported
+                SettingsSearchCondition.HEALTH_CONNECT_HEART_RATE -> HealthConnectSettings.isSupported && heartRateEnabled
                 SettingsSearchCondition.LIBRE2_IDENTITY -> showLibre2Identity
                 SettingsSearchCondition.APP_TREND -> showAppTrend
                 SettingsSearchCondition.NIGHTSCOUT_UPLOAD -> nightscoutUploadMode
@@ -278,7 +282,6 @@ fun ExpressiveSettingsScreen(
                     hiddenRows.nightscoutFollowSendsTreatments
                 }
                 SettingsSearchCondition.JOURNAL_QUICK_ADD -> journalEnabled && journalQuickAddButton
-                SettingsSearchCondition.JOURNAL_HEALTH_ACTIVITY -> journalEnabled && healthConnectActivity
                 SettingsSearchCondition.SYAI -> showSyai
                 SettingsSearchCondition.LUMIFLEX -> showLumiflex
                 SettingsSearchCondition.GLUCOSE_CHART_DOTS -> chartDotsEnabled
@@ -346,17 +349,20 @@ fun ExpressiveSettingsScreen(
             }
         }.joinToString(" · ")
     }
-    // Names of the apps on this phone that currently receive readings, so the row
+    // Names of the apps on this phone that currently receive broadcasts, so the row
     // answers "who gets my glucose?" without opening it.
     val phoneAppsLabel = buildList {
         if (xdripEnabled) add(stringResource(R.string.settings_app_name_xdrip))
         if (xdripFollowerEnabled) add(stringResource(R.string.xdrip_follower_title))
         if (patchedLibreEnabled) add(stringResource(R.string.settings_app_name_patched_libre))
         if (glucodataBroadcastEnabled) add(stringResource(R.string.settings_app_name_glucodata))
-        if (healthConnectEnabled) {
-            add(stringResource(R.string.health_connect_title))
-        }
     }.joinToString(" · ").ifEmpty { stringResource(R.string.settings_phone_apps_none) }
+    val healthConnectLabel = buildList {
+        if (healthConnectEnabled) add(stringResource(R.string.health_connect_export_glucose_title))
+        if (healthConnectActivity) add(stringResource(R.string.health_connect_import_activity_title))
+        if (healthConnectWeight) add(stringResource(R.string.health_connect_import_weight_title))
+        if (heartRateEnabled) add(stringResource(R.string.health_connect_import_heart_rate_title))
+    }.joinToString(" · ").ifEmpty { stringResource(R.string.settings_health_connect_desc) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -704,6 +710,19 @@ fun ExpressiveSettingsScreen(
                 position = CardPosition.TOP,
                 onClick = { navController.navigate("settings/phone-apps") }
             )
+        }
+        if (HealthConnectSettings.isSupported) {
+            item(key = "sharing_health_connect", contentType = "settings_row") {
+                SettingsItem(
+                    title = stringResource(R.string.health_connect_title),
+                    subtitle = healthConnectLabel,
+                    icon = Symbols.HealthAndSafetyFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.MIDDLE,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/health-connect") }
+                )
+            }
         }
         item(key = "sharing_nightscout", contentType = "settings_nav_switch") {
             SettingsNavSwitchItem(
