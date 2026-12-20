@@ -100,9 +100,10 @@ object NotificationHistorySource {
 
             if (wearSealedSerial != null) {
                 WearSyncedPrecisionStore.lookup(wearSealedSerial, timestamp)?.let { precision ->
-                    // Native poll storage holds whole mg/dL (and 0.1 mmol/L raw steps); restore
-                    // synced 0.1 mg/dL precision only when both values describe the same reading.
-                    value = WearSyncedPrecisionStore.refineMgdl(value, precision.autoMgdl10, maxDeltaMgdl = 1.0f)
+                    // Native poll storage rounds auto to whole mg/dL (<= 0.5 mg/dL error) and
+                    // quantizes raw to 0.1 mmol/L (~1.8 mg/dL steps); restore synced 0.1 mg/dL
+                    // precision only when both values describe the exact same reading.
+                    value = WearSyncedPrecisionStore.refineMgdl(value, precision.autoMgdl10, maxDeltaMgdl = 0.51f)
                     rawValue = WearSyncedPrecisionStore.refineMgdl(rawValue, precision.rawMgdl10, maxDeltaMgdl = 2.0f)
                 }
             }

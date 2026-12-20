@@ -1125,6 +1125,7 @@ object WearSync2 {
             val nativeSecs = LongArray(count)
             val nativeValues = FloatArray(count)
             val precisionByMinute = if (Applic.isWearable) HashMap<Long, WearSyncedPrecisionStore.Entry>(count) else null
+            var minNativeSec = Long.MAX_VALUE
             for (i in 0 until count) {
                 val t = buf.long
                 val auto10 = buf.int
@@ -1137,6 +1138,7 @@ object WearSync2 {
                 stamps[written] = t * 1000L
                 values[written] = auto10 / 10f
                 raws[written] = rawMgdl
+                if (t < minNativeSec) minNativeSec = t
                 if (precisionByMinute != null) {
                     precisionByMinute[t / 60L] = WearSyncedPrecisionStore.Entry(
                         autoMgdl10 = auto10,
@@ -1145,13 +1147,12 @@ object WearSync2 {
                 }
                 written++
             }
-            if (precisionByMinute != null && precisionByMinute.isNotEmpty()) {
-                WearSyncedPrecisionStore.applyChunk(
-                    serial = serial,
-                    samplesByMinute = precisionByMinute,
-                    persistNow = repair || final,
-                    onlyIfMissing = localOwner || repair,
-                )
+            // When the native import protects existing local slots (localOwner or repair),
+            // exclude minutes already present in native history so peer backfill precision
+            // entries are only recorded for gaps actually filled by the native import.
+            if (precisionByMinute != null && precisionByMinute.isNotEmpty() && (localOwner || repair) && minNativeSec < Long.MAX_VALUE) {
+                val occupied = existingNativeMinutes(serial, (minNativeSec - 60L).coerceAtLeast(0L))
+                occupied.forEach { precisionByMinute.remove(it) }
             }
             var nativeStored = 0
             if (written > 0 && mirrorNative) {
@@ -1167,6 +1168,19 @@ object WearSync2 {
                     repair,
                 )
                 if (doLog) Log.i(LOG_ID, "native stored $nativeStored/$written for $serial managedWatchImport=$managedWatchImport")
+            }
+            if (precisionByMinute != null && precisionByMinute.isNotEmpty() && nativeStored > 0) {
+                // If C++ silently protected existing local slots (wearHistoryOrigin.protectsExisting)
+                // during a non-repair chunk, skip recording unaccepted slots when partial.
+                val acceptChunkPrecision = localOwner || repair || nativeStored == written
+                if (acceptChunkPrecision) {
+                    WearSyncedPrecisionStore.applyChunk(
+                        serial = serial,
+                        samplesByMinute = precisionByMinute,
+                        persistNow = repair || final,
+                        onlyIfMissing = localOwner || repair,
+                    )
+                }
             }
             // The phone reads its history from Room and never looks at native,
             // so readings taken over by the watch landed somewhere the phone
@@ -1217,6 +1231,28 @@ object WearSync2 {
             if ((!repair && written > 0) || nativeStored > 0 || sealedChanged) UiRefreshBus.requestSyncedDataRefresh()
             if (doLog) Log.i(LOG_ID, "ingested $written/$count triples for $serial final=$final")
         }.onFailure { Log.stack(LOG_ID, "onChunk", it) }
+    }
+
+    private fun existingNativeMinutes(serial: String, fromSec: Long): Set<Long> {
+        val names = LinkedHashSet<String>().apply {
+            add(serial)
+            addAll(runCatching { SensorIdentity.resolveNativeHistorySensorNames(serial) }.getOrDefault(emptyList()))
+        }
+        val minutes = HashSet<Long>()
+        for (name in names) {
+            val history = runCatching { Natives.getGlucoseHistoryForSensor(name, fromSec) }.getOrNull() ?: continue
+            for (i in history.indices step 3) {
+                if (i + 2 >= history.size) break
+                val sec = history[i]
+                val auto10 = history[i + 1]
+                val raw10 = history[i + 2]
+                if (sec > 0L && (auto10 > 0L || raw10 > 0L)) {
+                    minutes.add(sec / 60L)
+                }
+            }
+            if (minutes.isNotEmpty()) break
+        }
+        return minutes
     }
 
     private fun peerShellOrigin(sourceOrigin: Long, firstSec: Long): Long {

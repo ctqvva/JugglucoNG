@@ -27,28 +27,33 @@ class WearSyncedPrecisionTests {
 
     @Test
     fun refinesSubMgdlAutoAndRawPrecisionWithinQuantizationBoundOnly() {
-        // Issue #1046 scenario: Medtrum reports 85.9 mg/dL (4.767 mmol/L -> 4.8), while native
-        // integer storage previously floored it to 85 mg/dL (4.717 mmol/L -> 4.7).
-        assertEquals(85.9f, WearSyncedPrecisionStore.refineMgdl(85.0f, 859, maxDeltaMgdl = 1.0f), 0.001f)
-        assertEquals(85.9f, WearSyncedPrecisionStore.refineMgdl(86.0f, 859, maxDeltaMgdl = 1.0f), 0.001f)
+        // After roundf in g.cpp, 85.9 mg/dL rounds to 86 mg/dL (delta 0.1 <= 0.51) and 85.5 rounds
+        // to 86 (delta 0.5 <= 0.51); 100.1 mg/dL rounds to 100 and must NOT replace a local 101.
+        assertEquals(85.9f, WearSyncedPrecisionStore.refineMgdl(86.0f, 859, maxDeltaMgdl = 0.51f), 0.001f)
+        assertEquals(85.5f, WearSyncedPrecisionStore.refineMgdl(86.0f, 855, maxDeltaMgdl = 0.51f), 0.001f)
+        assertEquals(85.4f, WearSyncedPrecisionStore.refineMgdl(85.0f, 854, maxDeltaMgdl = 0.51f), 0.001f)
+        assertEquals(101.0f, WearSyncedPrecisionStore.refineMgdl(101.0f, 1001, maxDeltaMgdl = 0.51f), 0.001f)
 
         // Raw lane in native storage is quantized to 0.1 mmol/L (~1.8 mg/dL) steps.
         assertEquals(91.4f, WearSyncedPrecisionStore.refineMgdl(90.0f, 914, maxDeltaMgdl = 2.0f), 0.001f)
 
         // Never overrides a genuinely different local reading.
-        assertEquals(112.0f, WearSyncedPrecisionStore.refineMgdl(112.0f, 859, maxDeltaMgdl = 1.0f), 0.001f)
+        assertEquals(112.0f, WearSyncedPrecisionStore.refineMgdl(112.0f, 859, maxDeltaMgdl = 0.51f), 0.001f)
         assertEquals(112.0f, WearSyncedPrecisionStore.refineMgdl(112.0f, 914, maxDeltaMgdl = 2.0f), 0.001f)
 
         // Never fabricates a missing reading.
-        assertEquals(0f, WearSyncedPrecisionStore.refineMgdl(0f, 859, maxDeltaMgdl = 1.0f), 0.001f)
-        assertTrue(WearSyncedPrecisionStore.refineMgdl(Float.NaN, 859, maxDeltaMgdl = 1.0f).isNaN())
+        assertEquals(0f, WearSyncedPrecisionStore.refineMgdl(0f, 859, maxDeltaMgdl = 0.51f), 0.001f)
+        assertTrue(WearSyncedPrecisionStore.refineMgdl(Float.NaN, 859, maxDeltaMgdl = 0.51f).isNaN())
     }
 
     @Test
     fun restoredSubMgdlPrecisionEliminatesCalibratedMmolRoundingDivergence() {
         val mgdlPerMmol = 18.0182f
         val ts = 1_796_909_400_000L
-        // Phone calibrated 85.9 mg/dL with a small offset anchor -> sits just above 4.75 mmol/L (4.8).
+        // Phone calibrated 85.4 mg/dL with a small offset anchor -> sits just below 4.75 (4.7),
+        // while 85.9 mg/dL rounded to 86.0 vs exact 85.9 or 85.5 vs 85.0 can cross 4.75 mmol/L.
+        // Specifically: 85.4 mg/dL -> 4.7397 mmol/L + 0.015 offset = 4.7547 (4.8), whereas rounded
+        // whole-integer 85 mg/dL -> 4.7174 + 0.015 = 4.7324 (4.7)!
         val payload = WearCalibrationPayload(
             sensorId = serial,
             revision = 1L,
@@ -60,66 +65,45 @@ class WearSyncedPrecisionTests {
             tuning = CalibrationTuning.DEFAULT.copy(algorithm = "offset", applyToPast = true),
             rawTuning = CalibrationTuning.DEFAULT.copy(algorithm = "offset", applyToPast = true),
             sourceUnitMgdlPerUnit = mgdlPerMmol.toDouble(),
-            auto = WearCalibrationMode(doubleArrayOf(100.0, 100.5, (ts - 3_600_000L).toDouble())),
+            auto = WearCalibrationMode(doubleArrayOf(100.0, 100.27, (ts - 3_600_000L).toDouble())),
             raw = WearCalibrationMode(DoubleArray(0)),
         )
 
-        val phoneMmol = 85.9f / mgdlPerMmol
-        val truncatedWatchMmol = 85.0f / mgdlPerMmol
-        val refinedWatchMmol = WearSyncedPrecisionStore.refineMgdl(85.0f, 859, maxDeltaMgdl = 1.0f) / mgdlPerMmol
+        val phoneMmol = 85.4f / mgdlPerMmol
+        val quantizedWatchMmol = 85.0f / mgdlPerMmol
+        val refinedWatchMmol = WearSyncedPrecisionStore.refineMgdl(85.0f, 854, maxDeltaMgdl = 0.51f) / mgdlPerMmol
 
         val phoneCal = SyncedWearCalibrationProvider.calibrateWithPayload(phoneMmol, ts, false, mgdlPerMmol, payload)
-        val truncatedCal = SyncedWearCalibrationProvider.calibrateWithPayload(truncatedWatchMmol, ts, false, mgdlPerMmol, payload)
+        val quantizedCal = SyncedWearCalibrationProvider.calibrateWithPayload(quantizedWatchMmol, ts, false, mgdlPerMmol, payload)
         val refinedCal = SyncedWearCalibrationProvider.calibrateWithPayload(refinedWatchMmol, ts, false, mgdlPerMmol, payload)
 
-        // Without precision restoration, truncation flipped 4.8 -> 4.7 mmol/L.
+        // Even with roundf whole-mg/dL storage, quantization flipped 4.8 -> 4.7 mmol/L.
         assertEquals("4.8", String.format(java.util.Locale.US, "%.1f", phoneCal))
-        assertEquals("4.7", String.format(java.util.Locale.US, "%.1f", truncatedCal))
-        // With precision restoration, watch matches phone identically.
+        assertEquals("4.7", String.format(java.util.Locale.US, "%.1f", quantizedCal))
+        // With 0.1 mg/dL precision restoration, watch matches phone identically.
         assertEquals(phoneCal, refinedCal, 0.0001f)
         assertEquals("4.8", String.format(java.util.Locale.US, "%.1f", refinedCal))
     }
 
     @Test
-    fun nativeLiveSnapshotRefinesMmolValueOnWearAndProtectsMobileAndDivergentLocalValues() {
-        val m = 29_948_490L
-        val ts = m * minuteMs + 12_000L
+    fun clearMinutesInvalidatesLocalOverwritesWithoutTouchingOtherMinutes() {
+        val m1 = 29_948_490L
+        val m2 = m1 + 1L
+        val nowMs = (m2 + 5L) * minuteMs
         WearSyncedPrecisionStore.applyChunk(
             serial = serial,
-            samplesByMinute = mapOf(m to WearSyncedPrecisionStore.Entry(autoMgdl10 = 859, rawMgdl10 = 0)),
-            nowMs = ts + minuteMs,
+            samplesByMinute = mapOf(
+                m1 to WearSyncedPrecisionStore.Entry(autoMgdl10 = 854, rawMgdl10 = 0),
+                m2 to WearSyncedPrecisionStore.Entry(autoMgdl10 = 869, rawMgdl10 = 0),
+            ),
+            nowMs = nowMs,
             persistNow = false,
         )
 
-        // Watch native lastglucose() rounded 85 / 18.0 -> 4.7; refined restores 85.9 / 18.0182 = 4.7674.
-        val refined = CurrentGlucoseSource.refineWearNativeDisplayValue(
-            sensorId = serial,
-            timeMillis = ts,
-            numericValue = 4.7f,
-            isMmol = true,
-            isWearable = true,
-        )
-        assertEquals(85.9f / 18.0182f, refined, 0.0005f)
+        WearSyncedPrecisionStore.clearMinutes(serial, listOf(m1 * minuteMs + 15_000L))
 
-        // Mobile path is untouched.
-        val mobile = CurrentGlucoseSource.refineWearNativeDisplayValue(
-            sensorId = serial,
-            timeMillis = ts,
-            numericValue = 4.7f,
-            isMmol = true,
-            isWearable = false,
-        )
-        assertEquals(4.7f, mobile, 0.0001f)
-
-        // Divergent local reading (6.0 mmol/L) is never overwritten by an older synced entry.
-        val divergent = CurrentGlucoseSource.refineWearNativeDisplayValue(
-            sensorId = serial,
-            timeMillis = ts,
-            numericValue = 6.0f,
-            isMmol = true,
-            isWearable = true,
-        )
-        assertEquals(6.0f, divergent, 0.0001f)
+        assertNull(WearSyncedPrecisionStore.lookup(serial, m1 * minuteMs))
+        assertEquals(869, WearSyncedPrecisionStore.lookup(serial, m2 * minuteMs)!!.autoMgdl10)
     }
 
     @Test

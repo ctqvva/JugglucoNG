@@ -43,10 +43,12 @@ object WearSyncedPrecisionStore {
     )
 
     private val lock = Any()
+    private val ioLock = Any()
     private val bySensor = LinkedHashMap<String, HashMap<Long, Entry>>()
     @Volatile
     private var restored = false
     private var dirty = false
+    private var persistGeneration = 0L
     private var pendingFlush: ScheduledFuture<*>? = null
     private val persistExecutor = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "WearSyncedPrecisionIO").apply { isDaemon = true }
@@ -145,12 +147,15 @@ object WearSyncedPrecisionStore {
         }
     }
 
-    private fun persistSnapshot(snapshot: Map<String, Map<Long, Entry>>) {
+    private fun persistSnapshot(snapshot: Map<String, Map<Long, Entry>>, generation: Long) {
         val file = storeFile() ?: return
-        runCatching {
-            writeFile(file, snapshot)
-            writeCountForTests++
-        }.onFailure { Log.stack(LOG_ID, "persist", it) }
+        synchronized(ioLock) {
+            if (generation < synchronized(lock) { persistGeneration }) return
+            runCatching {
+                writeFile(file, snapshot)
+                writeCountForTests++
+            }.onFailure { Log.stack(LOG_ID, "persist", it) }
+        }
     }
 
     private fun scheduleDebouncedFlushLocked() {
@@ -164,13 +169,15 @@ object WearSyncedPrecisionStore {
 
     private fun flushPending() {
         val snapshotToPersist: Map<String, Map<Long, Entry>>?
+        val generation: Long
         synchronized(lock) {
             pendingFlush = null
             if (!dirty) return
             dirty = false
+            generation = ++persistGeneration
             snapshotToPersist = snapshotLocked()
         }
-        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
+        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist, generation)
     }
 
     private fun snapshotLocked(): Map<String, Map<Long, Entry>> =
@@ -190,6 +197,7 @@ object WearSyncedPrecisionStore {
         if (serial.isBlank() || samplesByMinute.isEmpty()) return false
         val key = sensorKey(serial)
         val snapshotToPersist: Map<String, Map<Long, Entry>>?
+        val generation: Long
         val changed: Boolean
         synchronized(lock) {
             restoreLocked()
@@ -246,17 +254,19 @@ object WearSyncedPrecisionStore {
             if (mutated) {
                 dirty = true
             }
-            snapshotToPersist = if (dirty && persistNow) {
+            if (dirty && persistNow) {
                 pendingFlush?.cancel(false)
                 pendingFlush = null
                 dirty = false
-                snapshotLocked()
+                generation = ++persistGeneration
+                snapshotToPersist = snapshotLocked()
             } else {
                 if (dirty) scheduleDebouncedFlushLocked()
-                null
+                generation = 0L
+                snapshotToPersist = null
             }
         }
-        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
+        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist, generation)
         return changed
     }
 
@@ -288,10 +298,41 @@ object WearSyncedPrecisionStore {
         return if (abs(synced - nativeMgdl) <= maxDeltaMgdl) synced else nativeMgdl
     }
 
+    /**
+     * Drops synced precision entries for minutes overwritten by a local watch driver so local
+     * readings can never be refined back toward an earlier peer-synced value.
+     */
+    fun clearMinutes(serial: String?, timestampsMs: Collection<Long>) {
+        if (serial.isNullOrBlank() || timestampsMs.isEmpty()) return
+        val key = sensorKey(serial)
+        val minutes = HashSet<Long>(timestampsMs.size)
+        timestampsMs.forEach { ts -> if (ts > 0L) minutes.add(ts / MINUTE_MS) }
+        if (minutes.isEmpty()) return
+        synchronized(lock) {
+            restoreLocked()
+            var removed = false
+            val sensorIter = bySensor.entries.iterator()
+            while (sensorIter.hasNext()) {
+                val (storedKey, map) = sensorIter.next()
+                if (storedKey == key || runCatching { SensorIdentity.matches(storedKey, serial) }.getOrDefault(false)) {
+                    minutes.forEach { m ->
+                        if (map.remove(m) != null) removed = true
+                    }
+                    if (map.isEmpty()) sensorIter.remove()
+                }
+            }
+            if (removed) {
+                dirty = true
+                scheduleDebouncedFlushLocked()
+            }
+        }
+    }
+
     fun clearSensor(serial: String?) {
         if (serial.isNullOrBlank()) return
         val key = sensorKey(serial)
         val snapshotToPersist: Map<String, Map<Long, Entry>>?
+        val generation: Long
         synchronized(lock) {
             restoreLocked()
             val removed = bySensor.keys.removeAll { storedKey ->
@@ -301,10 +342,14 @@ object WearSyncedPrecisionStore {
                 pendingFlush?.cancel(false)
                 pendingFlush = null
                 dirty = false
+                generation = ++persistGeneration
+                snapshotToPersist = snapshotLocked()
+            } else {
+                generation = 0L
+                snapshotToPersist = null
             }
-            snapshotToPersist = if (removed) snapshotLocked() else null
         }
-        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist)
+        if (snapshotToPersist != null) persistSnapshot(snapshotToPersist, generation)
     }
 
     internal fun clearForTests() {
@@ -312,11 +357,14 @@ object WearSyncedPrecisionStore {
             pendingFlush?.cancel(false)
             pendingFlush = null
             dirty = false
+            persistGeneration++
             bySensor.clear()
             restored = false
         }
-        writeCountForTests = 0
-        runCatching { storeFile()?.delete() }
-        fileOverrideForTests = null
+        synchronized(ioLock) {
+            writeCountForTests = 0
+            runCatching { storeFile()?.delete() }
+            fileOverrideForTests = null
+        }
     }
 }
