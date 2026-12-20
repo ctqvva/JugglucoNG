@@ -79,9 +79,6 @@ object VirtualGlucoseSensorBridge {
         // Stamp only once a shell exists: the stamp call would otherwise create one.
         // Without it the mirror is Libre 2 by elimination to anything reading the
         // native record, including the xDrip source name and a Clone recipient.
-        if (result.stored > 0 && Applic.isWearable) {
-            tk.glucodata.WearSyncedPrecisionStore.clearMinutes(sensorSerial, readings.map { it.timestampMs })
-        }
         if (result.stored > 0 && nativeFamily != ManagedSensorUiFamily.GENERIC) {
             runCatching { Natives.setSensorManagedFamily(sensorSerial, nativeFamily.nativeCode) }
                 .onFailure { Log.stack(TAG, "mirrorIntoNative(setSensorManagedFamily)", it) }

@@ -93,6 +93,7 @@ fixture = r'''
 #include <mutex>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 #define NOLOG
@@ -100,6 +101,17 @@ constexpr float convfactordL = 180.182f;
 #define LOGGER(...) do{if(false)printf(__VA_ARGS__);}while(0)
 #define LOGAR(...) do{}while(0)
 using namespace std;
+struct WearSyncedPrecision {
+    vector<pair<uint32_t, uint16_t>> slots = vector<pair<uint32_t, uint16_t>>(4000);
+    bool openExisting(string_view) { return true; }
+    void moveSlot(int fromId, int toId) {
+        if (fromId >= 0 && toId >= 0 && size_t(fromId) < slots.size() && size_t(toId) < slots.size())
+            slots[toId] = slots[fromId];
+    }
+    void clearSlot(int id) {
+        if (id >= 0 && size_t(id) < slots.size()) slots[id] = {0, 0};
+    }
+};
 struct RawData { uint16_t raw; };
 struct ScanData { uint32_t t; int32_t id; int32_t g; int32_t tr; float ch; uint32_t gettime() const { return t; } };
 struct Info {
@@ -113,6 +125,8 @@ struct SensorGlucoseData {
     vector<ScanData> polls = vector<ScanData>(4000);
     vector<RawData> rawpolls = vector<RawData>(4000);
     vector<uint16_t> temppolls = vector<uint16_t>(4000);
+    mutable WearSyncedPrecision wearSyncedPrecision;
+    string_view getsensordir() const { return ""; }
     int getDexMaxSecs() const { return 10 * 86400; }
     int getmaxdexcount() const { return 2880; }
     Info *getinfo() { return &metadata; }

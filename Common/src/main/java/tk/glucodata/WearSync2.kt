@@ -180,7 +180,6 @@ object WearSync2 {
                 val removedWasCurrent = SensorIdentity.matches(SensorIdentity.resolveMainSensor(), serial)
                 removalTombstones[removalKey(serial)] = System.currentTimeMillis()
                 WearSealedDisplayStore.clearSensor(serial)
-                WearSyncedPrecisionStore.clearSensor(serial)
                 tk.glucodata.drivers.ManagedSensorIdentityRegistry.removePersistedSensor(Applic.app, serial)
                 // removePersistedSensor finishes the managed driver's native
                 // mirror. Remove any live callback as well, then reconcile so
@@ -1124,8 +1123,6 @@ object WearSync2 {
             val raws = FloatArray(count)
             val nativeSecs = LongArray(count)
             val nativeValues = FloatArray(count)
-            val precisionByMinute = if (Applic.isWearable) HashMap<Long, WearSyncedPrecisionStore.Entry>(count) else null
-            var minNativeSec = Long.MAX_VALUE
             for (i in 0 until count) {
                 val t = buf.long
                 val auto10 = buf.int
@@ -1138,22 +1135,7 @@ object WearSync2 {
                 stamps[written] = t * 1000L
                 values[written] = auto10 / 10f
                 raws[written] = rawMgdl
-                if (t < minNativeSec) minNativeSec = t
-                if (precisionByMinute != null) {
-                    precisionByMinute[t / 60L] = WearSyncedPrecisionStore.Entry(
-                        autoMgdl10 = auto10,
-                        rawMgdl10 = if (raw10 > 0) raw10 else 0,
-                    )
-                }
                 written++
-            }
-            // Snapshot occupied native minutes before import so any protected-slot import
-            // (localOwner, repair, or sticky wearHistoryOrigin.protectsExisting after handoff)
-            // records precision only for minutes newly accepted by the native store.
-            val preExistingNativeMinutes = if (precisionByMinute != null && precisionByMinute.isNotEmpty() && minNativeSec < Long.MAX_VALUE) {
-                existingNativeMinutes(serial, (minNativeSec - 60L).coerceAtLeast(0L))
-            } else {
-                emptySet()
             }
             var nativeStored = 0
             if (written > 0 && mirrorNative) {
@@ -1169,24 +1151,6 @@ object WearSync2 {
                     repair,
                 )
                 if (doLog) Log.i(LOG_ID, "native stored $nativeStored/$written for $serial managedWatchImport=$managedWatchImport")
-            }
-            if (precisionByMinute != null && precisionByMinute.isNotEmpty() && nativeStored > 0) {
-                val protectedPartial = localOwner || repair || nativeStored < written
-                val accepted = selectAcceptedPrecisionEntries(
-                    incomingByMinute = precisionByMinute,
-                    preExistingNativeMinutes = preExistingNativeMinutes,
-                    written = written,
-                    nativeStored = nativeStored,
-                    protectExisting = protectedPartial,
-                )
-                if (accepted.isNotEmpty()) {
-                    WearSyncedPrecisionStore.applyChunk(
-                        serial = serial,
-                        samplesByMinute = accepted,
-                        persistNow = repair || final,
-                        onlyIfMissing = protectedPartial,
-                    )
-                }
             }
             // The phone reads its history from Room and never looks at native,
             // so readings taken over by the watch landed somewhere the phone
@@ -1237,46 +1201,6 @@ object WearSync2 {
             if ((!repair && written > 0) || nativeStored > 0 || sealedChanged) UiRefreshBus.requestSyncedDataRefresh()
             if (doLog) Log.i(LOG_ID, "ingested $written/$count triples for $serial final=$final")
         }.onFailure { Log.stack(LOG_ID, "onChunk", it) }
-    }
-
-    internal fun selectAcceptedPrecisionEntries(
-        incomingByMinute: Map<Long, WearSyncedPrecisionStore.Entry>,
-        preExistingNativeMinutes: Set<Long>,
-        written: Int,
-        nativeStored: Int,
-        protectExisting: Boolean,
-    ): Map<Long, WearSyncedPrecisionStore.Entry> {
-        if (nativeStored <= 0 || written <= 0 || incomingByMinute.isEmpty()) return emptyMap()
-        if (!protectExisting) return incomingByMinute
-        val accepted = HashMap<Long, WearSyncedPrecisionStore.Entry>(incomingByMinute.size)
-        incomingByMinute.forEach { (minute, entry) ->
-            if (minute !in preExistingNativeMinutes) {
-                accepted[minute] = entry
-            }
-        }
-        return accepted
-    }
-
-    private fun existingNativeMinutes(serial: String, fromSec: Long): Set<Long> {
-        val names = LinkedHashSet<String>().apply {
-            add(serial)
-            addAll(runCatching { SensorIdentity.resolveNativeHistorySensorNames(serial) }.getOrDefault(emptyList()))
-        }
-        val minutes = HashSet<Long>()
-        for (name in names) {
-            val history = runCatching { Natives.getGlucoseHistoryForSensor(name, fromSec) }.getOrNull() ?: continue
-            for (i in history.indices step 3) {
-                if (i + 2 >= history.size) break
-                val sec = history[i]
-                val auto10 = history[i + 1]
-                val raw10 = history[i + 2]
-                if (sec > 0L && (auto10 > 0L || raw10 > 0L)) {
-                    minutes.add(sec / 60L)
-                }
-            }
-            if (minutes.isNotEmpty()) break
-        }
-        return minutes
     }
 
     private fun peerShellOrigin(sourceOrigin: Long, firstSec: Long): Long {
