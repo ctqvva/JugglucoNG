@@ -1,5 +1,6 @@
 package tk.glucodata.data.calibration
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -791,6 +792,53 @@ class JournalCalibrationPolicyTests {
         assertEquals(
             setOf(false, true),
             rows.filter { it.journalEntryId == null }.map { it.isRawMode }.toSet(),
+        )
+    }
+
+    @Test
+    fun anOlderBackupRestoresItsJournalModeNotTheCurrentMeterMode() {
+        // A backup from before the auto-meter mode existed carries only
+        // calibrateFromJournal. Restoring it onto a meter-only device
+        // must not keep the current meter mode on: both modes on would
+        // resolve to meter-only and reconciliation could purge the
+        // restored journal points that fail the meter guards.
+        assertEquals(
+            true to false,
+            ExportPackageExporter.restoredJournalCalibrationModes(
+                JSONObject().put("calibrateFromJournal", true),
+                currentCalibrateFromJournal = false,
+                currentAutoMeterCalibration = true,
+            ),
+        )
+        // The same older backup with the journal mode off restores to
+        // both modes off, not to the device's current meter mode.
+        assertEquals(
+            false to false,
+            ExportPackageExporter.restoredJournalCalibrationModes(
+                JSONObject().put("calibrateFromJournal", false),
+                currentCalibrateFromJournal = false,
+                currentAutoMeterCalibration = true,
+            ),
+        )
+        // A current backup carries both modes and restores them as-is.
+        assertEquals(
+            false to true,
+            ExportPackageExporter.restoredJournalCalibrationModes(
+                JSONObject()
+                    .put("calibrateFromJournal", false)
+                    .put("autoMeterCalibration", true),
+                currentCalibrateFromJournal = true,
+                currentAutoMeterCalibration = false,
+            ),
+        )
+        // A section older than both modes leaves the current modes alone.
+        assertEquals(
+            false to true,
+            ExportPackageExporter.restoredJournalCalibrationModes(
+                JSONObject(),
+                currentCalibrateFromJournal = false,
+                currentAutoMeterCalibration = true,
+            ),
         )
     }
 
