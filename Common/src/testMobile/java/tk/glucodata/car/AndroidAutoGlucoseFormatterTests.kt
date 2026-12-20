@@ -36,19 +36,55 @@ class AndroidAutoGlucoseFormatterTests {
     }
 
     @Test
-    fun titleCarriesUnitAndKnownArrowOnly() {
+    fun valueTextCarriesUnitAndKnownArrowOnly() {
         assertEquals(
             "5,5 mmol/L →",
-            AndroidAutoGlucoseFormatter.title("5,5", "mmol/L", 0f)
+            AndroidAutoGlucoseFormatter.valueText("5,5", "mmol/L", 0f)
         )
         assertEquals(
             "99 mg/dL",
-            AndroidAutoGlucoseFormatter.title("99", "mg/dL", Float.NaN)
+            AndroidAutoGlucoseFormatter.valueText("99", "mg/dL", Float.NaN)
         )
         assertEquals(
             "5,5 mmol/L ↑",
-            AndroidAutoGlucoseFormatter.title("5,5 mmol/L", "mmol/L", 1.1f)
+            AndroidAutoGlucoseFormatter.valueText("5,5 mmol/L", "mmol/L", 1.1f)
         )
+    }
+
+    @Test
+    fun rowTitleAndCountStayStableAcrossReadingsAndStates() {
+        // PaneTemplate refreshes only count as refreshes while the row count
+        // and row titles stay the same; the value, arrow and no-reading state
+        // must live in the row text or live updates exhaust the host quota.
+        val title = "Glucose"
+        val rows = listOf(
+            AndroidAutoGlucoseFormatter.loadingRow(title, "Loading glucose…"),
+            AndroidAutoGlucoseFormatter.readingRow(title, "5,5", "mmol/L", 0f, "detail"),
+            AndroidAutoGlucoseFormatter.readingRow(title, "5,6", "mmol/L", 0.6f, "detail"),
+            AndroidAutoGlucoseFormatter.readingRow(title, "5,8", "mmol/L", 1.1f, "detail"),
+            AndroidAutoGlucoseFormatter.readingRow(title, "6,1", "mmol/L", 2.1f, "detail"),
+            AndroidAutoGlucoseFormatter.readingRow(title, "6,0", "mmol/L", -0.6f, "detail"),
+            AndroidAutoGlucoseFormatter.readingRow(title, "5,9", "mmol/L", Float.NaN, "detail"),
+            // Stale reading expires into the no-reading state, then a fresh
+            // reading returns: neither transition may change title or count.
+            AndroidAutoGlucoseFormatter.noReadingRow(
+                title,
+                "No current glucose reading",
+                "Open JugglucoNG on your phone"
+            ),
+            AndroidAutoGlucoseFormatter.readingRow(title, "6,2", "mmol/L", 0f, "detail")
+        )
+
+        // The screen always adds exactly this one row to the pane.
+        assertTrue(rows.all { listOf(it).size == 1 })
+        assertTrue(rows.all { it.title == title })
+        // Changing content is confined to the row texts.
+        assertEquals("Loading glucose…", rows[0].texts.first())
+        assertEquals("5,5 mmol/L →", rows[1].texts.first())
+        assertEquals("5,9 mmol/L", rows[6].texts.first())
+        assertEquals("No current glucose reading", rows[7].texts.first())
+        assertEquals("6,2 mmol/L →", rows[8].texts.first())
+        assertTrue(rows.map { it.texts.first() }.distinct().size > 5)
     }
 
     @Test

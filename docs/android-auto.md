@@ -10,6 +10,13 @@ consume an inter-app broadcast, so GlucoDataHandler is not required.
 A reading older than the app's normal glucose timeout is not presented as
 current; the screen says there is no current reading instead.
 
+The pane keeps exactly one row with a stable title in every state (loading,
+no current reading and live reading). The changing value, trend arrow and
+state text live in the row text, because `PaneTemplate` only treats an update
+as a refresh while the pane title, row count and row titles stay the same;
+changing titles would count as new templates and can exhaust the host's
+template quota until it closes the screen.
+
 ## Category and distribution limits
 
 Google does not offer a health or CGM category for Android Auto. The supported
@@ -31,6 +38,7 @@ Two distribution rules matter for testing:
   launcher, even though the code is present.
 
 Use the Desktop Head Unit (DHU) for development testing of the template
-screen. Real-car validation needs a trusted-source install and a check that
-the value, trend, measurement age, refresh and no-reading state all behave as
-on the phone.
+screen, including that the template step counter stays put through more than
+five distinct readings and a stale-to-fresh transition. Real-car validation
+needs a trusted-source install and a check that the value, trend, measurement
+age, refresh and no-reading state all behave as on the phone.

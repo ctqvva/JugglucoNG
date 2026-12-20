@@ -125,19 +125,22 @@ private class AndroidAutoGlucoseScreen(carContext: CarContext) : Screen(carConte
                 timeoutMillis = Notify.glucosetimeout
             )
         }
-        val pane = Pane.Builder()
-        when {
-            !loaded -> pane.addRow(
-                Row.Builder()
-                    .setTitle(context.getString(R.string.android_auto_loading))
-                    .build()
+        // PaneTemplate only counts an update as a refresh when the pane title,
+        // the row count and the row titles stay the same. Keep exactly one row
+        // with a stable title in every state and put the changing value, trend
+        // arrow and loading/no-reading state in the row text, so live readings
+        // do not exhaust the host's template quota.
+        val rowTitle = context.getString(R.string.android_auto_glucose_title)
+        val row = when {
+            !loaded -> AndroidAutoGlucoseFormatter.loadingRow(
+                title = rowTitle,
+                loadingText = context.getString(R.string.android_auto_loading)
             )
 
-            current == null -> pane.addRow(
-                Row.Builder()
-                    .setTitle(context.getString(R.string.android_auto_no_current_reading))
-                    .addText(context.getString(R.string.android_auto_open_phone))
-                    .build()
+            current == null -> AndroidAutoGlucoseFormatter.noReadingRow(
+                title = rowTitle,
+                noReadingText = context.getString(R.string.android_auto_no_current_reading),
+                detailText = context.getString(R.string.android_auto_open_phone)
             )
 
             else -> {
@@ -156,37 +159,33 @@ private class AndroidAutoGlucoseScreen(carContext: CarContext) : Screen(carConte
                 val unitLabel = context.getString(
                     if (current.isMmol) R.string.mmolL else R.string.mgdL
                 )
-                pane.addRow(
-                    Row.Builder()
-                        .setTitle(
-                            AndroidAutoGlucoseFormatter.title(
-                                formattedValue = current.fullFormatted,
-                                unitLabel = unitLabel,
-                                rateMgdlPerMinute = current.rate
-                            )
-                        )
-                        .addText(
-                            context.getString(
-                                R.string.android_auto_trend,
-                                AndroidAutoGlucoseFormatter.formatRate(
-                                    rateMgdlPerMinute = current.rate,
-                                    isMmol = current.isMmol,
-                                    unitLabel = unitLabel,
-                                    locale = locale
-                                )
-                            )
-                        )
-                        .addText(
-                            context.getString(
-                                R.string.android_auto_measured_at,
-                                measuredAt,
-                                age
-                            )
-                        )
-                        .build()
+                val trendText = context.getString(
+                    R.string.android_auto_trend,
+                    AndroidAutoGlucoseFormatter.formatRate(
+                        rateMgdlPerMinute = current.rate,
+                        isMmol = current.isMmol,
+                        unitLabel = unitLabel,
+                        locale = locale
+                    )
+                )
+                val measuredText = context.getString(
+                    R.string.android_auto_measured_at,
+                    measuredAt,
+                    age
+                )
+                AndroidAutoGlucoseFormatter.readingRow(
+                    title = rowTitle,
+                    formattedValue = current.fullFormatted,
+                    unitLabel = unitLabel,
+                    rateMgdlPerMinute = current.rate,
+                    detailText = "$trendText · $measuredText"
                 )
             }
         }
+        val pane = Pane.Builder()
+        val rowBuilder = Row.Builder().setTitle(row.title)
+        row.texts.forEach { rowBuilder.addText(it) }
+        pane.addRow(rowBuilder.build())
         pane.addAction(
             Action.Builder()
                 .setTitle(context.getString(R.string.android_auto_refresh))
@@ -240,11 +239,35 @@ internal object AndroidAutoGlucoseFormatter {
     }
 
     /**
+     * One pane row. [title] must stay identical across refreshes (see the
+     * template-quota note in the screen); everything that changes between
+     * readings belongs in [texts].
+     */
+    data class PaneRow(val title: String, val texts: List<String>)
+
+    fun loadingRow(title: String, loadingText: String): PaneRow =
+        PaneRow(title = title, texts = listOf(loadingText))
+
+    fun noReadingRow(title: String, noReadingText: String, detailText: String): PaneRow =
+        PaneRow(title = title, texts = listOf(noReadingText, detailText))
+
+    fun readingRow(
+        title: String,
+        formattedValue: String,
+        unitLabel: String,
+        rateMgdlPerMinute: Float,
+        detailText: String
+    ): PaneRow = PaneRow(
+        title = title,
+        texts = listOf(valueText(formattedValue, unitLabel, rateMgdlPerMinute), detailText)
+    )
+
+    /**
      * Value with its unit, plus the trend arrow when one is known.
      * [CurrentDisplaySource] formats the value without a unit, so append
      * [unitLabel] unless it is already there.
      */
-    fun title(formattedValue: String, unitLabel: String, rateMgdlPerMinute: Float): String {
+    fun valueText(formattedValue: String, unitLabel: String, rateMgdlPerMinute: Float): String {
         val valueWithUnit = if (unitLabel.isBlank() || formattedValue.endsWith(unitLabel)) {
             formattedValue
         } else {
