@@ -1,13 +1,19 @@
 package tk.glucodata.ui.journal
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -22,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import tk.glucodata.Applic
@@ -58,6 +66,45 @@ class MealPhotoDialogTests {
         compose.mainClock.advanceTimeBy(1500)
         compose.onNodeWithText("Estimate carbs from a photo").performScrollTo().performClick()
         compose.onNodeWithText("Take a photo").assertExists()
+        compose.onNodeWithText("Continue with ChatGPT").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Send photo to ChatGPT").assertDoesNotExist()
+    }
+
+    @Test fun savedRegistrationCanBeRemovedBeforeChoosingAPhotoAfterRestart() {
+        lateinit var context: Context
+        compose.setContent {
+            context = LocalContext.current
+            JugglucoTheme(ThemeMode.DARK) { MealPhotoAction { error("Unexpected confirmation") } }
+        }
+        val file = File(context.noBackupFilesDir, "meal-chatgpt.json")
+        file.writeText("""{"host":"test-host","client":"previous-account","subject":"test-subject"}""")
+        assertEquals(true, runBlocking { ChatGptSignIn.hasRegistration(context) })
+        compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.waitForIdle()
+        compose.waitUntil(5000) { compose.onAllNodes(hasText("Sign out")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Sign out").performScrollTo().performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(hasText("Continue with ChatGPT")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Sign out").assertDoesNotExist()
+        assertEquals("""{"host":"test-host"}""", file.readText())
+    }
+
+    @Test fun loginOpensTheSystemBrowserWithoutAPhoto() {
+        val app = shadowOf(RuntimeEnvironment.getApplication())
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) { MealPhotoAction { error("Unexpected confirmation") } }
+        }
+        compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithText("Continue with ChatGPT").performScrollTo().performClick()
+        compose.waitUntil(5000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.onNodeWithText("Connection failed").assertDoesNotExist()
+            app.peekNextStartedActivity()?.action == Intent.ACTION_VIEW
+        }
+        val url = requireNotNull(app.nextStartedActivity.data)
+        assertEquals("https", url.scheme)
+        assertEquals("auth.openai.com", url.host)
+        assertEquals("/api/accounts/authorize", url.path)
+        compose.onNodeWithText("Cancel").performClick()
     }
 
     @Test fun cancelBeforeSelectionNeverChangesTheDraft() {

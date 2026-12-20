@@ -33,7 +33,10 @@ internal suspend fun readMealPhoto(context: Context, uri: Uri): Bitmap = withCon
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     require(options.outWidth in 1..32768 && options.outHeight in 1..32768)
-    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1024) options.inSampleSize *= 2
+    // BitmapFactory treats the default zero as 1, but does not update the field.
+    val longEdge = maxOf(options.outWidth, options.outHeight)
+    options.inSampleSize = 1
+    while (longEdge > 1024 * options.inSampleSize) options.inSampleSize *= 2
     options.inJustDecodeBounds = false
     val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
     val exif = ExifInterface(bytes.inputStream())

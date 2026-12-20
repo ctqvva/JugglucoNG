@@ -84,7 +84,7 @@ private suspend fun ServerSocket.receiveCode(state: String, client: String?, ret
             val request = buildString {
                 while (length < 8192) {
                     context.ensureActive()
-                    val byte = input.read()
+                    val byte = try { input.read() } catch (_: SocketTimeoutException) { return@use }
                     if (byte == -1 || byte == 13 || byte == 10) break
                     append(byte.toChar())
                 }
@@ -107,8 +107,14 @@ internal object ChatGptSignIn {
     private data class Session(val token: String, val until: Long)
     @Volatile private var session: Session? = null
     fun token() = session?.takeIf { it.until > System.currentTimeMillis() }?.token
+    fun expiresAt() = session?.until
 
     private fun registration(context: Context) = AtomicFile(File(context.noBackupFilesDir, "meal-chatgpt.json"))
+
+    suspend fun hasRegistration(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val file = registration(context)
+        file.baseFile.exists() && JSONObject(String(file.readFully(), Charsets.UTF_8)).has("client")
+    }
 
     private fun save(context: Context, data: JSONObject) {
         val file = registration(context)

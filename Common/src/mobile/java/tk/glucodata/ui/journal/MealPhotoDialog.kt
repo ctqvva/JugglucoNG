@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,6 +75,26 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
     var error by remember { mutableStateOf<Int?>(null) }
     var download by remember { mutableStateOf(false) }
     var signedIn by remember { mutableStateOf(ChatGptSignIn.token() != null) }
+    var registered by remember { mutableStateOf(false) }
+
+    // The local registration outlives the in-memory token. Allow switching accounts
+    // even after a restart or if the session expires while the picker is open.
+    LaunchedEffect(busy) {
+        if (!busy) {
+            try {
+                registered = ChatGptSignIn.hasRegistration(context)
+            } catch (_: Exception) {
+                ensureActive()
+                error = R.string.status_connection_failed
+            }
+        }
+    }
+    LaunchedEffect(signedIn) {
+        if (signedIn) {
+            ChatGptSignIn.expiresAt()?.let { delay(it - System.currentTimeMillis()) }
+            signedIn = ChatGptSignIn.token() != null
+        }
+    }
 
     fun runTask(failure: Int = R.string.meal_photo_failed, action: suspend () -> Unit) {
         if (busy) return
@@ -145,6 +167,7 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val bitmap = photo
+                val prompt = mealPrompt(context.resources.configuration.locales[0].toLanguageTag())
                 if (bitmap != null) Image(
                     bitmap.asImageBitmap(), contentDescription = stringResource(R.string.photo),
                     modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp)
@@ -167,7 +190,6 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                         }
                     }
                     else -> {
-                        val prompt = mealPrompt(context.resources.configuration.locales[0].toLanguageTag())
                         PhotoButton(if (download) stringResource(R.string.meal_photo_download) else stringResource(R.string.meal_photo_nano)) {
                             runTask {
                                 val answer = withContext(Dispatchers.IO) {
@@ -177,29 +199,42 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                                 if (answer != null) foods = parseMealEstimate(answer)
                             }
                         }
-                        Text(stringResource(R.string.meal_photo_cloud))
-                        PhotoButton(stringResource(if (signedIn) R.string.meal_photo_send else R.string.meal_photo_login)) {
-                            if (!signedIn) runTask(R.string.status_connection_failed) { ChatGptSignIn.connect(context) }
-                            else runTask {
-                                val token = requireNotNull(ChatGptSignIn.token())
+                    }
+                }
+                if (!busy) {
+                    Text(stringResource(R.string.meal_photo_cloud))
+                    if (!signedIn) {
+                        PhotoButton(stringResource(R.string.meal_photo_login)) {
+                            runTask(R.string.status_connection_failed) { ChatGptSignIn.connect(context) }
+                        }
+                    } else if (bitmap != null) {
+                        PhotoButton(stringResource(R.string.meal_photo_send)) {
+                            val token = ChatGptSignIn.token()
+                            if (token == null) {
+                                signedIn = false
+                                return@PhotoButton
+                            }
+                            runTask {
                                 foods = withContext(Dispatchers.IO) {
                                     withTimeout(90_000) { parseMealEstimate(chatGptEstimate(token, bitmap.mealJpeg(), prompt)) }
                                 }
                             }
                         }
-                        if (signedIn) TextButton(
-                            onClick = { runTask { ChatGptSignIn.disconnect(context) } },
-                            shapes = ButtonDefaults.shapes()
-                        ) { Text(stringResource(R.string.mq_account_sign_out_action)) }
-                        TextButton(
-                            onClick = {
-                                try {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openai.com/policies/privacy-policy/")))
-                                } catch (_: Exception) { error = R.string.status_connection_failed }
-                            },
-                            shapes = ButtonDefaults.shapes()
-                        ) { Text(stringResource(R.string.meal_photo_privacy)) }
+                    } else {
+                        Text(stringResource(R.string.mq_account_status_signed_in))
                     }
+                    if (registered || signedIn) TextButton(
+                        onClick = { runTask { ChatGptSignIn.disconnect(context) } },
+                        shapes = ButtonDefaults.shapes()
+                    ) { Text(stringResource(R.string.mq_account_sign_out_action)) }
+                    TextButton(
+                        onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://openai.com/policies/privacy-policy/")))
+                            } catch (_: Exception) { error = R.string.status_connection_failed }
+                        },
+                        shapes = ButtonDefaults.shapes()
+                    ) { Text(stringResource(R.string.meal_photo_privacy)) }
                 }
             }
         },

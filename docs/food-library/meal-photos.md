@@ -1,6 +1,6 @@
 # Estimate carbs from a meal photo
 
-Open a **new, empty Food entry** and choose **Estimate carbs from a photo**. Take a picture or select one. Check the preview before choosing a provider.
+Open a **new, empty Food entry** and choose **Estimate carbs from a photo**. You can sign in with **Continue with ChatGPT** before or after choosing a photo. Gemini Nano needs no sign-in. Take a picture or select one, then check the preview before starting the analysis.
 
 - **Gemini Nano** runs via [ML Kit on supported devices](https://developers.google.com/ml-kit/genai). Model download requires a separate tap. Failure never sends the photo elsewhere.
 - **ChatGPT** requires an eligible plan and [authorization for plan usage](https://developers.openai.com/siwc/token-sharing-open-source/sign-in). Return to the app after the browser callback. Sign-in sends no photo. **Send photo to ChatGPT** uses the first listed compatible model and the plan allowance. The request contains a resized JPEG without the original metadata and a fixed prompt including the device language. No journal history or glucose data is included. See [OpenAI privacy](https://openai.com/policies/privacy-policy/).
