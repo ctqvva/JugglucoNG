@@ -631,7 +631,7 @@ object AlertRuntimeManager {
     ): String {
         val label = Applic.app.getString(type.nameResId)
         val horizonMinutes = AlertGlucoseMath.normalizedForecastMinutes(config?.forecastMinutes)
-        val projected = AlertDisplayText.formatForecastGlucose(projectedValue, Applic.unit == 1)
+        val projected = AlertDisplayText.formatForecastGlucose(projectedValue, Applic.unit == 1, Applic.app.resources.configuration.locales[0])
         val detail = Applic.app.getString(R.string.alert_forecast_detail, projected, horizonMinutes)
         return AlertDisplayText.forecastMessage(label, detail)
     }
