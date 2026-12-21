@@ -3788,4 +3788,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_use_installer">Avec ADB ou un installeur Wear OS</string>
     <string name="wear_developer_options">Paramètres de la montre › Options pour les développeurs</string>
     <string name="wear_matching_build">Utilisez la version Wear OS correspondante</string>
+    <string name="wear_same_wifi">Connectez les deux appareils au même réseau Wi-Fi</string>
+    <string name="wear_pair_new">Sur la montre, touchez « Associer un appareil »</string>
+    <string name="wear_check_address">Vérifiez l’adresse sur la montre</string>
+    <string name="wear_disable_debug">Désactivez le débogage sans fil</string>
+    <string name="wear_no_release">Aucune appli pour montre ne correspond à cette version.</string>
+    <string name="wear_pair_again">Ouvrez « Associer un appareil » sur la montre et réessayez.</string>
+    <string name="wear_last_received">Dernière réception sur cette montre</string>
 </resources>

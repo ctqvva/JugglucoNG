@@ -3823,4 +3823,11 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="wear_use_installer">Met ADB of een Wear OS-installatieprogramma</string>
     <string name="wear_developer_options">Horloge-instellingen › Ontwikkelaarsopties</string>
     <string name="wear_matching_build">Gebruik de bijbehorende Wear OS-versie</string>
+    <string name="wear_same_wifi">Verbind beide apparaten met hetzelfde wifi-netwerk</string>
+    <string name="wear_pair_new">Tik op je horloge op Nieuw apparaat koppelen</string>
+    <string name="wear_check_address">Controleer het adres op je horloge</string>
+    <string name="wear_disable_debug">Schakel draadloze foutopsporing uit</string>
+    <string name="wear_no_release">Geen bijpassende horloge-app voor deze versie gevonden.</string>
+    <string name="wear_pair_again">Open Nieuw apparaat koppelen op je horloge en probeer het opnieuw.</string>
+    <string name="wear_last_received">Laatst ontvangen op dit horloge</string>
 </resources>

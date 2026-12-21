@@ -3966,4 +3966,11 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="wear_use_installer">Adeegso ADB ama rakibaha Wear OS</string>
     <string name="wear_developer_options">Dejinta saacadda › Xulashooyinka horumariyaha</string>
     <string name="wear_matching_build">Adeegso nooca Wear OS ee u dhigma</string>
+    <string name="wear_same_wifi">Ku xidh labada qalab isku shabakad Wi-Fi</string>
+    <string name="wear_pair_new">Saacadda ka taabo Lammaani qalab cusub</string>
+    <string name="wear_check_address">Hubi cinwaanka saacadda ku qoran</string>
+    <string name="wear_disable_debug">Dami cillad-bixinta bilaa fiilada ah</string>
+    <string name="wear_no_release">Lama helin ab saacad oo u dhigma noocan.</string>
+    <string name="wear_pair_again">Saacadda ka fur Lammaani qalab cusub oo isku day mar kale.</string>
+    <string name="wear_last_received">Markii ugu dambaysay ee saacaddani heshay</string>
 </resources>

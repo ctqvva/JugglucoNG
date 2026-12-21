@@ -4049,4 +4049,11 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
     <string name="wear_use_installer">Con ADB o un instalador de Wear OS</string>
     <string name="wear_developer_options">Ajustes del reloj › Opciones de desarrollador</string>
     <string name="wear_matching_build">Usa una compilación de Wear OS compatible</string>
+    <string name="wear_same_wifi">Conecta ambos dispositivos a la misma red Wi-Fi</string>
+    <string name="wear_pair_new">En el reloj, toca Vincular nuevo dispositivo</string>
+    <string name="wear_check_address">Comprueba la dirección en el reloj</string>
+    <string name="wear_disable_debug">Desactiva la depuración inalámbrica</string>
+    <string name="wear_no_release">No hay una app para reloj que coincida con esta compilación.</string>
+    <string name="wear_pair_again">Abre Vincular nuevo dispositivo en el reloj e inténtalo de nuevo.</string>
+    <string name="wear_last_received">Última recepción en este reloj</string>
 </resources>

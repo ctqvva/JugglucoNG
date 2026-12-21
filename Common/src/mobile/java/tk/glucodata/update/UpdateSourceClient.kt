@@ -226,6 +226,9 @@ object UpdateSourceClient {
     fun isDownloadableUrl(url: String): Boolean =
         runCatching { URL(url).protocol.equals("https", ignoreCase = true) }.getOrDefault(false)
 
+    internal fun releaseListing(url: String): String? =
+        (getText(url, "application/vnd.github+json", MAX_LISTING_BYTES) as? TextResponse.Ok)?.body
+
     private sealed interface TextResponse {
         data class Ok(val body: String) : TextResponse
         data class Error(val error: UpdateError) : TextResponse

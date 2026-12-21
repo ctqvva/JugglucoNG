@@ -3781,4 +3781,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_use_installer">Med ADB eller en Wear OS-installerare</string>
     <string name="wear_developer_options">Klockans inställningar › Utvecklaralternativ</string>
     <string name="wear_matching_build">Använd motsvarande Wear OS-version</string>
+    <string name="wear_same_wifi">Anslut båda enheterna till samma wifi-nätverk</string>
+    <string name="wear_pair_new">Tryck på Parkoppla ny enhet på klockan</string>
+    <string name="wear_check_address">Kontrollera adressen på klockan</string>
+    <string name="wear_disable_debug">Stäng av trådlös felsökning</string>
+    <string name="wear_no_release">Ingen matchande klockapp hittades för den här versionen.</string>
+    <string name="wear_pair_again">Öppna Parkoppla ny enhet på klockan och försök igen.</string>
+    <string name="wear_last_received">Senast mottaget på den här klockan</string>
 </resources>

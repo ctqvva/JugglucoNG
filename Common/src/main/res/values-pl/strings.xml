@@ -3842,4 +3842,11 @@
     <string name="wear_use_installer">Użyj ADB lub instalatora Wear OS</string>
     <string name="wear_developer_options">Ustawienia zegarka › Opcje programisty</string>
     <string name="wear_matching_build">Użyj zgodnej wersji Wear OS</string>
+    <string name="wear_same_wifi">Połącz oba urządzenia z tą samą siecią Wi-Fi</string>
+    <string name="wear_pair_new">Na zegarku kliknij Sparuj nowe urządzenie</string>
+    <string name="wear_check_address">Sprawdź adres na zegarku</string>
+    <string name="wear_disable_debug">Wyłącz debugowanie bezprzewodowe</string>
+    <string name="wear_no_release">Nie znaleziono aplikacji na zegarek pasującej do tej wersji.</string>
+    <string name="wear_pair_again">Otwórz Sparuj nowe urządzenie na zegarku i spróbuj ponownie.</string>
+    <string name="wear_last_received">Ostatnio odebrano na tym zegarku</string>
 </resources>

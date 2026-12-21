@@ -1,0 +1,86 @@
+package tk.glucodata.watchinstall
+
+import android.content.Context
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import org.json.JSONArray
+import tk.glucodata.BuildConfig
+import tk.glucodata.update.ApkVerifier
+import tk.glucodata.update.AvailableUpdate
+import tk.glucodata.update.UpdateError
+import tk.glucodata.update.UpdateArtifact
+import tk.glucodata.update.UpdateDownloader
+import tk.glucodata.update.UpdateSourceClient
+import java.io.File
+import java.security.MessageDigest
+
+internal class ReleaseFailure(val reason: UpdateError) : Exception()
+
+internal object WatchRelease {
+    private val digest = Regex("sha256:[0-9a-f]{64}")
+    private val nightly = Regex("JugglucoNG-nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{7,40}-phone")
+
+    // Nightlies can share both the version name and code. Pair assets within a
+    // single release, anchored to the bytes of the running phone installation.
+    fun match(list: JSONArray, phoneHash: String, version: String, packageId: String): AvailableUpdate? {
+        val suffix = when (packageId) {
+            "tk.glucodata.ng" -> ".apk"
+            "tk.glucodata.ng.dub" -> "-dub.apk"
+            else -> return null
+        }
+        for (i in 0 until list.length()) {
+            val release = list.getJSONObject(i)
+            if (release.optBoolean("draft")) continue
+            val assets = release.getJSONArray("assets")
+            val files = List(assets.length()) { assets.getJSONObject(it) }
+            val phone = files.singleOrNull { it.optString("digest") == "sha256:$phoneHash" } ?: continue
+            val name = phone.getString("name")
+            if (!name.endsWith(suffix)) continue
+            val stem = name.removeSuffix(suffix)
+            if (stem != "JugglucoNG-$version" && !nightly.matches(stem)) continue
+            val wear = stem.removeSuffix("-phone") + "-wear" + suffix
+            val file = files.singleOrNull { it.optString("name") == wear } ?: continue
+            val sha = file.optString("digest").takeIf(digest::matches) ?: continue
+            val tag = release.getString("tag_name")
+            val url = file.getString("browser_download_url")
+            if (url != "https://github.com/${BuildConfig.UPDATE_REPO}/releases/download/$tag/$wear") continue
+            val bytes = file.getLong("size")
+            if (bytes <= 0L) continue
+            return AvailableUpdate(version, BuildConfig.VERSION_CODE + 1_000_000, tag, "", 0L,
+                release.optBoolean("prerelease"), UpdateArtifact(wear, url, bytes, sha.removePrefix("sha256:")))
+        }
+        return null
+    }
+
+    suspend fun download(context: Context, dir: File, progress: (Long, Long) -> Unit): File? {
+        val hash = MessageDigest.getInstance("SHA-256")
+        File(context.applicationInfo.sourceDir).inputStream().use { input ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                hash.update(buffer, 0, count)
+            }
+        }
+        val installed = hash.digest().joinToString("") { "%02x".format(it) }
+        val api = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases"
+        // Also check the latest stable release when nightlies fill the first page.
+        for (url in listOf("$api?per_page=50", "$api/latest")) {
+            currentCoroutineContext().ensureActive()
+            val body = UpdateSourceClient.releaseListing(url) ?: throw ReleaseFailure(UpdateError.NETWORK)
+            val list = JSONArray(if (url.endsWith("/latest")) "[$body]" else body)
+            val update = match(list, installed, BuildConfig.BASE_VERSION_NAME, context.packageName) ?: continue
+            val result = UpdateDownloader.downloadTo(context, update, dir, progress)
+            if (result is UpdateDownloader.Outcome.Failed) throw ReleaseFailure(result.error)
+            val file = (result as UpdateDownloader.Outcome.Ok).file
+            ApkVerifier.verify(context, file, update)?.let { throw ReleaseFailure(it) }
+            val archive = context.packageManager.getPackageArchiveInfo(file.path, 0)
+            if (archive?.versionName != BuildConfig.VERSION_NAME.replace("-phone", "-wear")) {
+                throw ReleaseFailure(UpdateError.PACKAGE_MISMATCH)
+            }
+            return file
+        }
+        return null
+    }
+}

@@ -110,9 +110,16 @@ object WatchInterop {
         )
     }
 
+    internal suspend fun receipts(nodeId: String) = getWearMessageSender()?.watchReceipts(nodeId)
+
     @JvmStatic
-    fun syncWearNow(): Boolean {
-        if (getWearMessageSender() == null) return false
+    fun syncWearNow(nodeId: String): Boolean {
+        if (!isWearOsEnabled() || getWearMessageSender() == null) return false
+        WearPrefsSync.pushTo(nodeId)
+        WearToggleSync.pushTo(nodeId)
+        WearAlertConfigSync.pushTo(nodeId)
+        WearAlertSync.pushTo(nodeId)
+        GlucoseColorSync.pushTo(nodeId)
         WearSync2.serveAll()
         MessageSender.sendnetinfo()
         return true

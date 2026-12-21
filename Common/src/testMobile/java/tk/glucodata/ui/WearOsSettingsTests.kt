@@ -108,7 +108,7 @@ class WearOsSettingsTests {
         compose.onNodeWithText("Direct sensor on watch").assertIsDisplayed().assertIsOff()
         capture("connected")
         compose.onNodeWithText("Advanced").performClick()
-        compose.onNodeWithText("Sync now").performClick()
+        compose.onNodeWithText("Sync now").performScrollTo().performClick()
         assertEquals(1, syncs)
         capture("advanced")
         compose.onNodeWithText("Send defaults").performScrollTo().performClick()
@@ -150,9 +150,31 @@ class WearOsSettingsTests {
         show(null, applicationId = "tk.glucodata.ng.dub")
         capture("first-run")
         compose.onNodeWithText("Set up a watch").performClick()
+        compose.onNodeWithText("Download").assertIsDisplayed()
+        capture("setup")
+        compose.onNodeWithText("Use ADB or a Wear OS installer").performClick()
         compose.onNodeWithText("-wear-dub.apk", substring = true).assertIsDisplayed()
         compose.onNodeWithText("GitHub Releases").assertIsDisplayed()
-        capture("setup")
+    }
+
+    @Test
+    fun installRequiresSixDigitsAndClearsTheCode() {
+        var submitted = ""
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) {
+                androidx.compose.foundation.layout.Column {
+                    WatchCode(java.net.InetSocketAddress("192.168.1.1", 37111)) { submitted = it }
+                }
+            }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("01234")
+        val install = compose.onNodeWithText("Install on the watch")
+        install.assertIsNotEnabled()
+        field.performTextInput("5")
+        install.assertIsEnabled().performClick()
+        assertEquals("012345", submitted)
+        install.assertIsNotEnabled()
     }
 
     @Test

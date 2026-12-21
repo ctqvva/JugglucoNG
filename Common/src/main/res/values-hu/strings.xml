@@ -3850,4 +3850,11 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="wear_use_installer">ADB vagy Wear OS-telepítő segítségével</string>
     <string name="wear_developer_options">Óra beállításai › Fejlesztői beállítások</string>
     <string name="wear_matching_build">Használd a megfelelő Wear OS-verziót</string>
+    <string name="wear_same_wifi">Mindkét eszköz ugyanahhoz a Wi-Fi-hálózathoz csatlakozzon</string>
+    <string name="wear_pair_new">Az órán koppints az Új eszköz párosítása lehetőségre</string>
+    <string name="wear_check_address">Ellenőrizd a címet az órán</string>
+    <string name="wear_disable_debug">Kapcsold ki a vezeték nélküli hibakeresést</string>
+    <string name="wear_no_release">Ehhez a verzióhoz nincs megfelelő óraalkalmazás.</string>
+    <string name="wear_pair_again">Az órán nyisd meg az Új eszköz párosítása menüt, és próbáld újra.</string>
+    <string name="wear_last_received">Legutóbbi fogadás ezen az órán</string>
 </resources>

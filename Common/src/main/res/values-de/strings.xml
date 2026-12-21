@@ -3894,4 +3894,11 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="wear_use_installer">Mit ADB oder einem Wear OS-Installer</string>
     <string name="wear_developer_options">Uhreneinstellungen › Entwickleroptionen</string>
     <string name="wear_matching_build">Passenden Wear OS-Build verwenden</string>
+    <string name="wear_same_wifi">Beide Geräte mit demselben WLAN verbinden</string>
+    <string name="wear_pair_new">Auf der Uhr „Neues Gerät koppeln“ antippen</string>
+    <string name="wear_check_address">Adresse auf der Uhr abgleichen</string>
+    <string name="wear_disable_debug">WLAN-Debugging ausschalten</string>
+    <string name="wear_no_release">Keine passende Uhren-App für diesen Build gefunden.</string>
+    <string name="wear_pair_again">Auf der Uhr „Neues Gerät koppeln“ öffnen und erneut versuchen.</string>
+    <string name="wear_last_received">Zuletzt auf dieser Uhr empfangen</string>
 </resources>

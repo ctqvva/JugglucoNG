@@ -3808,4 +3808,11 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="wear_use_installer">ADB veya Wear OS yükleyicisi ile</string>
     <string name="wear_developer_options">Saat ayarları › Geliştirici seçenekleri</string>
     <string name="wear_matching_build">Eşleşen Wear OS sürümünü kullanın</string>
+    <string name="wear_same_wifi">İki cihazı da aynı Wi-Fi ağına bağlayın</string>
+    <string name="wear_pair_new">Saatte Yeni cihaz eşleştir seçeneğine dokunun</string>
+    <string name="wear_check_address">Saatinizdeki adresi kontrol edin</string>
+    <string name="wear_disable_debug">Kablosuz hata ayıklamayı kapatın</string>
+    <string name="wear_no_release">Bu sürümle eşleşen bir saat uygulaması bulunamadı.</string>
+    <string name="wear_pair_again">Saatinizde Yeni cihaz eşleştir seçeneğini açıp tekrar deneyin.</string>
+    <string name="wear_last_received">Bu saate son ulaşan veriler</string>
 </resources>

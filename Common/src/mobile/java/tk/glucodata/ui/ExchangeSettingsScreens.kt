@@ -216,14 +216,21 @@ fun WatchSettingsScreen(navController: NavController) {
                         }
                     )
                     SettingsItem(
-                        title = stringResource(R.string.wear_open_status_title),
-                        subtitle = if (wearConfigEnabled) null else stringResource(R.string.watch_wearos_config_disabled),
+                        title = stringResource(if (wearOsEnabled) R.string.wear_open_status_title else R.string.wear_setup_watch),
+                        subtitle = if (wearConfigEnabled) null else stringResource(if (gmsAvailable) R.string.watch_wearos_enable_desc else R.string.watch_gms_unavailable),
                         icon = Symbols.SettingsFilled,
                         iconTint = MaterialTheme.colorScheme.primary,
                         position = CardPosition.BOTTOM,
-                        modifier = Modifier.alpha(if (wearConfigEnabled) 1f else 0.55f),
-                        onClick = if (wearConfigEnabled) {
-                            { navController.navigate("settings/watch/wearos-config") }
+                        modifier = Modifier.alpha(if (gmsAvailable) 1f else 0.55f),
+                        onClick = if (gmsAvailable) {
+                            {
+                                if (wearOsEnabled || WatchInterop.setWearOsEnabled(true)) {
+                                    wearOsEnabled = true
+                                    navController.navigate("settings/watch/wearos-config")
+                                } else {
+                                    Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         } else {
                             null
                         }

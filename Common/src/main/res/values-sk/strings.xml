@@ -3938,4 +3938,11 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="wear_use_installer">Cez ADB alebo inštalátor Wear OS</string>
     <string name="wear_developer_options">Nastavenia hodiniek › Možnosti pre vývojárov</string>
     <string name="wear_matching_build">Použite zodpovedajúcu zostavu Wear OS</string>
+    <string name="wear_same_wifi">Pripojte obe zariadenia k rovnakej sieti Wi-Fi</string>
+    <string name="wear_pair_new">Na hodinkách klepnite na Spárovať nové zariadenie</string>
+    <string name="wear_check_address">Skontrolujte adresu na hodinkách</string>
+    <string name="wear_disable_debug">Vypnite bezdrôtové ladenie</string>
+    <string name="wear_no_release">Pre túto zostavu sa nenašla zodpovedajúca aplikácia pre hodinky.</string>
+    <string name="wear_pair_again">Na hodinkách otvorte Spárovať nové zariadenie a skúste to znova.</string>
+    <string name="wear_last_received">Naposledy prijaté na týchto hodinkách</string>
 </resources>

@@ -298,8 +298,8 @@ object WearAlertConfigSync {
         hapticProfile = existingLocal.hapticProfile,
     )
 
-    internal fun apply(snapshot: Snapshot, targetIsMmol: Boolean): Int {
-        runCatching {
+    internal fun apply(snapshot: Snapshot, targetIsMmol: Boolean, onComplete: () -> Unit = {}): Int {
+        val globals = runCatching {
             AlertRepository.applySyncedGlobalsFromPhone(
                 sameDirectionSuppressionMinutes = snapshot.sameDirectionSuppressionMinutes,
                 acknowledgedHighCoverageEnabled = snapshot.acknowledgedHighCoverageEnabled,
@@ -317,17 +317,20 @@ object WearAlertConfigSync {
             }.onFailure { Log.stack(LOG_ID, "apply ${incoming.type}", it) }
         }
         if (applied > 0) UiRefreshBus.requestStatusRefresh()
+        if (globals.isSuccess && applied > 0 && applied == snapshot.configs.size) onComplete()
         return applied
     }
 
     // ------------------------------------------------------------- watch side
 
     @JvmStatic
-    fun onState(data: ByteArray?) {
-        if (!Applic.isWearable) return
-        val snapshot = decode(data) ?: return
+    fun onState(data: ByteArray?): Boolean {
+        if (!Applic.isWearable) return false
+        val snapshot = decode(data) ?: return false
         val targetIsMmol = runCatching { Applic.unit == 1 }.getOrDefault(snapshot.sourceIsMmol)
-        apply(snapshot, targetIsMmol)
+        var complete = false
+        apply(snapshot, targetIsMmol) { complete = true }
+        return complete
     }
 
     // ------------------------------------------------------------- phone side

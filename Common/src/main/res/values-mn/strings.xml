@@ -3882,4 +3882,11 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="wear_use_installer">ADB эсвэл Wear OS суулгагч ашиглана уу</string>
     <string name="wear_developer_options">Цагийн тохиргоо › Хөгжүүлэгчийн сонголт</string>
     <string name="wear_matching_build">Тохирох Wear OS хувилбарыг ашиглана уу</string>
+    <string name="wear_same_wifi">Хоёр төхөөрөмжийг нэг Wi-Fi сүлжээнд холбоно уу</string>
+    <string name="wear_pair_new">Цаг дээрээ «Шинэ төхөөрөмж холбох» гэснийг товшино уу</string>
+    <string name="wear_check_address">Цаг дээрх хаягийг шалгана уу</string>
+    <string name="wear_disable_debug">Утасгүй дибаг хийхийг унтраана уу</string>
+    <string name="wear_no_release">Энэ хувилбарт тохирох цагны апп олдсонгүй.</string>
+    <string name="wear_pair_again">Цаг дээрээ «Шинэ төхөөрөмж холбох» хэсгийг нээгээд дахин оролдоно уу.</string>
+    <string name="wear_last_received">Энэ цаг дээр хамгийн сүүлд хүлээн авсан</string>
 </resources>

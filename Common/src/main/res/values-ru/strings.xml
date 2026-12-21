@@ -3912,4 +3912,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_use_installer">Через ADB или установщик Wear OS</string>
     <string name="wear_developer_options">Настройки часов › Для разработчиков</string>
     <string name="wear_matching_build">Используйте соответствующую сборку Wear OS</string>
+    <string name="wear_same_wifi">Подключите оба устройства к одной сети Wi-Fi</string>
+    <string name="wear_pair_new">На часах нажмите «Подключить новое устройство»</string>
+    <string name="wear_check_address">Сверьте адрес с указанным на часах</string>
+    <string name="wear_disable_debug">Отключите отладку по Wi-Fi</string>
+    <string name="wear_no_release">Для этой сборки нет подходящего приложения для часов.</string>
+    <string name="wear_pair_again">На часах откройте «Подключить новое устройство» и повторите попытку.</string>
+    <string name="wear_last_received">Последнее получение на этих часах</string>
 </resources>

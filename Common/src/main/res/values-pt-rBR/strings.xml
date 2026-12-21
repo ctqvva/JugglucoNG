@@ -3836,4 +3836,11 @@
     <string name="wear_use_installer">Com o ADB ou um instalador do Wear OS</string>
     <string name="wear_developer_options">Configurações do relógio › Opções do desenvolvedor</string>
     <string name="wear_matching_build">Use a versão correspondente para Wear OS</string>
+    <string name="wear_same_wifi">Conecte os dois dispositivos à mesma rede Wi-Fi</string>
+    <string name="wear_pair_new">No relógio, toque em Parear novo dispositivo</string>
+    <string name="wear_check_address">Confira o endereço no relógio</string>
+    <string name="wear_disable_debug">Desative a depuração sem fio</string>
+    <string name="wear_no_release">Não foi encontrado um app para relógio correspondente a esta versão.</string>
+    <string name="wear_pair_again">Abra Parear novo dispositivo no relógio e tente de novo.</string>
+    <string name="wear_last_received">Último recebimento neste relógio</string>
 </resources>

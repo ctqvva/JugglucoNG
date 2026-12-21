@@ -1155,6 +1155,9 @@ object WearSync2 {
             // The phone reads its history from Room and never looks at native,
             // so readings taken over by the watch landed somewhere the phone
             // does not display. Put them where the phone actually looks.
+            if (Applic.isWearable && nativeStored > 0 && nodeId != null) {
+                WearReceipts.history(nodeId, System.currentTimeMillis())
+            }
             if (written > 0 && !Applic.isWearable) {
                 val newest = written - 1
                 // Only the annotated final wire row is live. In particular,

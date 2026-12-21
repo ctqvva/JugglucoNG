@@ -439,6 +439,11 @@ dependencies {
     implementation 'androidx.compose.ui:ui-graphics'
     implementation 'androidx.compose.ui:ui-tooling-preview'
     implementation 'androidx.compose.material3:material3'
+    // Use the portable SPAKE2 implementation for wireless watch pairing (no JNI).
+    mobileImplementation('com.github.MuntashirAkon:libadb-android:3.1.1') {
+        exclude group: 'com.github.MuntashirAkon.spake2-java', module: 'spake2-android'
+    }
+    mobileImplementation 'com.github.MuntashirAkon.spake2-java:spake2-java:3.0.0'
     mobileImplementation 'sh.calvin.reorderable:reorderable:3.1.0'
     implementation 'androidx.compose.ui:ui-text-google-fonts'
     implementation 'androidx.activity:activity-compose:1.13.0'

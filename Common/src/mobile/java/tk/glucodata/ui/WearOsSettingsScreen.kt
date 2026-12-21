@@ -140,7 +140,7 @@ fun WearOsConfigScreen(navController: NavController) {
         },
         onSelect = { selectedId = it },
         onAlerts = { navController.navigate("settings/alerts") },
-        onSync = { runAction(notify = true) { WatchInterop.syncWearNow() } },
+        onSync = { if (node != null) runAction(notify = true) { WatchInterop.syncWearNow(node.id) } },
         onRestart = { if (node != null) runAction(notify = true) { WatchInterop.startWearApp(node.id, node.isGalaxy) } },
         onReset = { if (node != null) runAction(notify = true) { WatchInterop.applyWearDefaults(node.id, node.isGalaxy) } },
         onAutomatic = { checked ->
@@ -286,7 +286,7 @@ internal fun WearOsContent(
                             AutomaticSwitch(automatic, !busy, onAutomatic)
                         }
                     }
-                    WatchPage.Setup -> WatchSetup(if (connected) peer?.release else null, applicationId)
+                    WatchPage.Setup -> WatchSetup(if (connected) peer?.release else null, applicationId, onRefresh) { back() }
                     WatchPage.Advanced -> {
                         Text(
                             selected?.displayName ?: stringResource(if (nodes == null) R.string.scanning_devices else R.string.watch_none_found),
@@ -307,6 +307,7 @@ internal fun WearOsContent(
                             )
                         }
                         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (connected) WatchDelivery(selected.id, busy)
                             WatchAction(R.string.watch_sync_now, Symbols.SyncFilled, canChange, onSync)
                             WatchAction(R.string.refresh, Symbols.RefreshFilled, enabled && !busy, onRefresh)
                             WatchAction(R.string.watch_restart_app, Symbols.RestartAltFilled, canChange, onRestart)
@@ -461,7 +462,7 @@ private fun WatchIdentity(
 
 /** Show the state of the companion link without simulating a glucose reading. */
 @Composable
-private fun WatchIllustration(connected: Boolean) {
+internal fun WatchIllustration(connected: Boolean, symbol: ImageVector? = null) {
     val colors = MaterialTheme.colorScheme
     val accent = if (connected) colors.primary else colors.onSurfaceVariant
     Box(Modifier.size(112.dp, 136.dp), contentAlignment = Alignment.Center) {
@@ -490,7 +491,7 @@ private fun WatchIllustration(connected: Boolean) {
             }
         }
         Icon(
-            if (connected) Symbols.LinkFilled else Symbols.BluetoothSearchingFilled,
+            symbol ?: if (connected) Symbols.LinkFilled else Symbols.BluetoothSearchingFilled,
             null, Modifier.size(40.dp), tint = accent,
         )
     }
@@ -505,10 +506,15 @@ internal fun watchApkSuffix(applicationId: String): String? {
 }
 
 @Composable
-private fun WatchSetup(watchVersion: String?, applicationId: String) {
+private fun WatchSetup(watchVersion: String?, applicationId: String, onRefresh: () -> Unit, onDone: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val suffix = watchApkSuffix(applicationId)
+    var manual by remember { mutableStateOf(false) }
+    if (!manual && suffix != null && android.os.Build.VERSION.SDK_INT >= 31) {
+        WatchInstaller(watchVersion, onRefresh, onDone, onManual = { manual = true })
+        return
+    }
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -553,7 +559,7 @@ private fun WatchSetup(watchVersion: String?, applicationId: String) {
 }
 
 @Composable
-private fun SetupStep(icon: ImageVector, title: String, hint: String? = null, action: @Composable () -> Unit = {}) {
+internal fun SetupStep(icon: ImageVector, title: String, hint: String? = null, action: @Composable () -> Unit = {}) {
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = if (hint == null) Alignment.CenterVertically else Alignment.Top) {
         IconTile(icon = icon, tint = MaterialTheme.colorScheme.primary)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

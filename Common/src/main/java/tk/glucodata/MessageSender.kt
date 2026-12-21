@@ -46,6 +46,11 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
     internal suspend fun requestForecast(nodeId: String, data: ByteArray): ByteArray =
         messageClient.sendRequest(nodeId, tk.glucodata.data.prediction.WearForecast.PATH, data).await()
 
+    internal suspend fun watchReceipts(nodeId: String): WearReceipts.Status? {
+        if (isWearable || !outgoingAllowed()) return null
+        return WearReceipts.decode(messageClient.sendRequest(nodeId, WearReceipts.PATH, byteArrayOf()).await())
+    }
+
     private val capabilityClient by lazy { Wearable.getCapabilityClient(activity) }
     private val nodeClient by lazy { Wearable.getNodeClient(activity) }
     public val localnodeall by lazy { Tasks.await(nodeClient.localNode) }
@@ -72,7 +77,13 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
         val previousIds = previous.orEmpty().mapTo(HashSet()) { it.id }
         val reachableIds = ns.mapTo(HashSet()) { it.id }
         if (previousIds != reachableIds) {
-            if (isWearable) WearSync2.onRepairPeersChanged(reachableIds)
+            if (isWearable) {
+                WearSync2.onRepairPeersChanged(reachableIds)
+                // Pull from the last local reading on discovery and reconnect,
+                // even if the watch activity was already open. The ordinary
+                // request also refreshes prefs, toggles and alarm configuration.
+                if ((reachableIds - previousIds).isNotEmpty()) WearSync2.requestSync()
+            }
             // Negotiate along with discovery traffic, including when the phone
             // re-enables sync and a watch reading locally has no history request.
             for (id in reachableIds - previousIds) {

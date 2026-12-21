@@ -3878,4 +3878,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_use_installer">Через ADB або інсталятор Wear OS</string>
     <string name="wear_developer_options">Налаштування годинника › Для розробників</string>
     <string name="wear_matching_build">Використовуйте відповідну збірку Wear OS</string>
+    <string name="wear_same_wifi">Підключіть обидва пристрої до однієї мережі Wi-Fi</string>
+    <string name="wear_pair_new">На годиннику натисніть «Під’єднати новий пристрій»</string>
+    <string name="wear_check_address">Звірте адресу з указаною на годиннику</string>
+    <string name="wear_disable_debug">Вимкніть налагодження через Wi-Fi</string>
+    <string name="wear_no_release">Для цієї збірки немає відповідного застосунку для годинника.</string>
+    <string name="wear_pair_again">На годиннику відкрийте «Під’єднати новий пристрій» і повторіть спробу.</string>
+    <string name="wear_last_received">Востаннє отримано на цьому годиннику</string>
 </resources>

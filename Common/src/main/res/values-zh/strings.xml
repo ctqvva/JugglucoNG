@@ -3943,4 +3943,11 @@
     <string name="wear_use_installer">使用 ADB 或 Wear OS 安装工具</string>
     <string name="wear_developer_options">手表设置 › 开发者选项</string>
     <string name="wear_matching_build">使用匹配的 Wear OS 版本</string>
+    <string name="wear_same_wifi">将两台设备连接到同一 Wi-Fi 网络</string>
+    <string name="wear_pair_new">在手表上点按“配对新设备”</string>
+    <string name="wear_check_address">核对手表上的地址</string>
+    <string name="wear_disable_debug">关闭无线调试</string>
+    <string name="wear_no_release">未找到与此版本匹配的手表应用。</string>
+    <string name="wear_pair_again">请在手表上打开“配对新设备”，然后重试。</string>
+    <string name="wear_last_received">此手表上次接收时间</string>
 </resources>

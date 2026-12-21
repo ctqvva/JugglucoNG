@@ -4109,4 +4109,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_use_installer">Use ADB or a Wear OS installer</string>
     <string name="wear_developer_options">Watch settings › Developer options</string>
     <string name="wear_matching_build">Use a matching Wear OS build</string>
+    <string name="wear_same_wifi">Connect both devices to the same Wi-Fi</string>
+    <string name="wear_pair_new">On the watch, tap Pair new device</string>
+    <string name="wear_check_address">Check the address on your watch</string>
+    <string name="wear_disable_debug">Turn off wireless debugging</string>
+    <string name="wear_no_release">No matching watch app found for this build.</string>
+    <string name="wear_pair_again">Open Pair new device on your watch and try again.</string>
+    <string name="wear_last_received">Last received on this watch</string>
 </resources>

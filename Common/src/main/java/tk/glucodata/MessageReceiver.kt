@@ -42,6 +42,8 @@ class MessageReceiver: WearableListenerService() {
     override fun onRequest(nodeId: String, path: String, data: ByteArray): Task<ByteArray>? =
         if (!isWearable && path == WearForecast.PATH && MessageSender.outgoingAllowed()) {
             WearForecastTransport.respond(data)
+        } else if (isWearable && path == WearReceipts.PATH && data.isEmpty()) {
+            com.google.android.gms.tasks.Tasks.forResult(WearReceipts.reply(nodeId))
         } else {
             super.onRequest(nodeId, path, data)
         }
@@ -64,7 +66,9 @@ class MessageReceiver: WearableListenerService() {
         when(WearMessagePath.fromWire(path)) {
             WearMessagePath.ALERT_ACK -> WearAlertSync.onMessage(data)
             WearMessagePath.ALERT_CONFIG -> {
-                if (isWearable) WearAlertConfigSync.onState(data)
+                if (isWearable && WearAlertConfigSync.onState(data)) {
+                    WearReceipts.alarms(messageEvent.sourceNodeId, System.currentTimeMillis())
+                }
             }
             WearMessagePath.DEFAULTS ->  {
                 MessageSender.scope.launch(nativeOps) {
@@ -300,8 +304,13 @@ class MessageReceiver: WearableListenerService() {
                  // apply() raises UiRefreshBus, which is what the watch's history
                  // store listens on; this file compiles into both variants, so it
                  // must not name a wear-only class directly.
-                 if (isWearable && WearPrefsSync.apply(Applic.app, data) == 0) {
-                     Log.w(LOG_ID, "unusable display-prefs payload; keeping current settings")
+                 if (isWearable) {
+                     val written = WearPrefsSync.apply(Applic.app, data)
+                     if (written == 0) {
+                         Log.w(LOG_ID, "unusable display-prefs payload; keeping current settings")
+                     } else if (data != null && written == data.decodeToString().lineSequence().count { '=' in it }) {
+                         WearReceipts.settings(messageEvent.sourceNodeId, System.currentTimeMillis())
+                     }
                  }
                 }
              WearMessagePath.GLUCOSE_COLORS -> {

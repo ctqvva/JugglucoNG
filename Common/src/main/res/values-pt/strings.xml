@@ -3783,4 +3783,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_use_installer">Com o ADB ou um instalador do Wear OS</string>
     <string name="wear_developer_options">Definições do relógio › Opções de programador</string>
     <string name="wear_matching_build">Use a versão correspondente para Wear OS</string>
+    <string name="wear_same_wifi">Ligue os dois dispositivos à mesma rede Wi-Fi</string>
+    <string name="wear_pair_new">No relógio, toque em Emparelhar novo dispositivo</string>
+    <string name="wear_check_address">Confirme o endereço no relógio</string>
+    <string name="wear_disable_debug">Desative a depuração sem fios</string>
+    <string name="wear_no_release">Não há uma aplicação para relógio compatível com esta versão.</string>
+    <string name="wear_pair_again">Abra Emparelhar novo dispositivo no relógio e tente novamente.</string>
+    <string name="wear_last_received">Última receção neste relógio</string>
 </resources>
