@@ -52,6 +52,7 @@ inline int getpagesize(void) {
 
 #include "inout.hpp"
 #include "wearhistoryorigin.hpp"
+#include "wearsyncedprecision.hpp"
 #include "nightscouthistoryprogress.hpp"
 
 #include "net/backup.hpp"
@@ -246,6 +247,7 @@ class SensorGlucoseData {
   // inline static  const string basedir{FILEDIR};
 public:
   WearHistoryOrigin wearHistoryOrigin;
+  mutable WearSyncedPrecision wearSyncedPrecision;
   struct updatestate {
     uint32_t scanstart;
     uint32_t histstart;
@@ -2255,6 +2257,7 @@ uint32_t getlastpolltime() const {
                     change};
     rawpolls[index] = {(uint16_t)raw};
     temppolls[index] = temp;
+    clearWearPrecision(index);
     const int newCount = index + 1;
     if (newCount < info->pollcount) {
       return true;
@@ -2277,6 +2280,7 @@ uint32_t getlastpolltime() const {
     if (&streamscans == &polls) {
       rawpolls[count] = {(uint16_t)raw};
       temppolls[count] = temp;
+      clearWearPrecision(count);
     }
     count++;
     return true;
@@ -2359,6 +2363,7 @@ uint32_t getlastpolltime() const {
         std::min<int64_t>(pollcount(), static_cast<int64_t>(pollStorageCapacity()));
     if (!info || !start || count <= 0)
       return;
+    const bool hasWearPrecision = wearSyncedPrecision.openExisting(getsensordir());
     int moved = 0, dropped = 0, first = -1, end = 0, lowestMoved = count;
     const auto keep = [&first, &end](const int i) {
       end = std::max(end, i + 1);
@@ -2389,6 +2394,8 @@ uint32_t getlastpolltime() const {
         polls[slot] = {el.t, slot, el.g, el.tr, el.ch};
         rawpolls[slot] = rawpolls[i];
         temppolls[slot] = temppolls[i];
+        if (hasWearPrecision)
+          wearSyncedPrecision.moveSlot(i, slot);
         if (slot < info->pollstart)
           info->pollstart = slot;
         keep(slot);
@@ -2399,6 +2406,8 @@ uint32_t getlastpolltime() const {
       polls[i] = {static_cast<uint32_t>(start + int64_t{i} * 300), i, 0, 0, 0};
       rawpolls[i] = {0};
       temppolls[i] = 0;
+      if (hasWearPrecision)
+        wearSyncedPrecision.clearSlot(i);
     }
     if (moved || dropped || end < count)
       LOGGER("repairDexcomMinuteSlots moved=%d dropped=%d count=%d->%d\n", moved,
@@ -2431,6 +2440,7 @@ uint32_t getlastpolltime() const {
       LOGGER("savepollallIDsonly id=%d exceeds capacity=%zu\n", id, capacity);
       return -1;
     }
+    const bool hasWearPrecision = wearSyncedPrecision.openExisting(getsensordir());
     int count = pollcount();
     if (count < id) {
       LOGGER("savepollallIDsonly count=%d<id=%d\n", count, id);
@@ -2451,6 +2461,8 @@ uint32_t getlastpolltime() const {
           polls[count] = {timiter, count, 0, 0, 0};
           rawpolls[count] = {0};
           temppolls[count] = 0;
+          if (hasWearPrecision)
+            wearSyncedPrecision.clearSlot(count);
         }
       }
       if (!count) {
@@ -2462,6 +2474,8 @@ uint32_t getlastpolltime() const {
     polls[id] = {static_cast<uint32_t>(tim), id, (int32_t)glu, trend, change};
     rawpolls[id] = {(uint16_t)raw};
     temppolls[id] = temp;
+    if (hasWearPrecision)
+      wearSyncedPrecision.clearSlot(id);
     return count;
   }
   template <int secs>
@@ -2471,6 +2485,7 @@ uint32_t getlastpolltime() const {
     const size_t capacity = pollStorageCapacity();
     if (id < 0 || static_cast<size_t>(id) >= capacity)
       return -1;
+    const bool hasWearPrecision = wearSyncedPrecision.openExisting(getsensordir());
     int count = pollcount();
     if (count < id) {
       const uint32_t startiter = tim - (id - count) * secs;
@@ -2487,6 +2502,8 @@ uint32_t getlastpolltime() const {
           polls[count] = {timiter, count, 0, 0, 0};
           rawpolls[count] = {0};
           temppolls[count] = 0;
+          if (hasWearPrecision)
+            wearSyncedPrecision.clearSlot(count);
         }
       }
       if (!count) {
@@ -2496,6 +2513,8 @@ uint32_t getlastpolltime() const {
     polls[id] = {static_cast<uint32_t>(tim), id, (int32_t)glu, trend, change};
     rawpolls[id] = {(uint16_t)raw};
     temppolls[id] = temp;
+    if (hasWearPrecision)
+      wearSyncedPrecision.clearSlot(id);
     return count;
   }
   template <int secs>
@@ -3085,10 +3104,16 @@ void setbackuptime(int ind,uint32_t starttime) {
     }
   }
 
+  void clearWearPrecision(int id) {
+    const std::lock_guard<std::recursive_mutex> lock(pollWriteMutex());
+    wearSyncedPrecision.clear(getsensordir(), id);
+  }
+
   void rebaseDirectStreamWindow(uint32_t starttime) {
     auto *info = getinfo();
     if (!info || !starttime)
       return;
+    const std::lock_guard<std::recursive_mutex> rebasing(pollWriteMutex());
 
     // The Health Connect cursor is a poll index, and direct-stream indices
     // count minutes from starttime. Left alone it points into the old window:
@@ -3121,6 +3146,7 @@ void setbackuptime(int ind,uint32_t starttime) {
     if (temppolls.data()) {
       memset(temppolls.data(), 0, temppolls.count() * sizeof(uint16_t));
     }
+    wearSyncedPrecision.clearAll(getsensordir());
 
     for (auto &up : info->update) {
       up.streamstart = 0;

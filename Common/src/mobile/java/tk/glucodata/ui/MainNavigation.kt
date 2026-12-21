@@ -1308,6 +1308,7 @@ private fun NavGraphBuilder.appDestinations(
     gatedComposable("settings/clarity/login/{country}") { entry ->
         ClarityLoginScreen(navController, entry.arguments?.getString("country").orEmpty())
     }
+    gatedComposable("settings/syai") { tk.glucodata.ui.setup.SyaiCloudScreen { navController.popBackStack() } }
     gatedComposable("settings/lumiflex") { LumiflexCloudSettingsScreen(navController) }
     gatedComposable("settings/lumiflex/followers") { LumiflexCloudFollowersScreen(navController) }
     gatedComposable("settings/api-source") { ApiSourceSettingsScreen(navController) }
@@ -1315,6 +1316,7 @@ private fun NavGraphBuilder.appDestinations(
     gatedComposable("settings/insulin-pens") { InsulinPenSettingsScreen(navController) }
     gatedComposable("settings/watch") { WatchSettingsScreen(navController) }
     gatedComposable("settings/phone-apps") { PhoneAppsSettingsScreen(navController, dashboardViewModel) }
+    gatedComposable("settings/health-connect") { HealthConnectSettingsScreen(navController, dashboardViewModel) }
     gatedComposable("settings/sensor-connection") { SensorConnectionSettingsScreen(navController) }
     // Keep legacy route for backward compatibility.
     gatedComposable("settings/weartransport") { WatchSettingsScreen(navController) }

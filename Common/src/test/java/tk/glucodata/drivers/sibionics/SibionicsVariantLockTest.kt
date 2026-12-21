@@ -81,7 +81,8 @@ class SibionicsVariantLockTest {
         // key order for the same reason CHINESE is; its own manager derives the
         // session key directly and never consults this order.
         SibionicsConstants.Variant.entries
-            .filter { it != chinese && it != gs1ProCn }
+            // GS1PRO_CN and GS3_CN never enter the V120 key rotation: their own drivers authenticate them.
+            .filter { it != chinese && it != gs1ProCn && !it.usesGs3Protocol }
             .forEach { assertTrue(it.id, order.contains(it)) }
     }
 

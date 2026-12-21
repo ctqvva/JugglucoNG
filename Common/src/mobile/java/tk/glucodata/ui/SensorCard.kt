@@ -3010,7 +3010,7 @@ fun SensorCard(
             // Libre 1/2 export their two lanes as Stream (Auto) and the sensor's own
             // 15-minute History (Raw), so the same four modes switch between them.
             val isLibreStreamHistory = sensor.hasLibreHistoryLane
-            if (sensor.isSibionics || sensor.supportsDisplayModes || isLibreStreamHistory) {
+            if (sensor.supportsDisplayModes || isLibreStreamHistory) {
                 Text(
                     stringResource(R.string.data_mode),
                     style = MaterialTheme.typography.titleMedium,
@@ -3344,7 +3344,7 @@ fun SensorCard(
             }
 
             // Row 1: Unified Reset Button (Sibionics only - full width, styled like "Previous calibrations")
-            if (sensor.isSibionics) {
+            if (sensor.isSibionics && sensor.supportsHardwareReset) {
                 FilledTonalButton(
                     onClick = { showUnifiedResetDialog = true },
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),

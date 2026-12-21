@@ -749,16 +749,18 @@ object CurrentDisplaySource {
         if (current == null || current.timeMillis < historyStart) {
             return points
         }
+        val liveAuto = current.numericValue.takeIf { it.isFinite() && it > 0.1f } ?: Float.NaN
+        val liveRawDirect = current.rawNumericValue.takeIf { it.isFinite() && it > 0.1f }
+        val isNativeSnapshot = current.source == "native"
         val latestHistory = points.lastOrNull()
         if (latestHistory != null &&
             kotlin.math.abs(latestHistory.timestamp - current.timeMillis) <= MATCH_WINDOW_MS &&
             (!preferIncomingSample || latestHistory.timestamp == current.timeMillis) &&
-            hasUsableDisplayLane(latestHistory, viewMode)
+            (hasUsableDisplayLane(latestHistory, viewMode) ||
+                (isNativeSnapshot && !liveAddsMissingLane(latestHistory, liveAuto, liveRawDirect)))
         ) {
             return points
         }
-        val liveAuto = current.numericValue.takeIf { it.isFinite() && it > 0.1f } ?: Float.NaN
-        val liveRawDirect = current.rawNumericValue.takeIf { it.isFinite() && it > 0.1f }
         // liveRawIsFallback signals to preferRicherLivePoint that, on an exact
         // timestamp merge, history's raw should win — the candidate has no real
         // raw to contribute. It is intentionally NOT baked into the candidate's
@@ -786,7 +788,7 @@ object CurrentDisplaySource {
         points.forEach { point ->
             if (!inserted && candidate.timestamp <= point.timestamp) {
                 if (candidate.timestamp == point.timestamp) {
-                    merged.add(preferRicherLivePoint(point, candidate, liveRawIsFallback))
+                    merged.add(preferRicherLivePoint(point, candidate, liveRawIsFallback, isNativeSnapshot))
                     inserted = true
                     return@forEach
                 }
@@ -804,10 +806,16 @@ object CurrentDisplaySource {
     private fun preferRicherLivePoint(
         historyPoint: GlucosePoint,
         livePoint: GlucosePoint,
-        liveRawIsFallback: Boolean
+        liveRawIsFallback: Boolean,
+        preferHistoryAuto: Boolean = false
     ): GlucosePoint {
-        val mergedValue = livePoint.value.takeIf { it.isFinite() && it > 0.1f }
-            ?: historyPoint.value
+        val historyAuto = historyPoint.value.takeIf { it.isFinite() && it > 0.1f }
+        val liveAuto = livePoint.value.takeIf { it.isFinite() && it > 0.1f }
+        val mergedValue = if (preferHistoryAuto && historyAuto != null) {
+            historyAuto
+        } else {
+            liveAuto ?: historyPoint.value
+        }
         val historyRawIsValid = historyPoint.rawValue.isFinite() && historyPoint.rawValue > 0.1f
         val mergedRawValue = if (liveRawIsFallback && historyRawIsValid) {
             historyPoint.rawValue
@@ -818,6 +826,18 @@ object CurrentDisplaySource {
         val merged = GlucosePoint(historyPoint.timestamp, mergedValue, mergedRawValue)
         merged.color = historyPoint.color
         return merged
+    }
+
+    private fun liveAddsMissingLane(
+        historyPoint: GlucosePoint,
+        liveAuto: Float,
+        liveRawDirect: Float?
+    ): Boolean {
+        val historyHasAuto = historyPoint.value.isFinite() && historyPoint.value > 0.1f
+        val historyHasRaw = historyPoint.rawValue.isFinite() && historyPoint.rawValue > 0.1f
+        val liveHasAuto = liveAuto.isFinite() && liveAuto > 0.1f
+        val liveHasRaw = liveRawDirect != null
+        return (!historyHasAuto && liveHasAuto) || (!historyHasRaw && liveHasRaw)
     }
 
     private fun hasUsableDisplayLane(point: GlucosePoint, viewMode: Int): Boolean {

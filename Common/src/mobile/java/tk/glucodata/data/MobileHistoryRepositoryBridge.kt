@@ -1,5 +1,6 @@
 package tk.glucodata.data
 
+import tk.glucodata.HistoryLiveRate
 import tk.glucodata.NotificationChartDrawer
 import tk.glucodata.NotificationMultiSensorSource
 import tk.glucodata.ui.util.inDisplayUnit
@@ -60,7 +61,8 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
         timestamps: LongArray,
         valuesMgdl: FloatArray,
         rawValuesMgdl: FloatArray,
-    ): Boolean = HistoryRepository.storeHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl)
+        liveRate: HistoryLiveRate?,
+    ): Boolean = HistoryRepository.storeHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl, liveRate)
 
     override fun storeMissingHistoryBatchBlocking(
         sensorSerial: String,
@@ -111,6 +113,14 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
         endTime: Long,
     ): LongArray = kotlinx.coroutines.runBlocking {
         HistoryRepository().getDeletedHistoryTimestampsForSensor(sensorSerial, startTime, endTime)
+    }
+
+    override fun getDeletedPastHistoryTimestampsForSensorBlocking(
+        sensorSerial: String,
+        startTime: Long,
+        endTime: Long,
+    ): LongArray = kotlinx.coroutines.runBlocking {
+        HistoryRepository().getDeletedPastHistoryTimestampsForSensor(sensorSerial, startTime, endTime)
     }
 
     override fun isMinuteDeletedByUserBlocking(sensorSerial: String, timestamp: Long): Boolean? =

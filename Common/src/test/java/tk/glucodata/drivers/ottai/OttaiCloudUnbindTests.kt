@@ -22,7 +22,7 @@ class OttaiCloudUnbindTests {
         // Simulate the refresh completing after unbind captures its response, before the UI
         // receives the result. The shared diagnostic has already been cleared.
         assertNull(OttaiCloudClient.lastFailure)
-        val result = OttaiCloudClient.unbindResponseResult(response)
+        val result = OttaiCloudClient.unbindResponseResult(response) { error("Unexpected lookup") }
         assertFalse(result.released)
         val failure = result.failure!!
         assertTrue(failure.isTokenInvalid)
@@ -37,7 +37,9 @@ class OttaiCloudUnbindTests {
             onDisconnect = { request(503, """{"code":"ListUnavailable","message":"refresh failed"}""") },
         )
         assertEquals("ListUnavailable", OttaiCloudClient.lastFailure?.code)
-        val result = OttaiCloudClient.unbindResponseResult(response)
+        val result = OttaiCloudClient.unbindResponseResult(response) {
+            request(200, """{"data":{"mac":"001122334455"}}""")
+        }
         assertFalse(result.released)
         assertEquals("UnbindRejected", result.failure?.code)
         assertEquals("http=200 biz=UnbindRejected binding could not be released", result.failure?.text)
@@ -52,7 +54,7 @@ class OttaiCloudUnbindTests {
             onDisconnect = { request(200, """{"code":200}""") },
         )
         assertNull(OttaiCloudClient.lastFailure)
-        val result = OttaiCloudClient.unbindResponseResult(response)
+        val result = OttaiCloudClient.unbindResponseResult(response) { error("Unexpected lookup") }
         assertFalse(result.released)
         assertEquals("network: connection lost", result.failure?.text)
     }
@@ -65,23 +67,37 @@ class OttaiCloudUnbindTests {
             onDisconnect = { request(401, """{"code":"AuthFailed_TokenInvalid"}""") },
         )
         assertTrue(OttaiCloudClient.lastFailure!!.isTokenInvalid)
-        val result = OttaiCloudClient.unbindResponseResult(response)
+        val result = OttaiCloudClient.unbindResponseResult(response) { error("Unexpected lookup") }
         assertTrue(result.released)
         assertNull(result.failure)
     }
 
     @Test
-    fun alreadyEndedSensorStillCountsAsReleased() {
+    fun alreadyEndedSensorCountsAsReleasedWhenBindingIsEmpty() {
         val result = OttaiCloudClient.unbindResponseResult(
             request(200, """{"code":"AppDevice_EndUsing"}"""),
-        )
+        ) { request(200, """{"code":"OK","data":null}""") }
         assertTrue(result.released)
         assertNull(result.failure)
+    }
+
+    @Test
+    fun failedOrContradictoryLookupPreservesOriginalRejection() {
+        val rejection = request(200, """{"code":"AppDevice_EndUsing"}""")
+        for (binding in listOf(
+            request(503, """{"data":null}"""),
+            request(200, """{"data":null,"result":{"mac":"001122334455"}}"""),
+            request(200, """{"code":"OK"}"""),
+        )) {
+            val result = OttaiCloudClient.unbindResponseResult(rejection) { binding }
+            assertFalse(result.released)
+            assertEquals(rejection.failure, result.failure)
+        }
     }
 
     @Test
     fun failedHttpStatusWithoutBusinessCodeDoesNotCountAsReleased() {
-        val result = OttaiCloudClient.unbindResponseResult(request(503, "{}"))
+        val result = OttaiCloudClient.unbindResponseResult(request(503, "{}")) { error("Unexpected lookup") }
         assertFalse(result.released)
         assertEquals("http=503 biz=", result.failure?.text)
     }

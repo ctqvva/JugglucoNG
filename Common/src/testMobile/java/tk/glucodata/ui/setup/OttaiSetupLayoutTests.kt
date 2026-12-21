@@ -32,6 +32,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import tk.glucodata.R
+import tk.glucodata.drivers.ottai.OttaiCloudClient
+import tk.glucodata.drivers.ottai.OttaiRegistry
 import tk.glucodata.ui.theme.AppTypography
 
 @RunWith(RobolectricTestRunner::class)
@@ -39,6 +41,67 @@ import tk.glucodata.ui.theme.AppTypography
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OttaiSetupLayoutTests {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun aSignedOutCardWithoutTheFormulaSaysBothWhatIsMissingAndHowToFetchIt() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val missing = context.getString(R.string.ottai_state_partial_body)
+        val signIn = context.getString(R.string.ottai_state_missing_signed_out)
+        compose.setContent {
+            MaterialTheme(typography = AppTypography) {
+                Box(Modifier.width(320.dp)) {
+                    OttaiSensorCard(
+                        sensorId = "AABBCCDDEEFF", state = OttaiMaterialState.PARTIAL, loading = false,
+                        signedIn = false, deviceVersion = "", bindingState = OttaiCloudBindingUiState.HIDDEN,
+                        busy = false, canConnect = true, connectLabel = "", message = "",
+                        messageIsError = false, onConnect = {}, onImport = {}, onSignIn = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText(missing, substring = true).assertExists()
+        compose.onNodeWithText(signIn, substring = true).assertExists()
+    }
+
+    @Test
+    fun savedAndAccountSensorsHaveSeparateCards() {
+        val saved = listOf("001122334455", "001122334466").map { id ->
+            OttaiSavedSensor(
+                OttaiRegistry.SensorRecord(id, "", ""), false,
+                OttaiRegistry.DeviceMaterials("", "", "", 0L, "v1.5", 0),
+                OttaiMaterialState.READY_TO_ACTIVATE,
+            )
+        }
+        val account = listOf("001122334477", "001122334488").map { id ->
+            OttaiCloudClient.DeviceSummary(id, "", "", "", 1L, 2L, false)
+        }
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme(), typography = AppTypography) {
+                Box(Modifier.width(412.dp).height(880.dp).background(MaterialTheme.colorScheme.background).testTag("card")) {
+                    OttaiSavedSensorsStep(
+                        ui = rememberWizardUiMetrics(), saved = saved, connectedAddresses = emptySet(),
+                        signedIn = true, accountDevices = account, accountLoading = false, accountFailure = null,
+                        enabled = true, unbindTarget = { null }, onSelectSaved = {}, onExport = {}, onDelete = {},
+                        onSelectAccountDevice = {}, onUnbind = {}, onImport = {}, onRefreshAccount = {}, onSignIn = {},
+                    )
+                }
+            }
+        }
+        val image = compose.onNodeWithTag("card").captureToImage().asAndroidBitmap()
+        val background = image.getPixel(0, 0)
+        fun checkGap(first: String, second: String) {
+            val top = compose.onNodeWithText(first).fetchSemanticsNode().boundsInRoot.center.y.toInt()
+            val bottom = compose.onNodeWithText(second).fetchSemanticsNode().boundsInRoot.center.y.toInt()
+            // At mdpi the 8 dp gap spans eight pixels. Rounded corners expose more background at the edge.
+            val edge = compose.onNodeWithText(first).fetchSemanticsNode().boundsInRoot.left.toInt() - 12
+            fun exposed(x: Int) = (top until bottom).count { image.getPixel(x, it) == background }
+            assertEquals(8, exposed(image.width / 2))
+            assertTrue(exposed(edge) > 8)
+        }
+        checkGap(saved.first().sensorId, saved.last().sensorId)
+        checkGap(account.first().mac, account.last().mac)
+        capture("saved-sensors")
+    }
 
     @Test
     fun connectProgressAndFailureStayOnTheSensorCard() {

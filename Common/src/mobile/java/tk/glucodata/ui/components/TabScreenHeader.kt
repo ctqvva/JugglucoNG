@@ -1,15 +1,29 @@
 package tk.glucodata.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.heading
@@ -17,6 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import tk.glucodata.ui.FontScaleCap
+import tk.glucodata.ui.util.ExpressiveMotion
 import tk.glucodata.ui.util.rememberAdaptiveWindowMetrics
 
 /**
@@ -34,11 +49,64 @@ object TabScreenDefaults {
     /** Bottom clearance on a tab with a FAB: the 56dp FAB, its 16dp margin, then [BottomPadding]. */
     val BottomPaddingWithFab: Dp = 104.dp
 
-    fun contentPadding(hasFab: Boolean = false) = PaddingValues(
+    /** Top system inset shared by top-level tabs that scroll behind the transparent status bar. */
+    @Composable
+    fun statusBarTopInset(): Dp =
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Top).asPaddingValues().calculateTopPadding()
+
+    /**
+     * Extra top breathing room below [topInset] for tabs that open with a [TabScreenHeader].
+     * Uses 8dp below a visible status bar (reclaiming 8dp while keeping tight cutouts and the
+     * header's centered 48dp trailing action button clear) and [Gutter] on zero-inset windows.
+     */
+    internal fun topPaddingForInset(topInset: Dp): Dp =
+        if (topInset > 0.dp) 8.dp else Gutter
+
+    fun contentPadding(
+        hasFab: Boolean = false,
+        topInset: Dp = 0.dp,
+    ) = PaddingValues(
         start = Gutter,
         end = Gutter,
-        top = Gutter,
+        top = topInset + topPaddingForInset(topInset),
         bottom = if (hasFab) BottomPaddingWithFab else BottomPadding,
+    )
+}
+
+/**
+ * Keeps status bar icons readable once top-level tab content scrolls behind the transparent
+ * status bar, while staying completely transparent at rest.
+ */
+@Composable
+fun StatusBarScrollScrim(
+    scrollableState: ScrollableState,
+    topInset: Dp,
+    modifier: Modifier = Modifier,
+) {
+    if (topInset <= 0.dp) return
+    val hasContentUnderBar by remember(scrollableState) {
+        derivedStateOf { scrollableState.canScrollBackward }
+    }
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (hasContentUnderBar) 1f else 0f,
+        animationSpec = ExpressiveMotion.defaultEffects(),
+        label = "StatusBarScrollScrim",
+    )
+    val scrimColor = MaterialTheme.colorScheme.background
+    Spacer(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(topInset)
+            .drawBehind {
+                if (scrimAlpha <= 0f) return@drawBehind
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to scrimColor.copy(alpha = 0.88f * scrimAlpha),
+                        0.7f to scrimColor.copy(alpha = 0.6f * scrimAlpha),
+                        1f to scrimColor.copy(alpha = 0f),
+                    )
+                )
+            }
     )
 }
 

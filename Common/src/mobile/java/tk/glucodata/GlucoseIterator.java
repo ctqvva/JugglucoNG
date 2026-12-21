@@ -61,10 +61,12 @@ public class GlucoseIterator implements ListIterator<BloodGlucoseRecord> {
         return iter < base.len;
     }
 
-private    BloodGlucoseRecord getglucose(long time,double value) {
+private    BloodGlucoseRecord getglucose(long time,double value, int slot) {
     final ZoneOffset offset = null;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        return new BloodGlucoseRecord(Instant.ofEpochSecond(time), offset, HealthConnectRecordMetadata.forReading(base.metadata, base.stablePrefix, base.startSeconds, time, base.exportVersion), BloodGlucose.milligramsPerDeciliter(value),1,0,0);
+        return new BloodGlucoseRecord(Instant.ofEpochSecond(time), offset, slot >= 0
+                ? HealthConnectRecordMetadata.forSlot(base.metadata, base.stablePrefix, slot, base.exportVersion)
+                : HealthConnectRecordMetadata.forReading(base.metadata, base.stablePrefix, base.startSeconds, time, base.exportVersion), BloodGlucose.milligramsPerDeciliter(value),1,0,0);
     }
     else
             return null;
@@ -77,7 +79,20 @@ private    BloodGlucoseRecord getglucose() {
     final int nextpos=(int)((timevalue>>48)&0xFFFF);
     iter=nextpos-base.start;
     {if(doLog) {Log.i(LOG_ID,"getglucose("+pos+") nextpos="+nextpos+" time="+time+" mgdL="+mgdL+" mmol="+mgdL/18.0f);};};
-	return getglucose(time,mgdL);
+	// Ottai IDs follow the native slot even when the start estimate or seconds phase changes.
+    // The first lookup can skip a gap. All positions through the returned slot read the
+    // same packed result, so locate its last matching position within this batch.
+    int slot = -1;
+    if (base.stablePrefix != null && base.stablePrefix.startsWith("ottai:")) {
+        slot = pos;
+        int hi = Math.min(nextpos, base.start + base.len) - 1;
+        while (slot < hi) {
+            int mid = slot + (hi - slot + 1) / 2;
+            if (Natives.streamfromSensorptr(base.sensorptr, mid) == timevalue) slot = mid;
+            else hi = mid - 1;
+        }
+    }
+    return getglucose(time,mgdL,slot);
     }
 
     @Override

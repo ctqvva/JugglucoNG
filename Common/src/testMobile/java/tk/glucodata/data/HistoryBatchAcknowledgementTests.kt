@@ -97,6 +97,22 @@ class HistoryBatchAcknowledgementTests {
     }
 
     @Test
+    fun liveRateIsStoredOnlyOnItsMinuteAndBackfillCanCorrectThatMinute() = runBlocking {
+        assertTrue(HistorySyncAccess.storeSensorHistoryBatchBlocking(
+            serial, times(0, 1), values(2, 111f), FloatArray(2),
+            tk.glucodata.HistoryLiveRate(base + 60_000L, -1.5f),
+        ))
+        val rows = database.historyDao().getSensorReadingsInTimeRange(serial, 0L, Long.MAX_VALUE)
+        assertEquals(null, rows.single { it.timestamp == base }.rate)
+        assertEquals(-1.5f, rows.single { it.timestamp == base + 60_000L }.rate)
+        assertTrue(HistorySyncAccess.storeSensorHistoryBatchBlocking(
+            serial, times(1), values(1, 122f), FloatArray(1),
+        ))
+        HistoryRepository.batchWriter.flushPending()
+        assertEquals(mapOf(0 to 111f, 1 to 122f), stored())
+    }
+
+    @Test
     fun theOutcomeIsAnnouncedOnceTheRowsAreInTheTable() {
         assertEquals(HistoryWriteOutcome.PERSISTED, submitAndWait(times(0, 1), 111f))
         assertEquals(mapOf(0 to 111f, 1 to 111f), stored())

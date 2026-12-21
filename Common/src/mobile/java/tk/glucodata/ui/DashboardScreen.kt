@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.Slider
+import tk.glucodata.ui.components.StatusBarScrollScrim
 import tk.glucodata.ui.components.StyledSwitch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
@@ -1186,8 +1188,9 @@ fun DashboardScreen(
             val isLandscape = adaptiveMetrics.isLandscape
             val topContentInset = padding.calculateTopPadding()
             val bottomContentInset = padding.calculateBottomPadding()
-            val viewportHeight = remember(maxHeight, topContentInset, bottomContentInset) {
-                (maxHeight - topContentInset - bottomContentInset).coerceAtLeast(0.dp)
+            val fullViewportHeight = maxHeight
+            val viewportHeight = remember(fullViewportHeight, topContentInset, bottomContentInset) {
+                (fullViewportHeight - topContentInset - bottomContentInset).coerceAtLeast(0.dp)
             }
             val listState = rememberLazyListState()
             val heroRevealGeneration = remember { mutableIntStateOf(0) }
@@ -1228,7 +1231,7 @@ fun DashboardScreen(
                 AdaptiveLayoutDensity.Regular -> 92.dp
                 AdaptiveLayoutDensity.Comfortable -> 100.dp
             }
-            val dashboardListTopPadding = 16.dp
+            val dashboardListTopPadding = portraitDashboardTopPadding(topContentInset)
             val dashboardItemSpacing = 12.dp
             val voiceReadingsStatus = rememberVoiceReadingsStatus()
             val readingsTopSpacing = 0.dp
@@ -2020,6 +2023,7 @@ fun DashboardScreen(
             )
             val recentReadingsCardColor = MaterialTheme.colorScheme.surfaceContainerLow
             val recentReadingsFooterLabel = stringResource(R.string.historyname)
+            val layoutDirection = LocalLayoutDirection.current
             // PORTRAIT: UNIFIED VERTICAL SCROLL
             LazyColumn(
                 modifier = Modifier
@@ -2045,11 +2049,18 @@ fun DashboardScreen(
                         }
                     }
                     .nestedScroll(nestedScrollConnection)
-                    .padding(padding),
+                    .padding(
+                        start = padding.calculateStartPadding(layoutDirection),
+                        end = padding.calculateEndPadding(layoutDirection),
+                        bottom = bottomContentInset
+                    ),
                 state = listState,
                 cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 1.5f, behindFraction = 1.5f) },
                 verticalArrangement = Arrangement.Top,
-                contentPadding = PaddingValues(top = dashboardListTopPadding, bottom = 12.dp)
+                contentPadding = PaddingValues(
+                    top = topContentInset + dashboardListTopPadding,
+                    bottom = 12.dp
+                )
             ) {
                 item(key = "dashboard_hero", contentType = "dashboard_hero") {
                     CompositionLocalProvider(
@@ -2220,9 +2231,9 @@ fun DashboardScreen(
                                     expandedUnderlayBottom = 0.dp,
                                     onToggleExpanded = null,
                                     chartBoostProgressState = chartBoostState,
-                                    // A whole viewport each way reaches the list's edges
-                                    // from anywhere the chart can sit; the list clips it.
-                                    backdropBleed = viewportHeight,
+                                    // A whole screen height each way reaches behind the transparent
+                                    // status bar and past the list's bottom edge; the list clips it.
+                                    backdropBleed = fullViewportHeight,
                                     backdropContentInset = contentHorizontalPadding,
                                     onPointClick = { point ->
                                         clearJournalAction()
@@ -2502,6 +2513,11 @@ fun DashboardScreen(
                     }
                 }
             }
+            StatusBarScrollScrim(
+                scrollableState = listState,
+                topInset = topContentInset,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
             }
 
             if (journalEnabled && journalDashboardQuickAdd && journalEditable) {
@@ -2556,6 +2572,16 @@ fun DashboardScreen(
     }
 
 }
+
+/**
+ * Extra portrait breathing room below the system top inset ([WindowInsets.safeDrawing]).
+ *
+ * Uses M3's 8dp compact separation below a visible status bar (reclaiming 8dp for the chart
+ * compared to the previous 16dp gap without crowding tight cutouts), and keeps 12dp on
+ * zero-inset windows (immersive or lower split pane).
+ */
+internal fun portraitDashboardTopPadding(topContentInset: Dp): Dp =
+    if (topContentInset > 0.dp) 8.dp else 12.dp
 
 /**
  * Portrait chart slot: drives collapse and height-boost springs from Snapshot state and

@@ -4,11 +4,11 @@
 #ifndef WEAROS
 //Just some examples
 constexpr static std::string_view iwlabels[]={
-"קרבוהידרה",
-"דקסטרו",
-"מהיר Insuli",
-"לונג אינסולי",
-"אופניים",
+"פחמ'",
+"דקסטר",
+"מהיר",
+"ארוך",
+"אופנ'",
 "ללכת",
 "דם"};
 //Just some examples

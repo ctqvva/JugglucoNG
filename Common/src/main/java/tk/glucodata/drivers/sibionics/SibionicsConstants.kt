@@ -1,5 +1,6 @@
 package tk.glucodata.drivers.sibionics
 
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 
@@ -92,8 +93,7 @@ object SibionicsConstants {
          * AES-framed V3 protocol ([SibionicsV3Protocol]), driven by [SibionicsGs1ProBleManager].
          * It shares the CN registration blob as the first candidate (session key
          * GKSHGDU0TYA456G4); whether the firmware accepts it is unconfirmed — see
-         * docs/sibionics-gs1pro-protocol.md. No legacy native subtype exists. Kept last:
-         * sample journals store the ordinal.
+         * docs/sibionics-gs1pro-protocol.md. No legacy native subtype exists.
          */
         GS1PRO_CN(
             id = "gs1procn",
@@ -102,11 +102,30 @@ object SibionicsConstants {
             appId = "com.sisensing.sisensingcgm",
             registrationKeyHex = "4E8E1CAF43051F97EEC9C1475A8752D5C387D17A65B002D9132489C0BFDFC99F0CAC670E8CBB1150E6D581B7D08FC03404052C57AD58",
             fallbackShortCode = "GEPD802J",
+        ),
+
+        /**
+         * GS3 sold in China. Not the international [GS3]: it is paired with the CN app, so it
+         * shares the CN registration key (session key GKSHGDU0TYA456G4), and it speaks its own
+         * AES-framed protocol driven by [SibionicsGs3BleManager], not the V120 one. No legacy
+         * native subtype exists for it. Kept last: sample journals store the ordinal.
+         */
+        GS3_CN(
+            id = "gs3cn",
+            legacySubtype = -1,
+            displayLabel = "Sibionics GS3 CN",
+            appId = "com.sisensing.sisensingcgm",
+            registrationKeyHex = "4E8E1CAF43051F97EEC9C1475A8752D5C387D17A65B002D9132489C0BFDFC99F0CAC670E8CBB1150E6D581B7D08FC03404052C57AD58",
+            fallbackShortCode = "GEPD802J",
         );
 
         /** Driven by [SibionicsGs1ProBleManager] rather than [SibionicsBleManager]. */
         val usesGs1ProProtocol: Boolean
             get() = this == GS1PRO_CN
+
+        /** Driven by [SibionicsGs3BleManager] rather than [SibionicsBleManager]. */
+        val usesGs3Protocol: Boolean
+            get() = this == GS3_CN
 
         val prefersChineseProbe: Boolean
             get() = this == CHINESE
@@ -123,7 +142,7 @@ object SibionicsConstants {
         val expectedLifetimeMs: Long
             get() = when (this) {
                 SIBIONICS2 -> SIBIONICS2_EXPECTED_LIFETIME_MS
-                GS3 -> GS3_EXPECTED_LIFETIME_MS
+                GS3, GS3_CN -> GS3_EXPECTED_LIFETIME_MS
                 GS1PRO_CN -> DEFAULT_EXPECTED_LIFETIME_MS
                 else -> EXTENDED_CHINESE_LIFETIME_MS
             }
@@ -163,6 +182,39 @@ object SibionicsConstants {
     fun isValidAlgorithmGlucoseMgdl(value: Float): Boolean =
         value.isFinite() && value > 0f && value <= MAX_ALGORITHM_GLUCOSE_MGDL
 
+    /** Matches C++ `sensornamelen` (16 chars): native `sensorlist().name` stores at most 16 bytes. */
+    const val NATIVE_SENSOR_NAME_MAX_LEN = 16
+    private const val NATIVE_MIRROR_HASH_LEN = 6
+    private const val BASE36_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+    /**
+     * Native direct-stream shell key for [sensorId], capped to [NATIVE_SENSOR_NAME_MAX_LEN] so
+     * native `findsensor()` matches `sensorlist().name` on every write instead of creating a new
+     * truncated shell every minute when a `SIBI:<12+ char>` ID exceeds 16 bytes.
+     *
+     * For IDs longer than 16 bytes, derives a collision-resistant 16-char key (`SIBI:` + 5-char
+     * serial prefix + 6-char SHA-256 base36 digest of the full serial) so distinct serials sharing
+     * a prefix never share one native history, and the trailing digest avoids colliding with
+     * [matchesId]'s 6-char suffix matcher.
+     */
+    fun nativeMirrorId(sensorId: String?): String {
+        val canonical = canonicalSensorId(sensorId)
+        if (canonical.length <= NATIVE_SENSOR_NAME_MAX_LEN) return canonical
+        val body = stripManagedPrefix(canonical)
+        val digest = MessageDigest.getInstance("SHA-256").digest(body.toByteArray(Charsets.UTF_8))
+        var bits = 0L
+        for (i in 0 until 6) {
+            bits = (bits shl 8) or (digest[i].toLong() and 0xFFL)
+        }
+        val hash = CharArray(NATIVE_MIRROR_HASH_LEN)
+        for (i in NATIVE_MIRROR_HASH_LEN - 1 downTo 0) {
+            hash[i] = BASE36_ALPHABET[(bits % 36L).toInt()]
+            bits /= 36L
+        }
+        val prefixLen = NATIVE_SENSOR_NAME_MAX_LEN - MANAGED_PREFIX.length - NATIVE_MIRROR_HASH_LEN
+        return MANAGED_PREFIX + body.take(prefixLen) + String(hash)
+    }
+
     fun canonicalSensorId(raw: String?): String {
         val normalized = normalizeToken(raw)
         if (normalized.isBlank()) return ""
@@ -182,6 +234,14 @@ object SibionicsConstants {
         val a = canonicalSensorId(left).takeIf { it.isNotBlank() } ?: return false
         val b = canonicalSensorId(right).takeIf { it.isNotBlank() } ?: return false
         if (a.equals(b, ignoreCase = true)) return true
+        // Native C++ `sensorlist().name` stores at most 16 bytes, so longer managed IDs mirror
+        // under their deterministic hashed `nativeMirrorId(...)`. Match that exact alias without
+        // conflating distinct full-length IDs.
+        if ((a.length > NATIVE_SENSOR_NAME_MAX_LEN && b.equals(nativeMirrorId(a), ignoreCase = true)) ||
+            (b.length > NATIVE_SENSOR_NAME_MAX_LEN && a.equals(nativeMirrorId(b), ignoreCase = true))
+        ) {
+            return true
+        }
         val ashort = stripManagedPrefix(a)
         val bshort = stripManagedPrefix(b)
         return ashort.isNotBlank() && bshort.isNotBlank() && (

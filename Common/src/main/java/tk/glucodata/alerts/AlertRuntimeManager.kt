@@ -623,18 +623,29 @@ object AlertRuntimeManager {
         }
     }
 
+    @JvmStatic
+    fun formatForecastAlertMessage(
+        type: AlertType,
+        projectedValue: Float,
+        config: AlertConfig?
+    ): String {
+        val label = Applic.app.getString(type.nameResId)
+        val horizonMinutes = AlertGlucoseMath.normalizedForecastMinutes(config?.forecastMinutes)
+        val projected = AlertDisplayText.formatForecastGlucose(projectedValue, Applic.unit == 1, Applic.app.resources.configuration.locales[0])
+        val detail = Applic.app.getString(R.string.alert_forecast_detail, projected, horizonMinutes)
+        return AlertDisplayText.forecastMessage(label, detail)
+    }
+
     private fun buildStandardAlertMessage(
         type: AlertType,
         condition: StandardGlucoseAlertCondition,
         config: AlertConfig?
     ): String {
-        val label = Applic.app.getString(type.nameResId)
-        if (type != AlertType.PRE_LOW && type != AlertType.PRE_HIGH) {
-            return "$label ${Notify.glucosestr(condition.glucoseValue)}"
+        if (type == AlertType.PRE_LOW || type == AlertType.PRE_HIGH) {
+            return formatForecastAlertMessage(type, condition.evaluatedValue, config)
         }
-        val horizonMinutes = AlertGlucoseMath.normalizedForecastMinutes(config?.forecastMinutes)
-        val horizon = Applic.app.getString(R.string.minutes_short_format, horizonMinutes)
-        return "$label: ${Notify.glucosestr(condition.evaluatedValue)} ($horizon)"
+        val label = Applic.app.getString(type.nameResId)
+        return "$label ${Notify.glucosestr(condition.glucoseValue)}"
     }
 
     private fun logStandardCondition(
