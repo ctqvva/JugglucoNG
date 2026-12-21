@@ -123,9 +123,25 @@ object JournalCalibrationPolicy {
 
         val orderedHistory = if (historyAvailable) history.sortedBy { it.timestamp } else emptyList()
         val desired = LinkedHashMap<Long, CalibrationEntity>()
+        // Duplicate selection happens after pairing: candidates arrive
+        // newest first, and only one that can actually be saved (or is
+        // settled by a manual/dismissed point) blocks its duplicate
+        // window. An unrelated entry just beyond the match window must
+        // not discard an accepted point it can never replace — on a
+        // retired sensor that replacement would not be inserted anyway.
+        val blockedDuplicateTimestamps = mutableListOf<Long>()
 
         eligibleEntries(entries, nowMillis).forEach { entry ->
-            if (manualPointTakesPrecedence(entry.timestamp, settledTimestamps)) return@forEach
+            if (blockedDuplicateTimestamps.any {
+                    abs(it - entry.timestamp) <= DUPLICATE_WINDOW_MS
+                }
+            ) {
+                return@forEach
+            }
+            if (manualPointTakesPrecedence(entry.timestamp, settledTimestamps)) {
+                blockedDuplicateTimestamps += entry.timestamp
+                return@forEach
+            }
             val lanes = nearestLanes(orderedHistory, entry.timestamp) ?: return@forEach
             val autoValue = lanes.pairedValue() ?: return@forEach
             val rawValue = lanes.rawValue.takeIf { it.isFinite() && it > 0f } ?: autoValue
@@ -139,6 +155,7 @@ object JournalCalibrationPolicy {
                 journalEntryId = entry.entryId,
                 valueUnit = if (isMmol) 1 else 0,
             )
+            blockedDuplicateTimestamps += entry.timestamp
         }
 
         val existingByEntryId = derivedRows.associateBy { it.journalEntryId }
@@ -477,29 +494,20 @@ object JournalCalibrationPolicy {
     }
 
     /**
-     * Entries worth pairing, newest first within each duplicate window: two
-     * finger sticks a few seconds apart are one measurement entered twice, and
-     * counting both would weight that moment double in the fit.
+     * Entries worth pairing, newest first. Two finger sticks a few seconds
+     * apart are one measurement entered twice, and counting both would
+     * weight that moment double in the fit, so [plan] keeps only the
+     * newest candidate in each duplicate window that can actually pair.
      */
     private fun eligibleEntries(
         entries: List<JournalBloodGlucose>,
         nowMillis: Long,
-    ): List<JournalBloodGlucose> {
-        val ordered = entries
-            .asSequence()
-            .filter { it.timestamp > 0L && it.timestamp <= nowMillis + FUTURE_TOLERANCE_MS }
-            .filter { it.glucoseMgDl.isFinite() && it.glucoseMgDl in MIN_MGDL..MAX_MGDL }
-            .sortedWith(compareByDescending<JournalBloodGlucose> { it.timestamp }.thenByDescending { it.entryId })
-            .toList()
-
-        val kept = mutableListOf<JournalBloodGlucose>()
-        ordered.forEach { candidate ->
-            if (kept.none { abs(it.timestamp - candidate.timestamp) <= DUPLICATE_WINDOW_MS }) {
-                kept += candidate
-            }
-        }
-        return kept
-    }
+    ): List<JournalBloodGlucose> = entries
+        .asSequence()
+        .filter { it.timestamp > 0L && it.timestamp <= nowMillis + FUTURE_TOLERANCE_MS }
+        .filter { it.glucoseMgDl.isFinite() && it.glucoseMgDl in MIN_MGDL..MAX_MGDL }
+        .sortedWith(compareByDescending<JournalBloodGlucose> { it.timestamp }.thenByDescending { it.entryId })
+        .toList()
 
     /** The stored reading closest to [timestamp], or null when none is near enough. */
     private fun nearestLanes(orderedHistory: List<SensorLanes>, timestamp: Long): SensorLanes? {

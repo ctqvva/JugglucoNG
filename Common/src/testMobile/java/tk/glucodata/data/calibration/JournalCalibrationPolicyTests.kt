@@ -839,6 +839,50 @@ class JournalCalibrationPolicyTests {
     }
 
     @Test
+    fun anUnpairableDuplicateBeyondTheMatchWindowKeepsTheRetiredSensorsPoint() {
+        // Boundary case: the final reading is at T, the linked stick at
+        // T+9:45 still pairs inside the ten-minute match window, and an
+        // unrelated entry 30 seconds later sits at T+10:15, outside it.
+        // The newer entry must not win duplicate selection and then fail
+        // to pair, deleting the accepted point with no replacement.
+        val finalReading = minutesAgo(30)
+        val linkedAt = finalReading + 9 * 60_000L + 45_000L
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = linkedAt,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+        )
+        val tailHistory = listOf(
+            JournalCalibrationPolicy.SensorLanes(finalReading, 100f, 96f),
+        )
+        val unrelated = entry(id = 2L, timestamp = linkedAt + 30_000L, mgdl = 118f)
+
+        val kept = plan(
+            entries = listOf(entry(id = 1L, timestamp = linkedAt, mgdl = 112f), unrelated),
+            existing = listOf(derived),
+            history = tailHistory,
+            linkedEntries = listOf(entry(id = 1L, timestamp = linkedAt, mgdl = 112f)),
+            createNewPoints = false,
+        )
+        assertTrue(kept.isEmpty)
+
+        // Actually deleting the linked stick still removes its point.
+        val deleted = plan(
+            entries = listOf(unrelated),
+            existing = listOf(derived),
+            history = tailHistory,
+            linkedEntries = emptyList(),
+            createNewPoints = false,
+        )
+        assertEquals(listOf(3), deleted.deleteIds)
+        assertTrue(deleted.inserts.isEmpty())
+    }
+
+    @Test
     fun aFailedHistoryLoadDefersARetimeInsteadOfDroppingThePoint() {
         // The history load failed, so no pairing at the corrected time
         // could be checked. The point stays exactly as it is until a
