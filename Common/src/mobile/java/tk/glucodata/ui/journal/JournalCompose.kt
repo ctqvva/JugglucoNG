@@ -932,6 +932,9 @@ fun JournalEntrySheet(
                         }
                     }
                     journalSheetItem(formFocus, key = "bp_pulse") {
+                        val trimmedPulse = draft.pulseText.trim()
+                        val pulseInvalid = trimmedPulse.isNotEmpty() &&
+                            trimmedPulse.parseIntOrNull()?.let { it !in 25..250 } != false
                         JournalTextField(
                             value = draft.pulseText,
                             onValueChange = { updated ->
@@ -939,7 +942,13 @@ fun JournalEntrySheet(
                             },
                             label = stringResource(R.string.journal_bp_pulse),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true
+                            singleLine = true,
+                            isError = pulseInvalid,
+                            supportingText = if (pulseInvalid) {
+                                stringResource(R.string.journal_bp_pulse_range, 25, 250)
+                            } else {
+                                null
+                            }
                         )
                     }
                 }
@@ -1535,7 +1544,12 @@ internal fun JournalEntryDraft.toInput(
         JournalEntryType.BLOOD_PRESSURE -> {
             val systolic = systolicText.parseIntOrNull()?.takeIf { it in 40..300 } ?: return null
             val diastolic = diastolicText.parseIntOrNull()?.takeIf { it in 20..200 && it < systolic } ?: return null
-            val pulse = pulseText.parseIntOrNull()?.takeIf { it in 25..250 }
+            val trimmedPulse = pulseText.trim()
+            val pulse = if (trimmedPulse.isEmpty()) {
+                null
+            } else {
+                trimmedPulse.parseIntOrNull()?.takeIf { it in 25..250 } ?: return null
+            }
             val titleValue = title.trim().takeIf { it.isNotBlank() }
                 ?: Applic.app.getString(R.string.journal_type_blood_pressure)
             JournalEntryInput(
@@ -2063,6 +2077,8 @@ private fun JournalTextField(
     singleLine: Boolean = false,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    isError: Boolean = false,
+    supportingText: String? = null,
 ) {
     TextField(
         value = value,
@@ -2072,6 +2088,8 @@ private fun JournalTextField(
         keyboardOptions = keyboardOptions,
         singleLine = singleLine,
         maxLines = maxLines,
+        isError = isError,
+        supportingText = supportingText?.let { text -> { Text(text) } },
         textStyle = MaterialTheme.typography.bodyLarge,
         shape = RoundedCornerShape(20.dp),
         colors = TextFieldDefaults.colors(

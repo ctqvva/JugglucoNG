@@ -102,4 +102,25 @@ class JournalFoodDraftRegressionTests {
         assertEquals(10f, saved.amount!!, 0f)
     }
 
+    @Test
+    fun bloodPressureDraftRejectsOutOfRangeNonEmptyPulseInsteadOfClearingIt() {
+        val base = JournalEntryDraft(
+            type = JournalEntryType.BLOOD_PRESSURE,
+            timestamp = 1_000L,
+            title = "Beurer",
+            systolicText = "124",
+            diastolicText = "78",
+        )
+        val withoutPulse = base.copy(pulseText = "").toInput("mmol/L", null, emptyMap(), true)!!
+        assertEquals(124, withoutPulse.systolicMmHg)
+        assertEquals(78, withoutPulse.diastolicMmHg)
+        assertNull(withoutPulse.pulseBpm)
+
+        val validPulse = base.copy(pulseText = "72").toInput("mmol/L", null, emptyMap(), true)!!
+        assertEquals(72, validPulse.pulseBpm)
+
+        assertNull(base.copy(pulseText = "251").toInput("mmol/L", null, emptyMap(), true))
+        assertNull(base.copy(pulseText = "24").toInput("mmol/L", null, emptyMap(), true))
+    }
+
 }

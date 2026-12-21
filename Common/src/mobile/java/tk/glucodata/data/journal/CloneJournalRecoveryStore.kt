@@ -27,6 +27,9 @@ internal class CloneJournalRecoveryStore(
             val page = dao.getRecoveryEntriesPage(afterId, PAGE_SIZE)
             if (page.isEmpty()) return
             page.forEach { entry ->
+                // Blood pressure entries are excluded from Clone sync until a versioned recovery
+                // schema carries systolic/diastolic/pulse fields across peers.
+                if (entry.entryType == JournalEntryType.BLOOD_PRESSURE.storageValue) return@forEach
                 val recoveryId = entry.recoveryId
                     ?: throw IllegalStateException("Journal entry has no recovery identity")
                 sink.write(
