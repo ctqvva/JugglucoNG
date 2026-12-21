@@ -118,6 +118,11 @@ object OttaiCloudClient {
     data class UnbindResult(val released: Boolean, val failure: CloudFailure? = null)
 
     internal val syaiVersionHeaders = mapOf("versionName" to "1.39.0", "versionCode" to "264831")
+    internal val globalPhoneVersionHeaders = mapOf("versionName" to "1.53.5", "versionCode" to "264626")
+    private val SAFE_DIAGNOSTIC_CODE = Regex("(?:[A-Za-z][A-Za-z0-9_]{0,95}|-?[0-9]{1,10})")
+
+    internal fun sanitizeDiagnosticCode(code: String): String =
+        code.takeIf { SAFE_DIAGNOSTIC_CODE.matches(it) }.orEmpty()
 
     internal data class CloudRequestResult(val body: JSONObject?, val failure: CloudFailure?)
 
@@ -321,6 +326,14 @@ object OttaiCloudClient {
                 if (token.isBlank()) remove("Authorization")
             }
         }
+        if (profile == OttaiRegistry.SessionProfile.GLOBAL_PHONE) {
+            return globalPhoneHeaders(
+                deviceId = deviceId,
+                accessToken = token,
+                timestamp = ts,
+                traceId = UUID.randomUUID().toString(),
+            ).toMutableMap()
+        }
         val identity = sessionIdentity(profile)
         val offsetSec = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000
         if (profile == OttaiRegistry.SessionProfile.SYAI_PHONE) {
@@ -375,6 +388,39 @@ object OttaiCloudClient {
         }
         if (token.isNotBlank()) h["Authorization"] = token
         return h
+    }
+
+    /** Client identity used by current Ottai Global phone-app sessions (com.ottai.seas 1.53.5). */
+    internal fun globalPhoneHeaders(
+        deviceId: String,
+        accessToken: String,
+        timestamp: Long,
+        traceId: String,
+        deviceModel: String = android.os.Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android",
+        locale: Locale = Locale.getDefault(),
+        timeZone: TimeZone = TimeZone.getDefault(),
+    ): Map<String, String> {
+        val identity = sessionIdentity(OttaiRegistry.SessionProfile.GLOBAL_PHONE)
+        val offsetSec = timeZone.getOffset(timestamp) / 1000
+        val country = locale.country.ifBlank { "GB" }
+        return linkedMapOf(
+            "appName" to identity.appName,
+            "packageName" to identity.packageName,
+            "ua" to "Android",
+            "deviceModel" to deviceModel,
+            "deviceId" to identity.deviceId(deviceId),
+            "language" to locale.language.ifBlank { "en" },
+            "country" to country,
+            "region" to country,
+            "timezone" to offsetSec.toString(),
+            "timeZoneName" to timeZone.id,
+            "unit" to "mmol_L",
+            "timestamp" to timestamp.toString(),
+            "traceId" to traceId,
+        ).apply {
+            putAll(globalPhoneVersionHeaders)
+            if (accessToken.isNotBlank()) put("Authorization", accessToken)
+        }
     }
 
     /** Client identity used by current CN phone-app sessions. */
@@ -770,11 +816,14 @@ object OttaiCloudClient {
             put("mac", canonical)
             put("signature", signForProfile(profile, deviceId, v3Ts, canonical))
         }
+        val v3Headers = headers(ctx, v3Ts, apiBase, profileOverride = profile) +
+            ("Content-Type" to "application/json;charset=UTF-8") +
+            if (profile == OttaiRegistry.SessionProfile.GLOBAL_PHONE) mapOf("productModel" to "M8") else emptyMap()
         val v3 = requestWithResult(
             "POST",
             apiBase + OttaiConstants.EP_VALIDATE_BY_MAC_V3,
             body.toString(),
-            headers(ctx, v3Ts, apiBase, profileOverride = profile) + ("Content-Type" to "application/json;charset=UTF-8"),
+            v3Headers,
         )
         if (v3.failure != null) return DeviceLookup(null, v3.failure)
         val device = v3.body?.let { parseDeviceResp(it, requireKeyA = false) }
@@ -1940,7 +1989,12 @@ object OttaiCloudClient {
             // Keep the legacy diagnostic for older callers, but return this request's own value.
             if (publishFailure) lastFailure = failure
             if (failure != null) {
-                Log.w(TAG, "$path -> http=$code")
+                val safeBiz = sanitizeDiagnosticCode(failure.code)
+                if (safeBiz.isNotEmpty()) {
+                    Log.w(TAG, "$path -> http=$code biz=$safeBiz")
+                } else {
+                    Log.w(TAG, "$path -> http=$code")
+                }
             } else {
                 // Without this a successful cloud phase is invisible and reconstructable only from
                 // the absence of warnings. Path and status ONLY: the body carries keyA and the
