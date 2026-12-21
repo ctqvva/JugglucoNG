@@ -3783,5 +3783,5 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="health_connect_manage_permissions_title">İzinleri yönet</string>
     <string name="health_connect_manage_permissions_with_count">İzinleri yönet (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG artık Glucy</string>
-    <string name="glucy_rename_body">Yeni ad ve simge. Sensörleriniz, ölçümleriniz ve ayarlarınız olduğu gibi duruyor. Uygulamayı yeniden yüklemeniz gerekmiyor.</string>
+    <string name="glucy_rename_body">Yeni ad ve simge. Sensörleriniz, ölçümleriniz ve ayarlarınız değişmedi.</string>
 </resources>

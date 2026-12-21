@@ -3852,6 +3852,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_section_import">Імпорт</string>
     <string name="health_connect_manage_permissions_title">Керування дозволами</string>
     <string name="health_connect_manage_permissions_with_count">Керування дозволами (%1$d/%2$d)</string>
-    <string name="glucy_rename_title">JugglucoNG тепер називається Glucy</string>
-    <string name="glucy_rename_body">Нова назва й піктограма. Ваші сенсори, показники й налаштування залишилися. Перевстановлювати застосунок не потрібно.</string>
+    <string name="glucy_rename_title">JugglucoNG тепер Glucy (Глюсі)</string>
+    <string name="glucy_rename_body">Нова назва й піктограма. Ваші сенсори, показники й налаштування залишилися.</string>
 </resources>

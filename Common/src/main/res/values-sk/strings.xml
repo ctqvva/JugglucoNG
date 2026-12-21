@@ -3913,5 +3913,5 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="health_connect_manage_permissions_title">Spravovať povolenia</string>
     <string name="health_connect_manage_permissions_with_count">Spravovať povolenia (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG sa teraz volá Glucy</string>
-    <string name="glucy_rename_body">Nový názov a ikona. Senzory, merania aj nastavenia zostávajú. Aplikáciu netreba preinštalovať.</string>
+    <string name="glucy_rename_body">Nový názov a ikona. Senzory, merania aj nastavenia zostávajú.</string>
 </resources>

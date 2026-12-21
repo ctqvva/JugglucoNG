@@ -1,5 +1,10 @@
 package tk.glucodata.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -7,14 +12,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tk.glucodata.R
 import tk.glucodata.brand.GlucyRenameAnnouncement
+import tk.glucodata.ui.components.GlucyBadge
+import tk.glucodata.ui.symbols.Symbols
 
 /** Returns a dismissal action while the one-time upgrade notice is eligible. */
 @Composable
@@ -44,6 +54,25 @@ internal fun DashboardGlucyRenameAnnouncement(
         modifier = modifier,
         onDismiss = onDismiss,
         elevated = true,
+        header = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.jugglucong_legacy_icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(48.dp),
+                )
+                Icon(
+                    Symbols.ArrowForwardFilled,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp),
+                )
+                GlucyBadge(size = 48.dp, fullColor = true)
+            }
+        },
     ) {
         AppUpdateTextAction(label = "glucy.org", onClick = {
             runCatching { uriHandler.openUri("https://glucy.org/") }

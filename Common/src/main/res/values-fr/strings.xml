@@ -3763,5 +3763,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_manage_permissions_title">Gérer les autorisations</string>
     <string name="health_connect_manage_permissions_with_count">Gérer les autorisations (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG devient Glucy</string>
-    <string name="glucy_rename_body">Nouveau nom, nouvelle icône. Vos capteurs, vos mesures et vos réglages sont toujours là. Pas besoin de réinstaller l’application.</string>
+    <string name="glucy_rename_body">Nouveau nom, nouvelle icône. Vos capteurs, vos mesures et vos réglages sont toujours là.</string>
 </resources>

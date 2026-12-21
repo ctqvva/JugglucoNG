@@ -3825,5 +3825,5 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="health_connect_manage_permissions_title">Engedélyek kezelése</string>
     <string name="health_connect_manage_permissions_with_count">Engedélyek kezelése (%1$d/%2$d)</string>
     <string name="glucy_rename_title">A JugglucoNG új neve Glucy</string>
-    <string name="glucy_rename_body">Új név és ikon. A szenzoraid, méréseid és beállításaid megmaradtak. Nem kell újratelepítened az alkalmazást.</string>
+    <string name="glucy_rename_body">Új név és ikon. A szenzoraid, méréseid és beállításaid megmaradtak.</string>
 </resources>

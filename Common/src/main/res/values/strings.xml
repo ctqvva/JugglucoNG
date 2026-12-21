@@ -4082,6 +4082,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_manage_permissions_title">Manage permissions</string>
     <string name="health_connect_manage_permissions_with_count">Manage permissions (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG is now Glucy</string>
-    <string name="glucy_rename_body">New name and icon. Your sensors, readings, and settings are still here. No reinstall needed.</string>
+    <string name="glucy_rename_body">New name, new icon. Your sensors, readings, and settings are unchanged.</string>
     <string name="app_updates_source_glucy_org" translatable="false">glucy.org</string>
 </resources>

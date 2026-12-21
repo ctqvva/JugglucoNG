@@ -3798,5 +3798,5 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="health_connect_manage_permissions_title">Machtigingen beheren</string>
     <string name="health_connect_manage_permissions_with_count">Machtigingen beheren (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG heet nu Glucy</string>
-    <string name="glucy_rename_body">Een nieuwe naam en een nieuw pictogram. Je sensoren, metingen en instellingen zijn er nog. Opnieuw installeren is niet nodig.</string>
+    <string name="glucy_rename_body">Een nieuwe naam en een nieuw pictogram. Je sensoren, metingen en instellingen blijven behouden.</string>
 </resources>

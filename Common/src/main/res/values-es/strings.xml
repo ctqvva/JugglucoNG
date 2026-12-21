@@ -4024,5 +4024,5 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
     <string name="health_connect_manage_permissions_with_count">Gestionar permisos (%1$d/%2$d)</string>
     <string name="reading_deleted">Lectura eliminada</string>
     <string name="glucy_rename_title">JugglucoNG ahora es Glucy</string>
-    <string name="glucy_rename_body">Nuevo nombre e icono. Tus sensores, lecturas y ajustes siguen aquí. No tienes que reinstalar la aplicación.</string>
+    <string name="glucy_rename_body">Nuevo nombre e icono. Tus sensores, lecturas y ajustes se mantienen.</string>
 </resources>

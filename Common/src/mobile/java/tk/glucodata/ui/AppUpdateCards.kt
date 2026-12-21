@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -412,17 +413,19 @@ internal fun AppUpdateCard(
     onDismiss: (() -> Unit)? = null,
     elevated: Boolean = false,
     content: (@Composable () -> Unit)? = null,
+    header: (@Composable () -> Unit)? = null,
     actions: (@Composable FlowRowScope.() -> Unit)? = null
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         color = if (elevated) {
-            accent.copy(alpha = 0.10f)
+            accent.copy(alpha = 0.10f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh)
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.22f))
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.22f)),
+        shadowElevation = if (elevated) 2.dp else 0.dp
     ) {
         Row(modifier = Modifier.padding(16.dp)) {
             if (icon != null) {
@@ -431,23 +434,25 @@ internal fun AppUpdateCard(
             }
             // One column: title, body, progress and buttons all hang off a single left edge.
             Column(modifier = Modifier.weight(1f)) {
+                if (header != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { header() }
+                        if (onDismiss != null) {
+                            Spacer(Modifier.width(8.dp))
+                            AppUpdateDismissAction(onDismiss)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMediumEmphasized,
                         modifier = Modifier.weight(1f)
                     )
-                    if (onDismiss != null) {
-                        IconButtonTooltip(stringResource(R.string.cgm_readiness_dismiss_action)) {
-                            IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp), shapes = IconButtonDefaults.shapes()) {
-                                Icon(
-                                    Symbols.CloseFilled,
-                                    contentDescription = stringResource(R.string.cgm_readiness_dismiss_action),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
+                    if (onDismiss != null && header == null) {
+                        Spacer(Modifier.width(8.dp))
+                        AppUpdateDismissAction(onDismiss)
                     }
                 }
 
@@ -477,6 +482,20 @@ internal fun AppUpdateCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdateDismissAction(onDismiss: () -> Unit) {
+    IconButtonTooltip(stringResource(R.string.cgm_readiness_dismiss_action)) {
+        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp), shapes = IconButtonDefaults.shapes()) {
+            Icon(
+                Symbols.CloseFilled,
+                contentDescription = stringResource(R.string.cgm_readiness_dismiss_action),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

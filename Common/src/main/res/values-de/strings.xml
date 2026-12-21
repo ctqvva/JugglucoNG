@@ -3869,5 +3869,5 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="health_connect_manage_permissions_title">Berechtigungen verwalten</string>
     <string name="health_connect_manage_permissions_with_count">Berechtigungen verwalten (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG heißt jetzt Glucy</string>
-    <string name="glucy_rename_body">Neuer Name, neues Symbol. Deine Sensoren, Messwerte und Einstellungen bleiben erhalten. Du musst die App nicht neu installieren.</string>
+    <string name="glucy_rename_body">Neuer Name, neues Symbol. Deine Sensoren, Messwerte und Einstellungen bleiben erhalten.</string>
 </resources>

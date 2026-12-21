@@ -3857,5 +3857,5 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="health_connect_manage_permissions_title">Зөвшөөрөл удирдах</string>
     <string name="health_connect_manage_permissions_with_count">Зөвшөөрөл удирдах (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG одоо Glucy нэртэй боллоо</string>
-    <string name="glucy_rename_body">Шинэ нэр, шинэ дүрс. Таны мэдрэгч, хэмжилт, тохиргоо хэвээрээ. Дахин суулгах шаардлагагүй.</string>
+    <string name="glucy_rename_body">Шинэ нэр, шинэ дүрс. Таны мэдрэгч, хэмжилт, тохиргоо хэвээрээ.</string>
 </resources>

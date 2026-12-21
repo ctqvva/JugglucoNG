@@ -3756,5 +3756,5 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_manage_permissions_title">Hantera behörigheter</string>
     <string name="health_connect_manage_permissions_with_count">Hantera behörigheter (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG heter nu Glucy</string>
-    <string name="glucy_rename_body">Nytt namn och ny ikon. Dina sensorer, mätvärden och inställningar finns kvar. Du behöver inte installera om appen.</string>
+    <string name="glucy_rename_body">Nytt namn och ny ikon. Dina sensorer, mätvärden och inställningar finns kvar.</string>
 </resources>

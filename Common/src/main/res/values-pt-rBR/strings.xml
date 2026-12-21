@@ -3811,5 +3811,5 @@
     <string name="health_connect_manage_permissions_title">Gerenciar permissões</string>
     <string name="health_connect_manage_permissions_with_count">Gerenciar permissões (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG agora é Glucy</string>
-    <string name="glucy_rename_body">Novo nome e ícone. Seus sensores, leituras e configurações continuam aqui. Não é preciso reinstalar o app.</string>
+    <string name="glucy_rename_body">Novo nome e ícone. Seus sensores, leituras e configurações continuam os mesmos.</string>
 </resources>
