@@ -645,14 +645,6 @@ class JournalRepository {
         return dao.getGlucoseEntriesSince(startMillis).map(JournalEntryEntity::toModel)
     }
 
-    /** Finger sticks by id regardless of age; absent ids are deleted or no longer finger sticks. */
-    suspend fun getGlucoseEntriesByIds(ids: Collection<Long>): List<JournalEntry> {
-        // Chunked under SQLite's bound-variable limit.
-        return ids.distinct().chunked(500).flatMap { chunk ->
-            dao.getGlucoseEntriesByIds(chunk).map(JournalEntryEntity::toModel)
-        }
-    }
-
     suspend fun getEntriesBetweenSnapshot(startMillis: Long, endMillis: Long): List<JournalEntry> {
         return dao.getEntriesBetween(startMillis, endMillis).map(JournalEntryEntity::toModel)
     }
