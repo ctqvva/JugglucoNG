@@ -754,7 +754,9 @@ public class Natives {
         /**
          * Multi-sensor variant: get glucose history for a specific sensor by its short name.
          * Returns same format as getGlucoseHistory: [time_sec, auto_mgdl*10, raw_mgdl*10, ...]
-         * Returns null if sensor not found or has no data.
+         * Returns an empty array when the record was opened but holds no samples
+         * in the window; null only when the sensor is not found or its files
+         * cannot be opened/mapped.
          */
         public static native long[] getGlucoseHistoryForSensor(String sensorName, long starttime);
 

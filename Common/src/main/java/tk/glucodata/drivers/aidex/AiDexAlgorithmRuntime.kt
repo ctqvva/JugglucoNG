@@ -323,6 +323,7 @@ internal class AiDexAlgorithmRuntime(
         val room = HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)
         val native = if (nativePointer() != 0L) {
             runCatching { Natives.getGlucoseHistoryForSensor(serial, 0L) }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }
                 ?: runCatching { Natives.getGlucoseHistoryForSensor(serial.removePrefix("X-"), 0L) }.getOrNull()
         } else null
         val values = sortedMapOf<Long, Triple<Long, Float, Float>>()

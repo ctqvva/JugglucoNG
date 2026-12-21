@@ -2593,17 +2593,21 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
     private fun loadNativeHistory(serial: String, startSec: Long): LongArray? {
         val queryNames = SensorIdentity.resolveNativeHistorySensorNames(serial)
             .ifEmpty { listOf(serial) }
+        var confirmedEmpty: LongArray? = null
         for (queryName in queryNames) {
             val exact = try {
                 Natives.getGlucoseHistoryForSensor(queryName, startSec)
             } catch (_: Throwable) {
                 null
             }
-            if (exact != null) {
+            if (exact != null && exact.isNotEmpty()) {
                 return exact
             }
+            // A known record with no samples in the window answers empty;
+            // keep looking under the other aliases before settling for it.
+            if (exact != null) confirmedEmpty = exact
         }
-        return null
+        return confirmedEmpty
     }
 
     /**

@@ -308,13 +308,15 @@ object JournalCalibrationSync {
     }
 
     /**
-     * The native history call answers null both for a record it does not
-     * know and for a known record with no readings inside the window, so
-     * null alone cannot tell a missing group member or a retired sensor's
-     * empty window from a failed read. Asking whether the record exists
-     * separates them: known record plus null is a genuinely empty window,
-     * unknown under every alias is a missing record, and only a thrown
-     * read is unavailable.
+     * The native history call answers an empty array for a record it opened
+     * with no readings inside the window, and null only for a record it does
+     * not know or whose files it could not open/map. A saved sensor name
+     * therefore does not prove an empty window: null for a known record is a
+     * failed read and defers pairing, null under every alias is a missing
+     * record, and only the empty array confirms a genuinely empty window.
+     * A failure under any alias makes the combined history incomplete, even
+     * when another alias answered, so it defers rather than deleting points
+     * the unread stretch might pair against.
      */
     internal fun resolveNativeHistory(
         names: List<String>,
@@ -324,6 +326,7 @@ object JournalCalibrationSync {
     ): MemberHistory {
         var confirmedEmpty = false
         var sawFailure = false
+        var foundLanes: List<JournalCalibrationPolicy.SensorLanes>? = null
         for (name in names) {
             val history = try {
                 loadHistory(name)
@@ -340,7 +343,11 @@ object JournalCalibrationSync {
                     sawFailure = true
                     false
                 }
-                if (exists) confirmedEmpty = true
+                if (exists) {
+                    // Known record, but native could not open it: the saved
+                    // name alone does not prove the window is empty.
+                    sawFailure = true
+                }
                 continue
             }
             val lanes = mutableListOf<JournalCalibrationPolicy.SensorLanes>()
@@ -360,13 +367,15 @@ object JournalCalibrationSync {
                 )
             }
             if (lanes.isNotEmpty()) {
-                return MemberHistory(MemberHistoryState.CONFIRMED, lanes)
+                if (foundLanes == null) foundLanes = lanes
+            } else {
+                confirmedEmpty = true
             }
-            confirmedEmpty = true
         }
         return when {
-            confirmedEmpty -> MemberHistory(MemberHistoryState.CONFIRMED)
             sawFailure -> MemberHistory(MemberHistoryState.UNAVAILABLE)
+            foundLanes != null -> MemberHistory(MemberHistoryState.CONFIRMED, foundLanes)
+            confirmedEmpty -> MemberHistory(MemberHistoryState.CONFIRMED)
             else -> MemberHistory(MemberHistoryState.MISSING_RECORD)
         }
     }
