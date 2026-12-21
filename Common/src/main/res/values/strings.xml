@@ -1078,6 +1078,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
 
 
     <string name="alert_sound">Alert sound</string>
+    <string name="glucy_former_name">Formerly JugglucoNG</string>
     <string name="about_text">GPL-3.0 • Fork of Juggluco</string>
     <string name="refreshing">Refreshing…</string>
     <!-- Missing UI Strings -->

@@ -547,6 +547,7 @@
     <string name="volume_vibration_profile">Profilo volume/vibrazione</string>
     <string name="ICE">ICE</string>
     <string name="USE_ALARM">Alarm is alarm</string>
+    <string name="glucy_former_name">In precedenza JugglucoNG</string>
     <string name="about_text">GPL-3.0 • Fork of Juggluco</string>
     <string name="accuchek_scan_instruction">Scansiona la matrice dei dati sul sensore Accu-Chek SmartGuide</string>
     <string name="accuchek_setup_title">Configurazione Accu-Chek</string>

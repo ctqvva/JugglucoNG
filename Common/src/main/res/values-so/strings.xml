@@ -1001,6 +1001,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
 
 
     <string name="alert_sound">Digniin Dhawaaq</string>
+    <string name="glucy_former_name">Horay JugglucoNG</string>
     <string name="about_text">GPL-3.0 • Fargeeto Juggluco</string>
     <string name="refreshing">Dib u cusbooneysiin…</string>
     <!-- Missing UI Strings -->

@@ -685,6 +685,7 @@
     <string name="time_range_summary">%1$s - %2$s</string>
     <string name="volume_vibration_profile">音量/振动配置</string>
     <string name="ICE">ICE</string>
+    <string name="glucy_former_name">原名 JugglucoNG</string>
     <string name="about_text">GPL-3.0 • 基于 Juggluco 分支开发</string>
     <string name="accuchek_scan_instruction">扫描 Accu-Chek SmartGuide 传感器上的数据矩阵</string>
     <string name="accuchek_setup_title">Accu-Chek 设置</string>

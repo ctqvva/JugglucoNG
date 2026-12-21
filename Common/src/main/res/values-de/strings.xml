@@ -796,6 +796,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="time_range_summary">%1$s - %2$s</string>
     <string name="volume_vibration_profile">Lautstärke-/Vibrationsprofil</string>
     <string name="ICE">ICE</string>
+    <string name="glucy_former_name">Früher JugglucoNG</string>
     <string name="about_text">GPL-3.0 • Abspaltung von Juggluco</string>
     <string name="refreshing">Wird aktualisiert…</string>
     <string name="accuchek_scan_instruction">Scannen Sie die Datenmatrix auf Ihrem Accu-Chek SmartGuide Sensor</string>

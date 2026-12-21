@@ -686,6 +686,7 @@
     <string name="libre_setup_title">Настройка Libre</string>
     <string name="scan_libre_sensor">Сканировать сенсор Libre</string>
     <string name="libre_nfc_instruction">Приложите телефон к сенсору для сканирования</string>
+    <string name="glucy_former_name">Ранее JugglucoNG</string>
     <string name="about_text">GPL-3.0 • Форк Juggluco</string>
     <string name="refreshing">Обновление…</string>
     <!-- Missing UI Translations -->

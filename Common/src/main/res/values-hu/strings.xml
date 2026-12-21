@@ -940,6 +940,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="delete_reading_title">Mérés törlése?</string>
     <string name="delete_reading_confirmation">A glükózérték eltávolítása a helyi előzményekből.</string>
     <string name="alert_sound">Riasztási hang</string>
+    <string name="glucy_former_name">Korábban JugglucoNG</string>
     <string name="about_text">GPL-3.0 • Juggluco-változat</string>
     <string name="refreshing">Frissítés...</string>
     <string name="auto_calibration_mode">Szenzoralgoritmus</string>

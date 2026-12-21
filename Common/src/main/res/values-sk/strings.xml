@@ -984,6 +984,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="delete_reading_title">Odstrániť hodnotu?</string>
     <string name="delete_reading_confirmation">Odstrániť túto hodnotu glukózy z miestnej histórie.</string>
     <string name="alert_sound">Zvuk upozornenia</string>
+    <string name="glucy_former_name">Predtým JugglucoNG</string>
     <string name="about_text">GPL-3.0 • Fork Juggluco</string>
     <string name="refreshing">Obnovuje sa…</string>
     <string name="auto_calibration_mode">Algoritmus senzora</string>

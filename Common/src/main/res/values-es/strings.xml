@@ -1049,6 +1049,7 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
 
 
      <string name="alert_sound">Sonido de alerta</string>
+     <string name="glucy_former_name">Antes JugglucoNG</string>
      <string name="about_text">GPL-3.0 • Bifurcación de Juggluco</string>
      <string name="refreshing">Actualizando…</string>
      <!-- Missing UI Strings -->
