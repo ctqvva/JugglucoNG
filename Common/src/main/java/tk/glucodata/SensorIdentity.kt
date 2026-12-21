@@ -129,6 +129,19 @@ object SensorIdentity {
     }
 
     /**
+     * Every record sharing [sensorId]'s calibration table, itself first. After a
+     * driver handover the successor record can hold the later readings while
+     * every calibration point still names the legacy record, so reconciliation
+     * has to visit both even when the successor owns no points yet.
+     */
+    @JvmStatic
+    fun calibrationGroupSensorIds(sensorId: String?): List<String> {
+        val raw = normalized(sensorId) ?: return emptyList()
+        val owner = calibrationOwnerId(raw)
+        return if (owner.equals(raw, ignoreCase = true)) listOf(raw) else listOf(raw, owner)
+    }
+
+    /**
      * One logical id for protocol/state keys.
      *
      * Managed records resolve vendor aliases, while native storage resolves its

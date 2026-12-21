@@ -2709,7 +2709,10 @@ fromjava(getGlucoseHistory)(JNIEnv *env, jclass cl, jlong starttime) {
  * this allows the Kotlin layer to sync ALL sensors into Room DB individually.
  *
  * Returns the same format: [time_sec, auto_mgdl*10, raw_mgdl*10, ...]
- * Returns null if sensor not found or has no data.
+ * Returns an empty array when the record was opened but holds no samples
+ * in the window, and null only when the sensor is not found or its files
+ * cannot be opened/mapped — callers must not read a failed open as a
+ * genuinely empty history.
  */
 extern "C" JNIEXPORT jlongArray JNICALL fromjava(getGlucoseHistoryForSensor)(
     JNIEnv *env, jclass cl, jstring sensorName, jlong starttime) {
@@ -2734,6 +2737,8 @@ extern "C" JNIEXPORT jlongArray JNICALL fromjava(getGlucoseHistoryForSensor)(
   appendStoredHistory(hist, starttime, samples);
   appendScanHistory(hist, starttime, samples);
   appendPollHistory(hist, starttime, samples);
+  if (samples.empty())
+    return env->NewLongArray(0);
   return historySamplesToJava(env, samples);
 }
 
