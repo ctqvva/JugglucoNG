@@ -116,11 +116,41 @@ class JournalRepository {
 
     internal suspend fun upsertHealthConnectBloodPressure(
         input: JournalEntryInput,
-        backfill: Boolean,
+        updateOnly: Boolean = false,
     ): ActivityWrite {
         require(input.source == JournalEntrySource.HEALTH_CONNECT &&
             input.type == JournalEntryType.BLOOD_PRESSURE && !input.sourceRecordId.isNullOrBlank())
-        return upsertEntryRow(input, activityBackfill = backfill).second
+        return upsertEntryRow(
+            input,
+            activityBackfill = false,
+            updateOnlyIfExists = updateOnly,
+        ).second
+    }
+
+    internal suspend fun reconcileUntouchedHealthConnectBloodPressure(
+        startMillis: Long,
+        endMillis: Long,
+        presentSourceRecordIds: Set<String>,
+    ): Int {
+        var deleted = 0
+        database.withTransaction {
+            val rows = dao.getEntriesBySourceBetween(
+                JournalEntrySource.HEALTH_CONNECT.storageValue,
+                startMillis,
+                endMillis,
+            )
+            for (existing in rows) {
+                if (existing.entryType != JournalEntryType.BLOOD_PRESSURE.storageValue) continue
+                if (existing.originSource == JournalEntrySource.MANUAL.storageValue) continue
+                val key = existing.sourceRecordId ?: continue
+                if (key in presentSourceRecordIds) continue
+                dao.recordEntryDeletion(existing, System.currentTimeMillis())
+                dao.deleteEntryById(existing.id)
+                deleted++
+            }
+        }
+        if (deleted > 0) tk.glucodata.Natives.wakebackup()
+        return deleted
     }
 
     internal suspend fun deleteUntouchedHealthConnectBloodPressure(sourceRecordId: String): Boolean {
@@ -142,6 +172,7 @@ class JournalRepository {
     private suspend fun upsertEntryRow(
         input: JournalEntryInput,
         activityBackfill: Boolean? = null,
+        updateOnlyIfExists: Boolean = false,
     ): Pair<Long, ActivityWrite> {
         val (id, entity, existing) = database.withTransaction {
             val sourceRecordId = input.sourceRecordId?.takeIf { it.isNotBlank() }
@@ -171,6 +202,9 @@ class JournalRepository {
                 sourceMatch = sourceMatch,
                 remoteMatch = remoteMatch,
             )
+            if (updateOnlyIfExists && existing == null) {
+                return@withTransaction Triple(0L, null, null)
+            }
             if (activityBackfill != null && existing != null &&
                 (activityBackfill || (existing.source == JournalEntrySource.HEALTH_CONNECT.storageValue &&
                     existing.originSource == JournalEntrySource.MANUAL.storageValue))

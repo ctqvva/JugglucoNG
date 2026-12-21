@@ -3764,6 +3764,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_bp_pulse">Puls (bpm)</string>
     <string name="journal_bp_value_mmhg">%1$d/%2$d mmHg</string>
     <string name="journal_bp_pulse_value">%1$d bpm</string>
+    <string name="journal_bp_pulse_range">%1$d–%2$d slag/min</string>
+    <string name="journal_dashboard_blood_pressure_desc">Markeringar i diagrammet för importerat blodtryck</string>
     <string name="health_connect_import_blood_pressure_title">Blodtryck</string>
     <string name="health_connect_import_blood_pressure_desc">Lägg till blodtrycksmätningar i dagboken</string>
     <string name="health_connect_blood_pressure_permission_needed">Tillåt blodtrycksåtkomst i Health Connect</string>

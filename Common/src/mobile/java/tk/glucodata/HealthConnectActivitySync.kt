@@ -254,6 +254,7 @@ internal object HealthConnectActivitySync {
                         isEnabled = { isBloodPressureEnabled(context) },
                         write = repository::upsertHealthConnectBloodPressure,
                         deleteUntouched = repository::deleteUntouchedHealthConnectBloodPressure,
+                        reconcileWindow = repository::reconcileUntouchedHealthConnectBloodPressure,
                     )
                     Log.i(TAG, "blood pressure import finished trigger=$trigger records=${counts.records} " +
                         "inserted=${counts.inserted} updated=${counts.updated} unchanged=${counts.unchanged} " +

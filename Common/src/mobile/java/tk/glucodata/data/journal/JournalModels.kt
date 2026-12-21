@@ -25,8 +25,12 @@ enum class JournalEntryType(val storageValue: String) {
     TEMP_BASAL("temp_basal");
 
     companion object {
-        /** The types a person adds, edits and filters by; temp basal is imported chart data. */
-        val journalRowTypes: List<JournalEntryType> = entries.filterNot { it == TEMP_BASAL }
+        /** The types a person adds and orders in the quick-add menus. */
+        val journalRowTypes: List<JournalEntryType> =
+            entries.filterNot { it == TEMP_BASAL || it == BLOOD_PRESSURE }
+
+        /** The types shown and filterable as journal rows (including imported blood pressure). */
+        val displayRowTypes: List<JournalEntryType> = entries.filterNot { it == TEMP_BASAL }
 
         fun fromStorage(value: String?): JournalEntryType {
             return entries.firstOrNull { it.storageValue == value } ?: NOTE

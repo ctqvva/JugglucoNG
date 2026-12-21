@@ -180,18 +180,23 @@ internal class HealthConnectActivityImporter(
 
     /**
      * Imports [BloodPressureRecord] entries into the journal with ChangesToken pagination.
-     * Untouched Health Connect blood pressure rows are updated on upsertion and removed on
-     * source deletion; locally edited rows remain protected by [JournalRepository].
+     * Untouched Health Connect blood pressure rows are updated on upsertion (including
+     * corrections to previously imported rows older than the 30-day backfill window and
+     * token-expiry recovery) and removed on source deletion; locally edited rows remain
+     * protected by [JournalRepository].
      */
     suspend fun syncBloodPressure(
         isEnabled: () -> Boolean,
         write: suspend (JournalEntryInput, Boolean) -> ActivityWrite,
         deleteUntouched: suspend (String) -> Boolean,
+        reconcileWindow: suspend (Long, Long, Set<String>) -> Int = { _, _, _ -> 0 },
         pulseForRecord: suspend (BloodPressureRecord) -> Int? = { null },
         now: Instant = Instant.now(),
     ): BloodPressureImportCounts {
         val counts = BloodPressureImportCounts()
         val start = now.minus(Duration.ofDays(BLOOD_PRESSURE_BACKFILL_DAYS))
+        val startMillis = start.toEpochMilli()
+        val nowMillis = now.toEpochMilli()
         val timeRange = TimeRangeFilter.between(start, now)
 
         suspend fun checkEnabled() {
@@ -199,25 +204,38 @@ internal class HealthConnectActivityImporter(
             if (!isEnabled()) throw CancellationException("Health Connect blood pressure import disabled")
         }
 
-        suspend fun save(record: BloodPressureRecord, backfill: Boolean) {
+        suspend fun save(record: BloodPressureRecord, isBackfill: Boolean): String? {
             checkEnabled()
             counts.records++
             val pulse = pulseForRecord(record)?.takeIf { it in 25..250 }
             val entry = record.toJournalBloodPressure(context, pulse)
-            if (entry == null || entry.timestamp < start.toEpochMilli()) {
+            if (entry == null) {
                 counts.filtered++
-                return
+                return null
             }
-            when (write(entry, backfill)) {
+            val outsideWindow = entry.timestamp < startMillis
+            if (outsideWindow && isBackfill) {
+                counts.filtered++
+                return null
+            }
+            // Outside the 30-day window on an UpsertionChange: only update an already-imported
+            // untouched row so corrections to older readings apply without pulling ancient history.
+            when (write(entry, outsideWindow)) {
                 ActivityWrite.INSERTED -> counts.inserted++
                 ActivityWrite.UPDATED -> counts.updated++
-                ActivityWrite.UNCHANGED -> counts.unchanged++
+                ActivityWrite.UNCHANGED -> if (outsideWindow) counts.filtered++ else counts.unchanged++
             }
+            return entry.sourceRecordId
         }
 
         suspend fun backfill(): String {
             val token = client.getChangesToken(ChangesTokenRequest(setOf(BloodPressureRecord::class)))
-            forEachRecord(BloodPressureRecord::class, timeRange, ::checkEnabled) { save(it, backfill = true) }
+            val seenRecordIds = mutableSetOf<String>()
+            forEachRecord(BloodPressureRecord::class, timeRange, ::checkEnabled) { record ->
+                save(record, isBackfill = true)?.let(seenRecordIds::add)
+            }
+            checkEnabled()
+            counts.deleted += reconcileWindow(startMillis, nowMillis, seenRecordIds)
             return token
         }
 
@@ -238,7 +256,7 @@ internal class HealthConnectActivityImporter(
                 when (change) {
                     is UpsertionChange -> {
                         val bp = change.record as? BloodPressureRecord ?: continue
-                        save(bp, backfill = false)
+                        save(bp, isBackfill = false)
                     }
                     is DeletionChange -> {
                         checkEnabled()
