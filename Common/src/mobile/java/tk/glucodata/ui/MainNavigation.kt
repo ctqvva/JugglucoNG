@@ -91,6 +91,8 @@ import tk.glucodata.ui.components.LocalNavigationTapCatcher
 import tk.glucodata.ui.components.NavigationTapCatcher
 import tk.glucodata.ui.components.NavigationTapCatcherLayer
 import tk.glucodata.ui.journal.JournalDoseProfile
+import tk.glucodata.ui.journal.JournalInsulinUi
+import tk.glucodata.ui.journal.LocalJournalInsulinUi
 import tk.glucodata.ui.journal.JournalEntrySheet
 import tk.glucodata.ui.journal.JournalFoodLibraryScreen
 import tk.glucodata.ui.journal.JournalInsulinLibraryScreen
@@ -428,6 +430,7 @@ private fun JournalRoute(
         )
     }
 
+    val journalTempBasals by dashboardViewModel.journalTempBasals.collectAsStateWithLifecycle()
     JournalScreen(
         glucoseHistory = glucoseHistory,
         selectionRevision = loadedHistory.selectionRevision,
@@ -442,6 +445,7 @@ private fun JournalRoute(
         previewWindowMode = previewWindowMode,
         calibrations = calibrations,
         journalEntries = journalEntries,
+        journalTempBasals = journalTempBasals,
         healthConnectActivityEnabled = journalEnabled && healthConnectActivityEnabled,
         heartRateView = journalHeartRateView,
         journalInsulinPresets = journalInsulinPresets,
@@ -1155,7 +1159,10 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
                     NavigationTapCatcherLayer(navigationTapCatcher)
                 }
             }
+            val insulinLibraryEnabled by dashboardViewModel.journalInsulinLibraryEnabled.collectAsStateWithLifecycle()
+            val insulinPresets by dashboardViewModel.journalInsulinPresets.collectAsStateWithLifecycle()
             CompositionLocalProvider(
+                LocalJournalInsulinUi provides JournalInsulinUi(insulinLibraryEnabled, insulinPresets.any { !it.isArchived }),
                 LocalNavigationTapCatcher provides navigationTapCatcher,
                 LocalRequestFullMode provides requestFullMode,
                 LocalActivityChartHistory provides activityChartHistory,
@@ -1308,6 +1315,7 @@ private fun NavGraphBuilder.appDestinations(
     gatedComposable("settings/clarity/login/{country}") { entry ->
         ClarityLoginScreen(navController, entry.arguments?.getString("country").orEmpty())
     }
+    gatedComposable("settings/syai") { tk.glucodata.ui.setup.SyaiCloudScreen { navController.popBackStack() } }
     gatedComposable("settings/lumiflex") { LumiflexCloudSettingsScreen(navController) }
     gatedComposable("settings/lumiflex/followers") { LumiflexCloudFollowersScreen(navController) }
     gatedComposable("settings/api-source") { ApiSourceSettingsScreen(navController) }
@@ -1315,6 +1323,7 @@ private fun NavGraphBuilder.appDestinations(
     gatedComposable("settings/insulin-pens") { InsulinPenSettingsScreen(navController) }
     gatedComposable("settings/watch") { WatchSettingsScreen(navController) }
     gatedComposable("settings/phone-apps") { PhoneAppsSettingsScreen(navController, dashboardViewModel) }
+    gatedComposable("settings/health-connect") { HealthConnectSettingsScreen(navController, dashboardViewModel) }
     gatedComposable("settings/sensor-connection") { SensorConnectionSettingsScreen(navController) }
     // Keep legacy route for backward compatibility.
     gatedComposable("settings/weartransport") { WatchSettingsScreen(navController) }

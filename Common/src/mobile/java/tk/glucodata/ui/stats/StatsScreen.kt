@@ -62,7 +62,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -138,6 +137,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.withStyle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import tk.glucodata.ui.components.AdaptiveTrailingRow
+import tk.glucodata.ui.components.StatusBarScrollScrim
 import tk.glucodata.ui.components.TabScreenDefaults
 import tk.glucodata.ui.components.TabScreenHeader
 import tk.glucodata.R
@@ -319,11 +319,11 @@ fun StatsScreen(
         if (exportedReportUri == shownUri) exportedReportUri = null
     }
 
+    val topInset = TabScreenDefaults.statusBarTopInset()
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
             .clickable(
                 indication = null,
                 interactionSource = clearSelectionInteraction
@@ -345,7 +345,7 @@ fun StatsScreen(
             state = listState,
             cacheWindow = statsCacheWindow,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = TabScreenDefaults.contentPadding()
+            contentPadding = TabScreenDefaults.contentPadding(topInset = topInset)
         ) {
             item(key = "header") {
                 HeaderBlock(onExportClick = openExportSheet)
@@ -475,6 +475,12 @@ fun StatsScreen(
                 }
             }
         }
+
+        StatusBarScrollScrim(
+            scrollableState = listState,
+            topInset = topInset,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
 
         if (editingLayout) {
             ArrangeSheet(

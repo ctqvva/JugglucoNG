@@ -109,7 +109,7 @@ import tk.glucodata.ui.symbols.Symbols
  * on the search page. The separate unbind action only releases the cloud binding; nothing
  * connects until Connect.
  */
-internal enum class OttaiSetupStep { SEARCH, QR, SAVED_SENSORS, REGISTER, CONNECTING, SUCCESS }
+internal enum class OttaiSetupStep { SEARCH, QR, SYAI_CLOUD, SAVED_SENSORS, REGISTER, CONNECTING, SUCCESS }
 
 /**
  * Cloud account region. CN is the original phone+SMS app (api.ottai.com); Global (Ottai
@@ -140,7 +140,7 @@ private const val OTTAI_OFFICIAL_RSSI_THRESHOLD = -70
 private const val OTTAI_KNOWN_SENSOR_REFRESH_MS = 2_000L
 private const val OTTAI_SCAN_LOG = "OttaiBleScanPanel"
 
-private data class OttaiMaterialFetch(
+internal data class OttaiMaterialFetch(
     val materials: OttaiRegistry.DeviceMaterials?,
     val failure: OttaiCloudClient.CloudFailure? = null,
     val validatedDeviceVersion: String = "",
@@ -155,7 +155,7 @@ private fun fetchOttaiMaterials(
     historicalActiveTimeMs: Long,
 ): OttaiMaterialFetch {
     OttaiRegistry.loadMaterials(context, canonical).takeIf { it.authKeys != null }
-        ?.let { return OttaiMaterialFetch(it) }
+        ?.let { return ottaiCompleteStoredFormula(context, canonical, it) }
 
     val validation = OttaiCloudClient.validateForSetupWithResult(context, canonical)
     if (validation.failure?.isTokenInvalid == true) return OttaiMaterialFetch(null, validation.failure)
@@ -1010,8 +1010,11 @@ fun OttaiSetupWizard(
             }
             return
         }
-        val hasLocalKeys = OttaiRegistry.loadMaterials(context, canonical).authKeys != null
-        if (!hasLocalKeys && OttaiCloudClient.requiresGlobalSignIn(context)) {
+        // A stored record without its formula needs the cloud as much as one without keys.
+        val storedState = ottaiMaterialState(OttaiRegistry.loadMaterials(context, canonical))
+        if ((storedState == OttaiMaterialState.MISSING || storedState == OttaiMaterialState.PARTIAL) &&
+            OttaiCloudClient.requiresGlobalSignIn(context)
+        ) {
             requestGlobalSignIn()
             return
         }
@@ -1072,6 +1075,17 @@ fun OttaiSetupWizard(
                     if (fetched.failure?.isTokenInvalid == true) invalidateSession()
                     return@launch
                 }
+                // No formula, no glucose: connecting would arm the irreversible first use of a
+                // new sensor that could never show a reading.
+                if (ottaiMaterialState(materials) == OttaiMaterialState.PARTIAL) {
+                    // A failure from before a finished preparation says nothing about this record.
+                    val failure = fetched.failure?.takeUnless { needsPreparation }
+                    showStatus(failure?.let { ottaiMaterialFailureMessage(context, it) }
+                        ?: context.getString(R.string.ottai_state_partial_body), error = true)
+                    if (failure?.isTokenInvalid == true) invalidateSession()
+                    currentMaterials = materials // a preparation may have stored keys above
+                    return@launch
+                }
                 val connected = withContext(Dispatchers.IO) {
                     val state = ottaiMaterialState(materials,
                         OttaiRegistry.loadProvisionalActiveTime(context, canonical),
@@ -1086,6 +1100,7 @@ fun OttaiSetupWizard(
                     savedRefresh += 1
                     step = OttaiSetupStep.CONNECTING
                 } else {
+                    currentMaterials = materials // the formula may have been completed above
                     showStatus(ottaiConnectFailureMessage(context, canonical), error = true)
                     nfcScanRestartKey += 1
                 }
@@ -1146,12 +1161,18 @@ fun OttaiSetupWizard(
         openSensor()
     }
 
+    val showSyai = signedIn && !restrictedLocked && remember(signedIn, accountRegion) {
+        syaiCloudOwner(context) != null
+    }
+    LaunchedEffect(showSyai, step) {
+        if (!showSyai && step == OttaiSetupStep.SYAI_CLOUD) step = OttaiSetupStep.SEARCH
+    }
     val atRoot = step == OttaiSetupStep.SEARCH
     val goBack: () -> Unit = {
         when (step) {
             OttaiSetupStep.SEARCH -> if (showFirmware) closeFirmware() else onDismiss()
             OttaiSetupStep.CONNECTING, OttaiSetupStep.SUCCESS -> openSensor()
-            OttaiSetupStep.QR, OttaiSetupStep.SAVED_SENSORS, OttaiSetupStep.REGISTER -> step = OttaiSetupStep.SEARCH
+            OttaiSetupStep.QR, OttaiSetupStep.SYAI_CLOUD, OttaiSetupStep.SAVED_SENSORS, OttaiSetupStep.REGISTER -> step = OttaiSetupStep.SEARCH
         }
     }
     BackHandler(onBack = goBack)
@@ -1226,9 +1247,11 @@ fun OttaiSetupWizard(
             devices = devices,
         )
         val needsGlobalSignIn = signedIn && OttaiCloudClient.requiresGlobalSignIn(context)
+        // As in startConnect: a record without its formula needs the cloud as much as one without keys.
+        val needsCloudMaterials = materialState == OttaiMaterialState.MISSING || materialState == OttaiMaterialState.PARTIAL
         val connectTitleRes = when {
             pendingTransfer -> R.string.ottai_connect_saved
-            needsGlobalSignIn && !hasMaterials -> R.string.ottai_login_button
+            needsGlobalSignIn && needsCloudMaterials -> R.string.ottai_login_button
             needsSerialLookup -> R.string.search
             else -> R.string.ottai_connect_saved
         }
@@ -1267,7 +1290,7 @@ fun OttaiSetupWizard(
             canConnect = canConnect,
             connectLabel = stringResource(connectTitleRes),
             message = status.ifBlank {
-                if (needsGlobalSignIn && !hasMaterials) context.getString(R.string.ottai_global_sign_in_again) else ""
+                if (needsGlobalSignIn && needsCloudMaterials) context.getString(R.string.ottai_global_sign_in_again) else ""
             },
             messageIsError = statusIsError,
             onConnect = {
@@ -1313,12 +1336,32 @@ fun OttaiSetupWizard(
         )
     }) else null
 
+    var signingOut by remember { mutableStateOf(false) }
+    val signOut: () -> Unit = {
+        if (!busy && !signingOut && firmwareSession == null) {
+            signingOut = true
+            scope.launch {
+                try {
+                    if (showFirmware) closeFirmware()
+                    withContext(Dispatchers.IO) { OttaiCloudClient.logout(context) }
+                    signedIn = false
+                    devices = null
+                    accountMessage = ""
+                    showStatus("")
+                } finally {
+                    signingOut = false
+                }
+            }
+        }
+    }
+
     AppScaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             AppTopBar(
                 title = stringResource(
                     when {
+                        step == OttaiSetupStep.SYAI_CLOUD -> R.string.syai_cloud
                         step == OttaiSetupStep.SAVED_SENSORS -> R.string.ottai_saved_sensors_title
                         step == OttaiSetupStep.REGISTER -> R.string.ottai_register_title
                         else -> R.string.ottai_setup_title
@@ -1333,6 +1376,10 @@ fun OttaiSetupWizard(
     ) { padding ->
         AnimatedContent(targetState = step, modifier = Modifier.padding(padding), label = "OttaiWizard") { s ->
             when (s) {
+                OttaiSetupStep.SYAI_CLOUD -> if (showSyai) SyaiCloudContent(
+                    devices, !signingOut && !busy && firmwareSession == null, signOut,
+                )
+
                 OttaiSetupStep.REGISTER -> OttaiRegisterStep(
                     ui = ui,
                     region = region,
@@ -1404,17 +1451,8 @@ fun OttaiSetupWizard(
                                 message = accountMessage,
                                 form = signInForm,
                                 onSignedIn = { onSignedIn(it) },
-                                signOutEnabled = !busy && firmwareSession == null,
-                                onSignOut = {
-                                    if (!busy && firmwareSession == null) scope.launch {
-                                        if (showFirmware) closeFirmware()
-                                        withContext(Dispatchers.IO) { OttaiCloudClient.logout(context) }
-                                        signedIn = false
-                                        devices = null
-                                        accountMessage = ""
-                                        showStatus("")
-                                    }
-                                },
+                                signOutEnabled = !signingOut && !busy && firmwareSession == null,
+                                onSignOut = signOut,
                                 onRegister = { step = OttaiSetupStep.REGISTER },
                                 scope = scope,
                                 modifier = Modifier.padding(
@@ -1459,12 +1497,27 @@ fun OttaiSetupWizard(
                                     subtitle = ottaiSavedSensorsSummary(savedSensors.size),
                                     icon = Symbols.KeyFilled,
                                     iconTint = MaterialTheme.colorScheme.secondary,
-                                    position = CardPosition.SINGLE,
+                                    position = ottaiRowPosition(0, if (showSyai) 2 else 1),
                                     onClick = if (!busy && firmwareSession == null) ({
                                         if (showFirmware) closeFirmware()
                                         step = OttaiSetupStep.SAVED_SENSORS
                                     }) else null,
                                 )
+                                if (showSyai) {
+                                    SettingsItem(
+                                        title = stringResource(R.string.syai_cloud),
+                                        icon = Symbols.CloudFilled,
+                                        iconTint = MaterialTheme.colorScheme.secondary,
+                                        position = ottaiRowPosition(1, 2),
+                                        modifier = Modifier.padding(top = 2.dp),
+                                        onClick = if (!busy && firmwareSession == null) ({
+                                            fullModeGuard {
+                                                if (showFirmware) closeFirmware()
+                                                step = OttaiSetupStep.SYAI_CLOUD
+                                            }
+                                        }) else null,
+                                    )
+                                }
                             }
                         },
                     )

@@ -25,6 +25,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,10 +35,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
@@ -53,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import tk.glucodata.ui.components.StatusBarScrollScrim
 import tk.glucodata.ui.components.TabScreenDefaults
 import tk.glucodata.ui.components.TabScreenHeader
 import tk.glucodata.ui.components.AppTopBar
@@ -60,6 +66,7 @@ import tk.glucodata.ui.util.findActivity
 import tk.glucodata.ui.util.fullRestart
 import tk.glucodata.ui.util.hardRestart
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -130,6 +137,7 @@ fun ExpressiveSettingsScreen(
     val isRussianLanguage = LocalConfiguration.current.locales[0]?.language == "ru"
     // A cloud follower has no local AiDex sensor to make this entry visible.
     val showLumiflex = isRussianLanguage
+    val showSyai = remember { tk.glucodata.ui.setup.syaiCloudOwner(context) != null }
     // Dexcom Clarity: shown while a Dexcom sensor is active, once an account is signed in,
     // or while a pending sign-in is waiting to finish discovery.
     val showClarity = remember {
@@ -178,7 +186,7 @@ fun ExpressiveSettingsScreen(
     val insulinPensEnabled by tk.glucodata.InsulinPenManager.enabled.collectAsStateWithLifecycle()
     var webServerActive by remember { mutableStateOf(Natives.getusexdripwebserver()) }
     var nightscoutActive by remember { mutableStateOf(isNightscoutActive(context)) }
-    var healthConnectEnabled by remember { mutableStateOf(PhoneAppsSettings.healthConnectEnabled()) }
+    var healthConnectEnabled by remember { mutableStateOf(HealthConnectSettings.glucoseExportEnabled()) }
     var otherTrendConsumer by remember { mutableStateOf(PhoneAppsSettings.hasOtherTrendConsumer()) }
 
     // Auto-refresh data when screen becomes active (e.g. returning from Alerts screen)
@@ -191,7 +199,7 @@ fun ExpressiveSettingsScreen(
                 aodServiceEnabled = isAodAccessibilityEnabled(context)
                 webServerActive = Natives.getusexdripwebserver()
                 nightscoutActive = isNightscoutActive(context)
-                healthConnectEnabled = PhoneAppsSettings.healthConnectEnabled()
+                healthConnectEnabled = HealthConnectSettings.glucoseExportEnabled()
                 otherTrendConsumer = PhoneAppsSettings.hasOtherTrendConsumer()
             }
         }
@@ -242,11 +250,14 @@ fun ExpressiveSettingsScreen(
     val hiddenRows = remember(context) { SettingsSearchIndex.hiddenRows(context) }
     val doseHints by viewModel.stateDoseHintEnabled.collectAsStateWithLifecycle()
     val healthConnectActivity by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val healthConnectWeight by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
+    val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
+    val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
     val chartDotsEnabled = GlucoseChartDots.enabled
     val searchCandidates = remember(
         context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
-        showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex,
-        notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity
+        showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex, showSyai,
+        notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity, heartRateEnabled
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
             when (condition) {
@@ -257,7 +268,8 @@ fun ExpressiveSettingsScreen(
                 SettingsSearchCondition.CLARITY_JOURNAL -> showClarity && journalEnabled
                 SettingsSearchCondition.MQ_ACCOUNT -> showMqAccount
                 SettingsSearchCondition.OTTAI -> showOttaiSettings
-                SettingsSearchCondition.HEALTH_CONNECT -> PhoneAppsSettings.healthConnectSupported
+                SettingsSearchCondition.HEALTH_CONNECT -> HealthConnectSettings.isSupported
+                SettingsSearchCondition.HEALTH_CONNECT_HEART_RATE -> HealthConnectSettings.isSupported && heartRateEnabled
                 SettingsSearchCondition.LIBRE2_IDENTITY -> showLibre2Identity
                 SettingsSearchCondition.APP_TREND -> showAppTrend
                 SettingsSearchCondition.NIGHTSCOUT_UPLOAD -> nightscoutUploadMode
@@ -270,7 +282,7 @@ fun ExpressiveSettingsScreen(
                     hiddenRows.nightscoutFollowSendsTreatments
                 }
                 SettingsSearchCondition.JOURNAL_QUICK_ADD -> journalEnabled && journalQuickAddButton
-                SettingsSearchCondition.JOURNAL_HEALTH_ACTIVITY -> journalEnabled && healthConnectActivity
+                SettingsSearchCondition.SYAI -> showSyai
                 SettingsSearchCondition.LUMIFLEX -> showLumiflex
                 SettingsSearchCondition.GLUCOSE_CHART_DOTS -> chartDotsEnabled
                 SettingsSearchCondition.NOTIFICATION_CHART -> notificationChartEnabled || notificationRows.collapsedChart
@@ -338,17 +350,20 @@ fun ExpressiveSettingsScreen(
             }
         }.joinToString(" · ")
     }
-    // Names of the apps on this phone that currently receive readings, so the row
+    // Names of the apps on this phone that currently receive broadcasts, so the row
     // answers "who gets my glucose?" without opening it.
     val phoneAppsLabel = buildList {
         if (xdripEnabled) add(stringResource(R.string.settings_app_name_xdrip))
         if (xdripFollowerEnabled) add(stringResource(R.string.xdrip_follower_title))
         if (patchedLibreEnabled) add(stringResource(R.string.settings_app_name_patched_libre))
         if (glucodataBroadcastEnabled) add(stringResource(R.string.settings_app_name_glucodata))
-        if (healthConnectEnabled) {
-            add(stringResource(R.string.health_connect_title))
-        }
     }.joinToString(" · ").ifEmpty { stringResource(R.string.settings_phone_apps_none) }
+    val healthConnectLabel = buildList {
+        if (healthConnectEnabled) add(stringResource(R.string.health_connect_export_glucose_title))
+        if (healthConnectActivity) add(stringResource(R.string.health_connect_import_activity_title))
+        if (healthConnectWeight) add(stringResource(R.string.health_connect_import_weight_title))
+        if (heartRateEnabled) add(stringResource(R.string.health_connect_import_heart_rate_title))
+    }.joinToString(" · ").ifEmpty { stringResource(R.string.settings_health_connect_desc) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -426,14 +441,27 @@ fun ExpressiveSettingsScreen(
     val rowGapModifier = Modifier.padding(top = 2.dp)
     val everydayTopModifier = Modifier.padding(top = 8.dp)
 
-    LazyColumn(
-        state = settingsListState,
-        cacheWindow = settingsCacheWindow,
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(), // Add status bar padding
-        contentPadding = TabScreenDefaults.contentPadding()
-    ) {
+    val topInset = TabScreenDefaults.statusBarTopInset()
+    val pinnedSearchTop = topInset + TabScreenDefaults.topPaddingForInset(topInset)
+    val density = LocalDensity.current
+    var searchFieldHeightPx by remember { mutableIntStateOf(0) }
+    val searchSlotHeight = with(density) {
+        if (searchFieldHeightPx > 0) searchFieldHeightPx.toDp() else SETTINGS_SEARCH_FIELD_FALLBACK_HEIGHT
+    }
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotBlank() && settingsListState.firstVisibleItemIndex > 1) {
+            settingsListState.scrollToItem(1)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = settingsListState,
+            cacheWindow = settingsCacheWindow,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = TabScreenDefaults.contentPadding(topInset = topInset)
+        ) {
         item(key = "title") {
             TabScreenHeader(title = stringResource(R.string.settings))
         }
@@ -462,12 +490,8 @@ fun ExpressiveSettingsScreen(
             return@LazyColumn
         }
 
-        item(key = "search") {
-            SettingsSearchField(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                modifier = Modifier.padding(bottom = 16.dp)
-            )
+        item(key = SETTINGS_SEARCH_SLOT_KEY) {
+            Spacer(modifier = Modifier.height(searchSlotHeight + 16.dp))
         }
 
         // While there is a query the results replace the groups below.
@@ -688,6 +712,19 @@ fun ExpressiveSettingsScreen(
                 onClick = { navController.navigate("settings/phone-apps") }
             )
         }
+        if (HealthConnectSettings.isSupported) {
+            item(key = "sharing_health_connect", contentType = "settings_row") {
+                SettingsItem(
+                    title = stringResource(R.string.health_connect_title),
+                    subtitle = healthConnectLabel,
+                    icon = Symbols.HealthAndSafetyFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.MIDDLE,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/health-connect") }
+                )
+            }
+        }
         item(key = "sharing_nightscout", contentType = "settings_nav_switch") {
             SettingsNavSwitchItem(
                 title = stringResource(R.string.nightscout_settings_title),
@@ -740,6 +777,18 @@ fun ExpressiveSettingsScreen(
                     position = CardPosition.MIDDLE,
                     modifier = rowGapModifier,
                     onClick = { navController.navigate("settings/lumiflex") }
+                )
+            }
+        }
+        if (showSyai) {
+            item(key = "sharing_syai", contentType = "settings_row") {
+                SettingsItem(
+                    title = stringResource(R.string.syai_cloud),
+                    icon = Symbols.CloudFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.MIDDLE,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/syai") }
                 )
             }
         }
@@ -1042,6 +1091,22 @@ fun ExpressiveSettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+        StatusBarScrollScrim(
+            scrollableState = settingsListState,
+            topInset = topInset,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+        if (!restrictedState.locked) {
+            PinnedSettingsSearchBar(
+                listState = settingsListState,
+                pinnedTop = pinnedSearchTop,
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                measuredHeightPx = searchFieldHeightPx,
+                onHeightMeasured = { searchFieldHeightPx = it },
+            )
         }
     }
 
@@ -1821,3 +1886,88 @@ private fun hasActiveAiDexSensor(): Boolean = runCatching {
             SensorSourceResolver.SENSOR_KIND_AIDEX
     }
 }.getOrDefault(false)
+
+private const val SETTINGS_SEARCH_SLOT_KEY = "search_slot"
+private val SETTINGS_SEARCH_FIELD_FALLBACK_HEIGHT = 56.dp
+private val PINNED_SEARCH_BOTTOM_GAP = 8.dp
+
+internal data class PinnedSearchBarPlacement(
+    val topPx: Int,
+    val isPinned: Boolean,
+)
+
+/**
+ * Computes the vertical placement of the Settings search bar and its masking backdrop.
+ *
+ * At rest, the bar tracks [slotOffsetPx] under the Settings title with zero backdrop.
+ * Once the title scrolls off and the bar reaches [pinnedTopPx], it stays pinned and the
+ * backdrop masks cards scrolling underneath so nothing peeks out above the search pill.
+ */
+internal fun computePinnedSearchBarPlacement(
+    pinnedTopPx: Int,
+    slotOffsetPx: Int?,
+    titleBottomOffsetPx: Int?,
+    firstVisibleItemIndex: Int,
+): PinnedSearchBarPlacement {
+    val offsetPx = slotOffsetPx ?: if (firstVisibleItemIndex == 0) titleBottomOffsetPx else null
+    return PinnedSearchBarPlacement(
+        topPx = pinnedTopPx + (offsetPx ?: 0).coerceAtLeast(0),
+        isPinned = offsetPx?.let { it <= 0 } ?: (firstVisibleItemIndex > 0),
+    )
+}
+
+@Composable
+private fun PinnedSettingsSearchBar(
+    listState: LazyListState,
+    pinnedTop: Dp,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    measuredHeightPx: Int,
+    onHeightMeasured: (Int) -> Unit,
+) {
+    val density = LocalDensity.current
+    val pinnedTopPx = with(density) { pinnedTop.roundToPx() }
+    val bottomGapPx = with(density) { PINNED_SEARCH_BOTTOM_GAP.toPx() }
+    val fallbackHeightPx = with(density) { SETTINGS_SEARCH_FIELD_FALLBACK_HEIGHT.toPx() }
+    val placementState = remember(listState, pinnedTopPx) {
+        derivedStateOf {
+            val visibleItems = listState.layoutInfo.visibleItemsInfo
+            val slotItem = visibleItems.firstOrNull { it.key == SETTINGS_SEARCH_SLOT_KEY }
+            val titleItem = if (slotItem == null && listState.firstVisibleItemIndex == 0) {
+                visibleItems.firstOrNull { it.key == "title" }
+            } else {
+                null
+            }
+            computePinnedSearchBarPlacement(
+                pinnedTopPx = pinnedTopPx,
+                slotOffsetPx = slotItem?.offset,
+                titleBottomOffsetPx = titleItem?.let { it.offset + it.size },
+                firstVisibleItemIndex = listState.firstVisibleItemIndex,
+            )
+        }
+    }
+    val backdropColor = MaterialTheme.colorScheme.background
+
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val placement = placementState.value
+                if (!placement.isPinned) return@drawBehind
+                val barHeightPx = if (measuredHeightPx > 0) measuredHeightPx.toFloat() else fallbackHeightPx
+                // Cover underlapping cards with the same flat background as Settings.
+                // Keep a small clean gap below the field instead of fading over card colors.
+                val bottomPx = (placement.topPx + barHeightPx + bottomGapPx).coerceIn(0f, size.height)
+                drawRect(color = backdropColor, size = Size(size.width, bottomPx))
+            }
+    )
+
+    SettingsSearchField(
+        query = query,
+        onQueryChange = onQueryChange,
+        modifier = Modifier
+            .offset { IntOffset(0, placementState.value.topPx) }
+            .padding(horizontal = TabScreenDefaults.Gutter)
+            .onSizeChanged { onHeightMeasured(it.height) }
+    )
+}

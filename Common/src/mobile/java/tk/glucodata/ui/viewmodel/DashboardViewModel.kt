@@ -183,6 +183,7 @@ class DashboardViewModel(
         const val SENSOR_SETUP_SKIPPED_KEY = "dashboard_sensor_setup_skipped"
         const val JOURNAL_FOOD_MACROS_KEY = "dashboard_journal_food_macros_enabled"
         const val JOURNAL_FOOD_LIBRARY_KEY = "dashboard_journal_food_library_enabled"
+        const val JOURNAL_INSULIN_LIBRARY_KEY = "dashboard_journal_insulin_library_enabled"
         const val JOURNAL_FOOD_ONLINE_KEY = "dashboard_journal_food_online_enabled"
         const val JOURNAL_EIOB_DISPLAY_KEY = "dashboard_journal_eiob_display_enabled"
         const val JOURNAL_QUICKADD_ALWAYS_NOW_KEY = "dashboard_journal_quickadd_always_now"
@@ -195,6 +196,7 @@ class DashboardViewModel(
         const val DASHBOARD_ROWS_SHOW_DELTA_KEY = "dashboard_rows_show_delta"
         const val DASHBOARD_SHOW_READING_AGE_KEY = "dashboard_show_reading_age"
         const val HEART_RATE_CHART_VIEW_KEY = "dashboard_chart_heart_rate_view"
+        const val HEART_RATE_CHART_LAST_VIEW_KEY = "dashboard_chart_heart_rate_last_view"
         const val DELTA_INTERVAL_KEY = "delta_interval_minutes"
         const val PREDICTION_CARB_RATIO_KEY = tk.glucodata.settings.KEY_PREDICTION_CARB_RATIO
         const val PREDICTION_INSULIN_SENSITIVITY_KEY = tk.glucodata.settings.KEY_PREDICTION_INSULIN_SENSITIVITY
@@ -520,7 +522,9 @@ class DashboardViewModel(
     val journalFoodMacrosEnabled = _journalFoodMacrosEnabled.asStateFlow()
 
     private val _journalFoodLibraryEnabled = MutableStateFlow(true)
+    private val _journalInsulinLibraryEnabled = MutableStateFlow(true)
     val journalFoodLibraryEnabled = _journalFoodLibraryEnabled.asStateFlow()
+    val journalInsulinLibraryEnabled = _journalInsulinLibraryEnabled.asStateFlow()
 
     /** Whether the food search offers Open Food Facts and the barcode scanner. */
     private val _journalFoodOnlineEnabled = MutableStateFlow(true)
@@ -564,6 +568,9 @@ class DashboardViewModel(
 
     private val _journalHealthConnectActivityEnabled = MutableStateFlow(false)
     val journalHealthConnectActivityEnabled = _journalHealthConnectActivityEnabled.asStateFlow()
+
+    private val _journalHealthConnectWeightEnabled = MutableStateFlow(false)
+    val journalHealthConnectWeightEnabled = _journalHealthConnectWeightEnabled.asStateFlow()
 
     private val _heartRateChartView = MutableStateFlow(tk.glucodata.ui.HeartRateChartView.OFF)
     val heartRateChartView = _heartRateChartView.asStateFlow()
@@ -947,6 +954,7 @@ class DashboardViewModel(
         val stateDoseHintHorizonMinutes: Int,
         val journalFoodMacrosEnabled: Boolean,
         val journalFoodLibraryEnabled: Boolean,
+        val journalInsulinLibraryEnabled: Boolean,
         val journalFoodOnlineEnabled: Boolean,
         val journalEiobDisplayEnabled: Boolean,
         val journalQuickAddAlwaysNow: Boolean,
@@ -961,6 +969,7 @@ class DashboardViewModel(
         val dashboardShowReadingAge: Boolean,
         val deltaIntervalMinutes: Int,
         val journalHealthConnectActivityEnabled: Boolean,
+        val journalHealthConnectWeightEnabled: Boolean,
         val heartRateChartView: tk.glucodata.ui.HeartRateChartView,
         val aapsJournalImportEnabled: Boolean,
         val predictiveSimulationEnabled: Boolean,
@@ -1077,6 +1086,7 @@ class DashboardViewModel(
                 ),
             journalFoodMacrosEnabled = prefs.getBoolean(JOURNAL_FOOD_MACROS_KEY, false),
             journalFoodLibraryEnabled = prefs.getBoolean(JOURNAL_FOOD_LIBRARY_KEY, true),
+            journalInsulinLibraryEnabled = prefs.getBoolean(JOURNAL_INSULIN_LIBRARY_KEY, true),
             journalFoodOnlineEnabled = prefs.getBoolean(JOURNAL_FOOD_ONLINE_KEY, true),
             journalEiobDisplayEnabled = prefs.getBoolean(JOURNAL_EIOB_DISPLAY_KEY, true),
             journalQuickAddAlwaysNow = prefs.getBoolean(JOURNAL_QUICKADD_ALWAYS_NOW_KEY, false),
@@ -1093,6 +1103,7 @@ class DashboardViewModel(
                 prefs.getInt(DELTA_INTERVAL_KEY, tk.glucodata.GlucoseDelta.DEFAULT_INTERVAL_MINUTES)
             ),
             journalHealthConnectActivityEnabled = tk.glucodata.HealthConnectActivitySync.isEnabled(context),
+            journalHealthConnectWeightEnabled = tk.glucodata.HealthConnectActivitySync.isWeightEnabled(context),
             heartRateChartView = tk.glucodata.ui.HeartRateChartView.fromStorage(
                 prefs.getString(HEART_RATE_CHART_VIEW_KEY, null)
             ),
@@ -1158,6 +1169,7 @@ class DashboardViewModel(
         _stateDoseHintHorizonMinutes.value = snapshot.stateDoseHintHorizonMinutes
         _journalFoodMacrosEnabled.value = snapshot.journalFoodMacrosEnabled
         _journalFoodLibraryEnabled.value = snapshot.journalFoodLibraryEnabled
+        _journalInsulinLibraryEnabled.value = snapshot.journalInsulinLibraryEnabled
         _journalFoodOnlineEnabled.value = snapshot.journalFoodOnlineEnabled
         _journalEiobDisplayEnabled.value = snapshot.journalEiobDisplayEnabled
         _journalQuickAddAlwaysNow.value = snapshot.journalQuickAddAlwaysNow
@@ -1172,6 +1184,7 @@ class DashboardViewModel(
         _dashboardShowReadingAge.value = snapshot.dashboardShowReadingAge
         _deltaIntervalMinutes.value = snapshot.deltaIntervalMinutes
         _journalHealthConnectActivityEnabled.value = snapshot.journalHealthConnectActivityEnabled
+        _journalHealthConnectWeightEnabled.value = snapshot.journalHealthConnectWeightEnabled
         _heartRateChartView.value = snapshot.heartRateChartView
         _aapsJournalImportEnabled.value = snapshot.aapsJournalImportEnabled
         _predictiveSimulationEnabled.value = snapshot.predictiveSimulationEnabled
@@ -2243,6 +2256,15 @@ class DashboardViewModel(
         }
     }
 
+    fun setJournalInsulinLibraryEnabled(enabled: Boolean) {
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(JOURNAL_INSULIN_LIBRARY_KEY, enabled).apply()
+            _journalInsulinLibraryEnabled.value = enabled
+        }
+    }
+
     fun setJournalFoodOnlineEnabled(enabled: Boolean) {
         mutateDashboardSetting {
             val context = tk.glucodata.Applic.app
@@ -2379,11 +2401,47 @@ class DashboardViewModel(
         }
     }
 
+    fun setJournalHealthConnectWeightEnabled(enabled: Boolean) {
+        mutateDashboardSetting {
+            tk.glucodata.HealthConnectActivitySync.setWeightEnabled(
+                tk.glucodata.Applic.app, tk.glucodata.MainActivity.thisone, enabled
+            )
+            _journalHealthConnectWeightEnabled.value = enabled
+        }
+    }
+
+    fun setHeartRateEnabled(enabled: Boolean) {
+        val context = tk.glucodata.Applic.app
+        val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+        if (enabled) {
+            val saved = tk.glucodata.ui.HeartRateChartView.fromStorage(
+                prefs.getString(HEART_RATE_CHART_LAST_VIEW_KEY, null)
+            )
+            val targetView = if (saved == tk.glucodata.ui.HeartRateChartView.OFF) {
+                tk.glucodata.ui.HeartRateChartView.LINE
+            } else {
+                saved
+            }
+            setHeartRateChartView(targetView)
+        } else {
+            val current = _heartRateChartView.value
+            if (current != tk.glucodata.ui.HeartRateChartView.OFF) {
+                prefs.edit().putString(HEART_RATE_CHART_LAST_VIEW_KEY, current.storageValue).apply()
+            }
+            setHeartRateChartView(tk.glucodata.ui.HeartRateChartView.OFF)
+        }
+    }
+
     fun setHeartRateChartView(view: tk.glucodata.ui.HeartRateChartView) {
         val context = tk.glucodata.Applic.app
         mutateDashboardSetting {
-            context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
-                .edit().putString(HEART_RATE_CHART_VIEW_KEY, view.storageValue).apply()
+            val editor = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putString(HEART_RATE_CHART_VIEW_KEY, view.storageValue)
+            if (view != tk.glucodata.ui.HeartRateChartView.OFF) {
+                editor.putString(HEART_RATE_CHART_LAST_VIEW_KEY, view.storageValue)
+            }
+            editor.apply()
             _heartRateChartView.value = view
         }
         if (view == tk.glucodata.ui.HeartRateChartView.OFF) return

@@ -365,6 +365,15 @@ fun DisplayAndColorSettingsScreen(
     val dashboardRowsDeltaEnabled by viewModel.dashboardRowsShowDelta.collectAsStateWithLifecycle()
     val dashboardReadingAgeEnabled by viewModel.dashboardShowReadingAge.collectAsStateWithLifecycle()
     val previewWindowMode by viewModel.previewWindowMode.collectAsStateWithLifecycle()
+    val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
+    val heartRatePermissionNeeded by viewModel.heartRatePermissionNeeded.collectAsStateWithLifecycle()
+    val showHeartRateChartStyle = HealthConnectSettings.isSupported && heartRateChartView != HeartRateChartView.OFF
+    if (showHeartRateChartStyle) {
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+            viewModel.refreshHeartRatePermission()
+            onPauseOrDispose { }
+        }
+    }
     var showPreviewWindowDialog by rememberSaveable { mutableStateOf(false) }
     val previewWindowLabel = when (previewWindowMode) {
         1 -> stringResource(R.string.preview_window_always)
@@ -421,8 +430,44 @@ fun DisplayAndColorSettingsScreen(
                 subtitle = stringResource(R.string.glucose_app_chart_range_colors_desc),
                 checked = appChartRangeColorsEnabled,
                 onCheckedChange = { viewModel.setGlucoseAppChartRangeColorsEnabled(it) },
-                position = CardPosition.BOTTOM
+                position = if (showHeartRateChartStyle) CardPosition.MIDDLE else CardPosition.BOTTOM
             )
+            if (showHeartRateChartStyle) {
+                SettingsControlsCard(position = CardPosition.BOTTOM) {
+                    SettingsChoice(
+                        title = stringResource(R.string.heart_rate_chart_title),
+                        options = listOf(
+                            HeartRateChartView.LINE,
+                            HeartRateChartView.STRIP,
+                            HeartRateChartView.TOOLTIP,
+                        ),
+                        labels = listOf(
+                            stringResource(R.string.heart_rate_chart_line),
+                            stringResource(R.string.heart_rate_chart_strip),
+                            stringResource(R.string.heart_rate_chart_tooltip),
+                        ),
+                        selectedOption = heartRateChartView,
+                        onOptionSelected = { viewModel.setHeartRateChartView(it) },
+                        searchAnchor = SettingsSearchAnchors.JOURNAL_HEART_RATE,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (heartRatePermissionNeeded) {
+                                R.string.heart_rate_chart_permission_needed
+                            } else {
+                                R.string.heart_rate_chart_desc
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (heartRatePermissionNeeded) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+            }
         }
 
         SectionLabel(
