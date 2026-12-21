@@ -347,9 +347,9 @@ fun JournalQuickDock(
             }
         )
         JournalActionRow(
-            actions = listOf(
+            actions = listOfNotNull(
                 JournalTrayAction.CARBS,
-                JournalTrayAction.INSULIN
+                JournalTrayAction.INSULIN.takeIf { LocalJournalInsulinUi.current.canAdd }
             ),
             onAction = { action ->
                 when (action) {
@@ -415,9 +415,11 @@ fun JournalEntrySheet(
     val foodPicker = rememberFoodPickerState(activeFoods)
     val foodSuggestions = remember(activeFoods) { FoodCatalog.suggestions(activeFoods) }
     val providerWorkouts = LocalActivityChartHistory.current?.exercises?.value.orEmpty()
+    val insulinUi = JournalInsulinUi(LocalJournalInsulinUi.current.enabled, activeInsulinPresets.isNotEmpty())
+    val entryType = if (existingEntry == null) insulinUi.initialType(initialType) else initialType
     val initialDraft = remember(
         existingEntry?.id,
-        initialType,
+        entryType,
         selectedTimestamp,
         suggestedGlucoseMgDl,
         suggestedChartAnchorGlucoseMgDl,
@@ -427,12 +429,12 @@ fun JournalEntrySheet(
     ) {
         buildDraft(
             existingEntry = existingEntry,
-            initialType = initialType,
+            initialType = entryType,
             selectedTimestamp = selectedTimestamp,
             unit = unit,
             suggestedGlucoseMgDl = suggestedGlucoseMgDl,
             suggestedChartAnchorGlucoseMgDl = suggestedChartAnchorGlucoseMgDl,
-            suggestedAmountFraction = suggestedAmountFraction,
+            suggestedAmountFraction = suggestedAmountFraction.takeIf { initialType == entryType },
             originalWorkout = existingEntry?.healthConnectExerciseId?.let { key ->
                 providerWorkouts.firstOrNull { it.recordKey == key }
             },
@@ -440,7 +442,7 @@ fun JournalEntrySheet(
     }
     var draft by remember(
         existingEntry?.id,
-        initialType,
+        entryType,
         selectedTimestamp,
         suggestedGlucoseMgDl,
         suggestedChartAnchorGlucoseMgDl,
@@ -466,9 +468,9 @@ fun JournalEntrySheet(
     val selectedInsulinPreset = draft.insulinPresetId?.let(presetsById::get)
     val saveInputs = draft.toInputs(unit, sensorSerialProvider(), presetsById, foodMacrosEnabled)
     val canSave = saveInputs.isNotEmpty()
-    val calculatorProfile = remember(doseProfile, draft.timestamp) {
+    val calculatorProfile = remember(doseProfile, draft.timestamp, insulinUi.canAdd) {
         doseProfile?.at(draft.timestamp)?.takeIf {
-            it.enabled &&
+            insulinUi.canAdd && it.enabled &&
                     it.carbRatioGramsPerUnit > 0f &&
                     it.insulinSensitivityMgDlPerUnit > 0f
         }
@@ -685,6 +687,7 @@ fun JournalEntrySheet(
             journalSheetItem(formFocus, key = "type_selector") {
                 JournalTypeSelector(
                     selectedType = draft.type,
+                    includeInsulin = insulinUi.canAdd || existingEntry?.type == JournalEntryType.INSULIN,
                     onTypeSelected = {
                         draft = draft.withoutSuggestedAmount()
                             .copy(type = it)
@@ -1957,6 +1960,7 @@ private fun JournalActionRow(
 
 @Composable
 private fun JournalTypeSelector(
+    includeInsulin: Boolean,
     selectedType: JournalEntryType,
     onTypeSelected: (JournalEntryType) -> Unit
 ) {
@@ -1964,7 +1968,7 @@ private fun JournalTypeSelector(
     val selectedContainerBase = MaterialTheme.colorScheme.surfaceContainerHigh
     val menuOrder by JournalActionOrderStore.order.collectAsStateWithLifecycle()
     ConnectedButtonGroup(
-        options = JournalActionOrder.sheetOrder(menuOrder),
+        options = JournalActionOrder.sheetOrder(if (includeInsulin) menuOrder else menuOrder - JournalEntryType.INSULIN),
         selectedOption = selectedType,
         onOptionSelected = onTypeSelected,
         label = { _ -> },
