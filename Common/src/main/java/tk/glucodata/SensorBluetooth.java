@@ -764,7 +764,9 @@ public class SensorBluetooth {
      */
     static boolean everyScanTargetFound(Iterable<SuperGattCallback> callbacks) {
         for (SuperGattCallback one : callbacks) {
-            if (one.usesBluetoothDiscovery() && one.mActiveBluetoothDevice == null) {
+            if (one.usesBluetoothDiscovery()
+                    && !SensorOwnershipRuntime.blocksLocalConnection(one.SerialNumber)
+                    && one.mActiveBluetoothDevice == null) {
                 if (doLog) {
                     Log.i(LOG_ID, one.SerialNumber + " not found");
                 }

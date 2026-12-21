@@ -36,7 +36,7 @@ import tk.glucodata.share.lumiflex.LumiflexFollowerManager
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = NativeHistoryTestApplication::class,
-    shadows = [ScanRetryNatives::class, ScanRetryBluetoothManagerShadow::class])
+    shadows = [ScanRetryNatives::class, ScanRetryBluetoothManagerShadow::class, ScanRetryOwnershipShadow::class])
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class SensorBluetoothScanRetryTests {
 
@@ -60,6 +60,7 @@ class SensorBluetoothScanRetryTests {
     @Before
     fun setUp() {
         ScanRetryBluetoothManagerShadow.connectionStates.clear()
+        ScanRetryOwnershipShadow.blockedSerials.clear()
         val app = RuntimeEnvironment.getApplication()
         shadowOf(app).grantPermissions(
             Manifest.permission.BLUETOOTH_SCAN,
@@ -81,6 +82,7 @@ class SensorBluetoothScanRetryTests {
         blue.stopScan(false)
         SensorBluetooth.gattcallbacks.clear()
         ScanRetryBluetoothManagerShadow.connectionStates.clear()
+        ScanRetryOwnershipShadow.blockedSerials.clear()
         SensorBluetooth.blueone = previous
     }
 
@@ -224,6 +226,31 @@ class SensorBluetoothScanRetryTests {
         ScanRetryBluetoothManagerShadow.connectionStates[device.address] = BluetoothProfile.STATE_DISCONNECTED
         assertTrue(blue.needsBluetoothDiscovery(sensor))
         assertTrue(blue.hasPendingScanTarget(SensorBluetooth.gattcallbacks))
+    }
+
+    @Test
+    fun ownershipBlockedCallbackDoesNotKeepScanRunning() {
+        val manager = RuntimeEnvironment.getApplication().getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        val local = roster("LOCAL1", bluetooth = true)
+        local.mActiveBluetoothDevice = manager.adapter.getRemoteDevice("00:11:22:33:44:55")
+        val watchOwned = roster("WATCH1", bluetooth = true)
+        ScanRetryOwnershipShadow.blockedSerials.add("WATCH1")
+        val roster = listOf<SuperGattCallback>(local, watchOwned)
+        assertTrue("watch-owned callback must not keep everyScanTargetFound false",
+            SensorBluetooth.everyScanTargetFound(roster))
+        assertFalse("watch-owned callback must not need local BLE discovery",
+            blue.needsBluetoothDiscovery(watchOwned))
+    }
+}
+
+@Implements(SensorOwnershipRuntime::class)
+class ScanRetryOwnershipShadow {
+    companion object {
+        val blockedSerials = mutableSetOf<String>()
+
+        @JvmStatic
+        @Implementation
+        fun blocksLocalConnection(serial: String?): Boolean = serial in blockedSerials
     }
 }
 
