@@ -160,9 +160,25 @@ object JournalCalibrationPolicy {
             }
         }
         val desired = LinkedHashMap<Long, CalibrationEntity>()
+        val meterOnly = !calibrateAllEntries && autoMeterWhenStable
+        // In meter-only mode duplicate selection happens after the guards:
+        // candidates arrive newest first, and only a candidate that actually
+        // qualifies (or is settled by a manual/dismissed point) blocks the
+        // rest of its duplicate window. A second meter reading rejected by
+        // the deviation guard must not discard an accepted first reading.
+        val blockedDuplicateTimestamps = mutableListOf<Long>()
 
         eligibleEntries(entries, nowMillis, calibrateAllEntries, autoMeterWhenStable).forEach { entry ->
-            if (manualPointTakesPrecedence(entry.timestamp, settledTimestamps)) return@forEach
+            if (meterOnly && blockedDuplicateTimestamps.any {
+                    abs(it - entry.timestamp) <= DUPLICATE_WINDOW_MS
+                }
+            ) {
+                return@forEach
+            }
+            if (manualPointTakesPrecedence(entry.timestamp, settledTimestamps)) {
+                if (meterOnly) blockedDuplicateTimestamps += entry.timestamp
+                return@forEach
+            }
             val lanes = lanesFor(entry.timestamp) ?: return@forEach
             val autoValue = lanes.autoValue.takeIf { it.isFinite() && it > 0f }
                 ?: lanes.rawValue.takeIf { it.isFinite() && it > 0f }
@@ -184,6 +200,7 @@ object JournalCalibrationPolicy {
                 journalEntryId = entry.entryId,
                 valueUnit = if (isMmol) 1 else 0,
             )
+            if (meterOnly) blockedDuplicateTimestamps += entry.timestamp
         }
 
         val existingByEntryId = derivedRows.associateBy { it.journalEntryId }
@@ -242,9 +259,11 @@ object JournalCalibrationPolicy {
     }
 
     /**
-     * Entries worth pairing, newest first within each duplicate window: two
-     * finger sticks a few seconds apart are one measurement entered twice, and
-     * counting both would weight that moment double in the fit.
+     * Entries worth pairing, newest first. Two finger sticks a few seconds
+     * apart are one measurement entered twice, and counting both would
+     * weight that moment double in the fit. The broad journal mode chooses
+     * the newest here; meter-only mode returns every candidate so [plan]
+     * can choose the newest one that passes its guards instead.
      */
     private fun eligibleEntries(
         entries: List<JournalBloodGlucose>,
@@ -263,6 +282,8 @@ object JournalCalibrationPolicy {
             .filter { it.glucoseMgDl.isFinite() && it.glucoseMgDl in MIN_MGDL..MAX_MGDL }
             .sortedWith(compareByDescending<JournalBloodGlucose> { it.timestamp }.thenByDescending { it.entryId })
             .toList()
+
+        if (!calibrateAllEntries && autoMeterWhenStable) return ordered
 
         val kept = mutableListOf<JournalBloodGlucose>()
         ordered.forEach { candidate ->

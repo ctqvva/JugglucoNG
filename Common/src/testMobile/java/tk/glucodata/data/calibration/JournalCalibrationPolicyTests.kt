@@ -388,6 +388,61 @@ class JournalCalibrationPolicyTests {
     }
 
     @Test
+    fun autoMeterRejectedSecondReadingKeepsTheAcceptedFirstPoint() {
+        // Both lanes are flat at 100. The first stick (105) was accepted;
+        // a second meter stick 30 seconds later (180) fails the deviation
+        // guard. Choosing the duplicate winner before the guards would
+        // delete the accepted point and replace it with nothing.
+        val accepted = CalibrationEntity(
+            id = 7,
+            timestamp = minutesAgo(10),
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 100f,
+            userValue = 105f,
+            journalEntryId = 1L,
+        )
+        val result = autoPlan(
+            entries = listOf(
+                entry(id = 1L, timestamp = minutesAgo(10), mgdl = 105f, fromMeter = true),
+                entry(id = 2L, timestamp = minutesAgo(10) + 30_000L, mgdl = 180f, fromMeter = true),
+            ),
+            existing = listOf(accepted),
+            history = history(autoValue = 100f, rawValue = 100f),
+        )
+
+        assertTrue(result.isEmpty)
+    }
+
+    @Test
+    fun autoMeterQualifyingSecondReadingReplacesTheAcceptedFirstPoint() {
+        // The newest qualifying candidate still wins the duplicate window:
+        // a second stick inside the deviation guard replaces the first
+        // point instead of weighting the same moment twice.
+        val accepted = CalibrationEntity(
+            id = 7,
+            timestamp = minutesAgo(10),
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 100f,
+            userValue = 105f,
+            journalEntryId = 1L,
+        )
+        val result = autoPlan(
+            entries = listOf(
+                entry(id = 1L, timestamp = minutesAgo(10), mgdl = 105f, fromMeter = true),
+                entry(id = 2L, timestamp = minutesAgo(10) + 30_000L, mgdl = 112f, fromMeter = true),
+            ),
+            existing = listOf(accepted),
+            history = history(autoValue = 100f, rawValue = 100f),
+        )
+
+        assertEquals(listOf(7), result.deleteIds)
+        assertEquals(2L, result.inserts.single().journalEntryId)
+        assertEquals(112f, result.inserts.single().userValue, 0.001f)
+    }
+
+    @Test
     fun autoMeterCalibratesAgainstRawOnlyHistory() {
         // Pairing already falls back to the raw lane, so the stability guard
         // must judge that lane instead of dropping every meter reading.
