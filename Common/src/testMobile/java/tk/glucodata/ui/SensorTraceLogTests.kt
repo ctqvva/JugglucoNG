@@ -87,6 +87,26 @@ class SensorTraceLogTests {
         assertEquals(emptyList<String>(), sensorTraceDriverTags(SensorVendor.ABBOTT))
         // Dexcom's handshake and backfill steps mostly do not name the sensor (#767).
         assertEquals(listOf("DexGattCallback"), sensorTraceDriverTags(SensorVendor.DEXCOM))
+        assertEquals(listOf("MedtrumBLE"), sensorTraceDriverTags(SensorVendor.MEDTRUM))
+    }
+
+    @Test
+    fun medtrumConnectionLogKeepsDriverTrafficAndDropsScanMismatchNoise() {
+        val lines = listOf(
+            "1797848995 17494 I/MedtrumBLE Medtrum glucose: 64.85 mg/dL (signal=949 calibFactor=14634)",
+            "1797849012 17478 D/SensorBluetooth not: 493008040",
+            "1797849033 17488 D/MedtrumBLE readState: MEASURING seq=1521 battery=4.11V elapsed=182557s",
+        )
+
+        assertFalse(isUsefulSensorTraceLine(lines[1]))
+        assertEquals(
+            listOf(lines[0], lines[2]),
+            filterRecentSensorTraceLines(
+                lines = lines,
+                identifiers = listOf("493008040"),
+                driverTags = sensorTraceDriverTags(SensorVendor.MEDTRUM),
+            ),
+        )
     }
 
     @Test
