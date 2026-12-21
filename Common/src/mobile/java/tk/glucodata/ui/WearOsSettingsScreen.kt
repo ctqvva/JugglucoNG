@@ -88,9 +88,9 @@ fun WearOsConfigScreen(navController: NavController) {
     val available = remember { WatchInterop.isGooglePlayServicesAvailable() }
     var enabled by remember { mutableStateOf(available && WatchInterop.isWearOsEnabled()) }
 
-    // Only explicit refresh requests rediscovery. While visible, re-read local
-    // Play Services state and expiring claims without starting sync or handoff.
-    LaunchedEffect(lifecycle, enabled, revision, refresh, busy) {
+    // A missing capability may require a read-only app probe. Never start
+    // sync or a sensor handoff as a side effect of viewing this screen.
+    LaunchedEffect(lifecycle, enabled, revision, refresh, busy, selectedId) {
         if (busy) return@LaunchedEffect
         if (!enabled) {
             refreshing = false
@@ -99,7 +99,7 @@ fun WearOsConfigScreen(navController: NavController) {
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                val latest = withContext(Dispatchers.IO) { WatchInterop.getWearNodes() }
+                val latest = withContext(Dispatchers.IO) { WatchInterop.getWearNodes(selectedId) }
                 nodes = latest
                 if (latest.none { it.id == selectedId }) {
                     selectedId = (latest.firstOrNull { it.appReachable } ?: latest.firstOrNull())?.id
@@ -278,10 +278,10 @@ internal fun WearOsContent(
                             ) {
                                 Button(
                                     onClick = { page = WatchPage.Setup },
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                                         .settingsSearchAnchor(SettingsSearchAnchors.forRow(R.string.wear_updates_title)),
                                     shapes = ButtonDefaults.shapes(),
-                                ) { Text(stringResource(R.string.wear_setup_watch)) }
+                                ) { Text(stringResource(R.string.wear_setup_watch), style = MaterialTheme.typography.titleMedium) }
                                 TextButton(onClick = onRefresh, enabled = !busy, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
                                     Icon(Symbols.RefreshFilled, null)
                                     Spacer(Modifier.width(8.dp))
@@ -474,7 +474,7 @@ private fun WatchIdentity(
 
 /** Show the state of the companion link without simulating a glucose reading. */
 @Composable
-internal fun WatchIllustration(connected: Boolean, symbol: ImageVector? = null) {
+internal fun WatchIllustration(connected: Boolean, symbol: ImageVector? = null, progress: Int? = null) {
     val colors = MaterialTheme.colorScheme
     val accent = if (connected) colors.primary else colors.onSurfaceVariant
     Box(Modifier.size(112.dp, 136.dp), contentAlignment = Alignment.Center) {
@@ -502,7 +502,16 @@ internal fun WatchIllustration(connected: Boolean, symbol: ImageVector? = null) 
                 }
             }
         }
-        Icon(
+        if (progress != null) {
+            val ring = Modifier.size(92.dp)
+            if (progress in 1..99) {
+                CircularProgressIndicator(progress = { progress / 100f }, modifier = ring)
+                Text(stringResource(R.string.percentage_format, progress), style = MaterialTheme.typography.titleMedium)
+            } else {
+                CircularProgressIndicator(modifier = ring)
+            }
+        }
+        if (progress == null || progress !in 1..99) Icon(
             symbol ?: if (connected) Symbols.LinkFilled else Symbols.BluetoothSearchingFilled,
             null, Modifier.size(40.dp), tint = accent,
         )

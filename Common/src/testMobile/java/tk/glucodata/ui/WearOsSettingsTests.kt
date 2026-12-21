@@ -184,7 +184,7 @@ class WearOsSettingsTests {
         assertTrue(enabled)
     }
 
-    private fun showPrompt(mode: ThemeMode, content: @Composable () -> Unit) {
+    private fun showPrompt(mode: ThemeMode, progress: Int? = null, content: @Composable () -> Unit) {
         compose.setContent {
             JugglucoTheme(mode) {
                 Surface {
@@ -193,7 +193,7 @@ class WearOsSettingsTests {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        WatchIllustration(false, Symbols.WifiFilled)
+                        WatchIllustration(false, Symbols.WifiFilled, progress)
                         content()
                     }
                 }
@@ -220,12 +220,21 @@ class WearOsSettingsTests {
         val install = compose.onNodeWithText("Install on the watch")
         install.assertIsNotEnabled()
         field.performTextInput("5")
+        field.assertTextContains("012345")
+        capture("visible-code")
         install.assertIsEnabled().performClick()
         // The worker has not started awaiting the submission yet.
         assertFalse(prompt.response.complete("999999"))
         assertEquals("012345", runBlocking { prompt.response.await() })
         assertFalse(InstallStep.Code(prompt.endpoint).response.isCompleted)
         install.assertIsNotEnabled()
+    }
+
+    @Test
+    fun transferProgressAppearsInTheWatchFace() {
+        showPrompt(ThemeMode.DARK, progress = 42) {}
+        compose.onNodeWithText("42%").assertIsDisplayed()
+        capture("transfer")
     }
 
     @Test

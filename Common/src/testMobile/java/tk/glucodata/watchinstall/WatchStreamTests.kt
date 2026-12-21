@@ -65,6 +65,21 @@ class WatchStreamTests {
         assertThrows(IllegalStateException::class.java) { run(514, "Success") }
     }
 
+    @Test fun onlyAConfirmedLaunchHidesTheManualOpenStep() {
+        fun launched(response: String): Boolean {
+            val frames = packet("CNXN", 0x01000001, 4096, "device::") +
+                packet("OKAY", 11, 1) + packet("WRTE", 11, 1, "true") + packet("CLSE", 11, 1) +
+                packet("OKAY", 12, 2) + packet("OKAY", 12, 2) +
+                packet("WRTE", 12, 2, "Success") + packet("CLSE", 12, 2) +
+                packet("OKAY", 13, 3) + packet("WRTE", 13, 3, response) + packet("CLSE", 13, 3)
+            return WatchStream(frames.inputStream(), output).install(byteArrayOf(1).inputStream(), 1) {}
+        }
+        assertTrue(launched("Starting: Intent\nStatus: ok\nComplete"))
+        assertTrue(output.toString().contains("am start -W -n "))
+        assertFalse(launched("Status: timeout"))
+        assertFalse(launched("Error: Activity not started"))
+    }
+
     @Test fun checksFormFactorBeforeOpeningPackageManager() {
         assertThrows(IllegalStateException::class.java) { transfer(watch = "false") }
         assertFalse(output.toString().contains("package install"))

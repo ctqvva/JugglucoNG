@@ -1,6 +1,7 @@
 package tk.glucodata.watchinstall
 
 import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.security.KeyStore
 import java.util.concurrent.FutureTask
@@ -8,7 +9,6 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLHandshakeException
-import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import org.junit.Assert.*
@@ -60,11 +60,15 @@ class WatchTlsTests {
             }.keyManagers
             val tls = SSLContext.getInstance("TLSv1.3").apply { init(keyManagers, trustManagers, null) }
             val host = InetAddress.getLoopbackAddress()
-            (tls.serverSocketFactory.createServerSocket(0, 1, host) as SSLServerSocket).use { listener ->
-                listener.needClientAuth = true
+            ServerSocket(0, 1, host).use { listener ->
                 listener.soTimeout = 5_000
                 val result = FutureTask {
-                    (listener.accept() as SSLSocket).use { peer ->
+                    // Give the server an explicit peer address. Without it Conscrypt 2.5.2
+                    // reflects on InetAddress.holder(), which JDK 21 disallows.
+                    val raw = listener.accept()
+                    (tls.socketFactory.createSocket(raw, host.hostAddress, raw.port, true) as SSLSocket).use { peer ->
+                        peer.useClientMode = false
+                        peer.needClientAuth = true
                         peer.soTimeout = 5_000
                         peer.startHandshake()
                         peer.outputStream.write(42)

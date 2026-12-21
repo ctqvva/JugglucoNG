@@ -11,6 +11,9 @@ import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import tk.glucodata.nums.AllData
 import tk.glucodata.nums.AllDataAccess
 import java.util.concurrent.TimeUnit
@@ -125,15 +128,14 @@ object WatchInterop {
         return true
     }
 
-    @JvmStatic
-    fun getWearNodes(): List<WearNodeInfo> {
+    internal suspend fun getWearNodes(selectedId: String?): List<WearNodeInfo> {
         // This screen reports reachability. The sender cache can outlive a
         // disconnect, and a missing capability does not prove an uninstall.
         val appNodes = getWearNodesWithApp()
-        val appNodeIds = appNodes.mapTo(HashSet()) { it.id }
         val nodesById = LinkedHashMap<String, Node>()
         getConnectedWearNodes().forEach { node -> nodesById[node.id] = node }
         appNodes.forEach { node -> nodesById[node.id] = node }
+        val appNodeIds = reachableApps(nodesById.keys, appNodes.mapTo(HashSet()) { it.id }, selectedId, ::receipts)
 
         return nodesById.values.map { node ->
             val id = node.id
@@ -150,6 +152,25 @@ object WatchInterop {
                 enterRequested = WearRoutingRequest.enterRequested(id)
             )
         }
+    }
+
+    // Play Services can take time to publish a new app's capability. Only
+    // a fresh reply from this exact node can fill the gap for this refresh.
+    internal suspend fun reachableApps(
+        connected: Set<String>,
+        advertised: Set<String>,
+        selectedId: String?,
+        request: suspend (String) -> WearReceipts.Status?,
+    ): Set<String> {
+        val id = selectedId ?: connected.singleOrNull() ?: return advertised
+        if (id !in connected || id in advertised) return advertised
+        val reply = try {
+            withTimeoutOrNull(2_000) { request(id) }
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
+        return if (reply == null) advertised else advertised + id
     }
 
     private fun getConnectedWearNodes(): List<Node> {

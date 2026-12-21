@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -49,7 +48,7 @@ internal sealed interface InstallStep {
         val response = CompletableDeferred<String?>()
     }
     data object Install : InstallStep
-    data object Done : InstallStep
+    class Done(val launched: Boolean) : InstallStep
     class Failed(val retry: Ready? = null, val detail: String? = null) : InstallStep
 }
 
@@ -85,6 +84,7 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
         downloadError = null
         failure = R.string.wear_no_release
         try {
+            var launched = false
             withContext(Dispatchers.IO) {
                 val dir = Files.createTempDirectory(context.cacheDir.toPath(), "wear-").toFile()
                 try {
@@ -106,7 +106,7 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
                             val code = prompt.response.await() ?: continue
                             progress = 0
                             step = InstallStep.Install
-                            WirelessInstall.install(discovery, endpoint, code, apk) { n ->
+                            launched = WirelessInstall.install(discovery, endpoint, code, apk) { n ->
                                 failure = R.string.app_updates_error_install_failed
                                 progress = (100 * n / apk.length()).toInt()
                             }
@@ -127,7 +127,7 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
                     dir.deleteRecursively()
                 }
             }
-            step = InstallStep.Done
+            step = InstallStep.Done(launched)
             refresh()
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
@@ -141,8 +141,12 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
         WatchIllustration(false, when (step) {
             InstallStep.Start, InstallStep.Download -> Symbols.DownloadFilled
             InstallStep.Install -> Symbols.SystemUpdateFilled
-            InstallStep.Done -> Symbols.WatchFilled
+            is InstallStep.Done -> Symbols.CheckCircleFilled
             else -> Symbols.WifiFilled
+        }, progress = when (val phase = step) {
+            InstallStep.Download, InstallStep.Install -> progress
+            is InstallStep.Discover -> if (phase.addresses.isEmpty()) 0 else null
+            else -> null
         })
         when (val current = step) {
             InstallStep.Start -> {
@@ -169,8 +173,6 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
                     else if (step == InstallStep.Download) R.string.app_updates_downloading_title
                     else if (progress == 0) R.string.connecting else R.string.wear_install_on_watch
                 Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
-                if (progress in 1..99) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth())
-                else LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             is InstallStep.Failed -> {
                 Text(downloadError?.let { updateErrorText(it) } ?: stringResource(failure),
@@ -183,20 +185,16 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
                     if (current.retry != null) step = current.retry else attempt++
                 }
             }
-            InstallStep.Done -> {
+            is InstallStep.Done -> {
                 Text(stringResource(R.string.ican_calibration_installed), style = MaterialTheme.typography.headlineSmall)
                 SetupStep(Symbols.WifiFilled, stringResource(R.string.wear_disable_debug))
-                SetupStep(Symbols.WatchFilled, stringResource(R.string.wear_open_on_watch))
+                if (!current.launched) SetupStep(Symbols.WatchFilled, stringResource(R.string.wear_open_on_watch))
                 InstallButton(R.string.libre_setup_done, action = onDone)
             }
         }
         if (step == InstallStep.Start || step is InstallStep.Failed || (bundled && step is InstallStep.Ready)) {
             TextButton(onClick = onManual, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.wear_use_installer))
-            }
-        } else if (step != InstallStep.Done) {
-            TextButton(onClick = onDone, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.cancel))
             }
         }
     }
@@ -213,7 +211,6 @@ internal fun WatchReady(prompt: InstallStep.Ready) {
 internal fun WatchAddresses(prompt: InstallStep.Discover) {
     val addresses = prompt.addresses
     if (addresses.isEmpty()) {
-        LinearProgressIndicator(Modifier.fillMaxWidth())
         Text(stringResource(R.string.scanning_devices))
         Text(stringResource(R.string.wear_pair_new))
         return
@@ -245,7 +242,7 @@ private fun InetSocketAddress.displayAddress(): String {
 
 @Composable
 private fun RescanButton(onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+    OutlinedButton(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
         Icon(Symbols.RefreshFilled, null)
         Spacer(Modifier.width(8.dp))
         Text(stringResource(R.string.refresh))
@@ -260,8 +257,8 @@ internal fun WatchCode(prompt: InstallStep.Code) {
     OutlinedTextField(
         value = code, onValueChange = { value -> if (value.length <= 6 && value.all { it in '0'..'9' }) code = value },
         singleLine = true, label = { Text(stringResource(R.string.dexcom_pairing_code)) },
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.fillMaxWidth(),
     )
     InstallButton(R.string.wear_install_on_watch, enabled = code.length == 6) {
@@ -272,8 +269,8 @@ internal fun WatchCode(prompt: InstallStep.Code) {
 
 @Composable
 private fun InstallButton(title: Int, enabled: Boolean = true, action: () -> Unit) {
-    Button(onClick = action, enabled = enabled, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text(stringResource(title))
+    Button(onClick = action, enabled = enabled, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
     }
 }
 

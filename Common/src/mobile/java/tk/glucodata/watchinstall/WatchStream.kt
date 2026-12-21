@@ -60,7 +60,8 @@ internal class WatchStream(input: InputStream, private val output: OutputStream)
         send("STLS", 0x01000000, 0)
     }
 
-    fun install(input: InputStream, length: Long, onSent: (Long) -> Unit) {
+    /** Returns whether the watch confirmed first launch. Installation failures throw. */
+    fun install(input: InputStream, length: Long, onSent: (Long) -> Unit): Boolean {
         require(length > 0)
         val hello = read()
         check(hello.command == "CNXN" && hello.remote >= 0x01000001 && hello.local in 4096..maxPacket)
@@ -117,6 +118,9 @@ internal class WatchStream(input: InputStream, private val output: OutputStream)
         // A newly installed app is stopped until its first launch. A watch
         // that declines this launch can still be opened from the launcher.
         val pkg = tk.glucodata.BuildConfig.APPLICATION_ID
-        runCatching { result(3, open(3, "am start -n $pkg/tk.glucodata.MainActivity")) }
+        return runCatching {
+            val reply = result(3, open(3, "am start -W -n $pkg/tk.glucodata.MainActivity"))
+            reply.lineSequence().any { it.trim() == "Status: ok" }
+        }.getOrDefault(false)
     }
 }

@@ -66,7 +66,7 @@ internal object WirelessInstall {
         code: String,
         apk: File,
         progress: (Long) -> Unit,
-    ) {
+    ): Boolean {
         require(code.matches(Regex("[0-9]{6}")))
         val identity = setupStep("TLS ID") { newIdentity() }
         val guid = timedStep("PAIR CONNECT", 20_000) {
@@ -88,7 +88,7 @@ internal object WirelessInstall {
             }
         }
         val address = setupStep("ADB DISCOVERY") { discovery.connect(guid, endpoint) }
-        timedStep("ADB CONNECT", 300_000) {
+        return timedStep("ADB CONNECT", 300_000) {
             connected(address) { socket ->
                 setupStep("ADB STLS") {
                     WatchStream(socket.getInputStream(), socket.getOutputStream()).requestTls()
