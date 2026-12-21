@@ -332,7 +332,12 @@ object WearAlertConfigSync {
             runCatching {
                 val existingLocal = AlertRepository.loadConfig(incoming.type)
                 val resolved = resolveForTarget(incoming, existingLocal, snapshot.sourceIsMmol, targetIsMmol)
-                AlertRepository.applySyncedConfigFromPhone(resolved)
+                // A phone sending mg/dL already supplied the exact margin. The
+                // watch's rounded display value can represent two different edits.
+                AlertRepository.applySyncedConfigFromPhone(
+                    resolved,
+                    phoneMarginMgdl = if (snapshot.sourceIsMmol) null else incoming.rearmMargin,
+                )
                 applied++
             }.onFailure { Log.stack(LOG_ID, "apply ${incoming.type}", it) }
         }

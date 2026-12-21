@@ -99,7 +99,7 @@ object AlertRepository {
      * only a read-only fallback; its unit is ambiguous, so an unambiguous value
      * is interpreted as mg/dL without guessing or migrating.
      */
-    private fun readRearmMargin(type: AlertType, default: Float?): Float? {
+    private fun readRearmMargin(type: AlertType, default: Float?, isMmol: Boolean = Applic.unit == 1): Float? {
         val canonicalKey = keyRearmMarginMgdl(type)
         if (prefs.contains(canonicalKey)) {
             val storedMgdl = prefs.getInt(canonicalKey, 0)
@@ -107,7 +107,7 @@ object AlertRepository {
                 Log.w(LOG_ID, "Ignoring implausible rearm margin $storedMgdl mg/dL for $type (max $MAX_REARM_MARGIN_CANONICAL_MGDL)")
                 return default
             }
-            return if (Applic.unit == 1) roundToTenth(storedMgdl / MGDL_PER_MMOL) else storedMgdl.toFloat()
+            return if (isMmol) roundToTenth(storedMgdl / MGDL_PER_MMOL) else storedMgdl.toFloat()
         }
 
         val legacyKey = keyRearmMargin(type)
@@ -134,7 +134,7 @@ object AlertRepository {
             return default
         }
         // Above the mmol slider range the legacy value can only be mg/dL.
-        return if (Applic.unit == 1) roundToTenth(raw / MGDL_PER_MMOL) else raw
+        return if (isMmol) roundToTenth(raw / MGDL_PER_MMOL) else raw
     }
 
     private fun roundToTenth(value: Float): Float = Math.round(value * 10f) / 10f
@@ -538,7 +538,7 @@ object AlertRepository {
      * matching a retired default (such as High 10.0 mmol/L) is never rewritten to the
      * newer default on a subsequent load, and skips echoing back to the phone.
      */
-    fun applySyncedConfigFromPhone(config: AlertConfig) {
+    fun applySyncedConfigFromPhone(config: AlertConfig, phoneMarginMgdl: Float?) {
         ensureHiddenLegacyAlertCleanup()
         synchronized(this) {
             if (!defaultThresholdMigrationDone) {
@@ -547,7 +547,7 @@ object AlertRepository {
             }
         }
         val previousLoss = if (config.type == AlertType.LOSS) loadConfig(AlertType.LOSS) else null
-        saveToPrefs(config)
+        saveToPrefs(config, phoneMarginMgdl)
         prefs.edit {
             putBoolean(keyOverrideDndFromPhone(config.type.id), true)
         }
@@ -598,14 +598,15 @@ object AlertRepository {
         runCatching { tk.glucodata.WearAlertConfigSync.push() }
     }
     
-    private fun saveToPrefs(config: AlertConfig) {
+    private fun saveToPrefs(config: AlertConfig, phoneMarginMgdl: Float? = null) {
         if (config.type == AlertType.SENSOR_EXPIRY) {
             adoptOpenWindowsForNewExpiryThresholds(config)
         }
-        val isMmol = Applic.unit == 1
-        // The display value currently stored (or the unit default when nothing is
-        // stored); compared against the value being saved below.
-        val effective = readRearmMargin(config.type, AlertDefaults.defaultConfig(config.type, isMmol).rearmMargin)
+        // Compare in the original unit so 10 → 11 mg/dL survives even though
+        // both display as 0.6 mmol/L on the watch.
+        val margin = phoneMarginMgdl ?: config.rearmMargin
+        val isMmol = phoneMarginMgdl == null && Applic.unit == 1
+        val effective = readRearmMargin(config.type, AlertDefaults.defaultConfig(config.type, isMmol).rearmMargin, isMmol)
         prefs.edit {
             putBoolean(keyEnabled(config.type), config.enabled)
             if (config.threshold != null) putFloat(keyThreshold(config.type), config.threshold) else remove(keyThreshold(config.type))
@@ -641,21 +642,13 @@ object AlertRepository {
             putBoolean(keyEarlyTrigger(config.type), config.earlyTriggerEnabled)
             putBoolean(keySoundDelayEnabled(config.type), config.soundDelayEnabled)
             putInt(keySoundDelaySeconds(config.type), sanitizeSoundDelaySeconds(config.type, config.soundDelaySeconds))
-            // Rounding happens exactly once, on a conscious user change (or a
-            // real value change), never on read. The stored form is whole
-            // mg/dL. Re-saving the unchanged display value must not rewrite it
-            // from the rounded display value: 10 mg/dL shown as 0.6 mmol/L
-            // would otherwise round-trip to 11.
-            if (config.rearmMargin == null) {
+            // Unchanged saves must not recreate a whole mg/dL margin from a rounded display value.
+            if (margin == null) {
                 remove(keyRearmMarginMgdl(config.type))
-            } else if (effective != null && effective == config.rearmMargin) {
-                // Unchanged display value: independent saves and sync echoes keep
-                // the stored canonical value instead of re-deriving it. The
-                // legacy display-unit key is never touched.
-            } else {
+            } else if (margin != effective) {
                 putInt(
                     keyRearmMarginMgdl(config.type),
-                    Math.round(config.rearmMargin.coerceAtLeast(0f) * (if (isMmol) MGDL_PER_MMOL else 1f))
+                    Math.round(margin.coerceAtLeast(0f) * (if (isMmol) MGDL_PER_MMOL else 1f))
                 )
             }
             if (config.rearmMinIntervalMinutes != null) putInt(keyRearmMinInterval(config.type), config.rearmMinIntervalMinutes.coerceAtLeast(0)) else remove(keyRearmMinInterval(config.type))

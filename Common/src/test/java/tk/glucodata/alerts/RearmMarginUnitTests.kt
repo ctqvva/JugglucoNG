@@ -651,6 +651,37 @@ class RearmMarginUnitTests {
     // ------------------------------------------------------------- wear sync
 
     @Test
+    fun freshMmolWatchKeepsEveryWholeMgdlMarginFromPhone() {
+        val type = AlertType.VERY_LOW
+        for (mgdl in 0..54) {
+            alertPrefs().edit().remove(canonicalKey(type)).remove(legacyKey(type)).commit()
+            Applic.unit = 1
+            val payload = WearAlertConfigSync.encode(syncSnapshot(sourceIsMmol = false, rearmMargin = mgdl.toFloat()))
+            val snapshot = requireNotNull(WearAlertConfigSync.decode(payload))
+            assertEquals(1, WearAlertConfigSync.apply(snapshot, targetIsMmol = true))
+            val local = AlertRepository.loadConfig(type)
+            AlertRepository.saveConfig(local.copy(defaultSnoozeMinutes = 25))
+
+            Applic.unit = 2
+            assertEquals("phone margin $mgdl mg/dL", mgdl.toFloat(), loadedMargin(type), 0f)
+            assertNull(legacyMargin(type))
+        }
+    }
+
+    @Test
+    fun phoneEditAppliesEvenWhenBothMarginsDisplayAsSameMmolValue() {
+        val type = AlertType.VERY_LOW
+        seedCanonicalMargin(type, 10)
+        Applic.unit = 1
+        for (mgdl in listOf(11, 10)) {
+            val snapshot = syncSnapshot(sourceIsMmol = false, rearmMargin = mgdl.toFloat())
+            assertEquals(1, WearAlertConfigSync.apply(snapshot, targetIsMmol = true))
+            assertEquals(0.6f, loadedMargin(type), 0f)
+            assertEquals(mgdl, canonicalMargin(type))
+        }
+    }
+
+    @Test
     fun resolveForTargetReturnsExistingDisplayValueWhenIncomingMatchesItsConversion() {
         // Arrange: phone sends 0.6 mmol; watch locally holds 10 mg/dL (or 0.6 mmol).
         val incomingMmol = AlertConfig(
