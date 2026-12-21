@@ -375,7 +375,19 @@ object JournalCalibrationPolicy {
             val rivalUnpersisted = nonPersistedDesired.values.any {
                 abs(it.timestamp - linked.timestamp) <= DUPLICATE_WINDOW_MS
             }
-            if (rivalUnpersisted) row.id else null
+            if (!rivalUnpersisted) return@mapNotNull null
+            // In meter-only mode the retained point must itself pass the
+            // guards: a correction the mode rejects must not stay active
+            // merely because its passing replacement will not be saved on
+            // this (retired) sensor. The rival passed at nearly the same
+            // moment, so the history needed to judge this point is loaded.
+            if (meterOnly) {
+                val lanes = lanesFor(linked.timestamp) ?: return@mapNotNull null
+                if (!autoMeterGuardsPass(orderedHistory, lanes, linked, isMmol)) {
+                    return@mapNotNull null
+                }
+            }
+            row.id
         }.toSet()
 
         // The linked lookup also carries edits to entries too old to be in
