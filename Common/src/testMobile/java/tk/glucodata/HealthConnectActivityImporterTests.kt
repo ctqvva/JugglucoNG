@@ -367,6 +367,7 @@ class HealthConnectActivityImporterTests {
                 beatsPerMinute = 71L,
                 metadata = metadataWithOrigin("rhr-late-pulse", "com.beurer.healthmanagerpro"),
             )
+            var rhrRecords = listOf(rhrLateRecord)
             val backend = client { method, arg ->
                 when (method) {
                     "getChangesToken" -> "t1"
@@ -380,7 +381,7 @@ class HealthConnectActivityImporterTests {
                         val req = arg as ReadRecordsRequest<*>
                         when (req.recordType) {
                             BloodPressureRecord::class -> ReadRecordsResponse(listOf(bpLateRecord), null)
-                            RestingHeartRateRecord::class -> ReadRecordsResponse(listOf(rhrLateRecord), null)
+                            RestingHeartRateRecord::class -> ReadRecordsResponse(rhrRecords, null)
                             else -> ReadRecordsResponse(emptyList(), null)
                         }
                     }
@@ -402,15 +403,47 @@ class HealthConnectActivityImporterTests {
             assertEquals(134, preserved.systolicMmHg)
             assertEquals(68, preserved.pulseBpm)
 
-            val pairedCount = importer.backfillMissingBloodPressurePulses(
+            val pairedCount = importer.reconcileBloodPressurePulses(
                 isEnabled = { true },
-                missingPulseRecordIds = repository::untouchedHealthConnectBloodPressureMissingPulse,
+                untouchedRecordIds = repository::untouchedHealthConnectBloodPressureRecords,
                 write = repository::upsertHealthConnectBloodPressure,
                 now = now,
             )
             assertEquals(1, pairedCount)
-            val pairedRow = checkNotNull(dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-late-pulse")))
-            assertEquals(71, pairedRow.pulseBpm)
+            assertEquals(71, dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-late-pulse"))?.pulseBpm)
+
+            // Corrected RestingHeartRateRecord updates the paired pulse even when BloodPressureRecord is unchanged.
+            rhrRecords = listOf(
+                RestingHeartRateRecord(
+                    time = t2.plusSeconds(10),
+                    zoneOffset = null,
+                    beatsPerMinute = 74L,
+                    metadata = metadataWithOrigin("rhr-late-pulse", "com.beurer.healthmanagerpro"),
+                )
+            )
+            assertEquals(
+                1,
+                importer.reconcileBloodPressurePulses(
+                    isEnabled = { true },
+                    untouchedRecordIds = repository::untouchedHealthConnectBloodPressureRecords,
+                    write = repository::upsertHealthConnectBloodPressure,
+                    now = now,
+                ),
+            )
+            assertEquals(74, dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-late-pulse"))?.pulseBpm)
+
+            // Deleted RestingHeartRateRecord clears the paired pulse on the untouched BP row.
+            rhrRecords = emptyList()
+            assertEquals(
+                1,
+                importer.reconcileBloodPressurePulses(
+                    isEnabled = { true },
+                    untouchedRecordIds = repository::untouchedHealthConnectBloodPressureRecords,
+                    write = repository::upsertHealthConnectBloodPressure,
+                    now = now,
+                ),
+            )
+            assertEquals(null, dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-late-pulse"))?.pulseBpm)
         } finally {
             try {
                 dao.getEntriesBySourceRecordIds(testKeys).forEach { dao.deleteEntryById(it.id) }

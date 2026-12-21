@@ -129,7 +129,7 @@ class JournalRepository {
         ).second
     }
 
-    internal suspend fun untouchedHealthConnectBloodPressureMissingPulse(
+    internal suspend fun untouchedHealthConnectBloodPressureRecords(
         startMillis: Long,
         endMillis: Long,
     ): Map<String, Long> =
@@ -140,7 +140,6 @@ class JournalRepository {
         ).mapNotNull { row ->
             if (row.entryType != JournalEntryType.BLOOD_PRESSURE.storageValue) return@mapNotNull null
             if (row.originSource == JournalEntrySource.MANUAL.storageValue) return@mapNotNull null
-            if (row.pulseBpm != null) return@mapNotNull null
             val key = row.sourceRecordId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             key to row.timestamp
         }.toMap()

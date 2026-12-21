@@ -2331,6 +2331,10 @@ fun InteractiveGlucoseChart(
     LaunchedEffect(restingHeartRateEnabled) {
         if (!restingHeartRateEnabled) selectedRestingHeartRate = null
     }
+    LaunchedEffect(restingHeartRateSamples) {
+        val selected = selectedRestingHeartRate ?: return@LaunchedEffect
+        selectedRestingHeartRate = restingHeartRateSamples.firstOrNull { it.time == selected.time }
+    }
     LaunchedEffect(Unit) {
         snapshotFlow {
             Triple(centerTimeState.longValue, visibleDurationState.longValue, selectedRestingHeartRate)
@@ -6076,7 +6080,8 @@ fun InteractiveGlucoseChart(
                         val overlayDuration = animatedVisibleDuration.coerceAtLeast(minDuration.toFloat())
                         val overlayViewportStart = centerTime - overlayDuration.toLong() / 2
                         val xFraction = (resting.time - overlayViewportStart).toFloat() / overlayDuration
-                        val cardXOffset = (overlayDataWidthPx * xFraction).coerceIn(0f, overlayDataWidthPx)
+                        val desiredCenterX = overlayDataWidthPx * xFraction
+                        val edgePadPx = 8.dp.value * density
                         val timeFormatter = rememberDisplayDateFormat(dateSkeleton = "")
                         val statusCardColor = MaterialTheme.colorScheme.primaryContainer
                         val statusContentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -6086,11 +6091,14 @@ fun InteractiveGlucoseChart(
                                 .zIndex(2f)
                                 .offset {
                                     androidx.compose.ui.unit.IntOffset(
-                                        x = cardXOffset.toInt(),
+                                        x = 0,
                                         y = scrubValueLabelOffsetDp.dp.roundToPx()
                                     )
                                 }
-                                .graphicsLayer { translationX = -size.width / 2f }
+                                .graphicsLayer {
+                                    val maxLeft = (overlayDataWidthPx - size.width - edgePadPx).coerceAtLeast(edgePadPx)
+                                    translationX = (desiredCenterX - size.width / 2f).coerceIn(edgePadPx, maxLeft)
+                                }
                                 .widthIn(min = 48.dp),
                             shape = RoundedCornerShape(12.dp),
                             color = statusCardColor,

@@ -291,11 +291,11 @@ internal object HealthConnectActivitySync {
                         isRestingHeartRateEnabled(context)
                     ) {
                         try {
-                            importer.backfillMissingBloodPressurePulses(
+                            importer.reconcileBloodPressurePulses(
                                 isEnabled = {
                                     isBloodPressureEnabled(context) && isRestingHeartRateEnabled(context)
                                 },
-                                missingPulseRecordIds = repository::untouchedHealthConnectBloodPressureMissingPulse,
+                                untouchedRecordIds = repository::untouchedHealthConnectBloodPressureRecords,
                                 write = repository::upsertHealthConnectBloodPressure,
                             )
                         } catch (cancelled: CancellationException) {

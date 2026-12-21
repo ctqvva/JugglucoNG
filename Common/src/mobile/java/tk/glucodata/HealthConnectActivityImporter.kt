@@ -296,13 +296,13 @@ internal class HealthConnectActivityImporter(
     }
 
     /**
-     * Pairs same-origin cuff pulses onto recent untouched Health Connect blood-pressure rows
-     * that currently lack a pulse (for example when Blood pressure was enabled before Resting
-     * heart rate, or when the companion [RestingHeartRateRecord] arrived after the BP record).
+     * Reconciles same-origin cuff pulses across recent untouched Health Connect blood-pressure
+     * rows so late-arriving, edited, or deleted [RestingHeartRateRecord] entries update or clear
+     * `pulseBpm` even when the companion [BloodPressureRecord] itself did not change.
      */
-    suspend fun backfillMissingBloodPressurePulses(
+    suspend fun reconcileBloodPressurePulses(
         isEnabled: () -> Boolean,
-        missingPulseRecordIds: suspend (Long, Long) -> Map<String, Long>,
+        untouchedRecordIds: suspend (Long, Long) -> Map<String, Long>,
         write: suspend (JournalEntryInput, Boolean, Boolean) -> ActivityWrite,
         now: Instant = Instant.now(),
     ): Int {
@@ -314,11 +314,11 @@ internal class HealthConnectActivityImporter(
         checkEnabled()
         val startMillis = now.minus(Duration.ofDays(BLOOD_PRESSURE_BACKFILL_DAYS)).toEpochMilli()
         val nowMillis = now.toEpochMilli()
-        val missingById = missingPulseRecordIds(startMillis, nowMillis)
-        if (missingById.isEmpty()) return 0
+        val targetById = untouchedRecordIds(startMillis, nowMillis)
+        if (targetById.isEmpty()) return 0
 
-        val minTs = missingById.values.min()
-        val maxTs = missingById.values.max()
+        val minTs = targetById.values.min()
+        val maxTs = targetById.values.max()
         val matchedRecords = mutableListOf<BloodPressureRecord>()
         forEachRecord(
             BloodPressureRecord::class,
@@ -326,7 +326,7 @@ internal class HealthConnectActivityImporter(
             ::checkEnabled,
         ) { record ->
             val id = record.metadata.id.trim()
-            if (id.isNotEmpty() && healthConnectBloodPressureRecordId(id) in missingById) {
+            if (id.isNotEmpty() && healthConnectBloodPressureRecordId(id) in targetById) {
                 matchedRecords += record
             }
         }
@@ -347,7 +347,6 @@ internal class HealthConnectActivityImporter(
                 originPackage = record.metadata.dataOrigin.packageName,
             )
         }
-        if (candidates.isEmpty()) return 0
 
         var updated = 0
         for (bp in matchedRecords) {
@@ -356,7 +355,7 @@ internal class HealthConnectActivityImporter(
                 bp.time.toEpochMilli(),
                 bp.metadata.dataOrigin.packageName,
                 candidates,
-            ) ?: continue
+            )
             val entry = bp.toJournalBloodPressure(context, bpm) ?: continue
             checkEnabled()
             if (write(entry, true, false) == ActivityWrite.UPDATED) {
