@@ -598,6 +598,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="bug_report_share">Send report</string>
     <string name="bug_report_github">GitHub issue</string>
     <string name="bug_report_share_chooser">Send problem report</string>
+    <string name="bug_report_error">The report could not be prepared or opened. Your text is still here — try again.</string>
+    <string name="bug_report_github_copied">Report copied — paste it into the GitHub issue. Nothing was sent yet.</string>
 
     <!-- Mirror Settings Strings -->
     <string name="mirror_settings_title">Mirror Settings</string>

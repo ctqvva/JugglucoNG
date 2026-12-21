@@ -2391,6 +2391,8 @@
     <string name="bug_report_share">发送报告</string>
     <string name="bug_report_github">GitHub issue</string>
     <string name="bug_report_share_chooser">发送问题报告</string>
+    <string name="bug_report_error">无法准备或打开报告。你的文字还在这里——请重试。</string>
+    <string name="bug_report_github_copied">报告已复制——请粘贴到 GitHub issue 中。尚未发送任何内容。</string>
     <string name="gri_title">血糖风险指数</string>
     <string name="gri_description">整个时间段只用一个分数，基于你自己的目标范围。低血糖的权重约为高血糖的三倍，因此它跟随的是实际风险而非平均值。</string>
     <string name="gri_zone_a">A 区 · 风险最低</string>
