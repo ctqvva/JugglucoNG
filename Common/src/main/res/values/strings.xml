@@ -2011,8 +2011,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Calibrate from BG entries</string>
     <string name="calibration_from_journal_subtitle">Blood glucose logged in the journal, from a meter or typed in, also counts as a calibration point.</string>
     <string name="calibration_from_journal_badge">From journal</string>
-    <string name="calibration_auto_meter_title">Auto-calibrate from connected meter</string>
-    <string name="calibration_auto_meter_subtitle">A reading from a connected meter calibrates automatically, but only while glucose is stable and close to the sensor value. Otherwise it stays in the journal only. Turning this on turns off “Calibrate from BG entries”.</string>
     <string name="scan_with_follower">Scan this QR Code on the Follower device</string>
     <string name="sibionics_ble_probe_title">Nearby Sibionics BLE (FF30)</string>
     <string name="sibionics_ble_probe_desc">If your sensor appears here, Bluetooth is alive. QR scan is still preferred for full setup.</string>
