@@ -4,11 +4,9 @@ import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import tk.glucodata.CloneIceNetworkConfigStore
-import tk.glucodata.GlucoseMeterManager
 import tk.glucodata.Natives
 import tk.glucodata.drivers.nightscout.NightscoutFollowerRegistry
 import tk.glucodata.NotificationForwardingSettings
-import tk.glucodata.data.calibration.CalibrationManager
 import tk.glucodata.R
 import tk.glucodata.ui.restricted.RestrictedBiometrics
 import tk.glucodata.update.UpdateEligibility
@@ -234,7 +232,6 @@ internal object SettingsSearchIndex {
         /** Whether each Nightscout mode sends insulin and carbs (Upload, then Follow). */
         val nightscoutUploadSendsTreatments: Boolean,
         val nightscoutFollowSendsTreatments: Boolean,
-        val connectedMeter: Boolean,
     )
 
     fun hiddenRows(context: Context): HiddenRows {
@@ -251,8 +248,6 @@ internal object SettingsSearchIndex {
             appUpdatesSupported = UpdateEligibility.blocker(context) == null,
             nightscoutUploadSendsTreatments = Natives.getpostTreatments(),
             nightscoutFollowSendsTreatments = NightscoutFollowerRegistry.loadSendTreatments(context),
-            connectedMeter = GlucoseMeterManager.configuredMeters().isNotEmpty() ||
-                CalibrationManager.also { it.init(context) }.autoMeterCalibration.value,
         )
     }
 
