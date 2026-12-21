@@ -572,6 +572,9 @@ class DashboardViewModel(
     private val _journalHealthConnectWeightEnabled = MutableStateFlow(false)
     val journalHealthConnectWeightEnabled = _journalHealthConnectWeightEnabled.asStateFlow()
 
+    private val _journalHealthConnectBloodPressureEnabled = MutableStateFlow(false)
+    val journalHealthConnectBloodPressureEnabled = _journalHealthConnectBloodPressureEnabled.asStateFlow()
+
     private val _heartRateChartView = MutableStateFlow(tk.glucodata.ui.HeartRateChartView.OFF)
     val heartRateChartView = _heartRateChartView.asStateFlow()
 
@@ -970,6 +973,7 @@ class DashboardViewModel(
         val deltaIntervalMinutes: Int,
         val journalHealthConnectActivityEnabled: Boolean,
         val journalHealthConnectWeightEnabled: Boolean,
+        val journalHealthConnectBloodPressureEnabled: Boolean,
         val heartRateChartView: tk.glucodata.ui.HeartRateChartView,
         val aapsJournalImportEnabled: Boolean,
         val predictiveSimulationEnabled: Boolean,
@@ -1104,6 +1108,7 @@ class DashboardViewModel(
             ),
             journalHealthConnectActivityEnabled = tk.glucodata.HealthConnectActivitySync.isEnabled(context),
             journalHealthConnectWeightEnabled = tk.glucodata.HealthConnectActivitySync.isWeightEnabled(context),
+            journalHealthConnectBloodPressureEnabled = tk.glucodata.HealthConnectActivitySync.isBloodPressureEnabled(context),
             heartRateChartView = tk.glucodata.ui.HeartRateChartView.fromStorage(
                 prefs.getString(HEART_RATE_CHART_VIEW_KEY, null)
             ),
@@ -1185,6 +1190,7 @@ class DashboardViewModel(
         _deltaIntervalMinutes.value = snapshot.deltaIntervalMinutes
         _journalHealthConnectActivityEnabled.value = snapshot.journalHealthConnectActivityEnabled
         _journalHealthConnectWeightEnabled.value = snapshot.journalHealthConnectWeightEnabled
+        _journalHealthConnectBloodPressureEnabled.value = snapshot.journalHealthConnectBloodPressureEnabled
         _heartRateChartView.value = snapshot.heartRateChartView
         _aapsJournalImportEnabled.value = snapshot.aapsJournalImportEnabled
         _predictiveSimulationEnabled.value = snapshot.predictiveSimulationEnabled
@@ -2407,6 +2413,15 @@ class DashboardViewModel(
                 tk.glucodata.Applic.app, tk.glucodata.MainActivity.thisone, enabled
             )
             _journalHealthConnectWeightEnabled.value = enabled
+        }
+    }
+
+    fun setJournalHealthConnectBloodPressureEnabled(enabled: Boolean) {
+        mutateDashboardSetting {
+            tk.glucodata.HealthConnectActivitySync.setBloodPressureEnabled(
+                tk.glucodata.Applic.app, tk.glucodata.MainActivity.thisone, enabled
+            )
+            _journalHealthConnectBloodPressureEnabled.value = enabled
         }
     }
 

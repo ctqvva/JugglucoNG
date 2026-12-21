@@ -6,11 +6,13 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.changes.DeletionChange
 import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.units.Mass
+import androidx.health.connect.client.units.Pressure
 import androidx.health.connect.client.request.ChangesTokenRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.response.ChangesResponse
@@ -78,6 +80,105 @@ class HealthConnectActivityImporterTests {
         )
         assertFalse(weightMissing.weight)
         assertEquals(setOf(weight), weightMissing.missing)
+
+        val bp = HealthPermission.getReadPermission(BloodPressureRecord::class)
+        val bpOnly = healthConnectActivityPermissions(
+            setOf(bp, background), true, activityEnabled = false, weightEnabled = false, bloodPressureEnabled = true,
+        )
+        assertTrue(bpOnly.bloodPressure)
+        assertFalse(bpOnly.steps)
+        assertFalse(bpOnly.weight)
+        assertTrue(bpOnly.canReadInBackground)
+        assertEquals(emptySet<String>(), bpOnly.missing)
+
+        val bpMissing = healthConnectActivityPermissions(
+            emptySet(), false, activityEnabled = false, weightEnabled = false, bloodPressureEnabled = true,
+        )
+        assertFalse(bpMissing.bloodPressure)
+        assertEquals(setOf(bp), bpMissing.missing)
+    }
+
+    @Test fun bloodPressureImportsDeduplicatesUpdatesDeletesAndHandlesEmpty() = runBlocking {
+        var records = emptyList<BloodPressureRecord>()
+        var changes: List<androidx.health.connect.client.changes.Change> = emptyList()
+        var nextToken = "bp-t1"
+        val backend = client { method, arg ->
+            when (method) {
+                "getChangesToken" -> {
+                    assertEquals(setOf(BloodPressureRecord::class), (arg as ChangesTokenRequest).recordTypes)
+                    "bp-initial"
+                }
+                "readRecords" -> ReadRecordsResponse(records, null)
+                "getChanges" -> ChangesResponse(changes, nextToken, hasMore = false, changesTokenExpired = false)
+                else -> error("Unexpected Health Connect operation $method")
+            }
+        }
+        val importer = HealthConnectActivityImporter(RuntimeEnvironment.getApplication(), backend, prefs)
+        val stored = linkedMapOf<String, JournalEntryInput>()
+        val manuallyEdited = mutableSetOf<String>()
+
+        suspend fun write(input: JournalEntryInput, backfill: Boolean): ActivityWrite {
+            val key = input.sourceRecordId!!
+            val existing = stored[key]
+            if (existing != null && (backfill || key in manuallyEdited)) return ActivityWrite.UNCHANGED
+            if (existing == input) return ActivityWrite.UNCHANGED
+            stored[key] = input
+            return if (existing == null) ActivityWrite.INSERTED else ActivityWrite.UPDATED
+        }
+
+        suspend fun deleteUntouched(key: String): Boolean {
+            if (key in manuallyEdited) return false
+            return stored.remove(key) != null
+        }
+
+        // Empty case: no records imported, cursor advances cleanly.
+        val emptyCounts = importer.syncBloodPressure({ true }, ::write, ::deleteUntouched, now = now)
+        assertEquals(0, emptyCounts.records)
+        assertEquals(0, emptyCounts.inserted)
+        assertTrue(stored.isEmpty())
+
+        // Upsert valid + implausible records: valid stored, implausible filtered.
+        val valid = bloodPressure("bp-1", now.minusSeconds(1800), 128.4, 81.6)
+        val implausible = bloodPressure("bp-bad", now.minusSeconds(1200), 80.0, 120.0)
+        changes = listOf(UpsertionChange(valid), UpsertionChange(implausible))
+        nextToken = "bp-t2"
+        val first = importer.syncBloodPressure({ true }, ::write, ::deleteUntouched, now = now)
+        assertEquals(1, first.inserted)
+        assertEquals(1, first.filtered)
+        val saved = stored[healthConnectBloodPressureRecordId("bp-1")]!!
+        assertEquals(128, saved.systolicMmHg)
+        assertEquals(82, saved.diastolicMmHg)
+        assertEquals(JournalEntryType.BLOOD_PRESSURE, saved.type)
+
+        // Repeated sync of same record does not duplicate.
+        nextToken = "bp-t3"
+        val duplicate = importer.syncBloodPressure({ true }, ::write, ::deleteUntouched, now = now)
+        assertEquals(0, duplicate.inserted)
+        assertEquals(0, duplicate.updated)
+        assertEquals(1, duplicate.unchanged)
+        assertEquals(1, stored.size)
+
+        // Updated record in Health Connect updates untouched local row.
+        changes = listOf(UpsertionChange(bloodPressure("bp-1", now.minusSeconds(1800), 132.0, 84.0)))
+        nextToken = "bp-t4"
+        val updated = importer.syncBloodPressure({ true }, ::write, ::deleteUntouched, now = now)
+        assertEquals(1, updated.updated)
+        assertEquals(132, stored[healthConnectBloodPressureRecordId("bp-1")]!!.systolicMmHg)
+
+        // Deletion in Health Connect removes untouched row, but protects manually edited rows.
+        changes = listOf(
+            UpsertionChange(bloodPressure("bp-manual", now.minusSeconds(600), 120.0, 80.0)),
+        )
+        nextToken = "bp-t5"
+        importer.syncBloodPressure({ true }, ::write, ::deleteUntouched, now = now)
+        manuallyEdited += healthConnectBloodPressureRecordId("bp-manual")
+
+        changes = listOf(DeletionChange("bp-1"), DeletionChange("bp-manual"))
+        nextToken = "bp-t6"
+        val deleted = importer.syncBloodPressure({ true }, ::write, ::deleteUntouched, now = now)
+        assertEquals(1, deleted.deleted)
+        assertFalse(healthConnectBloodPressureRecordId("bp-1") in stored)
+        assertTrue(healthConnectBloodPressureRecordId("bp-manual") in stored)
     }
 
     @Test fun latestWeightIsImportedOnceAndNewerWeighInReplacesIt() = runBlocking {
@@ -410,6 +511,14 @@ class HealthConnectActivityImporterTests {
         endTime = now.minusSeconds(300),
         endZoneOffset = null,
         count = count,
+        metadata = Metadata.unknownRecordingMethodWithId(id),
+    )
+
+    private fun bloodPressure(id: String, time: Instant, systolic: Double, diastolic: Double) = BloodPressureRecord(
+        time = time,
+        zoneOffset = null,
+        systolic = Pressure.millimetersOfMercury(systolic),
+        diastolic = Pressure.millimetersOfMercury(diastolic),
         metadata = Metadata.unknownRecordingMethodWithId(id),
     )
 

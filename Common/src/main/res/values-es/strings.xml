@@ -4025,4 +4025,15 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
     <string name="health_connect_manage_permissions_title">Gestionar permisos</string>
     <string name="health_connect_manage_permissions_with_count">Gestionar permisos (%1$d/%2$d)</string>
     <string name="reading_deleted">Lectura eliminada</string>
+
+    <string name="journal_type_blood_pressure">Presión arterial</string>
+    <string name="journal_bp_systolic">Sistólica (mmHg)</string>
+    <string name="journal_bp_diastolic">Diastólica (mmHg)</string>
+    <string name="journal_bp_pulse">Pulso (lpm)</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d mmHg</string>
+    <string name="journal_bp_pulse_value">%1$d lpm</string>
+    <string name="health_connect_import_blood_pressure_title">Presión arterial</string>
+    <string name="health_connect_import_blood_pressure_desc">Añadir mediciones de presión arterial al diario</string>
+    <string name="health_connect_blood_pressure_permission_needed">Permite el acceso a presión arterial en Health Connect</string>
+    <string name="health_connect_blood_pressure_journal_off">Activa el diario para ver la presión arterial importada</string>
 </resources>

@@ -13,6 +13,7 @@ enum class JournalEntryType(val storageValue: String) {
     CARBS("carbs"),
     FINGERSTICK("fingerstick"),
     ACTIVITY("activity"),
+    BLOOD_PRESSURE("blood_pressure"),
     NOTE("note"),
 
     /**
@@ -97,6 +98,9 @@ data class JournalEntry(
     val insulinCurveWasApproximated: Boolean = false,
     /** Where the content originated before it arrived through [source]. */
     val originSource: JournalEntrySource? = null,
+    val systolicMmHg: Int? = null,
+    val diastolicMmHg: Int? = null,
+    val pulseBpm: Int? = null,
 )
 
 data class JournalEntryInput(
@@ -124,6 +128,9 @@ data class JournalEntryInput(
     val foodUses: List<JournalFoodUse> = emptyList(),
     /** All meal items, including snapshots/unfinished items excluded from usage recording. */
     val foodItemCount: Int = foodUses.size,
+    val systolicMmHg: Int? = null,
+    val diastolicMmHg: Int? = null,
+    val pulseBpm: Int? = null,
 )
 
 /**

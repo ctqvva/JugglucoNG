@@ -54,5 +54,8 @@ data class JournalEntryEntity(
      * every upload pass. Tracked separately from [nsUploadedAt] because the two
      * destinations succeed and fail independently.
      */
-    val lvUploadedAt: Long? = null
+    val lvUploadedAt: Long? = null,
+    val systolicMmHg: Int? = null,
+    val diastolicMmHg: Int? = null,
+    val pulseBpm: Int? = null
 )

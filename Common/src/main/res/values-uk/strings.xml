@@ -3854,4 +3854,15 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_section_import">Імпорт</string>
     <string name="health_connect_manage_permissions_title">Керування дозволами</string>
     <string name="health_connect_manage_permissions_with_count">Керування дозволами (%1$d/%2$d)</string>
+
+    <string name="journal_type_blood_pressure">Артеріальний тиск</string>
+    <string name="journal_bp_systolic">Систолічний (мм рт. ст.)</string>
+    <string name="journal_bp_diastolic">Діастолічний (мм рт. ст.)</string>
+    <string name="journal_bp_pulse">Пульс (уд/хв)</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d мм рт. ст.</string>
+    <string name="journal_bp_pulse_value">%1$d уд/хв</string>
+    <string name="health_connect_import_blood_pressure_title">Артеріальний тиск</string>
+    <string name="health_connect_import_blood_pressure_desc">Додавати вимірювання тиску до щоденника</string>
+    <string name="health_connect_blood_pressure_permission_needed">Дозвольте доступ до тиску в Health Connect</string>
+    <string name="health_connect_blood_pressure_journal_off">Увімкніть щоденник, щоб бачити імпортований тиск</string>
 </resources>

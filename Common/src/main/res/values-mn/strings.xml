@@ -3858,4 +3858,15 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="health_connect_section_import">Импорт</string>
     <string name="health_connect_manage_permissions_title">Зөвшөөрөл удирдах</string>
     <string name="health_connect_manage_permissions_with_count">Зөвшөөрөл удирдах (%1$d/%2$d)</string>
+
+    <string name="journal_type_blood_pressure">Цусны даралт</string>
+    <string name="journal_bp_systolic">Дээд даралт (мм.муб)</string>
+    <string name="journal_bp_diastolic">Доод даралт (мм.муб)</string>
+    <string name="journal_bp_pulse">Судасны цохилт (уд/мин)</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d мм.муб</string>
+    <string name="journal_bp_pulse_value">%1$d уд/мин</string>
+    <string name="health_connect_import_blood_pressure_title">Цусны даралт</string>
+    <string name="health_connect_import_blood_pressure_desc">Цусны даралтын хэмжилтийг тэмдэглэлд нэмэх</string>
+    <string name="health_connect_blood_pressure_permission_needed">Health Connect-д даралтын хандалтыг зөвшөөрнө үү</string>
+    <string name="health_connect_blood_pressure_journal_off">Импортолсон даралтыг харахын тулд тэмдэглэлийг асаана уу</string>
 </resources>

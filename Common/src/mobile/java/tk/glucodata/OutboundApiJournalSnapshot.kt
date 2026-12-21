@@ -782,6 +782,7 @@ object OutboundApiJournalSnapshot : JournalSnapshotBridge {
             JournalEntryType.CARBS -> "Meal Bolus"
             JournalEntryType.FINGERSTICK -> "BG Check"
             JournalEntryType.ACTIVITY -> "Exercise"
+            JournalEntryType.BLOOD_PRESSURE -> "Blood Pressure"
             JournalEntryType.NOTE -> "Note"
             JournalEntryType.TEMP_BASAL -> "Temp Basal"
         }
