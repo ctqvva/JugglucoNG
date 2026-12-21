@@ -110,12 +110,7 @@ object ExportPackageExporter {
         val readings: Int = 0,
         val journalEntries: Int = 0,
         val journalFoods: Int = 0,
-        val insulinPresets: Int = 0,
-        // Finger sticks restored from this package. A calibration link is
-        // only trustworthy for these: a local journal id means nothing
-        // across installations, so an id that merely exists locally may
-        // belong to an unrelated entry.
-        val restoredGlucoseEntryIds: Set<Long> = emptySet()
+        val insulinPresets: Int = 0
     )
 
     suspend fun exportToUri(
@@ -354,11 +349,7 @@ object ExportPackageExporter {
                         importHistorySection(appContext, uri, history, aidex)
                     } ?: HistoryImportSummary()
                     val calibrationCount = payload.optJSONObject("calibrations")?.let { calibrations ->
-                        importCalibrationSection(
-                            appContext,
-                            calibrations,
-                            historySummary.restoredGlucoseEntryIds
-                        )
+importCalibrationSection(appContext, calibrations)
                     } ?: 0
 
                     ImportSummary(
@@ -909,11 +900,7 @@ object ExportPackageExporter {
             readings = importedReadings,
             journalEntries = entries.size,
             journalFoods = foods.size,
-            insulinPresets = insulinPresets.size,
-            // Last row per id wins the upsert, so judge the link by that row.
-            restoredGlucoseEntryIds = entries.associateBy { it.id }.values
-                .filter { it.entryType == "fingerstick" && it.glucoseValueMgDl != null && it.id != 0L }
-                .mapTo(hashSetOf()) { it.id }
+            insulinPresets = insulinPresets.size
         )
     }
 
@@ -955,20 +942,10 @@ object ExportPackageExporter {
 
     private suspend fun importCalibrationSection(
         context: Context,
-        calibrations: JSONObject,
-        restoredGlucoseEntryIds: Set<Long>
+        calibrations: JSONObject
     ): Int {
         CalibrationManager.init(context)
-        val parsedRows = calibrations.optJSONArray("calibrations").toCalibrationEntities()
-        // Keep a journal link only when its finger stick was restored from
-        // this same package. A calibrations-only package carries links
-        // without the journal itself, and a local journal id is not a
-        // stable identity across installations: an entry that merely
-        // exists locally under the same id may be an unrelated stick, and
-        // reconciliation would rewrite the restored point from it. Every
-        // other link is detached, which also keeps the point from being
-        // read as a deletion by the next journal sync.
-        val rows = detachCalibrationsFromMissingJournalEntries(parsedRows, restoredGlucoseEntryIds)
+        val rows = calibrations.optJSONArray("calibrations").toCalibrationEntities()
         if (rows.isNotEmpty()) {
             CalibrationDatabase.getInstance(context).calibrationDao().insertAll(rows)
         }
@@ -1092,39 +1069,6 @@ object ExportPackageExporter {
         }
         return calibrations.optBoolean("calibrateFromJournal", false) to
             calibrations.optBoolean("autoMeterCalibration", false)
-    }
-
-    /**
-     * Restored journal-derived calibrations whose finger stick was not
-     * restored from the same package become standalone points. Their
-     * values survive a calibrations-only restore instead of being
-     * deleted by the next journal reconciliation as if the entry had
-     * been removed, and a local entry that happens to share the id is
-     * never mistaken for the original stick.
-     *
-     * A journal-derived point counts in both the auto and raw lanes
-     * ([tk.glucodata.data.calibration.CalibrationManager.matchesMode])
-     * because both lane values were captured when it was paired. A
-     * standalone point belongs to one lane only, so detaching the link
-     * alone would silently drop the raw correction. The point is
-     * therefore restored as one standalone row per lane, preserving the
-     * values each lane fitted against before the restore.
-     */
-    internal fun detachCalibrationsFromMissingJournalEntries(
-        rows: List<CalibrationEntity>,
-        restoredJournalEntryIds: Set<Long>,
-    ): List<CalibrationEntity> = rows.flatMap { row ->
-        val entryId = row.journalEntryId
-        if (entryId == null || entryId in restoredJournalEntryIds) {
-            listOf(row)
-        } else {
-            listOf(
-                row.copy(journalEntryId = null, isRawMode = false),
-                // A fresh id: the parsed rows carry none, and reusing the
-                // first row's id would replace it on insert.
-                row.copy(id = 0, journalEntryId = null, isRawMode = true),
-            )
-        }
     }
 
     /** Mirrors HistoryRepository's display key: the minute, and nothing else. */
