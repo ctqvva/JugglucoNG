@@ -430,6 +430,7 @@ private fun JournalRoute(
         )
     }
 
+    val journalTempBasals by dashboardViewModel.journalTempBasals.collectAsStateWithLifecycle()
     JournalScreen(
         glucoseHistory = glucoseHistory,
         selectionRevision = loadedHistory.selectionRevision,
@@ -444,6 +445,7 @@ private fun JournalRoute(
         previewWindowMode = previewWindowMode,
         calibrations = calibrations,
         journalEntries = journalEntries,
+        journalTempBasals = journalTempBasals,
         healthConnectActivityEnabled = journalEnabled && healthConnectActivityEnabled,
         heartRateView = journalHeartRateView,
         journalInsulinPresets = journalInsulinPresets,

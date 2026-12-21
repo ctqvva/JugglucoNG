@@ -118,6 +118,7 @@ fun JournalScreen(
     previewWindowMode: Int,
     calibrations: List<tk.glucodata.data.calibration.CalibrationEntity>,
     journalEntries: List<JournalEntry>,
+    journalTempBasals: List<JournalEntry>,
     journalInsulinPresets: List<JournalInsulinPreset>,
     journalFoods: List<JournalFood>,
     healthConnectActivityEnabled: Boolean = false,
@@ -233,6 +234,7 @@ fun JournalScreen(
             item(key = "journal-metrics") {
                 JournalMetricsPanel(
                     entries = displayEntries,
+                    tempBasals = journalTempBasals,
                     presetsById = presetsById,
                     showEiob = showEiob
                 )
@@ -514,6 +516,7 @@ private fun JournalHeader(
 
 @Composable
 private fun JournalMetricsPanel(
+    tempBasals: List<JournalEntry>,
     entries: List<JournalEntry>,
     presetsById: Map<Long, JournalInsulinPreset>,
     showEiob: Boolean
@@ -589,7 +592,9 @@ private fun JournalMetricsPanel(
         .sumOf { (it.durationMinutes ?: 0).toInt() }
 
     val showInsulin = LocalJournalInsulinUi.current.showMetrics(
-        hasInsulinToday = todaysEntries.any { it.type == JournalEntryType.INSULIN || it.type == JournalEntryType.TEMP_BASAL },
+        hasInsulinToday = todaysEntries.any { it.type == JournalEntryType.INSULIN },
+        tempBasals = tempBasals,
+        today = startOfDayMillis..nowMillis,
         localIob = localActiveInsulin?.iobUnits ?: 0f,
         remoteIob = remoteInsulin?.iobUnits ?: 0f
     )
