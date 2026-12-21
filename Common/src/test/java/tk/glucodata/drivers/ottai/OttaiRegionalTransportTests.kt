@@ -19,6 +19,7 @@ import javax.crypto.KeyAgreement
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -95,6 +96,7 @@ class OttaiRegionalTransportTests {
         val calls = mutableListOf<Call>()
         val clearQueries = mutableListOf<JSONObject>()
         val clearBodies = mutableListOf<JSONObject>()
+        val clearIdentities = mutableListOf<JSONArray>()
         val connections = mutableListOf<HttpURLConnection>()
         var business = JSONObject("""{"code":"OK","data":{"result":"synthetic-materials"}}""")
         var businessForPath: ((String) -> JSONObject)? = null
@@ -129,7 +131,8 @@ class OttaiRegionalTransportTests {
 
         private fun answer(call: Call): OttaiNetSecurity.Reply {
             val syaiPhone = base == OttaiConstants.API_BASE_SYAI && call.headers["appName"] == "Syai Tag"
-            val phone = base == OttaiConstants.API_BASE || syaiPhone
+            val globalPhone = base == OttaiConstants.API_BASE_GLOBAL && call.headers["packageName"] == "com.ottai.seas"
+            val phone = base == OttaiConstants.API_BASE || syaiPhone || globalPhone
             val identity = call.headers.getValue(if (phone) "deviceId" else "webDeviceId")
             if (call.url.endsWith("/security/exchangeKey")) {
                 exchangeFailure?.let { return OttaiNetSecurity.Reply(401, it) }
@@ -170,6 +173,20 @@ class OttaiRegionalTransportTests {
                 syaiPhone -> {
                     check(call.headers["versionName"] == "1.39.0")
                     "264831"
+                }
+                globalPhone -> {
+                    check(call.headers["versionName"] == "1.53.5")
+                    val rawId = call.headers.getValue("cipherIdentity").split('.')
+                    check(rawId.size == 3)
+                    val idPrk = hmac(secretId.toByteArray(), aes)
+                    val idKey = hmac(idPrk, "identity:v1".toByteArray() + byteArrayOf(1))
+                    val idPlain = Cipher.getInstance("AES/GCM/NoPadding").run {
+                        init(Cipher.DECRYPT_MODE, SecretKeySpec(idKey, "AES"), GCMParameterSpec(128, decode(rawId[0])))
+                        updateAAD(secretId.toByteArray())
+                        doFinal(decode(rawId[1]) + decode(rawId[2]))
+                    }.toString(Charsets.UTF_8)
+                    clearIdentities += JSONArray(idPlain)
+                    "264626"
                 }
                 base == OttaiConstants.API_BASE -> "264122"
                 else -> "10000000"
@@ -612,6 +629,44 @@ class OttaiRegionalTransportTests {
             assertEquals(2, server.calls.size)
             assertTrue(server.calls.last().url.endsWith("/cgmAuth/verify"))
         } finally { client.close() }
+    }
+
+    @Test fun globalPhoneUses1535HeadersCipherUserIdAndAuthenticatedCipherIdentity() {
+        val base = OttaiConstants.API_BASE_GLOBAL
+        val server = Server(base)
+        val common = OttaiCloudClient.globalPhoneHeaders(
+            deviceId = "synthetic-global",
+            accessToken = "synthetic-token",
+            timestamp = 123L,
+            traceId = "synthetic-trace",
+            deviceModel = "Pixel 8 Pro",
+            locale = java.util.Locale.UK,
+            timeZone = java.util.TimeZone.getTimeZone("UTC"),
+        ) + ("productModel" to "M8")
+        val result = OttaiCloudClient.requestWithResult(
+            "POST",
+            base + OttaiConstants.EP_VALIDATE_BY_MAC_V3,
+            """{"mac":"001122334455","signature":"synthetic-sig"}""",
+            common,
+            openConnection = server::connection,
+        )
+        assertNull(result.failure)
+        assertEquals(2, server.calls.size)
+        assertFalse(server.calls.first().headers.containsKey("cipherIdentity"))
+        val actual = server.calls.last()
+        assertEquals("$base/cgm/security/app/server/device/validateDeviceByMacV3", actual.url)
+        assertEquals("1.53.5", actual.headers["versionName"])
+        assertEquals("264626", actual.headers["versionCode"])
+        assertEquals("Android", actual.headers["ua"])
+        assertEquals("M8", actual.headers["productModel"])
+        assertEquals("ottai:a:synthetic-global", actual.headers["cipherUserId"])
+        assertFalse(actual.headers.containsKey("webDeviceId"))
+        assertFalse(actual.headers.keys.any { it.startsWith("X-Forwarded", true) })
+        val decodedIdentity = server.clearIdentities.single()
+        assertEquals(
+            listOf("1", "ottai:a:synthetic-global", "", "", "", "1.53.5", "Android", "Pixel 8 Pro", "com.ottai.seas"),
+            (0 until decodedIdentity.length()).map { decodedIdentity.getString(it) },
+        )
     }
 
     @Test fun regionalOtaCannotAcceptPlaintextOrUnauthenticatedOffers() {

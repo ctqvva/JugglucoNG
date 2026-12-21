@@ -26,6 +26,10 @@ class JournalFoodSheetHeightTests {
     class TestApplication : Applic() { override fun onCreate() {} }
     @get:Rule val compose = createComposeRule()
 
+    // No active insulin presets in these fixtures, so Food leads the type selector.
+    private val foodIndex = 0
+    private val glucoseIndex = 1
+
     @Test
     fun closingTallFoodSearchReturnsTheSheetToItsShortHeight() {
         val foods = (1L..30L).map { JournalFood(it, "Meal sample $it", 10f, null, null, 90, 0, false, false, it.toInt()) }
@@ -64,13 +68,13 @@ class JournalFoodSheetHeightTests {
         fun height() = compose.onNodeWithTag("journal_entry_sheet", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
         settle()
         val original = height()
-        compose.onAllNodes(isToggleable())[1].performClick()
+        compose.onAllNodes(isToggleable())[foodIndex].performClick()
         settle()
         compose.onNodeWithText(Applic.app.getString(R.string.journal_food_search)).performClick()
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("Meal")
         settle()
         assertTrue(height() > original + 100f)
-        compose.onAllNodes(isToggleable())[2].performScrollTo().performClick()
+        compose.onAllNodes(isToggleable())[glucoseIndex].performScrollTo().performClick()
         settle()
         assertTrue("Glucose should recover its compact height: $original -> ${height()}", height() <= original + 12f)
     }
@@ -87,7 +91,7 @@ class JournalFoodSheetHeightTests {
         compose.waitForIdle()
         fun height() = compose.onNodeWithTag("journal_entry_sheet", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
         compose.mainClock.autoAdvance = false
-        for (typeIndex in listOf(1, 2)) {
+        for (typeIndex in listOf(foodIndex, glucoseIndex)) {
             val before = height()
             compose.onAllNodes(isToggleable())[typeIndex].performClick()
             val frames = (1..60).map {

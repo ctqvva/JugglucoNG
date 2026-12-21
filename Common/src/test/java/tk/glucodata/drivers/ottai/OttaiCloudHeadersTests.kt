@@ -465,6 +465,55 @@ class OttaiCloudHeadersTests {
         assertFalse(OttaiCloudClient.shouldValidateViaV3(syai, watch, OttaiCloudClient.CloudFailure("network: timeout")))
     }
 
+    @Test
+    fun globalPhoneSessionUses1535PhoneIdentityWithoutCnForwarding() {
+        val headers = OttaiCloudClient.globalPhoneHeaders(
+            deviceId = "test-device",
+            accessToken = "test-token",
+            timestamp = 123L,
+            traceId = "test-trace",
+            deviceModel = "Pixel 8 Pro",
+            locale = java.util.Locale.ENGLISH,
+            timeZone = java.util.TimeZone.getTimeZone("UTC"),
+        )
+        assertEquals("ottai", headers["appName"])
+        assertEquals("com.ottai.seas", headers["packageName"])
+        assertEquals("1.53.5", headers["versionName"])
+        assertEquals("264626", headers["versionCode"])
+        assertEquals("Android", headers["ua"])
+        assertEquals("Pixel 8 Pro", headers["deviceModel"])
+        assertEquals("ottai:a:test-device", headers["deviceId"])
+        assertEquals("en", headers["language"])
+        assertEquals("GB", headers["country"])
+        assertEquals("GB", headers["region"])
+        assertEquals("mmol_L", headers["unit"])
+        assertEquals("test-token", headers["Authorization"])
+        assertFalse(headers.keys.any { it.startsWith("X-Forwarded", true) })
+
+        val anonymous = OttaiCloudClient.globalPhoneHeaders(
+            deviceId = "test-device",
+            accessToken = "",
+            timestamp = 123L,
+            traceId = "test-trace",
+            deviceModel = "Pixel 8 Pro",
+            locale = java.util.Locale.UK,
+            timeZone = java.util.TimeZone.getTimeZone("UTC"),
+        )
+        assertFalse(anonymous.containsKey("Authorization"))
+    }
+
+    @Test
+    fun diagnosticCodeSanitizerKeepsBoundedMachineCodesAndDropsFreeText() {
+        assertEquals("AppDevice_Upgrade_Version", OttaiCloudClient.sanitizeDiagnosticCode("AppDevice_Upgrade_Version"))
+        assertEquals("40001", OttaiCloudClient.sanitizeDiagnosticCode("40001"))
+        assertEquals("-1", OttaiCloudClient.sanitizeDiagnosticCode("-1"))
+        assertEquals("", OttaiCloudClient.sanitizeDiagnosticCode(""))
+        assertEquals("", OttaiCloudClient.sanitizeDiagnosticCode("Error with spaces"))
+        assertEquals("", OttaiCloudClient.sanitizeDiagnosticCode("Error\nsecret-token"))
+        assertEquals("", OttaiCloudClient.sanitizeDiagnosticCode("https://seas.ottai.com/private"))
+        assertEquals("", OttaiCloudClient.sanitizeDiagnosticCode("a".repeat(97)))
+    }
+
     private fun deviceResponse(activeTime: Long) = OttaiCloudClient.DeviceResp(
         mac = "001122334455",
         keyA = "key",

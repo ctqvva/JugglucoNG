@@ -183,6 +183,7 @@ class DashboardViewModel(
         const val SENSOR_SETUP_SKIPPED_KEY = "dashboard_sensor_setup_skipped"
         const val JOURNAL_FOOD_MACROS_KEY = "dashboard_journal_food_macros_enabled"
         const val JOURNAL_FOOD_LIBRARY_KEY = "dashboard_journal_food_library_enabled"
+        const val JOURNAL_INSULIN_LIBRARY_KEY = "dashboard_journal_insulin_library_enabled"
         const val JOURNAL_FOOD_ONLINE_KEY = "dashboard_journal_food_online_enabled"
         const val JOURNAL_EIOB_DISPLAY_KEY = "dashboard_journal_eiob_display_enabled"
         const val JOURNAL_QUICKADD_ALWAYS_NOW_KEY = "dashboard_journal_quickadd_always_now"
@@ -521,7 +522,9 @@ class DashboardViewModel(
     val journalFoodMacrosEnabled = _journalFoodMacrosEnabled.asStateFlow()
 
     private val _journalFoodLibraryEnabled = MutableStateFlow(true)
+    private val _journalInsulinLibraryEnabled = MutableStateFlow(true)
     val journalFoodLibraryEnabled = _journalFoodLibraryEnabled.asStateFlow()
+    val journalInsulinLibraryEnabled = _journalInsulinLibraryEnabled.asStateFlow()
 
     /** Whether the food search offers Open Food Facts and the barcode scanner. */
     private val _journalFoodOnlineEnabled = MutableStateFlow(true)
@@ -951,6 +954,7 @@ class DashboardViewModel(
         val stateDoseHintHorizonMinutes: Int,
         val journalFoodMacrosEnabled: Boolean,
         val journalFoodLibraryEnabled: Boolean,
+        val journalInsulinLibraryEnabled: Boolean,
         val journalFoodOnlineEnabled: Boolean,
         val journalEiobDisplayEnabled: Boolean,
         val journalQuickAddAlwaysNow: Boolean,
@@ -1082,6 +1086,7 @@ class DashboardViewModel(
                 ),
             journalFoodMacrosEnabled = prefs.getBoolean(JOURNAL_FOOD_MACROS_KEY, false),
             journalFoodLibraryEnabled = prefs.getBoolean(JOURNAL_FOOD_LIBRARY_KEY, true),
+            journalInsulinLibraryEnabled = prefs.getBoolean(JOURNAL_INSULIN_LIBRARY_KEY, true),
             journalFoodOnlineEnabled = prefs.getBoolean(JOURNAL_FOOD_ONLINE_KEY, true),
             journalEiobDisplayEnabled = prefs.getBoolean(JOURNAL_EIOB_DISPLAY_KEY, true),
             journalQuickAddAlwaysNow = prefs.getBoolean(JOURNAL_QUICKADD_ALWAYS_NOW_KEY, false),
@@ -1164,6 +1169,7 @@ class DashboardViewModel(
         _stateDoseHintHorizonMinutes.value = snapshot.stateDoseHintHorizonMinutes
         _journalFoodMacrosEnabled.value = snapshot.journalFoodMacrosEnabled
         _journalFoodLibraryEnabled.value = snapshot.journalFoodLibraryEnabled
+        _journalInsulinLibraryEnabled.value = snapshot.journalInsulinLibraryEnabled
         _journalFoodOnlineEnabled.value = snapshot.journalFoodOnlineEnabled
         _journalEiobDisplayEnabled.value = snapshot.journalEiobDisplayEnabled
         _journalQuickAddAlwaysNow.value = snapshot.journalQuickAddAlwaysNow
@@ -2247,6 +2253,15 @@ class DashboardViewModel(
             val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
             prefs.edit().putBoolean(JOURNAL_FOOD_LIBRARY_KEY, enabled).apply()
             _journalFoodLibraryEnabled.value = enabled
+        }
+    }
+
+    fun setJournalInsulinLibraryEnabled(enabled: Boolean) {
+        mutateDashboardSetting {
+            val context = tk.glucodata.Applic.app
+            val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(JOURNAL_INSULIN_LIBRARY_KEY, enabled).apply()
+            _journalInsulinLibraryEnabled.value = enabled
         }
     }
 

@@ -23,7 +23,7 @@ object AiDexSerialIdentity {
     // A family word may carry the generation letter glued to it, as in "IndiaX-22222E7T6K",
     // or none at all, as in "VitaTok-22222DA48D".
     private val familyPrefixed = Regex(
-        "(?:^|\\s)(?:AIDEX|LINX|LUMI|VISTA|SMART|INDIA|VITATOK)\\s*(?:[A-Z]\\s*-|[-_])?\\s*" +
+        "(?:^|\\s)(?:RXC-|(?:AIDEX|LINX|LUMI|VISTA|SMART|INDIA|VITATOK)\\s*(?:[A-Z]\\s*-|[-_])?)\\s*" +
             "([A-Z0-9]{$MIN_SERIAL_LENGTH,$MAX_SERIAL_LENGTH})(?=\$|\\s)",
         RegexOption.IGNORE_CASE,
     )

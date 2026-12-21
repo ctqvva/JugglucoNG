@@ -12,6 +12,7 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECPoint
 import java.security.spec.ECPublicKeySpec
 import java.util.Base64
+import java.util.Locale
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
 import javax.crypto.Mac
@@ -36,6 +37,7 @@ internal class OttaiNetSecurity(
     private val send: (String, String, Map<String, String>, Map<String, String>, String?) -> Reply,
     private val identityHeader: String = "cipherUserId",
     private val randomNonceId: Boolean = false,
+    private val identityHeaders: Map<String, String>? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val keyPair: () -> KeyPair = OttaiBleAuth::generateKeyPair,
     private val randomBytes: (Int) -> ByteArray = { size -> ByteArray(size).also { SecureRandom().nextBytes(it) } },
@@ -59,6 +61,18 @@ internal class OttaiNetSecurity(
 
     private companion object {
         const val EXCHANGE_RETRY_MS = 700L
+        val IDENTITY_HKDF_INFO = "identity:v1".toByteArray(Charsets.UTF_8)
+        // Official com.ottai.seas 1.53.5 order (libapp.so 0x66fb7a -> 0x1c03a40).
+        val IDENTITY_HEADER_NAMES = listOf(
+            "deviceId",
+            "webDeviceId",
+            "fingerId",
+            "devicefingerprinting",
+            "versionName",
+            "ua",
+            "deviceModel",
+            "packageName",
+        )
     }
 
     fun request(method: String, path: String, query: Map<String, String> = emptyMap(), body: String? = null): JSONObject =
@@ -81,6 +95,9 @@ internal class OttaiNetSecurity(
         val sequence = ++current.sequence
         val headers = linkedMapOf("cipherNonceId" to nonceId, "cipherTimeNow" to time.toString(),
             "cipherSecretId" to current.id, identityHeader to deviceId, "cipherSeq" to sequence.toString())
+        if (identityHeaders != null) {
+            headers["cipherIdentity"] = buildCipherIdentity(identityHeaders, current)
+        }
         fun envelope(plain: String, kind: String): Map<String, String> {
             val nonce = randomBytes(12)
             val encrypted = crypt(Cipher.ENCRYPT_MODE, current.aes, nonce, plain.toByteArray(), aad(current.id))
@@ -157,7 +174,9 @@ internal class OttaiNetSecurity(
             val expiry = data.get("expireTime").toString()
             require(id.isNotBlank() && id.length <= 256 && expiry.toLong() > now())
             val sx = decode(serverX); val sy = decode(serverY)
-            require(sx.size == 32 && sy.size == 32)
+            // Official client parses serverPubKeyX/Y as unsigned big-endian BigInts without requiring
+            // 32-byte left padding; coordinates with a leading 0x00 byte can arrive as 31 bytes.
+            require(validCoordinate(sx) && validCoordinate(sy))
             val public = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(
                 ECPoint(BigInteger(1, sx), BigInteger(1, sy)), (pair.public as ECPublicKey).params))
             val shared = KeyAgreement.getInstance("ECDH").run { init(pair.private); doPhase(public, true); generateSecret() }
@@ -228,6 +247,66 @@ internal class OttaiNetSecurity(
     private fun hmac(key: ByteArray, data: ByteArray): ByteArray = Mac.getInstance("HmacSHA256").run {
         init(SecretKeySpec(key, "HmacSHA256")); doFinal(data)
     }
+    private fun validCoordinate(bytes: ByteArray): Boolean =
+        bytes.size in 1..33 && (bytes.size < 33 || bytes[0] == 0.toByte()) && BigInteger(1, bytes).signum() > 0
+
+    private fun buildCipherIdentity(source: Map<String, String>, current: Secret): String {
+        val byLower = HashMap<String, String>(source.size)
+        for ((k, v) in source) {
+            val lower = k.lowercase(Locale.ROOT)
+            require(byLower.put(lower, v) == null) { "Duplicate identity header: $k" }
+        }
+        val values = ArrayList<String>(IDENTITY_HEADER_NAMES.size + 1).apply {
+            add("1")
+            for (name in IDENTITY_HEADER_NAMES) {
+                add(byLower[name.lowercase(Locale.ROOT)].orEmpty())
+            }
+        }
+        val plain = encodeJsonStringArray(values).toByteArray(Charsets.UTF_8)
+        val secretIdBytes = current.id.toByteArray(Charsets.UTF_8)
+        val identityKey = hkdf32(current.aes, secretIdBytes, IDENTITY_HKDF_INFO)
+        return try {
+            val nonce = randomBytes(12)
+            val encrypted = crypt(Cipher.ENCRYPT_MODE, identityKey, nonce, plain, secretIdBytes)
+            val text = encode(encrypted.copyOfRange(0, encrypted.size - 16))
+            val tag = encode(encrypted.copyOfRange(encrypted.size - 16, encrypted.size))
+            "${encode(nonce)}.$text.$tag"
+        } finally {
+            identityKey.fill(0)
+        }
+    }
+
+    private fun encodeJsonStringArray(values: List<String>): String = buildString {
+        append('[')
+        values.forEachIndexed { index, value ->
+            if (index > 0) append(',')
+            append('"')
+            for (ch in value) {
+                when (ch) {
+                    '"' -> append("\\\"")
+                    '\\' -> append("\\\\")
+                    '\b' -> append("\\b")
+                    '\u000C' -> append("\\f")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> if (ch.code < 0x20) append("\\u%04x".format(Locale.ROOT, ch.code)) else append(ch)
+                }
+            }
+            append('"')
+        }
+        append(']')
+    }
+
+    private fun hkdf32(ikm: ByteArray, salt: ByteArray, info: ByteArray): ByteArray {
+        val prk = hmac(salt, ikm)
+        return try {
+            hmac(prk, info + byteArrayOf(1))
+        } finally {
+            prk.fill(0)
+        }
+    }
+
     private fun hkdf(shared: ByteArray, salt: ByteArray, info: ByteArray): ByteArray {
         val prk = hmac(salt, shared)
         val first = hmac(prk, info + byteArrayOf(1))

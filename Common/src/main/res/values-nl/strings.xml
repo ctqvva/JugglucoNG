@@ -1768,7 +1768,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_dose_food_component">Eten %1$s</string>
     <string name="journal_dose_correction_component">Correctie %1$s</string>
     <string name="journal_manage_title">Dagboekinstellingen</string>
-    <string name="journal_manage_desc">Insulinetypen en werkingsvensters aanpassen</string>
+    <string name="journal_insulin_library_disabled">Insuline-invoer en dosisadviezen zijn verborgen</string>
     <string name="journal_quick_actions">Snel loggen</string>
     <string name="journal_show_tab_title">Tab Journal weergeven</string>
     <string name="journal_show_tab_desc">Voeg Journal toe aan de onderste navigatie</string>

@@ -147,14 +147,15 @@ fun JournalFloatingActionMenu(
     // Position-based journal menus follow the chart and navigation font cap.
     val view = LocalView.current
     // The FAB menu's order, top to bottom, as arranged under Entry types.
-    val actionTypes by JournalActionOrderStore.order.collectAsStateWithLifecycle()
-    val progress = remember { List(actionTypes.size) { Animatable(0f) } }
+    val order by JournalActionOrderStore.order.collectAsStateWithLifecycle()
+    val actionTypes = LocalJournalInsulinUi.current.actions(order)
+    val progress = remember(actionTypes) { List(actionTypes.size) { Animatable(0f) } }
     val enterSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val exitSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     // What is drawn outlives selectedTimestamp by the close animation.
     var shownTimestamp by remember { mutableStateOf<Long?>(null) }
     val open = selectedTimestamp != null
-    LaunchedEffect(selectedTimestamp) {
+    LaunchedEffect(selectedTimestamp, actionTypes) {
         if (selectedTimestamp != null) {
             if (shownTimestamp != null) progress.forEach { it.snapTo(0f) }
             shownTimestamp = selectedTimestamp
@@ -178,11 +179,11 @@ fun JournalFloatingActionMenu(
             shownTimestamp = null
         }
     }
-    val interactions = remember { List(actionTypes.size) { MutableInteractionSource() } }
-    val itemCoordinates = remember { arrayOfNulls<LayoutCoordinates>(actionTypes.size) }
+    val interactions = remember(actionTypes) { List(actionTypes.size) { MutableInteractionSource() } }
+    val itemCoordinates = remember(actionTypes) { arrayOfNulls<LayoutCoordinates>(actionTypes.size) }
     val currentOnTypeSelected by rememberUpdatedState(onTypeSelected)
     // The long press's finger, still down: the item under it is pressed, and lifting there picks it.
-    LaunchedEffect(selectedTimestamp) {
+    LaunchedEffect(selectedTimestamp, actionTypes) {
         val actionTimestamp = selectedTimestamp ?: return@LaunchedEffect
         var held = false
         var hovered = -1
@@ -467,8 +468,9 @@ fun BoxScope.JournalExpandableFab(
     horizontalAlignment: Alignment.Horizontal = Alignment.End
 ) = FontScaleCap {
     val view = LocalView.current
-    val actionTypes by JournalActionOrderStore.order.collectAsStateWithLifecycle()
-    val itemCoordinates = remember { arrayOfNulls<LayoutCoordinates>(actionTypes.size) }
+    val order by JournalActionOrderStore.order.collectAsStateWithLifecycle()
+    val actionTypes = LocalJournalInsulinUi.current.actions(order)
+    val itemCoordinates = remember(actionTypes) { arrayOfNulls<LayoutCoordinates>(actionTypes.size) }
     var hoveredType by remember { mutableStateOf<JournalEntryType?>(null) }
     val currentExpanded by rememberUpdatedState(expanded)
     val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
@@ -522,7 +524,7 @@ fun BoxScope.JournalExpandableFab(
                 ),
                 modifier = Modifier
                     .onGloballyPositioned { buttonCoordinates = it }
-                    .pointerInput(Unit) {
+                    .pointerInput(actionTypes) {
                         awaitEachGesture {
                             // Ahead of the button's own click, which the slide then cancels.
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

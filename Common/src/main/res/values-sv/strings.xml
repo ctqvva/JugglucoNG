@@ -1726,7 +1726,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dose_food_component">Mat %1$s</string>
     <string name="journal_dose_correction_component">Korrigering %1$s</string>
     <string name="journal_manage_title">Journalinställningar</string>
-    <string name="journal_manage_desc">Justera insulintyper och verkansfönster</string>
+    <string name="journal_insulin_library_disabled">Insulinregistrering och dosförslag är dolda</string>
     <string name="journal_quick_actions">Snabblogg</string>
     <string name="journal_show_tab_title">Visa journalflik</string>
     <string name="journal_show_tab_desc">Lägg till Journal i den nedre navigeringen</string>
