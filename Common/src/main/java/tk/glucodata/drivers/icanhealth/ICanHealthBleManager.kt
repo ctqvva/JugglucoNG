@@ -3999,7 +3999,7 @@ class ICanHealthBleManager(
         }
         return runCatching {
             val name = resolveExistingNativeSensorName(sensorId) ?: return@runCatching LongArray(0)
-            // The native API uses an exclusive lower bound and null for an empty result.
+            // The native API uses an exclusive lower bound; empty means no samples.
             val history = Natives.getGlucoseHistoryForSensor(name, (startMs / 1000L - 1).coerceAtLeast(0L))
                 ?: return@runCatching LongArray(0)
             history.indices.step(3).asSequence()
