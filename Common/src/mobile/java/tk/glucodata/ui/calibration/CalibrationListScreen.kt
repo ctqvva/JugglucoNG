@@ -62,6 +62,7 @@ import tk.glucodata.ui.components.IconTileDefaults
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
 import tk.glucodata.ui.components.scrollsUnderTopBar
+import tk.glucodata.GlucoseMeterManager
 import tk.glucodata.R
 import tk.glucodata.ui.UndoSnackbar
 import tk.glucodata.SensorIdentity
@@ -133,6 +134,9 @@ fun CalibrationListScreen(
     val visualContinuity by CalibrationManager.visualContinuity.collectAsStateWithLifecycle()
     val calibrateFromJournal by CalibrationManager.calibrateFromJournal.collectAsStateWithLifecycle()
     val autoMeterCalibration by CalibrationManager.autoMeterCalibration.collectAsStateWithLifecycle()
+    // Read on each entry to this screen, not remembered: removing the last
+    // meter on its own screen and coming back must hide the row again.
+    val hasConfiguredMeter = GlucoseMeterManager.configuredMeters().isNotEmpty()
     val weightMode by CalibrationManager.weightMode.collectAsStateWithLifecycle()
 
     val dateFormatter = rememberDisplayDateFormat()
@@ -317,6 +321,7 @@ fun CalibrationListScreen(
                             visualContinuity = visualContinuity,
                             calibrateFromJournal = calibrateFromJournal,
                             autoMeterCalibration = autoMeterCalibration,
+                            showAutoMeterCalibration = autoMeterRowVisible(hasConfiguredMeter),
                             onToggle = { enabled ->
                                 CalibrationManager.setEnabledForMode(isRawMode, enabled, currentSensor)
                             },
@@ -577,6 +582,7 @@ private fun MasterCalibrationCard(
     visualContinuity: Boolean,
     calibrateFromJournal: Boolean,
     autoMeterCalibration: Boolean,
+    showAutoMeterCalibration: Boolean,
     onToggle: (Boolean) -> Unit,
     onToggleHideInitial: (Boolean) -> Unit,
     onToggleApplyToPast: (Boolean) -> Unit,
@@ -737,14 +743,16 @@ private fun MasterCalibrationCard(
                         enabled = isEnabled,
                         onToggle = onToggleCalibrateFromJournal
                     )
-                    HorizontalDivider(color = rowDividerColor)
-                    MasterToggleRow(
-                        title = stringResource(R.string.calibration_auto_meter_title),
-                        subtitle = stringResource(R.string.calibration_auto_meter_subtitle),
-                        checked = autoMeterCalibration,
-                        enabled = isEnabled,
-                        onToggle = onToggleAutoMeterCalibration
-                    )
+                    if (showAutoMeterCalibration) {
+                        HorizontalDivider(color = rowDividerColor)
+                        MasterToggleRow(
+                            title = stringResource(R.string.calibration_auto_meter_title),
+                            subtitle = stringResource(R.string.calibration_auto_meter_subtitle),
+                            checked = autoMeterCalibration,
+                            enabled = isEnabled,
+                            onToggle = onToggleAutoMeterCalibration
+                        )
+                    }
                     HorizontalDivider(color = rowDividerColor)
                     MasterToggleRow(
                         title = stringResource(R.string.calibrate_a),
@@ -1739,3 +1747,6 @@ private fun ClearOptionsBottomSheet(
         }
     }
 }
+
+/** The auto-meter row only applies once a connected meter is set up. */
+internal fun autoMeterRowVisible(hasConfiguredMeter: Boolean): Boolean = hasConfiguredMeter

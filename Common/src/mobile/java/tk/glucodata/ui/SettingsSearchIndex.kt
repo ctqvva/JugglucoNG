@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import tk.glucodata.CloneIceNetworkConfigStore
+import tk.glucodata.GlucoseMeterManager
 import tk.glucodata.Natives
 import tk.glucodata.drivers.nightscout.NightscoutFollowerRegistry
 import tk.glucodata.NotificationForwardingSettings
@@ -153,6 +154,9 @@ internal enum class SettingsSearchCondition {
 
     /** The update options; a store or debug build has none. */
     APP_UPDATES_SUPPORTED,
+
+    /** Auto-calibrate from a connected meter: only once a meter is set up. */
+    CONNECTED_METER,
 }
 
 /**
@@ -226,6 +230,7 @@ internal object SettingsSearchIndex {
         /** Whether each Nightscout mode sends insulin and carbs (Upload, then Follow). */
         val nightscoutUploadSendsTreatments: Boolean,
         val nightscoutFollowSendsTreatments: Boolean,
+        val connectedMeter: Boolean,
     )
 
     fun hiddenRows(context: Context): HiddenRows {
@@ -242,6 +247,7 @@ internal object SettingsSearchIndex {
             appUpdatesSupported = UpdateEligibility.blocker(context) == null,
             nightscoutUploadSendsTreatments = Natives.getpostTreatments(),
             nightscoutFollowSendsTreatments = NightscoutFollowerRegistry.loadSendTreatments(context),
+            connectedMeter = GlucoseMeterManager.configuredMeters().isNotEmpty(),
         )
     }
 
@@ -388,7 +394,8 @@ internal object SettingsSearchIndex {
         SettingsSearchEntry(R.string.calibration_from_journal_title, CALIBRATION, Symbols.WaterDropFilled, P,
             route("settings/calibrations"), terms = listOf("fingerstick"), inner = true),
         SettingsSearchEntry(R.string.calibration_auto_meter_title, CALIBRATION, Symbols.WaterDropFilled, P,
-            route("settings/calibrations"), terms = listOf("fingerstick", "meter"), inner = true),
+            route("settings/calibrations"), terms = listOf("fingerstick", "meter"),
+            condition = SettingsSearchCondition.CONNECTED_METER, inner = true),
         SettingsSearchEntry(R.string.calibratepast, CALIBRATION, Symbols.WaterDropFilled, P,
             route("settings/calibrations"), inner = true),
         SettingsSearchEntry(R.string.calibrate_a, CALIBRATION, Symbols.WaterDropFilled, P,
