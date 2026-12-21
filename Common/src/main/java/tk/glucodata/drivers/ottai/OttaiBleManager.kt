@@ -1335,7 +1335,10 @@ class OttaiBleManager(
     @Volatile private var consecutiveContinuityRejects = 0
     @Volatile private var lastDataNo = -1
     @Volatile private var consecutiveCeilingFullDrops = 0
+    @Volatile private var lastCeilingDroppedDataNo = -1
     @Volatile private var ceilingDistrusted = false
+    private val liveSessionKeyMonitor = OttaiLiveSessionKeyMonitor(maxForwardJitter = MAX_REASONABLE_DATA_NO_AHEAD)
+    @Volatile private var consecutiveStaleKeyRecoveries = 0
     // Set when the bounded wait for a fresh advertisement gave up. connectDevice()'s
     // pending-setup-activation branch would otherwise re-arm the very scan we just abandoned —
     // the direct connect would never run and the NFC prompt would be torn down each cycle.
@@ -1698,6 +1701,9 @@ class OttaiBleManager(
         svcCgm = null
         svcAuth = null
         sessionKeyHex = ""
+        liveSessionKeyMonitor.resetForNewSession()
+        consecutiveCeilingFullDrops = 0
+        lastCeilingDroppedDataNo = -1
         // Session-scoped like the key: a live frame from the link being torn down must not answer
         // the post-history one-shot's freshness question about the next one, and readrssi's 9999
         // sentinel is what the sensor screens read as "no live link".
@@ -1722,7 +1728,7 @@ class OttaiBleManager(
         UiRefreshBus.requestStatusRefresh()
     }
 
-    private fun recoverGattAndReconnect(reason: String) {
+    private fun recoverGattAndReconnect(reason: String, reconnectDelayMs: Long = 250L) {
         val explicitActivationRequest =
             activateRequestedFor?.let { matchesManagedSensorId(it) } == true
         val scanForPendingActivation = OttaiConstants.shouldRescanPendingSetupActivation(
@@ -1753,7 +1759,7 @@ class OttaiBleManager(
                 return
             }
         }
-        scheduleReconnect(reason, 250L)
+        scheduleReconnect(reason, reconnectDelayMs)
     }
 
     // ---- lifecycle ----
@@ -2247,6 +2253,9 @@ class OttaiBleManager(
                 clearPendingHistoryRange()
                 svcDeviceInfo = null; svcCgm = null; svcAuth = null
                 sessionKeyHex = ""
+                liveSessionKeyMonitor.resetForNewSession()
+                consecutiveCeilingFullDrops = 0
+                lastCeilingDroppedDataNo = -1
                 // Same session scope as the key above: the next link asks its own freshness
                 // question, and the sensor screens must not keep rendering the dead link's RSSI
                 // for the whole outage.
@@ -3588,7 +3597,37 @@ class OttaiBleManager(
             }
             return
         }
-        logi(TAG) { "$kind $source decrypted payloadLen=${payload.size} records=${records.size} front=${OttaiParser.frontDataNo(payload)}" }
+        val frontDataNo = OttaiParser.frontDataNo(payload)
+        logi(TAG) { "$kind $source decrypted payloadLen=${payload.size} records=${records.size} front=$frontDataNo" }
+        if (live) {
+            val latestDataNo = OttaiParser.parseRecord(records.last()).dataNo
+            when (liveSessionKeyMonitor.observe(
+                latestDataNo = latestDataNo,
+                nowMs = receivedAtMs,
+                knownAcceptedDataNo = lastAcceptedDataNo,
+                knownAcceptedAtMs = lastAcceptedSampleMs,
+            )) {
+                OttaiLiveSessionKeyMonitor.Verdict.COHERENT -> Unit
+                OttaiLiveSessionKeyMonitor.Verdict.INCOHERENT -> {
+                    restoreRecordSizeIfChanged(widthBeforeFrame)
+                    Log.w(TAG, "$kind $source incoherent dataNo=$latestDataNo (lastAccepted=$lastAcceptedDataNo); holding frame")
+                    return
+                }
+                OttaiLiveSessionKeyMonitor.Verdict.STALE_SESSION_KEY -> {
+                    restoreRecordSizeIfChanged(widthBeforeFrame)
+                    consecutiveStaleKeyRecoveries += 1
+                    val delayMs = OttaiLiveSessionKeyMonitor.staleKeyReconnectDelayMs(consecutiveStaleKeyRecoveries)
+                    Log.w(
+                        TAG,
+                        "$kind $source suspected stale session key (attempt=$consecutiveStaleKeyRecoveries, " +
+                            "dataNo=$latestDataNo, lastAccepted=$lastAcceptedDataNo — another app may be connected); " +
+                            "re-authenticating in ${delayMs / 1000L}s",
+                    )
+                    recoverGattAndReconnect("suspected stale session key", delayMs)
+                    return
+                }
+            }
+        }
         val readings = if (live) {
             listOf(OttaiParser.toReading(records.last(), materials.method, materials.coefficients, activeMs))
         } else {
@@ -3602,13 +3641,9 @@ class OttaiBleManager(
             // The sensor can return the same undecodable frame on every retry (2026-10-28:
             // [5335,5352) x5, 168 bytes for 17 records). Keep the whole payload so the real
             // record layout can be recovered offline; the frame itself is not stored.
-            Log.w(TAG, "$kind $source misframed payloadLen=${payload.size} front=${OttaiParser.frontDataNo(payload)} hex=${OttaiCrypto.bytesToHex(payload).take(MISFRAMED_PAYLOAD_LOG_HEX_CHARS)}")
+            Log.w(TAG, "$kind $source misframed payloadLen=${payload.size} front=$frontDataNo hex=${OttaiCrypto.bytesToHex(payload).take(MISFRAMED_PAYLOAD_LOG_HEX_CHARS)}")
             // A discarded frame must not train the next live frame, including across restart.
-            if (learnedRecordSize != widthBeforeFrame) {
-                learnedRecordSize = widthBeforeFrame
-                SerialNumber?.let { id -> Applic.app?.let { OttaiRegistry.saveRecordSize(it, id, widthBeforeFrame) } }
-                Log.w(TAG, "record size restored=$widthBeforeFrame after a discarded frame")
-            }
+            restoreRecordSizeIfChanged(widthBeforeFrame)
             abandonHistoryWindow(requestedWindow)
             return
         }
@@ -3639,7 +3674,7 @@ class OttaiBleManager(
         } else if (live && source == "notify" && notifyHoldsPollDown(plausible)) {
             lastLiveNotifyAtMs = receivedAtMs
         }
-        noteCeilingOutcome(offered = readings.size, kept = plausible.size, ceiling = ceiling)
+        noteCeilingOutcome(offered = readings.size, kept = plausible.size, ceiling = ceiling, frontDataNo = frontDataNo, live = live)
         // A live frame that survived the ceiling means the app holds the sensor's current
         // position, whether or not the sample inside it turns out to be one Room already has —
         // which is exactly what the post-history one-shot needs to know, so it is stamped here
@@ -3683,6 +3718,7 @@ class OttaiBleManager(
             return
         }
         if (emittedReadings.isNotEmpty()) {
+            consecutiveStaleKeyRecoveries = 0
             storeDecodedReadings(emittedReadings, live = true)
             emittedReadings.lastOrNull { it.publishCurrent }?.let(::publishCurrentReading)
             resumeDeferredHoleRetry()
@@ -3927,20 +3963,35 @@ class OttaiBleManager(
         )
     }
 
+    private fun restoreRecordSizeIfChanged(widthBeforeFrame: Int) {
+        if (learnedRecordSize != widthBeforeFrame) {
+            learnedRecordSize = widthBeforeFrame
+            SerialNumber?.let { id -> Applic.app?.let { OttaiRegistry.saveRecordSize(it, id, widthBeforeFrame) } }
+            Log.w(TAG, "record size restored=$widthBeforeFrame after a discarded frame")
+        }
+    }
+
     /**
      * Feed the outcome of one payload back to the ceiling. A payload whose records were ALL
-     * rejected is the signature of a wrong bound rather than a corrupt sensor — corruption comes
-     * in occasional frames, not in every frame in a row — so after
-     * [MAX_CONSECUTIVE_CEILING_FULL_DROPS] such payloads the filter is switched off for the
-     * session and the driver recovers on the next record.
+     * rejected is the signature of a wrong bound rather than a corrupt sensor — ONLY when
+     * consecutive dropped payloads agree on a coherent counter region (not random wrong-key
+     * AES-ECB garbage jumping across 0..65535) — so after [MAX_CONSECUTIVE_CEILING_FULL_DROPS]
+     * coherent full drops the filter is switched off for the session and the driver recovers
+     * on the next record.
      */
-    private fun noteCeilingOutcome(offered: Int, kept: Int, ceiling: Int) {
+    private fun noteCeilingOutcome(offered: Int, kept: Int, ceiling: Int, frontDataNo: Int, live: Boolean) {
         if (offered <= 0 || ceiling == Int.MAX_VALUE) return
         if (kept > 0) {
             consecutiveCeilingFullDrops = 0
+            lastCeilingDroppedDataNo = -1
             return
         }
-        consecutiveCeilingFullDrops++
+        if (OttaiLiveSessionKeyMonitor.isCoherentCeilingDrop(lastCeilingDroppedDataNo, frontDataNo, live, MAX_REASONABLE_DATA_NO_AHEAD)) {
+            consecutiveCeilingFullDrops++
+        } else {
+            consecutiveCeilingFullDrops = 1
+        }
+        lastCeilingDroppedDataNo = frontDataNo
         if (!ceilingDistrusted && shouldDistrustCeiling(consecutiveCeilingFullDrops)) {
             ceilingDistrusted = true
             Log.e(TAG, "dataNo ceiling=$ceiling rejected $consecutiveCeilingFullDrops payloads in a " +
