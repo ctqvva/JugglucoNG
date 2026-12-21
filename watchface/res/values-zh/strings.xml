@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">JugglucoNG 表盘</string>
+    <string name="glucose_slot_label">血糖</string>
+    <string name="chart_slot_label">血糖图表</string>
+    <string name="steps_label">步</string>
+</resources>

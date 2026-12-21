@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">Tarcza JugglucoNG</string>
+    <string name="glucose_slot_label">Glukoza</string>
+    <string name="chart_slot_label">Wykres glukozy</string>
+    <string name="steps_label">kroków</string>
+</resources>

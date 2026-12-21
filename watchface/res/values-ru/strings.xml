@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">Циферблат JugglucoNG</string>
+    <string name="glucose_slot_label">Глюкоза</string>
+    <string name="chart_slot_label">График глюкозы</string>
+    <string name="steps_label">шагов</string>
+</resources>

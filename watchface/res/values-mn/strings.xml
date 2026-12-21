@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">JugglucoNG цагны нүүр</string>
+    <string name="glucose_slot_label">Глюкоз</string>
+    <string name="chart_slot_label">Глюкозын график</string>
+    <string name="steps_label">алхам</string>
+</resources>

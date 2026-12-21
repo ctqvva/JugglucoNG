@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">JugglucoNG számlap</string>
+    <string name="glucose_slot_label">Glükóz</string>
+    <string name="chart_slot_label">Glükóz grafikon</string>
+    <string name="steps_label">lépés</string>
+</resources>
