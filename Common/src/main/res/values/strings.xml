@@ -2330,6 +2330,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_aaps_insulin_title">AAPS insulin</string>
     <string name="journal_food_library">Food library</string>
     <string name="journal_food_library_count">%1$d active · %2$d total</string>
+    <string name="journal_insulin_disable_message">Hide insulin entry, dose suggestions and empty insulin cards? Records and presets are kept. Cards remain visible for active insulin or doses today.</string>
     <string name="journal_insulin_library_count">%1$d active · %2$d total</string>
     <string name="journal_food_disabled_library">Disabled foods</string>
     <string name="journal_add_food">Add food</string>

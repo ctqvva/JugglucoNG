@@ -91,6 +91,8 @@ import tk.glucodata.ui.components.LocalNavigationTapCatcher
 import tk.glucodata.ui.components.NavigationTapCatcher
 import tk.glucodata.ui.components.NavigationTapCatcherLayer
 import tk.glucodata.ui.journal.JournalDoseProfile
+import tk.glucodata.ui.journal.JournalInsulinUi
+import tk.glucodata.ui.journal.LocalJournalInsulinUi
 import tk.glucodata.ui.journal.JournalEntrySheet
 import tk.glucodata.ui.journal.JournalFoodLibraryScreen
 import tk.glucodata.ui.journal.JournalInsulinLibraryScreen
@@ -1155,7 +1157,10 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
                     NavigationTapCatcherLayer(navigationTapCatcher)
                 }
             }
+            val insulinLibraryEnabled by dashboardViewModel.journalInsulinLibraryEnabled.collectAsStateWithLifecycle()
+            val insulinPresets by dashboardViewModel.journalInsulinPresets.collectAsStateWithLifecycle()
             CompositionLocalProvider(
+                LocalJournalInsulinUi provides JournalInsulinUi(insulinLibraryEnabled, insulinPresets.any { !it.isArchived }),
                 LocalNavigationTapCatcher provides navigationTapCatcher,
                 LocalRequestFullMode provides requestFullMode,
                 LocalActivityChartHistory provides activityChartHistory,

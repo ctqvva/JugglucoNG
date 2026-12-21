@@ -1693,6 +1693,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="journal_aaps_insulin_title">AAPS insülini</string>
     <string name="journal_food_library">Yiyecek kitaplığı</string>
     <string name="journal_food_library_count">%1$d aktif · %2$d toplam</string>
+    <string name="journal_insulin_disable_message">İnsülin girişi, doz önerileri ve boş insülin kartları gizlensin mi? Kayıtlar ve ön ayarlar korunur. Aktif insülin veya bugüne ait doz varsa kartlar görünür kalır.</string>
     <string name="journal_insulin_library_count">%1$d aktif · %2$d toplam</string>
     <string name="journal_food_disabled_library">Devre dışı yiyecekler</string>
     <string name="journal_add_food">Yiyecek ekle</string>

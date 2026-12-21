@@ -2197,6 +2197,7 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
      <string name="journal_aaps_insulin_title">Insulina de AAPS</string>
      <string name="journal_food_library">Biblioteca de alimentos</string>
      <string name="journal_food_library_count">%1$d activos · %2$d total</string>
+    <string name="journal_insulin_disable_message">¿Ocultar la entrada de insulina, las sugerencias de dosis y las tarjetas de insulina vacías? Se conservan los registros y los ajustes. Las tarjetas siguen visibles si hay insulina activa o dosis de hoy.</string>
      <string name="journal_insulin_library_count">%1$d activos · %2$d total</string>
      <string name="journal_food_disabled_library">Alimentos desactivados</string>
      <string name="journal_add_food">Añadir alimento</string>

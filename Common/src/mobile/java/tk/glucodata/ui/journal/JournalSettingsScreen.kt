@@ -54,6 +54,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -134,6 +135,7 @@ import tk.glucodata.ui.components.MasterSwitchCard
 import tk.glucodata.data.journal.JournalEntryType
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsItem
+import tk.glucodata.ui.components.SettingsNavSwitchItem
 import tk.glucodata.ui.components.SettingsSwitchItem
 import tk.glucodata.ui.components.SettingsChoice
 import tk.glucodata.ui.components.SettingsControlsCard
@@ -171,6 +173,8 @@ fun JournalSettingsScreen(
     val journalNavigationTabEnabled by viewModel.journalNavigationTabEnabled.collectAsStateWithLifecycle()
     val journalDashboardHiddenTypes by viewModel.journalDashboardHiddenTypes.collectAsStateWithLifecycle()
     val journalDoseCalculatorEnabled by viewModel.journalDoseCalculatorEnabled.collectAsStateWithLifecycle()
+    val insulinEnabled = LocalJournalInsulinUi.current.enabled
+    val changeInsulinLibrary = rememberInsulinLibraryChange(viewModel)
     val journalFoodLibraryEnabled by viewModel.journalFoodLibraryEnabled.collectAsStateWithLifecycle()
     val journalQuickAddAlwaysNow by viewModel.journalQuickAddAlwaysNow.collectAsStateWithLifecycle()
     val journalDashboardQuickAddButton by viewModel.journalDashboardQuickAddButton.collectAsStateWithLifecycle()
@@ -244,8 +248,10 @@ fun JournalSettingsScreen(
             // screen to edit, and History is the way into the entries themselves.
             item(key = "journal_libraries") {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SettingsItem(
+                    SettingsNavSwitchItem(
                         title = stringResource(R.string.journal_food_library),
+                        checked = journalFoodLibraryEnabled,
+                        onCheckedChange = viewModel::setJournalFoodLibraryEnabled,
                         subtitle = stringResource(
                             R.string.journal_food_library_count,
                             if (journalFoodLibraryEnabled) activeFoods.size else 0,
@@ -256,9 +262,15 @@ fun JournalSettingsScreen(
                         iconTint = MaterialTheme.colorScheme.secondary,
                         position = CardPosition.TOP
                     )
-                    SettingsItem(
+                    SettingsNavSwitchItem(
                         title = stringResource(R.string.journal_insulin_library),
-                        subtitle = stringResource(R.string.journal_insulin_library_count, activePresets.size, allPresets.size),
+                        checked = insulinEnabled,
+                        onCheckedChange = changeInsulinLibrary,
+                        subtitle = stringResource(
+                            R.string.journal_insulin_library_count,
+                            if (insulinEnabled) activePresets.size else 0,
+                            allPresets.size
+                        ),
                         onClick = { navController.navigate("settings/journal/insulin") },
                         icon = Symbols.VaccinesFilled,
                         iconTint = MaterialTheme.colorScheme.secondary,
@@ -695,10 +707,40 @@ private fun JournalHistoryButton(onClick: () -> Unit) {
 }
 
 @Composable
+private fun rememberInsulinLibraryChange(viewModel: DashboardViewModel): (Boolean) -> Unit {
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(stringResource(R.string.journal_insulin_library)) },
+            text = { Text(stringResource(R.string.journal_insulin_disable_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    viewModel.setJournalInsulinLibraryEnabled(false)
+                }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) {
+                    Text(stringResource(R.string.disable))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = false }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+    return { enabled ->
+        if (enabled) viewModel.setJournalInsulinLibraryEnabled(true) else confirming = true
+    }
+}
+
+@Composable
 fun JournalInsulinLibraryScreen(
     navController: NavController,
     viewModel: DashboardViewModel
 ) {
+    val insulinEnabled = LocalJournalInsulinUi.current.enabled
+    val changeInsulinLibrary = rememberInsulinLibraryChange(viewModel)
     val allPresets by viewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val activePresets = remember(allPresets) { allPresets.filter { !it.isArchived } }
     val archivedPresets = remember(allPresets) { allPresets.filter { it.isArchived } }
@@ -721,6 +763,16 @@ fun JournalInsulinLibraryScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item(key = "insulin_library_gate") {
+                MasterSwitchCard(
+                    title = stringResource(R.string.journal_insulin_library),
+                    subtitle = stringResource(R.string.journal_manage_desc),
+                    checked = insulinEnabled,
+                    onCheckedChange = changeInsulinLibrary,
+                    icon = Symbols.VaccinesFilled
+                )
+            }
+            if (!insulinEnabled) return@LazyColumn
             if (activePresets.isNotEmpty()) {
                 item(key = "active_group") {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

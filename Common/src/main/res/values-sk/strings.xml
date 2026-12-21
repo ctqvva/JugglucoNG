@@ -2190,6 +2190,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="journal_aaps_insulin_title">Inzulín AAPS</string>
     <string name="journal_food_library">Knižnica potravín</string>
     <string name="journal_food_library_count">%1$d aktívnych · %2$d spolu</string>
+    <string name="journal_insulin_disable_message">Skryť zadávanie inzulínu, návrhy dávok a prázdne karty inzulínu? Záznamy a predvoľby sa zachovajú. Pri aktívnom inzulíne alebo dnešných dávkach zostanú karty viditeľné.</string>
     <string name="journal_insulin_library_count">%1$d aktívnych · %2$d spolu</string>
     <string name="journal_food_disabled_library">Zakázané potraviny</string>
     <string name="journal_add_food">Pridať potravinu</string>

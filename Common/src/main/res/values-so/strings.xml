@@ -1940,6 +1940,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="journal_aaps_insulin_title">AAPS insulin</string>
     <string name="journal_food_library">Maktabadda cuntada</string>
     <string name="journal_food_library_count">%1$d firfircoon · %2$d wadarta</string>
+    <string name="journal_insulin_disable_message">Ma qarinaysaa gelinta insuliinta, talooyinka qiyaasta iyo kaararka insuliinta ee madhan? Diiwaannada iyo dejimaha waa la haynayaa. Kaararku way muuqanayaan haddii ay jirto insuliin firfircoon ama qiyaaso maanta la qaatay.</string>
     <string name="journal_insulin_library_count">%1$d firfircoon · %2$d wadarta</string>
     <string name="journal_food_disabled_library">Cuntooyinka naafada ah</string>
     <string name="journal_add_food">Ku dar cunto</string>

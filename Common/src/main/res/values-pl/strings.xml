@@ -1700,6 +1700,7 @@
     <string name="journal_aaps_insulin_title">Insulina AAPS</string>
     <string name="journal_food_library">Baza żywności</string>
     <string name="journal_food_library_count">%1$d aktywne · %2$d razem</string>
+    <string name="journal_insulin_disable_message">Ukryć wprowadzanie insuliny, sugestie dawek i puste karty insuliny? Wpisy i ustawienia zostaną zachowane. Karty pozostaną widoczne przy aktywnej insulinie lub dzisiejszych dawkach.</string>
     <string name="journal_insulin_library_count">%1$d aktywne · %2$d razem</string>
     <string name="journal_food_disabled_library">Wyłączone jedzenie</string>
     <string name="journal_add_food">Dodaj jedzenie</string>

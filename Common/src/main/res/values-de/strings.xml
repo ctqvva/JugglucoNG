@@ -1795,6 +1795,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="journal_aaps_insulin_title">AAPS-Insulin</string>
     <string name="journal_food_library">Lebensmittelbibliothek</string>
     <string name="journal_food_library_count">%1$d aktiv · %2$d gesamt</string>
+    <string name="journal_insulin_disable_message">Insulineingabe, Dosisvorschläge und leere Insulinkarten ausblenden? Einträge und Vorlagen bleiben erhalten. Bei aktivem Insulin oder heutigen Dosen bleiben die Karten sichtbar.</string>
     <string name="journal_insulin_library_count">%1$d aktiv · %2$d gesamt</string>
     <string name="journal_food_disabled_library">Deaktivierte Lebensmittel</string>
     <string name="journal_add_food">Lebensmittel hinzufügen</string>

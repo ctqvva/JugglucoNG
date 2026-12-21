@@ -1708,6 +1708,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_aaps_insulin_title">AAPS-insuline</string>
     <string name="journal_food_library">Voedingsbibliotheek</string>
     <string name="journal_food_library_count">%1$d actief · %2$d totaal</string>
+    <string name="journal_insulin_disable_message">Insuline-invoer, dosisadviezen en lege insulinekaarten verbergen? Gegevens en voorinstellingen blijven bewaard. Bij actieve insuline of doses van vandaag blijven de kaarten zichtbaar.</string>
     <string name="journal_insulin_library_count">%1$d actief · %2$d totaal</string>
     <string name="journal_food_disabled_library">Uitgeschakelde voeding</string>
     <string name="journal_add_food">Voeding toevoegen</string>

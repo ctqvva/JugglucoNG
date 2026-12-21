@@ -1672,6 +1672,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_aaps_insulin_title">Insuline AAPS</string>
     <string name="journal_food_library">Bibliothèque alimentaire</string>
     <string name="journal_food_library_count">%1$d actifs · %2$d au total</string>
+    <string name="journal_insulin_disable_message">Masquer la saisie d’insuline, les suggestions de dose et les cartes d’insuline vides ? Les entrées et les préréglages sont conservés. Les cartes restent visibles en cas d’insuline active ou de doses aujourd’hui.</string>
     <string name="journal_insulin_library_count">%1$d actifs · %2$d au total</string>
     <string name="journal_food_disabled_library">Aliments désactivés</string>
     <string name="journal_add_food">Ajouter un aliment</string>

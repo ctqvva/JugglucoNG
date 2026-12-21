@@ -1639,6 +1639,7 @@
     <string name="journal_aaps_insulin_title">Insulina AAPS</string>
     <string name="journal_food_library">Biblioteca de alimentos</string>
     <string name="journal_food_library_count">%1$d ativos · %2$d no total</string>
+    <string name="journal_insulin_disable_message">Ocultar o registro de insulina, as sugestões de dose e os cartões de insulina vazios? Os registros e as predefinições serão mantidos. Os cartões continuarão visíveis se houver insulina ativa ou doses de hoje.</string>
     <string name="journal_insulin_library_count">%1$d ativos · %2$d no total</string>
     <string name="journal_food_disabled_library">Alimentos desativados</string>
     <string name="journal_add_food">Adicionar alimento</string>

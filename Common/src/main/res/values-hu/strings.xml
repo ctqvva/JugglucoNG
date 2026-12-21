@@ -2083,6 +2083,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="journal_aaps_insulin_title">AAPS-inzulin</string>
     <string name="journal_food_library">Ételtár</string>
     <string name="journal_food_library_count">%1$d aktív · összesen %2$d</string>
+    <string name="journal_insulin_disable_message">Elrejti az inzulinbevitelt, az adagjavaslatokat és az üres inzulinkártyákat? A bejegyzések és a beállítások megmaradnak. Aktív inzulin vagy mai adag esetén a kártyák láthatók maradnak.</string>
     <string name="journal_insulin_library_count">%1$d aktív · összesen %2$d</string>
     <string name="journal_food_disabled_library">Letiltott ételek</string>
     <string name="journal_add_food">Étel hozzáadása</string>

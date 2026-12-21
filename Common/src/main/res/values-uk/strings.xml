@@ -1747,6 +1747,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_aaps_insulin_title">Інсулін AAPS</string>
     <string name="journal_food_library">База їжі</string>
     <string name="journal_food_library_count">%1$d активних · %2$d всього</string>
+    <string name="journal_insulin_disable_message">Приховати введення інсуліну, підказки доз і порожні картки інсуліну? Записи й налаштування збережуться. За наявності активного інсуліну або доз за сьогодні картки залишаться видимими.</string>
     <string name="journal_insulin_library_count">%1$d активних · %2$d всього</string>
     <string name="journal_food_disabled_library">Вимкнена їжа</string>
     <string name="journal_add_food">Додати їжу</string>
