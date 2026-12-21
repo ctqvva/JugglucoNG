@@ -8,6 +8,7 @@ import tk.glucodata.GlucoseMeterManager
 import tk.glucodata.Natives
 import tk.glucodata.drivers.nightscout.NightscoutFollowerRegistry
 import tk.glucodata.NotificationForwardingSettings
+import tk.glucodata.data.calibration.CalibrationManager
 import tk.glucodata.R
 import tk.glucodata.ui.restricted.RestrictedBiometrics
 import tk.glucodata.update.UpdateEligibility
@@ -155,7 +156,10 @@ internal enum class SettingsSearchCondition {
     /** The update options; a store or debug build has none. */
     APP_UPDATES_SUPPORTED,
 
-    /** Auto-calibrate from a connected meter: only once a meter is set up. */
+    /**
+     * Auto-calibrate from a connected meter: once a meter is set up, and
+     * while the mode stays enabled after the last meter is removed.
+     */
     CONNECTED_METER,
 }
 
@@ -247,7 +251,8 @@ internal object SettingsSearchIndex {
             appUpdatesSupported = UpdateEligibility.blocker(context) == null,
             nightscoutUploadSendsTreatments = Natives.getpostTreatments(),
             nightscoutFollowSendsTreatments = NightscoutFollowerRegistry.loadSendTreatments(context),
-            connectedMeter = GlucoseMeterManager.configuredMeters().isNotEmpty(),
+            connectedMeter = GlucoseMeterManager.configuredMeters().isNotEmpty() ||
+                CalibrationManager.also { it.init(context) }.autoMeterCalibration.value,
         )
     }
 

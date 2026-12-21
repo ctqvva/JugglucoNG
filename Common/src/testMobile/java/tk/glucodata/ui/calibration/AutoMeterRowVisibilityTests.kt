@@ -9,11 +9,33 @@ class AutoMeterRowVisibilityTests {
     fun rowIsHiddenWithoutAConfiguredMeter() {
         // Including after the last meter is removed: the screen re-reads
         // the configured meters on entry, so this is the state it sees.
-        assertFalse(autoMeterRowVisible(hasConfiguredMeter = false))
+        assertFalse(
+            autoMeterRowVisible(
+                hasConfiguredMeter = false,
+                autoMeterCalibrationEnabled = false,
+            )
+        )
     }
 
     @Test
     fun rowIsShownWithAConfiguredMeter() {
-        assertTrue(autoMeterRowVisible(hasConfiguredMeter = true))
+        assertTrue(
+            autoMeterRowVisible(
+                hasConfiguredMeter = true,
+                autoMeterCalibrationEnabled = false,
+            )
+        )
+    }
+
+    @Test
+    fun rowStaysShownWhileModeEnabledWithoutAConfiguredMeter() {
+        // Forgetting the last meter leaves the mode and its journal entries
+        // in place; the row must remain as the visible state and off switch.
+        assertTrue(
+            autoMeterRowVisible(
+                hasConfiguredMeter = false,
+                autoMeterCalibrationEnabled = true,
+            )
+        )
     }
 }
