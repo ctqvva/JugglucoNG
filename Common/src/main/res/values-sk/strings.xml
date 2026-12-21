@@ -568,6 +568,8 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="bug_report_share">Odoslať hlásenie</string>
     <string name="bug_report_github">GitHub issue</string>
     <string name="bug_report_share_chooser">Odoslať hlásenie problému</string>
+    <string name="bug_report_error">Hlásenie sa nepodarilo pripraviť alebo otvoriť. Tvoj text tu zostal — skús to znova.</string>
+    <string name="bug_report_github_copied">Hlásenie je skopírované — vlož ho do GitHub issue. Zatiaľ sa nič neodoslalo.</string>
     <string name="mirror_settings_title">Nastavenia zrkadlenia</string>
     <string name="auto_qr">Automatické QR</string>
     <string name="home_net">Domáca sieť</string>

@@ -2568,6 +2568,8 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="bug_report_share">Dir warbixinta</string>
     <string name="bug_report_github">Issue GitHub</string>
     <string name="bug_report_share_chooser">Dir warbixinta dhibaatada</string>
+    <string name="bug_report_error">Warbixinta lama diyaarin karin ama lama furi karin. Qoraalkaagu weli waa halkan — mar kale isku day.</string>
+    <string name="bug_report_github_copied">Warbixinta waa la koobiyey — ku dheji GitHub issue-ga. Wali waxba lama dirin.</string>
     <string name="gri_title">Tilmaanta khatarta sokorta</string>
     <string name="gri_description">Hal qiimo oo muddada oo dhan, oo laga dhisay bartilmaameedyadaada. Sokorta hoose waxay culays u leedahay ku dhawaad saddex jeer tan sare, sidaas darteed waxay raacdaa khatarta dhabta ah ee aan celceliska ahayn.</string>
     <string name="gri_zone_a">Aag A · khatarta ugu hooseysa</string>

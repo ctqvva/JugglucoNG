@@ -2376,6 +2376,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="bug_report_share">Skicka rapport</string>
     <string name="bug_report_github">GitHub-issue</string>
     <string name="bug_report_share_chooser">Skicka problemrapport</string>
+    <string name="bug_report_error">Rapporten kunde inte förberedas eller öppnas. Din text finns kvar — försök igen.</string>
+    <string name="bug_report_github_copied">Rapporten kopierad — klistra in den i GitHub-ärendet. Inget har skickats ännu.</string>
     <string name="gri_title">Glykemiskt riskindex</string>
     <string name="gri_description">Ett värde för hela perioden, byggt på dina egna målgränser. Låga värden väger ungefär tre gånger så tungt som höga, så måttet följer den risk du känner snarare än medelvärdet.</string>
     <string name="gri_zone_a">Zon A · lägst risk</string>
