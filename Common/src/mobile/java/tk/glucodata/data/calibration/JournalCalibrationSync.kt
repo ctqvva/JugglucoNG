@@ -180,7 +180,7 @@ object JournalCalibrationSync {
             val historyRepository = HistoryRepository()
             groups.forEach { group ->
                 val histories = mutableListOf<List<JournalCalibrationPolicy.SensorLanes>>()
-                var historyUnavailable = false
+                val memberStates = mutableListOf<MemberHistoryState>()
                 for (sensorId in group) {
                     // History starts one match window before the journal
                     // cutoff: a stick just inside the cutoff still needs a
@@ -197,26 +197,29 @@ object JournalCalibrationSync {
                     val roomHistory = historyRepository.getHistoryForSensorOrNull(sensorId, historyStart)
                     val lanes = when {
                         roomHistory == null -> {
-                            Log.w(TAG, "History unavailable for sensors $group ($reason)")
-                            historyUnavailable = true
+                            memberStates += MemberHistoryState.UNAVAILABLE
                             emptyList()
                         }
-                        roomHistory.isNotEmpty() -> roomHistory.map { point ->
-                            val display = point.inDisplayUnit(isMmol)
-                            JournalCalibrationPolicy.SensorLanes(
-                                timestamp = display.timestamp,
-                                autoValue = display.value,
-                                rawValue = display.rawValue,
-                            )
-                        }
-                        else -> nativeLanes(sensorId, historyStart, isMmol).also { native ->
-                            if (native == null) {
-                                Log.w(TAG, "History unavailable for sensors $group ($reason)")
-                                historyUnavailable = true
+                        roomHistory.isNotEmpty() -> {
+                            memberStates += MemberHistoryState.CONFIRMED
+                            roomHistory.map { point ->
+                                val display = point.inDisplayUnit(isMmol)
+                                JournalCalibrationPolicy.SensorLanes(
+                                    timestamp = display.timestamp,
+                                    autoValue = display.value,
+                                    rawValue = display.rawValue,
+                                )
                             }
-                        } ?: emptyList()
+                        }
+                        else -> nativeHistory(sensorId, historyStart, isMmol).also { native ->
+                            memberStates += native.state
+                        }.lanes
                     }
                     histories += lanes
+                }
+                val historyUnavailable = groupHistoryUnavailable(memberStates)
+                if (historyUnavailable) {
+                    Log.w(TAG, "History unavailable for sensors $group ($reason)")
                 }
                 // A failed history load is not a genuinely empty history:
                 // the policy is told so explicitly and defers every
@@ -252,30 +255,94 @@ object JournalCalibrationSync {
     }
 
     /**
-     * A native-backed record's own readings when Room holds none yet, in the
-     * display unit, or null when native storage could not answer at all.
-     * Room-owned records have no native fallback: an empty Room history is
-     * genuinely empty for them. A name native does not know answers null,
-     * which must not read as "this sensor never recorded anything" — the
-     * pass defers pairing instead of deleting points it cannot recreate.
+     * What one group member's history load proved. [CONFIRMED] covers both
+     * readings and a genuinely empty window; [MISSING_RECORD] is a group
+     * member native storage has no record for at all (the managed serial a
+     * calibration group adds for a sensor that was never taken over), which
+     * contributes no readings but must not discard the other members' valid
+     * history; [UNAVAILABLE] is a read that failed, where pairing defers
+     * rather than deleting points it cannot recreate.
      */
-    private fun nativeLanes(
+    internal enum class MemberHistoryState { CONFIRMED, MISSING_RECORD, UNAVAILABLE }
+
+    internal data class MemberHistory(
+        val state: MemberHistoryState,
+        val lanes: List<JournalCalibrationPolicy.SensorLanes> = emptyList(),
+    )
+
+    /**
+     * A group reconciles against its combined history, so a missing member
+     * only blocks the pass when no member confirmed any history — then the
+     * points' sensor identity itself is in doubt and they stay untouched.
+     * A failed read always blocks: the missing stretch could hold the
+     * readings a point pairs against.
+     */
+    internal fun groupHistoryUnavailable(states: List<MemberHistoryState>): Boolean =
+        MemberHistoryState.UNAVAILABLE in states ||
+            (MemberHistoryState.MISSING_RECORD in states &&
+                MemberHistoryState.CONFIRMED !in states)
+
+    /**
+     * A native-backed record's own readings when Room holds none yet, in the
+     * display unit. Room-owned records have no native fallback: an empty Room
+     * history is genuinely empty for them.
+     */
+    private fun nativeHistory(
         sensorId: String,
         startTimeMs: Long,
         isMmol: Boolean,
-    ): List<JournalCalibrationPolicy.SensorLanes>? {
-        if (!SensorIdentity.shouldUseNativeHistorySync(sensorId)) return emptyList()
+    ): MemberHistory {
+        if (!SensorIdentity.shouldUseNativeHistorySync(sensorId)) {
+            return MemberHistory(MemberHistoryState.CONFIRMED)
+        }
         val names = SensorIdentity.resolveNativeHistorySensorNames(sensorId)
             .ifEmpty { listOf(sensorId) }
-        var answered = false
+        return resolveNativeHistory(
+            names = names,
+            isMmol = isMmol,
+            loadHistory = { name ->
+                Natives.getGlucoseHistoryForSensor(name, startTimeMs / 1000L)
+            },
+            recordExists = { name -> Natives.resolveFullSensorName(name) != null },
+        )
+    }
+
+    /**
+     * The native history call answers null both for a record it does not
+     * know and for a known record with no readings inside the window, so
+     * null alone cannot tell a missing group member or a retired sensor's
+     * empty window from a failed read. Asking whether the record exists
+     * separates them: known record plus null is a genuinely empty window,
+     * unknown under every alias is a missing record, and only a thrown
+     * read is unavailable.
+     */
+    internal fun resolveNativeHistory(
+        names: List<String>,
+        isMmol: Boolean,
+        loadHistory: (String) -> LongArray?,
+        recordExists: (String) -> Boolean,
+    ): MemberHistory {
+        var confirmedEmpty = false
+        var sawFailure = false
         for (name in names) {
             val history = try {
-                Natives.getGlucoseHistoryForSensor(name, startTimeMs / 1000L)
+                loadHistory(name)
             } catch (t: Throwable) {
                 Log.w(TAG, "Native history load failed for $name", t)
+                sawFailure = true
                 null
-            } ?: continue
-            answered = true
+            }
+            if (history == null) {
+                val exists = try {
+                    recordExists(name)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Native sensor lookup failed for $name", t)
+                    sawFailure = true
+                    false
+                }
+                if (exists) confirmedEmpty = true
+                continue
+            }
             val lanes = mutableListOf<JournalCalibrationPolicy.SensorLanes>()
             for (i in history.indices step 3) {
                 if (i + 2 >= history.size) break
@@ -292,8 +359,15 @@ object JournalCalibrationSync {
                     rawValue = rawValue,
                 )
             }
-            if (lanes.isNotEmpty()) return lanes
+            if (lanes.isNotEmpty()) {
+                return MemberHistory(MemberHistoryState.CONFIRMED, lanes)
+            }
+            confirmedEmpty = true
         }
-        return if (answered) emptyList() else null
+        return when {
+            confirmedEmpty -> MemberHistory(MemberHistoryState.CONFIRMED)
+            sawFailure -> MemberHistory(MemberHistoryState.UNAVAILABLE)
+            else -> MemberHistory(MemberHistoryState.MISSING_RECORD)
+        }
     }
 }
