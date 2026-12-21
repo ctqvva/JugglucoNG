@@ -94,7 +94,8 @@ class JournalAmountHintSheetTests {
         hint: StateDoseHint? = null,
         calculatorEnabled: Boolean = true,
         type: JournalEntryType = JournalEntryType.CARBS,
-        existingEntry: JournalEntry? = null
+        existingEntry: JournalEntry? = null,
+        presets: List<JournalInsulinPreset> = listOf(rapid)
     ) {
         compose.setContent {
             JugglucoTheme(ThemeMode.DARK) {
@@ -102,7 +103,7 @@ class JournalAmountHintSheetTests {
                     unit = "mmol/L",
                     selectedTimestamp = timestamp,
                     suggestedDose = hint,
-                    insulinPresets = listOf(rapid),
+                    insulinPresets = presets,
                     foodLibraryEnabled = false,
                     doseProfile = JournalDoseProfile(
                         enabled = calculatorEnabled,
@@ -122,6 +123,17 @@ class JournalAmountHintSheetTests {
         }
         compose.mainClock.advanceTimeBy(1_500)
         compose.waitForIdle()
+    }
+
+    @Test
+    fun archivedOnlyLibraryOpensFoodInsteadOfUnusableInsulinEntry() {
+        showSheet(type = JournalEntryType.INSULIN, presets = listOf(rapid.copy(isArchived = true)))
+
+        compose.onNodeWithText("Dose calculator").assertDoesNotExist()
+        compose.onNodeWithText("Pair insulin").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Increase value").performClick()
+        save()
+        assertEquals(JournalEntryType.CARBS, savedEntries.single().type)
     }
 
     private val carbsHint = StateDoseHint(StateDoseHintKind.CARBS, 15f, 100f, minutesAhead = 20)

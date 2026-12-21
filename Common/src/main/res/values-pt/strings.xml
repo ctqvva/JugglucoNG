@@ -1727,7 +1727,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dose_food_component">Comida %1$s</string>
     <string name="journal_dose_correction_component">Correção %1$s</string>
     <string name="journal_manage_title">Configuração do diário</string>
-    <string name="journal_manage_desc">Ajuste tipos de insulina e janelas de ação</string>
+    <string name="journal_insulin_library_disabled">A introdução de insulina e as sugestões de dose estão ocultas</string>
     <string name="journal_quick_actions">Registro rápido</string>
     <string name="journal_show_tab_title">Mostrar aba Diário</string>
     <string name="journal_show_tab_desc">Adiciona Diário à navegação inferior</string>

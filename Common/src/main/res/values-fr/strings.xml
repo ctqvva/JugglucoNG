@@ -1732,7 +1732,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dose_food_component">Repas %1$s</string>
     <string name="journal_dose_correction_component">Correction %1$s</string>
     <string name="journal_manage_title">Configuration du journal</string>
-    <string name="journal_manage_desc">Ajuster les types d\'insuline et les plages d\'action</string>
+    <string name="journal_insulin_library_disabled">La saisie d’insuline et les suggestions de dose sont masquées</string>
     <string name="journal_quick_actions">Enregistrement rapide</string>
     <string name="journal_show_tab_title">Afficher l’onglet Journal</string>
     <string name="journal_show_tab_desc">Ajouter Journal à la navigation du bas</string>

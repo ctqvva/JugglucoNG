@@ -1699,7 +1699,7 @@
     <string name="journal_dose_food_component">Alimento %1$s</string>
     <string name="journal_dose_correction_component">Correção %1$s</string>
     <string name="journal_manage_title">Configuração do diário</string>
-    <string name="journal_manage_desc">Crie tipos de insulina, cores e curvas de ação</string>
+    <string name="journal_insulin_library_disabled">O registro de insulina e as sugestões de dose estão ocultos</string>
     <string name="journal_quick_actions">Registro rápido</string>
     <string name="journal_show_tab_title">Mostrar aba Diário</string>
     <string name="journal_show_tab_desc">Adicionar o Diário à navegação inferior</string>

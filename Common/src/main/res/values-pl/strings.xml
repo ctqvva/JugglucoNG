@@ -1760,7 +1760,7 @@
     <string name="journal_dose_food_component">Jedzenie %1$s</string>
     <string name="journal_dose_correction_component">Korekta %1$s</string>
     <string name="journal_manage_title">Ustawienia dziennika</string>
-    <string name="journal_manage_desc">Dostosuj typy insuliny i okna działania</string>
+    <string name="journal_insulin_library_disabled">Wprowadzanie insuliny i sugestie dawek są ukryte</string>
     <string name="journal_quick_actions">Szybki wpis</string>
     <string name="journal_show_tab_title">Pokaż kartę dziennika</string>
     <string name="journal_show_tab_desc">Dodaj Dziennik do dolnej nawigacji</string>
