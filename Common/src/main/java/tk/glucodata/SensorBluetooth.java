@@ -440,6 +440,13 @@ public class SensorBluetooth {
         }
 
         private int scanTries = 0;
+        // Null when the active scan is unfiltered; otherwise the service UUIDs passed to startScan().
+        private Set<UUID> activeFilterServices = null;
+
+        @Override
+        public boolean coversPendingTargets() {
+            return scanFiltersCoverPendingTargets(activeFilterServices, gattcallbacks);
+        }
 
         @SuppressLint("MissingPermission")
         @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
@@ -449,6 +456,7 @@ public class SensorBluetooth {
                     Log.i(LOG_ID, "Scanner21.start ENTRY");
                 }
                 List<ScanFilter> mScanFilters = new ArrayList<>();
+                HashSet<UUID> filterServices = new HashSet<>();
                 // Remove the %2 logic to ensure we always scan when requested
                 if (true) {
                     if (doLog) {
@@ -466,12 +474,14 @@ public class SensorBluetooth {
                                 Log.i(LOG_ID, "SCAN: " + cb.SerialNumber + " has no service filter");
                             }
                             mScanFilters = null;
+                            filterServices = null;
                             break; // If one is null, we scan without filters
                         } else {
                             if (mScanFilters != null) {
                                 if (doLog) {
                                     Log.i(LOG_ID, "SCAN: add filter " + service.toString() + " for " + cb.SerialNumber);
                                 }
+                                filterServices.add(service);
                                 ScanFilter.Builder builder2 = new ScanFilter.Builder();
                                 builder2.setServiceUuid(new ParcelUuid(service));
                                 mScanFilters.add(builder2.build());
@@ -482,6 +492,7 @@ public class SensorBluetooth {
                         if (doLog) {
                             Log.i(LOG_ID, "SCAN: no callbacks require BLE discovery");
                         }
+                        activeFilterServices = null;
                         return false;
                     }
                 }
@@ -492,7 +503,9 @@ public class SensorBluetooth {
                 }
                 try {
                     this.mBluetoothLeScanner.startScan(mScanFilters, mScanSettings, mScanCallback);
+                    activeFilterServices = filterServices;
                 } catch (Throwable e) {
+                    activeFilterServices = null;
                     Log.stack(LOG_ID, e);
                     if (Build.VERSION.SDK_INT > 30 && !Applic.mayscan())
                         Applic.missingScanPermission();
@@ -506,6 +519,7 @@ public class SensorBluetooth {
         @SuppressLint("MissingPermission")
         @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
         public void stop() {
+            activeFilterServices = null;
             if (mBluetoothLeScanner != null) {
                 {
                     if (doLog) {
@@ -743,6 +757,23 @@ public class SensorBluetooth {
         return false;
     }
 
+    boolean scanFiltersCoverPendingTargets(Set<UUID> activeFilterServices,
+            Iterable<SuperGattCallback> callbacks) {
+        if (activeFilterServices == null) {
+            return true;
+        }
+        for (SuperGattCallback cb : callbacks) {
+            if (!needsBluetoothDiscovery(cb)) {
+                continue;
+            }
+            final UUID service = cb.getService();
+            if (service == null || !activeFilterServices.contains(service)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** Stops an active or pending shared scan once every discovery target is connected. */
     public static void stopScanIfIdle() {
         final SensorBluetooth blue = blueone;
@@ -847,10 +878,16 @@ public class SensorBluetooth {
             return false;
         }
         if (mScanning) {
-            if (doLog) {
-                Log.i(LOG_ID, "scanStarter skipped, scan already active");
+            if (scanner.coversPendingTargets()) {
+                if (doLog) {
+                    Log.i(LOG_ID, "scanStarter skipped, scan already active");
+                }
+                return false;
             }
-            return false;
+            if (doLog) {
+                Log.i(LOG_ID, "scanStarter restarting active scan to cover newly pending targets");
+            }
+            stopScan(false);
         }
         if (scanstart) {
             // One scan stays scheduled. A request due sooner than it (Forget in the Bluetooth

@@ -24,6 +24,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowBluetoothManager
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import tk.glucodata.drivers.api.ApiGlucoseSourceManager
 import tk.glucodata.drivers.mq.MQFollowerManager
@@ -43,6 +44,7 @@ class SensorBluetoothScanRetryTests {
     private class CountingScanner : Scanner {
         var starts = 0
         var stops = 0
+        var coversTargets = true
         override fun init() = true
         override fun start(): Boolean {
             starts++
@@ -51,6 +53,7 @@ class SensorBluetoothScanRetryTests {
         override fun stop() {
             stops++
         }
+        override fun coversPendingTargets() = coversTargets
     }
 
     private lateinit var blue: SensorBluetooth
@@ -240,6 +243,42 @@ class SensorBluetoothScanRetryTests {
             SensorBluetooth.everyScanTargetFound(roster))
         assertFalse("watch-owned callback must not need local BLE discovery",
             blue.needsBluetoothDiscovery(watchOwned))
+    }
+
+    @Test
+    fun activeScanRestartsWhenNewlyDisconnectedSensorIsOutsideActiveFilters() {
+        val app = RuntimeEnvironment.getApplication()
+        val manager = app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        val libreService = UUID.fromString("0000fde3-0000-1000-8000-00805f9b34fb")
+        val libre = object : SuperGattCallback("LIBRE1", 0L, 0) {
+            override fun getService(): UUID = libreService
+        }
+        val medtrum = object : SuperGattCallback("493008040", 0L, 0) {
+            override fun getService(): UUID? = null
+        }
+        val medtrumDevice = manager.adapter.getRemoteDevice("E0:40:EB:8A:2B:4C")
+        medtrum.mActiveBluetoothDevice = medtrumDevice
+        medtrum.mBluetoothGatt = Shadow.newInstanceOf(BluetoothGatt::class.java)
+        ScanRetryBluetoothManagerShadow.connectionStates[medtrumDevice.address] = BluetoothProfile.STATE_CONNECTED
+        SensorBluetooth.gattcallbacks.addAll(listOf(libre, medtrum))
+
+        // While Medtrum is connected, an active scan filtered to Libre's service covers all pending targets.
+        assertTrue(blue.scanFiltersCoverPendingTargets(setOf(libreService), SensorBluetooth.gattcallbacks))
+
+        // Once Medtrum disconnects, the Libre-only filter no longer covers Medtrum (service == null).
+        ScanRetryBluetoothManagerShadow.connectionStates[medtrumDevice.address] = BluetoothProfile.STATE_DISCONNECTED
+        assertFalse(blue.scanFiltersCoverPendingTargets(setOf(libreService), SensorBluetooth.gattcallbacks))
+        assertTrue(blue.scanFiltersCoverPendingTargets(null, SensorBluetooth.gattcallbacks))
+
+        // Requesting a scan while an inadequate filtered scan is active must stop and reschedule it.
+        synchronized(blue) {
+            blue.mScanning = true
+            scanner.coversTargets = false
+            blue.scanStarter(0L)
+            assertEquals("narrow active scan must be stopped", 1, scanner.stops)
+            assertFalse(blue.mScanning)
+            assertTrue("refreshed scan must be scheduled", SensorBluetooth.scanActiveOrPending())
+        }
     }
 }
 
