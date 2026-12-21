@@ -15,11 +15,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WatchTlsTests {
+    @Test fun waitsOnlyForSmallClockSkewAndStillRequiresAValidCertificate() {
+        val cert = WirelessInstall.newIdentity().cert
+        val start = cert.notBefore.time
+        var clock = start - 1500
+        checkWatchValidity(cert, { clock }) { clock += it }
+        assertEquals(start, clock)
+        for (ahead in listOf(1L, 3001L)) {
+            assertThrows(java.security.cert.CertificateNotYetValidException::class.java) {
+                checkWatchValidity(cert, { start - ahead }) { assertTrue(ahead <= 3000) }
+            }
+        }
+        assertThrows(java.security.cert.CertificateExpiredException::class.java) {
+            checkWatchValidity(cert, { cert.notAfter.time + 1 }) { fail() }
+        }
+    }
+
     @Test fun diagnosticsExposeProviderErrorCodesWithoutRawMessages() {
         val failure = SSLHandshakeException("192.168.1.1:11111, error:1000007d:SSL routines")
         failure.initCause(java.security.SignatureException("private detail 123456"))
         assertEquals("TLS PAIR · SSLHandshakeException → SignatureException · 1000007d",
-            WatchTlsFailure("TLS PAIR", failure).diagnostic())
+            WatchSetupFailure("TLS PAIR", failure).diagnostic())
     }
 
     @Test fun bothTls13ConnectionsAuthenticateWithOneTemporaryIdentity() {

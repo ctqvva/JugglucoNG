@@ -10,10 +10,26 @@ import java.nio.ByteOrder
 internal class WatchStream(input: InputStream, private val output: OutputStream) {
     private val source = DataInputStream(input)
     private val maxPacket = 1024 * 1024
+    private var closed: Packet? = null
+    var stage = "ADB CNXN"
+        private set
 
     private class Packet(val command: String, val remote: Int, val local: Int, val body: ByteArray)
 
     private fun read(): Packet {
+        val packet = readFrame()
+        val previous = closed ?: return packet
+        // Watch6 can send a second CLSE for the feature query after the
+        // next OPEN. Ignore only that completed stream, never the new one.
+        if (packet.command == "CLSE" && packet.local == previous.local &&
+            packet.remote == previous.remote && packet.body.isEmpty()) {
+            closed = null
+            return readFrame()
+        }
+        return packet
+    }
+
+    private fun readFrame(): Packet {
         val header = ByteBuffer.wrap(ByteArray(24).also(source::readFully)).order(ByteOrder.LITTLE_ENDIAN)
         val command = header.int
         val remote = header.int
@@ -57,11 +73,21 @@ internal class WatchStream(input: InputStream, private val output: OutputStream)
         }
         fun result(id: Int, remote: Int): String {
             val text = StringBuilder()
-            repeat(32) {
+            var remainingFrames = 32
+            // Bound extra flow-control messages independently of response
+            // data, even when the package spans thousands of writes.
+            var remainingAcks = if (id == 2) 1 + length / 4096 else 0L
+            while (remainingFrames > 0) {
                 val packet = read()
                 check(packet.local == id && packet.remote == remote)
+                if (packet.command == "OKAY") {
+                    check(packet.body.isEmpty() && remainingAcks-- > 0)
+                    continue
+                }
+                remainingFrames--
                 if (packet.command == "CLSE") {
-                    send("CLSE", id, remote)
+                    // ADB CLOSE is terminal. It must not be echoed.
+                    closed = packet
                     return text.toString().trim()
                 }
                 check(packet.command == "WRTE" && packet.body.size <= 4096)
@@ -70,9 +96,12 @@ internal class WatchStream(input: InputStream, private val output: OutputStream)
             }
             error("Excessive install response")
         }
+        stage = "ADB WATCH"
         check(result(1, open(1, "pm has-feature android.hardware.type.watch")) == "true")
+        stage = "APK OPEN"
         val remote = open(2, "cmd package install -r -S $length")
         val buffer = ByteArray(minOf(hello.local, 65536))
+        stage = "APK WRITE"
         var sent = 0L
         while (sent < length) {
             val n = input.read(buffer, 0, minOf(length - sent, buffer.size.toLong()).toInt())
@@ -83,6 +112,7 @@ internal class WatchStream(input: InputStream, private val output: OutputStream)
             sent += n
             onSent(sent)
         }
+        stage = "APK RESULT"
         check(result(2, remote) == "Success")
         // A newly installed app is stopped until its first launch. A watch
         // that declines this launch can still be opened from the launcher.

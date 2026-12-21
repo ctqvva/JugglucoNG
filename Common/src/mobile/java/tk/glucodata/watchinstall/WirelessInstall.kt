@@ -22,7 +22,9 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509TrustManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -31,7 +33,7 @@ import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 
-internal class WatchTlsFailure(val stage: String, cause: Exception) : IOException(cause) {
+internal class WatchSetupFailure(val stage: String, cause: Exception) : IOException(cause) {
     // Provider messages can contain endpoint details. Only surface exception
     // types and structured BoringSSL error identifiers in test builds.
     fun diagnostic(): String {
@@ -45,10 +47,13 @@ internal class WatchTlsFailure(val stage: String, cause: Exception) : IOExceptio
     }
 }
 
-private inline fun <T> tlsStep(stage: String, block: () -> T): T = try {
+private inline fun <T> setupStep(stage: String, block: () -> T): T = try {
     block()
+} catch (e: WatchSetupFailure) {
+    throw e
 } catch (e: Exception) {
-    throw WatchTlsFailure(stage, e)
+    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+    throw WatchSetupFailure(stage, e)
 }
 
 @RequiresApi(31)
@@ -63,35 +68,46 @@ internal object WirelessInstall {
         progress: (Long) -> Unit,
     ) {
         require(code.matches(Regex("[0-9]{6}")))
-        val identity = tlsStep("TLS ID") { newIdentity() }
-        val guid = withTimeout(20_000) {
+        val identity = setupStep("TLS ID") { newIdentity() }
+        val guid = timedStep("PAIR CONNECT", 20_000) {
             connected(endpoint) { socket ->
-                tlsStep("TLS PAIR") { identity.tls(socket) }.use { tls ->
-                    val binding = tlsStep("TLS EXPORT") {
+                setupStep("TLS PAIR") { identity.tls(socket) }.use { tls ->
+                    val binding = setupStep("TLS EXPORT") {
                         checkNotNull(SSLSockets.exportKeyingMaterial(tls, "adb-label\u0000", null, 64))
                     }
                     val password = code.toByteArray() + binding
                     try {
-                        WatchPairing.exchange(DataInputStream(tls.inputStream), DataOutputStream(tls.outputStream),
-                            password, identity.cert.publicKey as RSAPublicKey)
+                        setupStep("PAIR CODE") {
+                            WatchPairing.exchange(DataInputStream(tls.inputStream), DataOutputStream(tls.outputStream),
+                                password, identity.cert.publicKey as RSAPublicKey)
+                        }
                     } finally {
                         password.fill(0)
                     }
                 }
             }
         }
-        val address = discovery.connect(guid, endpoint)
-        withTimeout(300_000) {
+        val address = setupStep("ADB DISCOVERY") { discovery.connect(guid, endpoint) }
+        timedStep("ADB CONNECT", 300_000) {
             connected(address) { socket ->
-                WatchStream(socket.getInputStream(), socket.getOutputStream()).requestTls()
-                tlsStep("TLS INSTALL") { identity.tls(socket) }.use { tls ->
-                    apk.inputStream().use { input ->
-                        WatchStream(tls.inputStream, tls.outputStream).install(input, apk.length(), progress)
+                setupStep("ADB STLS") {
+                    WatchStream(socket.getInputStream(), socket.getOutputStream()).requestTls()
+                }
+                setupStep("TLS INSTALL") { identity.tls(socket) }.use { tls ->
+                    progress(0)
+                    val stream = WatchStream(tls.inputStream, tls.outputStream)
+                    try {
+                        apk.inputStream().use { input -> stream.install(input, apk.length(), progress) }
+                    } catch (e: Exception) {
+                        throw WatchSetupFailure(stream.stage, e)
                     }
                 }
             }
         }
     }
+
+    private suspend fun <T> timedStep(stage: String, timeout: Long, block: suspend () -> T): T =
+        setupStep(stage) { withTimeout(timeout) { block() } }
 
     // TLS 1.3 client authentication needs RSA-PSS. Conscrypt can request a
     // raw RSA operation for opaque keys, which a restricted AndroidKeyStore
@@ -154,8 +170,21 @@ internal object WirelessInstall {
         override fun checkClientTrusted(chain: Array<X509Certificate>, type: String) = error("Client only")
         override fun checkServerTrusted(chain: Array<X509Certificate>, type: String) {
             val leaf = chain.single()
-            leaf.checkValidity()
             leaf.verify(leaf.publicKey)
+            checkWatchValidity(leaf)
         }
     }
+}
+
+// adbd can mint a certificate at connection time. If the watch clock is
+// slightly ahead, wait on the handshake IO thread, then enforce validity
+// against the actual clock. Never accept a future or expired certificate.
+internal fun checkWatchValidity(
+    cert: X509Certificate,
+    now: () -> Long = System::currentTimeMillis,
+    wait: (Long) -> Unit = Thread::sleep,
+) {
+    val delay = cert.notBefore.time - now()
+    if (delay in 1L..3000L) wait(delay)
+    cert.checkValidity(Date(now()))
 }

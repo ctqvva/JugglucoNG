@@ -113,12 +113,14 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
                             break
                         } catch (e: Exception) {
                             currentCoroutineContext().ensureActive()
-                            val tls = e as? WatchTlsFailure
-                            if (tls != null) failure = R.string.status_connection_failed
+                            val cause = e as? WatchSetupFailure ?: WatchSetupFailure("PAIR DISCOVERY", e)
+                            if (failure != R.string.app_updates_error_install_failed && cause.stage != "PAIR CODE") {
+                                failure = R.string.status_connection_failed
+                            }
                             // A retry requires an explicit action and a fresh code.
                             // Keep the verified APK scoped to this open screen.
                             ready = InstallStep.Ready()
-                            step = InstallStep.Failed(ready, if (bundled) tls?.diagnostic() else null)
+                            step = InstallStep.Failed(ready, if (bundled) cause.diagnostic() else null)
                         }
                     }
                 } finally {

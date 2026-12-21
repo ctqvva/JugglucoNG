@@ -23,14 +23,46 @@ class WatchStreamTests {
         assertTrue(output.toString().contains("STLS"))
     }
 
-    private fun transfer(watch: String = "true", reply: String = "Success", ack: Int = 2): List<Long> {
+    private fun transfer(watch: String = "true", reply: String = "Success", ack: Int = 2,
+                         afterFeature: ByteArray = byteArrayOf()): List<Long> {
         val responses = packet("CNXN", 0x01000001, 4096, "device::") +
             packet("OKAY", 11, 1) + packet("WRTE", 11, 1, watch) + packet("CLSE", 11, 1) +
-            packet("OKAY", 12, 2) + packet("OKAY", 12, ack) + packet("OKAY", 12, 2) +
+            afterFeature + packet("OKAY", 12, 2) + packet("OKAY", 12, ack) + packet("OKAY", 12, 2) +
             packet("WRTE", 12, 2, "$reply\n") + packet("CLSE", 12, 2)
         val counts = mutableListOf<Long>()
         WatchStream(responses.inputStream(), output).install(ByteArray(4097).inputStream(), 4097) { counts.add(it) }
         return counts
+    }
+
+    @Test fun galaxyWatchLateFeatureCloseDoesNotRejectTheInstallStream() {
+        assertEquals(listOf(4096L, 4097L), transfer(afterFeature = packet("CLSE", 11, 1)))
+        assertFalse(output.toString().contains("CLSE"))
+        for (frame in listOf(packet("CLSE", 0, 2), packet("CLSE", 12, 1), packet("CLSE", 11, 2))) {
+            assertThrows(IllegalStateException::class.java) { transfer(afterFeature = frame) }
+        }
+    }
+
+    @Test fun galaxyWatchExtraAcksDoNotConsumeThePackageResultBudget() {
+        val size = 2 * 1024 * 1024
+        // SM-R930 byte counter trace. 32 writes, 305 OKAYs including both OPENs.
+        val start = packet("CNXN", 0x01000001, 1048576, "device::") +
+            packet("OKAY", 44, 1) + packet("WRTE", 44, 1, "true\n") +
+            packet("CLSE", 44, 1) + packet("CLSE", 44, 1) + packet("OKAY", 45, 2)
+        fun run(count: Int, result: String, remote: Int = 45) {
+            val frames = ByteArrayOutputStream().apply {
+                write(start)
+                repeat(32) { write(packet("OKAY", 45, 2)) }
+                repeat(count) { write(packet("OKAY", remote, 2)) }
+                write(packet("WRTE", 45, 2, result))
+                write(packet("CLSE", 45, 2))
+            }
+            WatchStream(frames.toByteArray().inputStream(), ByteArrayOutputStream())
+                .install(ByteArray(size).inputStream(), size.toLong()) {}
+        }
+        run(271, "Success\n")
+        assertThrows(IllegalStateException::class.java) { run(271, "Failure") }
+        assertThrows(IllegalStateException::class.java) { run(1, "Success", 44) }
+        assertThrows(IllegalStateException::class.java) { run(514, "Success") }
     }
 
     @Test fun checksFormFactorBeforeOpeningPackageManager() {

@@ -426,6 +426,11 @@ androidComponents {
             // the Wear NDK build into every phone JVM test.
             tasks.matching { it.name == "mergeMobile${suffix}JavaResource" }.configureEach {
                 projectJavaRes.from(stageWatch)
+                // AGP's incremental Java resource merger cannot replace an
+                // embedded APK in place ("Unknown file" on a Wear rebuild).
+                // Invalidate only this merge when the companion changes.
+                inputs.files(stageWatch).withPropertyName("bundledWatch")
+                        .withPathSensitivity(PathSensitivity.RELATIVE)
             }
         }
     }
