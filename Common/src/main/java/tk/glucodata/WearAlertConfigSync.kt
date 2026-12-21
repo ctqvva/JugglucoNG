@@ -279,6 +279,26 @@ object WearAlertConfigSync {
     }
 
     /**
+     * Resolves the rearm margin for the target unit without re-deriving an
+     * unchanged value from its rounded display form: when the incoming value
+     * equals the stored value expressed in the transfer unit, the existing
+     * display value wins, so the canonical whole-mg/dL store survives sync.
+     */
+    internal fun resolveRearmMargin(
+        incoming: Float?,
+        existingDisplay: Float?,
+        sourceIsMmol: Boolean,
+        targetIsMmol: Boolean,
+    ): Float? {
+        if (incoming == null) return null
+        // Compare in the transfer unit, before any conversion: the existing
+        // display value lies in the target unit, so convert it target -> source.
+        val existingInSource = convertDisplayUnit(existingDisplay, targetIsMmol, sourceIsMmol)
+        if (existingInSource != null && incoming == existingInSource) return existingDisplay
+        return convertDisplayUnit(incoming, sourceIsMmol, targetIsMmol)?.coerceAtLeast(0f)
+    }
+
+    /**
      * Adapts one phone-authored [AlertConfig] for the watch: converts display-unit fields if
      * needed and preserves device-local ringtone URI, flash, volume, and haptic profile.
      */
@@ -289,7 +309,7 @@ object WearAlertConfigSync {
         targetIsMmol: Boolean,
     ): AlertConfig = incoming.copy(
         threshold = convertDisplayUnit(incoming.threshold, sourceIsMmol, targetIsMmol)?.takeIf { it > 0f },
-        rearmMargin = convertDisplayUnit(incoming.rearmMargin, sourceIsMmol, targetIsMmol)?.coerceAtLeast(0f),
+        rearmMargin = resolveRearmMargin(incoming.rearmMargin, existingLocal.rearmMargin, sourceIsMmol, targetIsMmol),
         deltaThreshold = convertDisplayUnit(incoming.deltaThreshold, sourceIsMmol, targetIsMmol)?.takeIf { it > 0f },
         deltaBorder = convertDisplayUnit(incoming.deltaBorder, sourceIsMmol, targetIsMmol)?.takeIf { it > 0f },
         customSoundUri = existingLocal.customSoundUri,
