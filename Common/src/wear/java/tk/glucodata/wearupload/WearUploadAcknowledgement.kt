@@ -8,10 +8,11 @@ import org.json.JSONObject
 internal object WearUploadAcknowledgement {
     private val safeIdentifier = Regex("[A-Za-z0-9][A-Za-z0-9_.~-]{0,127}")
 
-    /** The server may have deduplicated against an entry created by a different client. */
-    fun duplicateIdentifier(response: JSONObject): String? =
+    /** A server may assign its own identifier or deduplicate against another client's entry. */
+    fun verificationIdentifier(status: Int, response: JSONObject): String? =
         response.optString("identifier").takeIf {
-            response.optBoolean("isDeduplication") && safeIdentifier.matches(it)
+            (status == 201 || (status == 200 && response.optBoolean("isDeduplication"))) &&
+                safeIdentifier.matches(it)
         }
 
     /** Confirm what the existing identifier actually names before removing it from the outbox. */

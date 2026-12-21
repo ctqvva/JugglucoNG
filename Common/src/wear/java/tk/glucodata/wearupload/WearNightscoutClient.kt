@@ -57,8 +57,8 @@ internal class WearNightscoutClient(
             if (status == 200 || status == 201) {
                 val acknowledgement = JSONObject(response(conn))
                 if (!WearUploadAcknowledgement.matches(identifier, acknowledgement)) {
-                    val existing = if (status == 200) WearUploadAcknowledgement.duplicateIdentifier(acknowledgement) else null
-                    if (existing == null || !verifyDuplicate(existing, payload)) {
+                    val existing = WearUploadAcknowledgement.verificationIdentifier(status, acknowledgement)
+                    if (existing == null || !verifyStoredReading(existing, payload)) {
                         throw IOException("Nightscout did not acknowledge the reading identifier")
                     }
                 }
@@ -66,7 +66,7 @@ internal class WearNightscoutClient(
             status
         }
 
-    private fun verifyDuplicate(identifier: String, payload: String): Boolean =
+    private fun verifyStoredReading(identifier: String, payload: String): Boolean =
         request("/api/v3/entries/$identifier", "GET") { conn ->
             conn.setRequestProperty("Authorization", "Bearer ${checkNotNull(bearer)}")
             conn.responseCode == 200 && WearUploadAcknowledgement.matchesStoredEntry(
