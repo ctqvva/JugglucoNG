@@ -660,6 +660,7 @@ class MedtrumBleManager(
         }
         connectTime = System.currentTimeMillis()
         phase = Phase.DISCOVERING
+        h.post { tk.glucodata.SensorBluetooth.stopScanIfIdle() }
         h.postDelayed({
             if (phase == Phase.DISCOVERING && mBluetoothGatt === gatt) {
                 val started = runCatching { gatt.discoverServices() }

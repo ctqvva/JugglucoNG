@@ -1,7 +1,9 @@
 package tk.glucodata
 
 import android.Manifest
+import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -20,6 +22,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowBluetoothManager
 import java.util.concurrent.TimeUnit
 import tk.glucodata.drivers.api.ApiGlucoseSourceManager
 import tk.glucodata.drivers.mq.MQFollowerManager
@@ -32,7 +36,7 @@ import tk.glucodata.share.lumiflex.LumiflexFollowerManager
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = NativeHistoryTestApplication::class,
-    shadows = [ScanRetryNatives::class])
+    shadows = [ScanRetryNatives::class, ScanRetryBluetoothManagerShadow::class])
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class SensorBluetoothScanRetryTests {
 
@@ -55,6 +59,7 @@ class SensorBluetoothScanRetryTests {
 
     @Before
     fun setUp() {
+        ScanRetryBluetoothManagerShadow.connectionStates.clear()
         val app = RuntimeEnvironment.getApplication()
         shadowOf(app).grantPermissions(
             Manifest.permission.BLUETOOTH_SCAN,
@@ -74,6 +79,8 @@ class SensorBluetoothScanRetryTests {
     @After
     fun tearDown() {
         blue.stopScan(false)
+        SensorBluetooth.gattcallbacks.clear()
+        ScanRetryBluetoothManagerShadow.connectionStates.clear()
         SensorBluetooth.blueone = previous
     }
 
@@ -178,6 +185,57 @@ class SensorBluetoothScanRetryTests {
         timeout(old)
         assertTrue(blue.mScanning)
         assertEquals("only the explicit stop reached the scanner", 1, scanner.stops)
+    }
+
+    @Test
+    fun connectedSensorDoesNotKeepScanningOrReschedulingTimeouts() {
+        val app = RuntimeEnvironment.getApplication()
+        val manager = app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        val device = manager.adapter.getRemoteDevice("E0:40:EB:8A:2B:4C")
+        val sensor = roster("493008040", bluetooth = true)
+        sensor.mActiveBluetoothDevice = device
+        sensor.mBluetoothGatt = Shadow.newInstanceOf(BluetoothGatt::class.java)
+        ScanRetryBluetoothManagerShadow.connectionStates[device.address] = BluetoothProfile.STATE_CONNECTED
+
+        SensorBluetooth.gattcallbacks.add(sensor)
+
+        assertFalse(blue.needsBluetoothDiscovery(sensor))
+        assertFalse(blue.hasPendingScanTarget(SensorBluetooth.gattcallbacks))
+
+        // Starting a scan when the only sensor is already connected must be skipped.
+        blue.scanStarter(0L)
+        assertFalse(SensorBluetooth.scanActiveOrPending())
+        assertEquals(0, scanner.starts)
+
+        // Even if a scan was already active, timeout must stop without rescheduling retries.
+        blue.mScanning = true
+        timeout(generation())
+        assertEquals(1, scanner.stops)
+        assertFalse(blue.mScanning)
+        assertFalse(SensorBluetooth.scanActiveOrPending())
+
+        // stopScanIfIdle cancels an active scan once every target is connected.
+        blue.mScanning = true
+        SensorBluetooth.stopScanIfIdle()
+        assertEquals(2, scanner.stops)
+        assertFalse(blue.mScanning)
+
+        // A stale GATT reference on a disconnected sensor still permits discovery.
+        ScanRetryBluetoothManagerShadow.connectionStates[device.address] = BluetoothProfile.STATE_DISCONNECTED
+        assertTrue(blue.needsBluetoothDiscovery(sensor))
+        assertTrue(blue.hasPendingScanTarget(SensorBluetooth.gattcallbacks))
+    }
+}
+
+@Implements(BluetoothManager::class)
+class ScanRetryBluetoothManagerShadow : ShadowBluetoothManager() {
+    companion object {
+        val connectionStates = mutableMapOf<String, Int>()
+    }
+
+    @Implementation
+    fun getConnectionState(device: android.bluetooth.BluetoothDevice, profile: Int): Int {
+        return connectionStates[device.address] ?: BluetoothProfile.STATE_DISCONNECTED
     }
 }
 
