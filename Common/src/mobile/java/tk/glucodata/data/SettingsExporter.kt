@@ -591,6 +591,9 @@ object SettingsExporter {
             .putNullable("insulinCurveEvidence", insulinCurveEvidence)
             .putNullable("insulinBodyWeightKg", insulinBodyWeightKg)
             .put("insulinCurveWasApproximated", insulinCurveWasApproximated)
+            .putNullable("systolicMmHg", systolicMmHg)
+            .putNullable("diastolicMmHg", diastolicMmHg)
+            .putNullable("pulseBpm", pulseBpm)
     }
 
     private fun JournalInsulinPresetEntity.toJson(): JSONObject {
@@ -662,7 +665,10 @@ object SettingsExporter {
                         insulinCurveWasApproximated = item.backupBoolean(
                             "insulinCurveWasApproximated",
                             false
-                        )
+                        ),
+                        systolicMmHg = item.optNullableInt("systolicMmHg"),
+                        diastolicMmHg = item.optNullableInt("diastolicMmHg"),
+                        pulseBpm = item.optNullableInt("pulseBpm"),
                     )
                 )
             }

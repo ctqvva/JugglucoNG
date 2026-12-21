@@ -202,8 +202,7 @@ internal object HealthConnectActivitySync {
                 access.permissions.supportsBackground,
                 isEnabled(context), isWeightEnabled(context), isBloodPressureEnabled(context),
             )
-            val canPairRestingPulse = isRestingHeartRateEnabled(context) &&
-                HealthConnectRestingHeartRate.readPermission in granted
+            val hasRestingHrPermission = HealthConnectRestingHeartRate.readPermission in granted
             Log.i(TAG, "permissions trigger=$trigger exercise=${permissions.exercise} " +
                 "steps=${permissions.steps} weight=${permissions.weight} " +
                 "bloodPressure=${permissions.bloodPressure} background=${permissions.background}")
@@ -265,23 +264,53 @@ internal object HealthConnectActivitySync {
                         isEnabled = { isBloodPressureEnabled(context) },
                         write = repository::upsertHealthConnectBloodPressure,
                         deleteUntouched = repository::deleteUntouchedHealthConnectBloodPressure,
+                        reconcileWindow = repository::reconcileUntouchedHealthConnectBloodPressure,
                         pulseForRecord = { bp ->
-                            if (canPairRestingPulse) {
+                            if (!hasRestingHrPermission || !isRestingHeartRateEnabled(context)) {
+                                BloodPressurePulseLookup.PreserveExisting
+                            } else {
                                 try {
-                                    findMatchingRestingPulse(access.client, bp)
+                                    val bpm = findMatchingRestingPulse(access.client, bp)
+                                    if (!isRestingHeartRateEnabled(context)) {
+                                        BloodPressurePulseLookup.PreserveExisting
+                                    } else if (bpm != null) {
+                                        BloodPressurePulseLookup.Matched(bpm)
+                                    } else {
+                                        BloodPressurePulseLookup.None
+                                    }
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (_: Exception) {
-                                    null
+                                    BloodPressurePulseLookup.PreserveExisting
                                 }
-                            } else {
-                                null
                             }
                         },
                     )
+                    val pairedExisting = if (hasRestingHrPermission &&
+                        isBloodPressureEnabled(context) &&
+                        isRestingHeartRateEnabled(context)
+                    ) {
+                        try {
+                            importer.backfillMissingBloodPressurePulses(
+                                isEnabled = {
+                                    isBloodPressureEnabled(context) && isRestingHeartRateEnabled(context)
+                                },
+                                missingPulseRecordIds = repository::untouchedHealthConnectBloodPressureMissingPulse,
+                                write = repository::upsertHealthConnectBloodPressure,
+                            )
+                        } catch (cancelled: CancellationException) {
+                            if (!currentCoroutineContext().isActive) throw cancelled
+                            0
+                        } catch (_: Exception) {
+                            0
+                        }
+                    } else {
+                        0
+                    }
+                    if (pairedExisting > 0) UiRefreshBus.requestDataRefresh()
                     Log.i(TAG, "blood pressure import finished trigger=$trigger records=${counts.records} " +
                         "inserted=${counts.inserted} updated=${counts.updated} unchanged=${counts.unchanged} " +
-                        "filtered=${counts.filtered} deleted=${counts.deleted}")
+                        "filtered=${counts.filtered} deleted=${counts.deleted} pairedExisting=$pairedExisting")
                 } catch (cancelled: CancellationException) {
                     if (!currentCoroutineContext().isActive) cancellation = cancelled
                 } catch (failure: Exception) {

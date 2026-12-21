@@ -2301,6 +2301,7 @@ fun InteractiveGlucoseChart(
 
     // --- INTERACTION STATE ---
     var selectedPoint by remember { mutableStateOf<GlucosePoint?>(null) }
+    var selectedRestingHeartRate by remember { mutableStateOf<HeartRateSample?>(null) }
     var isScrubbing by remember { mutableStateOf(false) } // Touching the line?
     var lastScrubHapticTimestamp by remember { mutableLongStateOf(Long.MIN_VALUE) }
     var isActiveInsulinExpanded by rememberSaveable { mutableStateOf(false) }
@@ -2323,6 +2324,22 @@ fun InteractiveGlucoseChart(
                 // Allow a small buffer so it doesn't flicker on edge
                 if (p.timestamp < start || p.timestamp > end) {
                     selectedPoint = null
+                }
+            }
+        }
+    }
+    LaunchedEffect(restingHeartRateEnabled) {
+        if (!restingHeartRateEnabled) selectedRestingHeartRate = null
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            Triple(centerTimeState.longValue, visibleDurationState.longValue, selectedRestingHeartRate)
+        }.collect { (ct, dur, sel) ->
+            sel?.let { s ->
+                val start = ct - dur / 2
+                val end = ct + dur / 2
+                if (s.time < start || s.time > end) {
+                    selectedRestingHeartRate = null
                 }
             }
         }
@@ -2599,6 +2616,9 @@ fun InteractiveGlucoseChart(
             )
         )
     }
+    val currentRestingHeartRateEnabled by rememberUpdatedState(restingHeartRateEnabled)
+    val currentRestingHeartRateSamples by rememberUpdatedState(restingHeartRateSamples)
+    val currentEffectiveHeartRateView by rememberUpdatedState(effectiveHeartRateView)
     Layout(
         modifier = Modifier.fillMaxSize(),
         content = {
@@ -2836,6 +2856,7 @@ fun InteractiveGlucoseChart(
                                             dismissJournalActionIfNeeded()
                                             cancelPendingTimelineTap()
                                             selectedPoint = null
+                                            selectedRestingHeartRate = null
                                             currentOnTimelineTap?.invoke(suggestion)
                                             longPressTriggered = true
                                             currentJournalActionAnchor?.heldFinger =
@@ -2870,6 +2891,7 @@ fun InteractiveGlucoseChart(
 
                             if (isScrubbing) {
                                 dismissJournalActionIfNeeded()
+                                selectedRestingHeartRate = null
                                 selectedPoint = pointAtTouch
                                 performScrubHaptic(pointAtTouch)
                             }
@@ -3049,11 +3071,51 @@ fun InteractiveGlucoseChart(
                                         }
                                     } else {
                                         // SINGLE TAP (Selection)
+                                        val tappedResting = if (currentRestingHeartRateEnabled &&
+                                            currentRestingHeartRateSamples.isNotEmpty()
+                                        ) {
+                                            val restingBounds = if (currentEffectiveHeartRateView == HeartRateChartView.STRIP) {
+                                                heartRateStripBounds(chartHeight, density)
+                                            } else {
+                                                null
+                                            }
+                                            val rTop = restingBounds?.start ?: 0f
+                                            val rHeight = restingBounds?.let { it.endInclusive - it.start } ?: chartHeight
+                                            val downEnd = downCenterTime + downDuration / 2
+                                            findTappedRestingHeartRate(
+                                                samples = currentRestingHeartRateSamples,
+                                                tapX = down.position.x,
+                                                tapY = down.position.y,
+                                                top = rTop,
+                                                height = rHeight,
+                                                viewportStart = viewportStart,
+                                                viewportEnd = downEnd,
+                                                hitRadiusPx = 24.dp.toPx(),
+                                                timeToX = { ts ->
+                                                    ((ts - viewportStart).toDouble() / downDuration * usefulWidth).toFloat()
+                                                },
+                                            )
+                                        } else {
+                                            null
+                                        }
+
                                         val isFutureTap = pointAtTouch != null &&
                                                 pointAtTouch.timestamp == currentSafeData.lastOrNull()?.timestamp &&
                                                 timeAtTouch > pointAtTouch.timestamp
 
-                                        if (isFutureTap && currentOnTimelineTap != null) {
+                                        if (tappedResting != null) {
+                                            dismissJournalActionIfNeeded()
+                                            cancelPendingTimelineTap()
+                                            selectedPoint = null
+                                            selectedRestingHeartRate = if (selectedRestingHeartRate == tappedResting) {
+                                                null
+                                            } else {
+                                                tappedResting
+                                            }
+                                        } else if (selectedRestingHeartRate != null) {
+                                            cancelPendingTimelineTap()
+                                            selectedRestingHeartRate = null
+                                        } else if (isFutureTap && currentOnTimelineTap != null) {
                                             buildTimelineTapSuggestion(down.position, forceMenu = false)?.let { suggestion ->
                                                 cancelPendingTimelineTap()
                                                 selectedPoint = null
@@ -3442,6 +3504,7 @@ fun InteractiveGlucoseChart(
                         restingHeartRateSamples, rTop, rHeight, viewportStart, viewportEnd,
                         dataWidth, heartRateColor, ::timeToDataX,
                         reusableDiamondPath = reusableHeartRateLinePath,
+                        selectedSample = selectedRestingHeartRate,
                     )
                 }
 
@@ -5999,6 +6062,68 @@ fun InteractiveGlucoseChart(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                }
+            }
+            if (selectedPoint == null && restingHeartRateEnabled) {
+                selectedRestingHeartRate?.let { resting ->
+                    ChartPlotOverlayScope {
+                        val safeExpandedProgress = readSafeExpandedProgress()
+                        val density = LocalDensity.current.density
+                        val overlayRightPaddingPx = if (hasPredictionOverlay) 0f else 16f * density * safeExpandedProgress
+                        val overlayDataWidthPx = (constraints.maxWidth.toFloat() - overlayRightPaddingPx).coerceAtLeast(1f)
+                        val centerTime = centerTimeState.longValue
+                        val animatedVisibleDuration = animatedVisibleDurationState.value
+                        val overlayDuration = animatedVisibleDuration.coerceAtLeast(minDuration.toFloat())
+                        val overlayViewportStart = centerTime - overlayDuration.toLong() / 2
+                        val xFraction = (resting.time - overlayViewportStart).toFloat() / overlayDuration
+                        val cardXOffset = (overlayDataWidthPx * xFraction).coerceIn(0f, overlayDataWidthPx)
+                        val timeFormatter = rememberDisplayDateFormat(dateSkeleton = "")
+                        val statusCardColor = MaterialTheme.colorScheme.primaryContainer
+                        val statusContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .zIndex(2f)
+                                .offset {
+                                    androidx.compose.ui.unit.IntOffset(
+                                        x = cardXOffset.toInt(),
+                                        y = scrubValueLabelOffsetDp.dp.roundToPx()
+                                    )
+                                }
+                                .graphicsLayer { translationX = -size.width / 2f }
+                                .widthIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = statusCardColor,
+                            contentColor = statusContentColor,
+                            shadowElevation = 4.dp
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = tk.glucodata.ui.symbols.Symbols.FavoriteFilled,
+                                        contentDescription = null,
+                                        tint = heartRateColor,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.resting_heart_rate_tooltip_value, resting.bpm),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                        color = statusContentColor,
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
+                                Text(
+                                    text = timeFormatter.format(java.util.Date(resting.time)),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = statusContentColor.copy(alpha = 0.72f),
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
             // Brace removed here to keep subsequent elements inside BoxWithConstraints

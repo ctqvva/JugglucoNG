@@ -8,6 +8,7 @@ import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.request.ChangesTokenRequest
@@ -45,6 +46,17 @@ internal data class BloodPressureImportCounts(
     var filtered: Int = 0,
     var deleted: Int = 0,
 )
+
+/**
+ * Outcome of looking up a same-origin cuff pulse for a [BloodPressureRecord].
+ * [PreserveExisting] distinguishes a failed lookup or disabled resting-heart-rate setting
+ * from a confirmed [None], preventing transient errors from erasing a previously saved pulse.
+ */
+internal sealed interface BloodPressurePulseLookup {
+    data class Matched(val bpm: Int) : BloodPressurePulseLookup
+    data object None : BloodPressurePulseLookup
+    data object PreserveExisting : BloodPressurePulseLookup
+}
 
 internal class HealthConnectActivityImporter(
     private val context: Context,
@@ -180,18 +192,23 @@ internal class HealthConnectActivityImporter(
 
     /**
      * Imports [BloodPressureRecord] entries into the journal with ChangesToken pagination.
-     * Untouched Health Connect blood pressure rows are updated on upsertion and removed on
-     * source deletion; locally edited rows remain protected by [JournalRepository].
+     * Untouched Health Connect blood pressure rows are updated on upsertion (including
+     * corrections to previously imported rows older than the 30-day backfill window and
+     * token-expiry recovery) and removed on source deletion; locally edited rows remain
+     * protected by [JournalRepository].
      */
     suspend fun syncBloodPressure(
         isEnabled: () -> Boolean,
-        write: suspend (JournalEntryInput, Boolean) -> ActivityWrite,
+        write: suspend (JournalEntryInput, Boolean, Boolean) -> ActivityWrite,
         deleteUntouched: suspend (String) -> Boolean,
-        pulseForRecord: suspend (BloodPressureRecord) -> Int? = { null },
+        reconcileWindow: suspend (Long, Long, Set<String>) -> Int = { _, _, _ -> 0 },
+        pulseForRecord: suspend (BloodPressureRecord) -> BloodPressurePulseLookup = { BloodPressurePulseLookup.PreserveExisting },
         now: Instant = Instant.now(),
     ): BloodPressureImportCounts {
         val counts = BloodPressureImportCounts()
         val start = now.minus(Duration.ofDays(BLOOD_PRESSURE_BACKFILL_DAYS))
+        val startMillis = start.toEpochMilli()
+        val nowMillis = now.toEpochMilli()
         val timeRange = TimeRangeFilter.between(start, now)
 
         suspend fun checkEnabled() {
@@ -199,25 +216,40 @@ internal class HealthConnectActivityImporter(
             if (!isEnabled()) throw CancellationException("Health Connect blood pressure import disabled")
         }
 
-        suspend fun save(record: BloodPressureRecord, backfill: Boolean) {
+        suspend fun save(record: BloodPressureRecord, isBackfill: Boolean): String? {
             checkEnabled()
             counts.records++
-            val pulse = pulseForRecord(record)?.takeIf { it in 25..250 }
+            val pulseLookup = pulseForRecord(record)
+            val pulse = (pulseLookup as? BloodPressurePulseLookup.Matched)?.bpm?.takeIf { it in 25..250 }
+            val preserveExistingPulse = pulseLookup is BloodPressurePulseLookup.PreserveExisting
             val entry = record.toJournalBloodPressure(context, pulse)
-            if (entry == null || entry.timestamp < start.toEpochMilli()) {
+            if (entry == null) {
                 counts.filtered++
-                return
+                return null
             }
-            when (write(entry, backfill)) {
+            val outsideWindow = entry.timestamp < startMillis
+            if (outsideWindow && isBackfill) {
+                counts.filtered++
+                return null
+            }
+            // Outside the 30-day window on an UpsertionChange: only update an already-imported
+            // untouched row so corrections to older readings apply without pulling ancient history.
+            when (write(entry, outsideWindow, preserveExistingPulse)) {
                 ActivityWrite.INSERTED -> counts.inserted++
                 ActivityWrite.UPDATED -> counts.updated++
-                ActivityWrite.UNCHANGED -> counts.unchanged++
+                ActivityWrite.UNCHANGED -> if (outsideWindow) counts.filtered++ else counts.unchanged++
             }
+            return entry.sourceRecordId
         }
 
         suspend fun backfill(): String {
             val token = client.getChangesToken(ChangesTokenRequest(setOf(BloodPressureRecord::class)))
-            forEachRecord(BloodPressureRecord::class, timeRange, ::checkEnabled) { save(it, backfill = true) }
+            val seenRecordIds = mutableSetOf<String>()
+            forEachRecord(BloodPressureRecord::class, timeRange, ::checkEnabled) { record ->
+                save(record, isBackfill = true)?.let(seenRecordIds::add)
+            }
+            checkEnabled()
+            counts.deleted += reconcileWindow(startMillis, nowMillis, seenRecordIds)
             return token
         }
 
@@ -238,7 +270,7 @@ internal class HealthConnectActivityImporter(
                 when (change) {
                     is UpsertionChange -> {
                         val bp = change.record as? BloodPressureRecord ?: continue
-                        save(bp, backfill = false)
+                        save(bp, isBackfill = false)
                     }
                     is DeletionChange -> {
                         checkEnabled()
@@ -261,6 +293,77 @@ internal class HealthConnectActivityImporter(
             if (!page.hasMore) return counts
             token = nextToken
         }
+    }
+
+    /**
+     * Pairs same-origin cuff pulses onto recent untouched Health Connect blood-pressure rows
+     * that currently lack a pulse (for example when Blood pressure was enabled before Resting
+     * heart rate, or when the companion [RestingHeartRateRecord] arrived after the BP record).
+     */
+    suspend fun backfillMissingBloodPressurePulses(
+        isEnabled: () -> Boolean,
+        missingPulseRecordIds: suspend (Long, Long) -> Map<String, Long>,
+        write: suspend (JournalEntryInput, Boolean, Boolean) -> ActivityWrite,
+        now: Instant = Instant.now(),
+    ): Int {
+        suspend fun checkEnabled() {
+            currentCoroutineContext().ensureActive()
+            if (!isEnabled()) throw CancellationException("Health Connect resting pulse pairing disabled")
+        }
+
+        checkEnabled()
+        val startMillis = now.minus(Duration.ofDays(BLOOD_PRESSURE_BACKFILL_DAYS)).toEpochMilli()
+        val nowMillis = now.toEpochMilli()
+        val missingById = missingPulseRecordIds(startMillis, nowMillis)
+        if (missingById.isEmpty()) return 0
+
+        val minTs = missingById.values.min()
+        val maxTs = missingById.values.max()
+        val matchedRecords = mutableListOf<BloodPressureRecord>()
+        forEachRecord(
+            BloodPressureRecord::class,
+            TimeRangeFilter.between(Instant.ofEpochMilli(minTs - 1_000L), Instant.ofEpochMilli(maxTs + 1_000L)),
+            ::checkEnabled,
+        ) { record ->
+            val id = record.metadata.id.trim()
+            if (id.isNotEmpty() && healthConnectBloodPressureRecordId(id) in missingById) {
+                matchedRecords += record
+            }
+        }
+        if (matchedRecords.isEmpty()) return 0
+
+        val candidates = mutableListOf<RestingPulseCandidate>()
+        forEachRecord(
+            RestingHeartRateRecord::class,
+            TimeRangeFilter.between(
+                Instant.ofEpochMilli(minTs - 60_000L),
+                Instant.ofEpochMilli(maxTs + 60_000L),
+            ),
+            ::checkEnabled,
+        ) { record ->
+            candidates += RestingPulseCandidate(
+                timeMillis = record.time.toEpochMilli(),
+                bpm = record.beatsPerMinute.toInt(),
+                originPackage = record.metadata.dataOrigin.packageName,
+            )
+        }
+        if (candidates.isEmpty()) return 0
+
+        var updated = 0
+        for (bp in matchedRecords) {
+            checkEnabled()
+            val bpm = matchRestingPulseForBloodPressure(
+                bp.time.toEpochMilli(),
+                bp.metadata.dataOrigin.packageName,
+                candidates,
+            ) ?: continue
+            val entry = bp.toJournalBloodPressure(context, bpm) ?: continue
+            checkEnabled()
+            if (write(entry, true, false) == ActivityWrite.UPDATED) {
+                updated++
+            }
+        }
+        return updated
     }
 
     suspend fun repairLegacyExerciseTitles(

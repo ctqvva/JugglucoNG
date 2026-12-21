@@ -200,6 +200,34 @@ internal fun restingHeartRateAt(
     .minByOrNull { (_, delta) -> delta }
     ?.first
 
+/** Nearest visible resting heart rate marker within [hitRadiusPx] of a chart tap, or null. */
+internal fun findTappedRestingHeartRate(
+    samples: List<HeartRateSample>,
+    tapX: Float,
+    tapY: Float,
+    top: Float,
+    height: Float,
+    viewportStart: Long,
+    viewportEnd: Long,
+    hitRadiusPx: Float,
+    timeToX: (Long) -> Float,
+): HeartRateSample? {
+    if (height <= 0f || samples.isEmpty() || hitRadiusPx <= 0f) return null
+    var best: HeartRateSample? = null
+    var bestDistSq = hitRadiusPx * hitRadiusPx
+    for (sample in samples) {
+        if (sample.time < viewportStart || sample.time > viewportEnd) continue
+        val dx = timeToX(sample.time) - tapX
+        val dy = heartRateY(sample.bpm, top, height) - tapY
+        val distSq = dx * dx + dy * dy
+        if (distSq <= bestDistSq) {
+            bestDistSq = distSq
+            best = sample
+        }
+    }
+    return best
+}
+
 /**
  * Draws standalone [RestingHeartRateRecord] points as isolated hollow diamonds on the fixed
  * 40-200 bpm scale. Never connects consecutive points into a continuous trace.
@@ -214,14 +242,19 @@ internal fun DrawScope.drawRestingHeartRateMarkers(
     color: Color,
     timeToX: (Long) -> Float,
     reusableDiamondPath: Path = Path(),
+    selectedSample: HeartRateSample? = null,
 ) {
     if (height <= 0f || samples.isEmpty()) return
-    val radius = 4.dp.toPx()
+    val baseRadius = 4.dp.toPx()
+    val selectedRadius = 6.dp.toPx()
     val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val selectedStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
     val dotRadius = 1.5.dp.toPx()
     clipRect(right = dataWidth, top = top, bottom = top + height) {
         for (sample in samples) {
             if (sample.time < viewportStart || sample.time > viewportEnd) continue
+            val isSelected = sample == selectedSample
+            val radius = if (isSelected) selectedRadius else baseRadius
             val x = timeToX(sample.time)
             val y = heartRateY(sample.bpm, top, height)
             reusableDiamondPath.rewind()
@@ -230,8 +263,11 @@ internal fun DrawScope.drawRestingHeartRateMarkers(
             reusableDiamondPath.lineTo(x, y + radius)
             reusableDiamondPath.lineTo(x - radius, y)
             reusableDiamondPath.close()
-            drawPath(reusableDiamondPath, color.copy(alpha = 0.85f), style = stroke)
-            drawCircle(color.copy(alpha = 0.85f), radius = dotRadius, center = Offset(x, y))
+            if (isSelected) {
+                drawPath(reusableDiamondPath, color.copy(alpha = 0.22f))
+            }
+            drawPath(reusableDiamondPath, color.copy(alpha = if (isSelected) 1f else 0.85f), style = if (isSelected) selectedStroke else stroke)
+            drawCircle(color.copy(alpha = if (isSelected) 1f else 0.85f), radius = dotRadius, center = Offset(x, y))
         }
     }
 }

@@ -2440,8 +2440,16 @@ class DashboardViewModel(
         if (!enabled) return
         viewModelScope.launch {
             val access = withContext(Dispatchers.IO) { restingHeartRateAccess(context) }
-            if (access.permissionNeeded && _journalHealthConnectRestingHeartRateEnabled.value) {
+            if (!_journalHealthConnectRestingHeartRateEnabled.value) return@launch
+            if (access.permissionNeeded) {
                 tk.glucodata.HealthConnectRestingHeartRate.request(tk.glucodata.MainActivity.thisone)
+            } else if (access.granted && tk.glucodata.HealthConnectActivitySync.isBloodPressureEnabled(context)) {
+                tk.glucodata.MainActivity.thisone?.let { activity ->
+                    tk.glucodata.HealthConnectActivitySync.refresh(
+                        activity,
+                        tk.glucodata.HealthConnectActivitySync.Trigger.ENABLED,
+                    )
+                }
             }
         }
     }

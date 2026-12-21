@@ -51,7 +51,10 @@ object WearJournalBridge : JournalBridge {
                     val repository = JournalRepository()
                     val entries = repository
                         .getEntriesBetweenSnapshot(fromMs, System.currentTimeMillis())
-                        .filterNot { it.type == JournalEntryType.TEMP_BASAL }
+                        .filterNot {
+                            it.type == JournalEntryType.TEMP_BASAL ||
+                                it.type == JournalEntryType.BLOOD_PRESSURE
+                        }
                         .sortedByDescending { it.timestamp }
                         .take(MAX_ENTRIES)
                     val presets = repository.getInsulinPresetsSnapshot()

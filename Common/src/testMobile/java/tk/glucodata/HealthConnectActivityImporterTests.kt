@@ -8,8 +8,10 @@ import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.units.Mass
 import androidx.health.connect.client.units.Pressure
@@ -117,12 +119,22 @@ class HealthConnectActivityImporterTests {
         val stored = linkedMapOf<String, JournalEntryInput>()
         val manuallyEdited = mutableSetOf<String>()
 
-        suspend fun write(input: JournalEntryInput, backfill: Boolean): ActivityWrite {
+        suspend fun write(
+            input: JournalEntryInput,
+            updateOnly: Boolean,
+            preserveExistingPulse: Boolean,
+        ): ActivityWrite {
             val key = input.sourceRecordId!!
             val existing = stored[key]
-            if (existing != null && (backfill || key in manuallyEdited)) return ActivityWrite.UNCHANGED
-            if (existing == input) return ActivityWrite.UNCHANGED
-            stored[key] = input
+            if (updateOnly && existing == null) return ActivityWrite.UNCHANGED
+            if (existing != null && key in manuallyEdited) return ActivityWrite.UNCHANGED
+            val effective = if (preserveExistingPulse && existing != null) {
+                input.copy(pulseBpm = existing.pulseBpm)
+            } else {
+                input
+            }
+            if (existing == effective) return ActivityWrite.UNCHANGED
+            stored[key] = effective
             return if (existing == null) ActivityWrite.INSERTED else ActivityWrite.UPDATED
         }
 
@@ -179,6 +191,233 @@ class HealthConnectActivityImporterTests {
         assertEquals(1, deleted.deleted)
         assertFalse(healthConnectBloodPressureRecordId("bp-1") in stored)
         assertTrue(healthConnectBloodPressureRecordId("bp-manual") in stored)
+    }
+
+    @Test
+    @Config(application = JournalTestApplication::class, shadows = [JournalWakeNatives::class])
+    fun bloodPressureTokenRecoveryAndOlderCorrectionsProtectLocalEdits() = runBlocking {
+        val previousApp = Applic.app
+        Applic.app = RuntimeEnvironment.getApplication() as JournalTestApplication
+        val dao = HistoryDatabase.getInstance(Applic.app).journalDao()
+        val testKeys = listOf(
+            healthConnectBloodPressureRecordId("bp-refresh"),
+            healthConnectBloodPressureRecordId("bp-manual-edit"),
+            healthConnectBloodPressureRecordId("bp-removed"),
+            healthConnectBloodPressureRecordId("bp-old-existing"),
+            healthConnectBloodPressureRecordId("bp-old-unseen"),
+        )
+        try {
+            val repository = JournalRepository()
+            val recentTime = now.minusSeconds(3600)
+            val oldTime = now.minusSeconds(45L * 24 * 3600)
+
+            fun bpInput(id: String, time: Instant, sys: Int, dia: Int) = JournalEntryInput(
+                timestamp = time.toEpochMilli(),
+                type = JournalEntryType.BLOOD_PRESSURE,
+                title = "Blood pressure",
+                systolicMmHg = sys,
+                diastolicMmHg = dia,
+                source = JournalEntrySource.HEALTH_CONNECT,
+                originSource = JournalEntrySource.HEALTH_CONNECT,
+                sourceRecordId = healthConnectBloodPressureRecordId(id),
+            )
+
+            // Seed local Health Connect BP rows: one untouched, one manually edited, one to be removed,
+            // and one older than the 30-day window.
+            repository.upsertHealthConnectBloodPressure(bpInput("bp-refresh", recentTime, 120, 80))
+            repository.upsertHealthConnectBloodPressure(bpInput("bp-manual-edit", recentTime.plusSeconds(60), 122, 82))
+            val manualRow = checkNotNull(dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-manual-edit")))
+            repository.upsertEntry(
+                JournalEntryInput(
+                    id = manualRow.id,
+                    timestamp = manualRow.timestamp,
+                    type = JournalEntryType.BLOOD_PRESSURE,
+                    title = manualRow.title,
+                    systolicMmHg = 118,
+                    diastolicMmHg = 76,
+                    pulseBpm = 64,
+                    source = JournalEntrySource.MANUAL,
+                )
+            )
+            repository.upsertHealthConnectBloodPressure(bpInput("bp-removed", recentTime.plusSeconds(120), 125, 83))
+            repository.upsertHealthConnectBloodPressure(bpInput("bp-old-existing", oldTime, 130, 85))
+
+            prefs.edit().putString("health_connect_blood_pressure_changes_token", "expired").apply()
+            val backend = client { method, arg ->
+                when (method) {
+                    "getChangesToken" -> "recovered"
+                    "readRecords" -> ReadRecordsResponse(
+                        listOf(
+                            bloodPressure("bp-refresh", recentTime, 135.0, 88.0),
+                            bloodPressure("bp-manual-edit", recentTime.plusSeconds(60), 150.0, 95.0),
+                        ),
+                        null,
+                    )
+                    "getChanges" -> when (arg) {
+                        "expired" -> ChangesResponse(emptyList(), "", false, changesTokenExpired = true)
+                        "recovered" -> ChangesResponse(
+                            listOf(
+                                UpsertionChange(bloodPressure("bp-old-existing", oldTime, 126.0, 81.0)),
+                                UpsertionChange(bloodPressure("bp-old-unseen", oldTime, 140.0, 90.0)),
+                            ),
+                            "bp-next",
+                            hasMore = false,
+                            changesTokenExpired = false,
+                        )
+                        else -> error("Unexpected cursor: $arg")
+                    }
+                    else -> error("Unexpected Health Connect operation $method")
+                }
+            }
+            val importer = HealthConnectActivityImporter(Applic.app, backend, prefs)
+            val counts = importer.syncBloodPressure(
+                isEnabled = { true },
+                write = repository::upsertHealthConnectBloodPressure,
+                deleteUntouched = repository::deleteUntouchedHealthConnectBloodPressure,
+                reconcileWindow = repository::reconcileUntouchedHealthConnectBloodPressure,
+                now = now,
+            )
+
+            // Untouched in-window row was refreshed; manually edited row stayed local; missing in-window row was deleted.
+            assertEquals(135, dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-refresh"))?.systolicMmHg)
+            assertEquals(88, dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-refresh"))?.diastolicMmHg)
+            assertEquals(118, dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-manual-edit"))?.systolicMmHg)
+            assertEquals(null, dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-removed")))
+            // Older >30d row survived window reconciliation AND received its UpsertionChange correction.
+            assertEquals(126, dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-old-existing"))?.systolicMmHg)
+            assertEquals(81, dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-old-existing"))?.diastolicMmHg)
+            // Unseen >30d UpsertionChange was not inserted.
+            assertEquals(null, dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-old-unseen")))
+            assertEquals(1, counts.deleted)
+            assertEquals(2, counts.updated)
+            assertEquals("bp-next", prefs.getString("health_connect_blood_pressure_changes_token", null))
+        } finally {
+            try {
+                dao.getEntriesBySourceRecordIds(testKeys).forEach { dao.deleteEntryById(it.id) }
+            } finally {
+                Applic.app = previousApp
+            }
+        }
+    }
+
+    @Test
+    @Config(application = JournalTestApplication::class, shadows = [JournalWakeNatives::class])
+    fun bloodPressurePulseLookupPreservesOnFailureAndBackfillsLaterArrivingPulse() = runBlocking {
+        val previousApp = Applic.app
+        Applic.app = RuntimeEnvironment.getApplication() as JournalTestApplication
+        val dao = HistoryDatabase.getInstance(Applic.app).journalDao()
+        val testKeys = listOf(
+            healthConnectBloodPressureRecordId("bp-preserve"),
+            healthConnectBloodPressureRecordId("bp-late-pulse"),
+        )
+        try {
+            val repository = JournalRepository()
+            val t1 = now.minusSeconds(3600)
+            val t2 = now.minusSeconds(1800)
+
+            // 1. Existing BP row with saved pulse=68 receives a provider update while pulse lookup
+            // reports PreserveExisting (e.g., transient read error or Resting HR turned off):
+            // systolic updates to 134 while pulseBpm=68 is preserved instead of erased.
+            repository.upsertHealthConnectBloodPressure(
+                JournalEntryInput(
+                    timestamp = t1.toEpochMilli(),
+                    type = JournalEntryType.BLOOD_PRESSURE,
+                    title = "Beurer",
+                    systolicMmHg = 128,
+                    diastolicMmHg = 82,
+                    pulseBpm = 68,
+                    source = JournalEntrySource.HEALTH_CONNECT,
+                    originSource = JournalEntrySource.HEALTH_CONNECT,
+                    sourceRecordId = healthConnectBloodPressureRecordId("bp-preserve"),
+                )
+            )
+            // 2. Existing untouched BP row initially imported without a pulse (e.g., BP enabled before Resting HR
+            // or RestingHeartRateRecord arrived later).
+            repository.upsertHealthConnectBloodPressure(
+                JournalEntryInput(
+                    timestamp = t2.toEpochMilli(),
+                    type = JournalEntryType.BLOOD_PRESSURE,
+                    title = "Beurer",
+                    systolicMmHg = 122,
+                    diastolicMmHg = 78,
+                    pulseBpm = null,
+                    source = JournalEntrySource.HEALTH_CONNECT,
+                    originSource = JournalEntrySource.HEALTH_CONNECT,
+                    sourceRecordId = healthConnectBloodPressureRecordId("bp-late-pulse"),
+                )
+            )
+
+            fun metadataWithOrigin(id: String, originPackage: String): Metadata =
+                Metadata.unknownRecordingMethodWithId(id).also { meta ->
+                    Metadata::class.java.getDeclaredField("dataOrigin").apply {
+                        isAccessible = true
+                        set(meta, DataOrigin(originPackage))
+                    }
+                }
+            val bpLateRecord = BloodPressureRecord(
+                time = t2,
+                zoneOffset = null,
+                systolic = Pressure.millimetersOfMercury(122.0),
+                diastolic = Pressure.millimetersOfMercury(78.0),
+                metadata = metadataWithOrigin("bp-late-pulse", "com.beurer.healthmanagerpro"),
+            )
+            val rhrLateRecord = RestingHeartRateRecord(
+                time = t2.plusSeconds(10),
+                zoneOffset = null,
+                beatsPerMinute = 71L,
+                metadata = metadataWithOrigin("rhr-late-pulse", "com.beurer.healthmanagerpro"),
+            )
+            val backend = client { method, arg ->
+                when (method) {
+                    "getChangesToken" -> "t1"
+                    "getChanges" -> ChangesResponse(
+                        listOf(UpsertionChange(bloodPressure("bp-preserve", t1, 134.0, 84.0))),
+                        "t2",
+                        hasMore = false,
+                        changesTokenExpired = false,
+                    )
+                    "readRecords" -> {
+                        val req = arg as ReadRecordsRequest<*>
+                        when (req.recordType) {
+                            BloodPressureRecord::class -> ReadRecordsResponse(listOf(bpLateRecord), null)
+                            RestingHeartRateRecord::class -> ReadRecordsResponse(listOf(rhrLateRecord), null)
+                            else -> ReadRecordsResponse(emptyList(), null)
+                        }
+                    }
+                    else -> error("Unexpected Health Connect operation $method")
+                }
+            }
+            prefs.edit().putString("health_connect_blood_pressure_changes_token", "t1").apply()
+            val importer = HealthConnectActivityImporter(Applic.app, backend, prefs)
+
+            importer.syncBloodPressure(
+                isEnabled = { true },
+                write = repository::upsertHealthConnectBloodPressure,
+                deleteUntouched = repository::deleteUntouchedHealthConnectBloodPressure,
+                reconcileWindow = repository::reconcileUntouchedHealthConnectBloodPressure,
+                pulseForRecord = { BloodPressurePulseLookup.PreserveExisting },
+                now = now,
+            )
+            val preserved = checkNotNull(dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-preserve")))
+            assertEquals(134, preserved.systolicMmHg)
+            assertEquals(68, preserved.pulseBpm)
+
+            val pairedCount = importer.backfillMissingBloodPressurePulses(
+                isEnabled = { true },
+                missingPulseRecordIds = repository::untouchedHealthConnectBloodPressureMissingPulse,
+                write = repository::upsertHealthConnectBloodPressure,
+                now = now,
+            )
+            assertEquals(1, pairedCount)
+            val pairedRow = checkNotNull(dao.getEntryBySourceRecordId(healthConnectBloodPressureRecordId("bp-late-pulse")))
+            assertEquals(71, pairedRow.pulseBpm)
+        } finally {
+            try {
+                dao.getEntriesBySourceRecordIds(testKeys).forEach { dao.deleteEntryById(it.id) }
+            } finally {
+                Applic.app = previousApp
+            }
+        }
     }
 
     @Test fun latestWeightIsImportedOnceAndNewerWeighInReplacesIt() = runBlocking {
