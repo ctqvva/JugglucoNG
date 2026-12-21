@@ -744,7 +744,7 @@ internal object SettingsSearchIndex {
         SettingsSearchEntry(R.string.wear_open_status_title, WATCH + R.string.wear_os_title, Symbols.WatchFilled, P,
             route("settings/watch/wearos-config"), keywords = listOf(R.string.wearos_config_title)),
         SettingsSearchEntry(R.string.wear_updates_title, WATCH + R.string.wear_os_title, Symbols.DownloadFilled, P,
-            route("settings/watch/wearos-config"), terms = listOf("APK", "Wear OS"), anchor = row(R.string.wear_updates_title)),
+            route("settings/watch/wearos-config"), keywords = listOf(R.string.wear_setup_watch), terms = listOf("APK", "Wear OS", "ADB"), anchor = row(R.string.wear_updates_title)),
         SettingsSearchEntry(R.string.wear_alarms_title, WATCH + R.string.wear_os_title, Symbols.NotificationsFilled, P,
             route("settings/watch/wearos-config"), anchor = row(R.string.wear_alarms_title)),
         SettingsSearchEntry(R.string.wear_auto_sensor_switch, WATCH + R.string.wear_os_title, Symbols.SwapHorizFilled, P,

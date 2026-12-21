@@ -85,7 +85,8 @@ fun WearOsConfigScreen(navController: NavController) {
     var refresh by remember { mutableIntStateOf(0) }
     val revision by WearSensorClaimStatus.revision.collectAsStateWithLifecycle()
     val reports by WearProtocol.peerReports.collectAsStateWithLifecycle()
-    val enabled = remember { WatchInterop.isWearOsEnabled() && WatchInterop.isGooglePlayServicesAvailable() }
+    val available = remember { WatchInterop.isGooglePlayServicesAvailable() }
+    var enabled by remember { mutableStateOf(available && WatchInterop.isWearOsEnabled()) }
 
     // Only explicit refresh requests rediscovery. While visible, re-read local
     // Play Services state and expiring claims without starting sync or handoff.
@@ -132,6 +133,12 @@ fun WearOsConfigScreen(navController: NavController) {
         nodes = nodes, selected = node, peer = reports[selectedId], automatic = automatic,
         enabled = enabled, busy = busy || refreshing,
         onBack = { navController.popBackStack() },
+        onEnable = if (available) {
+            {
+                if (WatchInterop.setWearOsEnabled(true)) enabled = true
+                else Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show()
+            }
+        } else null,
         onRefresh = {
             runAction {
                 WatchInterop.refreshWearNodes()
@@ -185,6 +192,7 @@ internal fun WearOsContent(
     onDirect: (Boolean) -> Unit,
     onEnter: (Boolean) -> Unit,
     applicationId: String = BuildConfig.APPLICATION_ID,
+    onEnable: (() -> Unit)? = null,
 ) {
     val connected = enabled && selected?.appReachable == true
     val canChange = connected && !busy
@@ -280,6 +288,11 @@ internal fun WearOsContent(
                                     Spacer(Modifier.width(8.dp))
                                     Text(stringResource(R.string.refresh))
                                 }
+                            }
+                        }
+                        if (!enabled && onEnable != null) {
+                            Button(onClick = onEnable, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.watch_wearos_enable_desc))
                             }
                         }
                         if (!connected && automatic) {

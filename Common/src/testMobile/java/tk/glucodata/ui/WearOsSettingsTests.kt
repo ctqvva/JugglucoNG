@@ -67,6 +67,7 @@ class WearOsSettingsTests {
         mode: ThemeMode = ThemeMode.LIGHT,
         largeRtl: Boolean = false,
         automatic: Boolean = false,
+        onEnable: (() -> Unit)? = null,
         applicationId: String = BuildConfig.APPLICATION_ID,
         peer: WearProtocol.Peer? = WearProtocol.Peer(WearProtocol.VERSION, "1.3.3-Alpha"),
     ) {
@@ -78,7 +79,7 @@ class WearOsSettingsTests {
                 ) {
                     WearOsContent(
                         nodes = listOfNotNull(node), selected = node, peer = peer,
-                        automatic = automatic, enabled = true, busy = false, applicationId = applicationId,
+                        automatic = automatic, enabled = onEnable == null, onEnable = onEnable, busy = false, applicationId = applicationId,
                         onBack = {}, onRefresh = {}, onSelect = {}, onAlerts = {},
                         onSync = { syncs++ }, onRestart = {}, onReset = { resets++ },
                         onAutomatic = { autoOff = !it },
@@ -155,6 +156,16 @@ class WearOsSettingsTests {
         compose.onNodeWithText("Use ADB or a Wear OS installer").performClick()
         compose.onNodeWithText("-wear-dub.apk", substring = true).assertIsDisplayed()
         compose.onNodeWithText("GitHub Releases").assertIsDisplayed()
+    }
+
+    @Test
+    fun openingSettingsWithTransportOffRequiresAnExplicitOptIn() {
+        var enabled = false
+        show(null, onEnable = { enabled = true })
+        assertTrue(!enabled)
+        compose.onNodeWithText("Direct sensor on watch").assertDoesNotExist()
+        compose.onNodeWithText("Enable Wear OS message transport").performClick()
+        assertTrue(enabled)
     }
 
     @Test

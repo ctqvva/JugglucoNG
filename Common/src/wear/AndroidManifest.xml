@@ -112,7 +112,7 @@
                 <data android:host="*" android:pathPrefix="/calibrate" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/sensorclaimstatus" android:scheme="wear" />
 </intent-filter>
-             <intent-filter>
+            <intent-filter>
                 <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
                 <data android:host="*" android:path="/watch-receipts" android:scheme="wear" />
             </intent-filter>

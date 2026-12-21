@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -46,8 +47,9 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
     var failure by remember { mutableIntStateOf(R.string.wear_no_release) }
     var progress by remember { mutableIntStateOf(0) }
     var address by remember { mutableStateOf<InetSocketAddress?>(null) }
-    val ready = remember(attempt) { CompletableDeferred<Unit>() }
-    val submit = remember(attempt) { Channel<String>(1) }
+    val ready = remember(attempt) { Channel<Unit>() }
+    var prepared by remember { mutableStateOf(false) }
+    val submit = remember(attempt) { Channel<String>() }
 
     // Leaving setup cancels discovery, closes the transfer and removes this
     // attempt's private staging directory. Neither code nor key is saved.
@@ -64,20 +66,31 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
                     val apk = WatchRelease.download(context, dir) { n, total ->
                         if (total > 0) progress = (100 * n / total).toInt()
                     } ?: throw IllegalStateException()
-                    failure = R.string.wear_pair_again
+                    prepared = true
                     step = Step.Ready
-                    ready.await()
-                    step = Step.Discover
                     val discovery = WatchDiscovery(context.getSystemService(NsdManager::class.java)!!)
-                    val endpoint = discovery.pairing()
-                    address = endpoint
-                    step = Step.Code
-                    val code = submit.receive()
-                    progress = 0
-                    step = Step.Install
-                    WirelessInstall.install(discovery, endpoint, code, apk) { n ->
-                        failure = R.string.app_updates_error_install_failed
-                        progress = (100 * n / apk.length()).toInt()
+                    while (true) {
+                        ready.receive()
+                        failure = R.string.wear_pair_again
+                        try {
+                            step = Step.Discover
+                            val endpoint = discovery.pairing()
+                            address = endpoint
+                            step = Step.Code
+                            val code = submit.receive()
+                            progress = 0
+                            step = Step.Install
+                            WirelessInstall.install(discovery, endpoint, code, apk) { n ->
+                                failure = R.string.app_updates_error_install_failed
+                                progress = (100 * n / apk.length()).toInt()
+                            }
+                            break
+                        } catch (_: Exception) {
+                            currentCoroutineContext().ensureActive()
+                            // A retry requires an explicit action and a fresh code.
+                            // Keep the verified APK scoped to this open screen.
+                            step = Step.Failed
+                        }
                     }
                 } finally {
                     dir.deleteRecursively()
@@ -87,9 +100,11 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
             refresh()
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
+            prepared = false
             downloadError = (e as? ReleaseFailure)?.reason
             step = Step.Failed
         } finally {
+            ready.cancel()
             submit.cancel()
         }
     }
@@ -97,7 +112,7 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
         WatchIllustration(false, when (step) {
-            Step.Download -> Symbols.DownloadFilled
+            Step.Start, Step.Download -> Symbols.DownloadFilled
             Step.Install -> Symbols.SystemUpdateFilled
             Step.Done -> Symbols.WatchFilled
             else -> Symbols.WifiFilled
@@ -109,14 +124,17 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
                         DeviceDetail(stringResource(R.string.wear_sheet_phone_version), BuildConfig.BASE_VERSION_NAME),
                         DeviceDetail(stringResource(R.string.wear_sheet_watch_version), version),
                     ))
+                } else {
+                    Text(stringResource(R.string.wear_sheet_watch_version), style = MaterialTheme.typography.headlineSmall)
+                    Text(BuildConfig.BASE_VERSION_NAME, style = MaterialTheme.typography.bodyLarge)
                 }
                 SetupStep(Symbols.WifiFilled, stringResource(R.string.wear_same_wifi))
-                SetupStep(Symbols.TuneFilled, stringResource(R.string.wear_wireless_debug), stringResource(R.string.wear_developer_options))
                 InstallButton(R.string.app_updates_action_download) { attempt++ }
             }
             Step.Ready -> {
+                SetupStep(Symbols.TuneFilled, stringResource(R.string.wear_wireless_debug), stringResource(R.string.wear_developer_options))
                 SetupStep(Symbols.WatchFilled, stringResource(R.string.wear_pair_new))
-                InstallButton(R.string.continue_action) { ready.complete(Unit) }
+                InstallButton(R.string.continue_action) { ready.trySend(Unit) }
             }
             Step.Discover -> {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -134,7 +152,10 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
             Step.Failed -> {
                 Text(downloadError?.let { updateErrorText(it) } ?: stringResource(failure),
                     color = MaterialTheme.colorScheme.error)
-                InstallButton(R.string.ottai_retry) { attempt++ }
+                if (prepared && failure != R.string.wear_pair_again) Text(stringResource(R.string.wear_disable_debug))
+                InstallButton(R.string.ottai_retry) {
+                    if (prepared) step = Step.Ready else attempt++
+                }
             }
             Step.Done -> {
                 Text(stringResource(R.string.ican_calibration_installed), style = MaterialTheme.typography.headlineSmall)
@@ -158,7 +179,7 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
 @Composable
 internal fun WatchCode(endpoint: InetSocketAddress, submit: (String) -> Unit) {
     var code by remember(endpoint) { mutableStateOf("") }
-    Text(stringResource(R.string.wear_check_address), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.wear_check_address), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
     Text(endpoint.toString().removePrefix("/"), style = MaterialTheme.typography.titleLarge)
     OutlinedTextField(
         value = code, onValueChange = { value -> if (value.length <= 6 && value.all { it in '0'..'9' }) code = value },

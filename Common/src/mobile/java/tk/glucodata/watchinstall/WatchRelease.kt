@@ -74,11 +74,8 @@ internal object WatchRelease {
             val result = UpdateDownloader.downloadTo(context, update, dir, progress)
             if (result is UpdateDownloader.Outcome.Failed) throw ReleaseFailure(result.error)
             val file = (result as UpdateDownloader.Outcome.Ok).file
-            ApkVerifier.verify(context, file, update)?.let { throw ReleaseFailure(it) }
-            val archive = context.packageManager.getPackageArchiveInfo(file.path, 0)
-            if (archive?.versionName != BuildConfig.VERSION_NAME.replace("-phone", "-wear")) {
-                throw ReleaseFailure(UpdateError.PACKAGE_MISMATCH)
-            }
+            val wearVersion = BuildConfig.VERSION_NAME.replace("-phone", "-wear")
+            ApkVerifier.verify(context, file, update, wearVersion)?.let { throw ReleaseFailure(it) }
             return file
         }
         return null
