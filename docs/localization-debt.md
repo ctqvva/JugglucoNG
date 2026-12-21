@@ -30,6 +30,10 @@ from 2026-11-29 on `main` + that change. Regenerate them before relying on a num
   `subtitle =`, `summary =`, `description =`, `supportingText =`, `error =` or `message =`
   in `ui/`. Product names are allowed by marker; the three Anytime wizard hits have been localized.
 
+The Spanish native text (`esjugglucotext.cpp`) is guarded by `SpanishNativeTextTests`: no
+literal left identical to English, default labels and shortcuts within their 11-byte buffer.
+That buffer is overrun today by default labels in be, iw, pt, uk and zh (`mklabels()` `strcpy`).
+
 Still not guarded: text built outside `ui/` (drivers, data, `src/main` Java), English assigned
 to `constatstatusstr`, and a key reused with a different meaning anywhere but font weight.
 
@@ -42,9 +46,8 @@ to `constatstatusstr`, and a key reused with a different meaning anywhere but fo
 | `drivers/aidex/native/ble/AiDexBleManager.kt` | ~26 status literals ("Connected", "Disconnected", "Connecting...", "Scanning for broadcasts...", "Fetching history... n/m", "Waiting for first valid reading") | The driver compares its own status text (`constatstatusstr == "Connected"`, `== CONNECTED_BROADCAST_FALLBACK_STATUS`). Labels need separating from state before translating, or the comparisons break. |
 | `drivers/sibionics/SibionicsBleManager.kt:3011-3039` | Phase labels "Discovering", "Subscribing", "Probing", "Authenticating", "Activating", "Syncing time", "Requesting data", "Reset queued/sent" | Sibionics step texts are owner sign-off territory (#993). |
 | `drivers/mq/` | "Searching", "Idle", "Connecting", "Connected", "Waiting for first packet", follower "Waiting for share approval" | MQ is out of scope. |
-| `drivers/anytime/AnytimeBleManager.kt:5575,5734` | "End cycle failed", "Ending cycle" | `constatstatusstr` assignments; outside `getDetailedBleStatus()`. Small, safe next step. |
 | `drivers/icanhealth/ICanHealthBleManager.kt:5107-5108` | "Missed n reading windows — brute-forcing reconnect", "Still acquiring first stable cadence" | Diagnostic wording; decide whether it is user-facing before translating. |
-| `SensorBluetooth.java:794`, `:2163` | "Searching for sensors", "Bluetooth off" | `ManagedSensorStatusPolicy` and Sibionics match "Searching for sensors" in English; `status_bluetooth_off` already exists for the second. |
+| `SensorBluetooth.java:794` | "Searching for sensors" | `ManagedSensorStatusPolicy` and Sibionics match it in English. ("Bluetooth off" here and in AiDex now uses `status_bluetooth_off`; Anytime's end-cycle lines are translated.) |
 | `SuperGattCallback.java:289,440` | "Loss of signal", "Status=<n>" | Compared in logic (`"Loss of signal".equals(…)`, `startsWith("Status=")`); Ottai shows a translated `lossOfSignalText()` instead. |
 | `share/DexcomShareUploader.kt:374` | `Result(true, "Connected")` | Check where the result text is shown. |
 
@@ -54,7 +57,7 @@ to `constatstatusstr`, and a key reused with a different meaning anywhere but fo
 |---|---:|---:|
 | be | 109 | 209 |
 | de | 75 | 163 |
-| es | 66 | 128 |
+| es | 56† | 202 |
 | fr | 170 | 323 |
 | hu | 83 | 114 |
 | it | 180 | 352 |
@@ -71,6 +74,8 @@ to `constatstatusstr`, and a key reused with a different meaning anywhere but fo
 
 \* Upper bound: includes product names, units and words that are the same in that language.
 zh is being completed in #1048.
+† es, recounted 2026-12-20: the 56 are the help-page title keys (`about`, `alarmhelp`, …), left out on
+purpose because an es value in `src/main/res` would hide the translated HTML help page of the same key.
 
 Known mistranslations and untranslated values seen while doing this:
 
@@ -98,7 +103,9 @@ Known mistranslations and untranslated values seen while doing this:
 ## Phone (`Common/src/mobile`)
 
 - `res/`: 57 translatable strings; ru, so, sv and mn have none of them (`values-ru` etc. do not
-  exist under `src/mobile/res`), es and hu are missing 56.
+  exist under `src/mobile/res`), hu is missing 56. es has the help pages translated
+  (`values-es/html.xml`, phone and Wear); `tools/check-es-help.py` lists pages whose English
+  changed since, `--update` records them after re-translating.
 - `res/values-pl/html.xml` is not valid UTF-8 (byte 0xB9 at offset 83574, probably a
   Windows-1250 "ą"). Android reads it, but tools that parse resources as UTF-8 choke on it.
 - Fixed: `ui/setup/AnytimeSetupWizard.kt` QR validation errors and success summary use resources

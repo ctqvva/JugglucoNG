@@ -180,6 +180,7 @@ fun JournalCalculationsSettingsScreen(
             }
 
             item(key = "suggestions") {
+                val suggestionsAvailable = journalEnabled && LocalJournalInsulinUi.current.canAdd
                 Column {
                     SectionLabel(text = stringResource(R.string.journal_calculations_suggestions_section), topPadding = 8.dp)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -192,7 +193,7 @@ fun JournalCalculationsSettingsScreen(
                             icon = Symbols.TipsAndUpdatesFilled,
                             iconTint = MaterialTheme.colorScheme.primary,
                             position = CardPosition.TOP,
-                            enabled = journalEnabled
+                            enabled = suggestionsAvailable
                         )
                         SettingsSwitchItem(
                             title = stringResource(R.string.state_dose_hint_in_range_title),
@@ -202,18 +203,18 @@ fun JournalCalculationsSettingsScreen(
                             onCheckedChange = { viewModel.setStateDoseHintCorrectInRange(it) },
                             icon = Symbols.CenterFocusStrongFilled,
                             iconTint = MaterialTheme.colorScheme.secondary,
-                            position = if (stateDoseHintEnabled) CardPosition.MIDDLE else CardPosition.BOTTOM,
-                            enabled = journalEnabled && stateDoseHintEnabled
+                            position = if (suggestionsAvailable && stateDoseHintEnabled) CardPosition.MIDDLE else CardPosition.BOTTOM,
+                            enabled = suggestionsAvailable && stateDoseHintEnabled
                         )
                         // The horizon only steers the falling case, so it hides with the hint.
                         AnimatedVisibility(
-                            visible = stateDoseHintEnabled,
+                            visible = suggestionsAvailable && stateDoseHintEnabled,
                             enter = fadeIn() + expandVertically(),
                             exit = fadeOut() + shrinkVertically()
                         ) {
                             DoseHintHorizonItem(
                                 horizonMinutes = stateDoseHintHorizonMinutes,
-                                enabled = journalEnabled,
+                                enabled = suggestionsAvailable,
                                 onHorizonChange = { viewModel.setStateDoseHintHorizonMinutes(it.roundToInt()) }
                             )
                         }

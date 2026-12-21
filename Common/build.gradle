@@ -470,6 +470,8 @@ dependencies {
     // ---- mobile ----
     mobileImplementation 'com.google.android.material:material:1.14.0'
     mobileImplementation 'androidx.health.connect:connect-client:1.1.0'
+    // Direct Android Auto glucose screen; phone flavour only, never on Wear.
+    mobileImplementation 'androidx.car.app:app:1.8.0'
     mobileImplementation 'com.garmin.connectiq:ciq-companion-app-sdk:2.4.0@aar'
 
     // Room Database for independent history storage
@@ -481,6 +483,7 @@ dependencies {
     // Scanning (QR / barcode). Used by src/mobileSi + the src/mobileSiGoogle
     // ZXing shim.
     def cameraXVersion = "1.6.1"
+    mobileImplementation 'com.googlecode.libphonenumber:libphonenumber:9.0.46'
     mobileImplementation 'com.google.zxing:core:3.5.4'
     mobileImplementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     mobileImplementation "androidx.camera:camera-core:$cameraXVersion"

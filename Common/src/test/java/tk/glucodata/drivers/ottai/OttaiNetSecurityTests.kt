@@ -4,10 +4,20 @@ import java.math.BigInteger
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.KeyPair
+import java.security.MessageDigest
+import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
+import java.security.spec.ECPoint
 import java.security.spec.ECPrivateKeySpec
 import java.security.spec.ECPublicKeySpec
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
+import javax.crypto.Mac
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -273,5 +283,162 @@ class OttaiNetSecurityTests {
                 assertEquals(0, h.sends)
             } finally { Thread.interrupted(); h.client.close() }
         }
+    }
+
+    @Test fun exchangeAccepts31ByteUnpaddedAnd33ByteSignPrefixedServerCoordinates() {
+        val params = AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec("secp256r1")) }
+            .getParameterSpec(ECParameterSpec::class.java)
+        val factory = KeyFactory.getInstance("EC")
+        // Deterministic secp256r1 scalar d=379 whose public affineX begins with 0x00 (31 bytes unpadded)
+        // and affineY has MSB=1 (33 bytes with 0x00 sign prefix).
+        val serverPriv = factory.generatePrivate(ECPrivateKeySpec(BigInteger.valueOf(379L), params))
+        val rawX31 = OttaiCrypto.hexToBytes("5543894af3d00ed7d740abdbd75c96b06877b787db5f70eea78b90a8d7c00a")
+        val rawY32 = OttaiCrypto.hexToBytes("bb4c85a3d8ea29efaafa24406912dd84d5b14dc32bf656ef6c6bd58a5d943f92")
+        assertEquals(31, rawX31.size)
+        val rawY33 = byteArrayOf(0) + rawY32
+
+        val deviceId = fixture.getString("deviceId")
+        val now = fixture.getLong("now")
+        val expires = fixture.getLong("expires")
+        val secretId = "coord-edge-secret"
+        val clientKey = fixedKey()
+        val shared = KeyAgreement.getInstance("ECDH").run {
+            init(serverPriv); doPhase(clientKey.public, true); generateSecret()
+        }
+        fun hmac(key: ByteArray, data: ByteArray) = Mac.getInstance("HmacSHA256").run {
+            init(SecretKeySpec(key, "HmacSHA256")); doFinal(data)
+        }
+        val prk = hmac(secretId.toByteArray(), shared)
+        val info = "$deviceId#$expires#$secretId".toByteArray()
+        val aes = hmac(prk, info + byteArrayOf(1))
+        val aad = "$deviceId|$secretId".toByteArray()
+
+        for ((xBytes, yBytes) in listOf(rawX31 to rawY32, rawX31 to rawY33)) {
+            val sxB64 = Base64.getEncoder().encodeToString(xBytes)
+            val syB64 = Base64.getEncoder().encodeToString(yBytes)
+            val sig = MessageDigest.getInstance("SHA-256")
+                .digest("$deviceId$sxB64$syB64$now".toByteArray())
+                .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+            val iv = ByteArray(12) { 5 }
+            val enc = Cipher.getInstance("AES/GCM/NoPadding").run {
+                init(Cipher.ENCRYPT_MODE, SecretKeySpec(aes, "AES"), GCMParameterSpec(128, iv))
+                updateAAD(aad); doFinal((sxB64 + syB64).toByteArray())
+            }
+            val exchangeResp = JSONObject().put("code", "OK").put("data", JSONObject()
+                .put("serverPubKeyX", sxB64).put("serverPubKeyY", syB64)
+                .put("serverTimestamp", now).put("serverSignature", sig)
+                .put("expireTime", expires).put("secretId", secretId)
+                .put("iv", Base64.getEncoder().encodeToString(iv))
+                .put("ciphertext", Base64.getEncoder().encodeToString(enc.dropLast(16).toByteArray()))
+                .put("authTag", Base64.getEncoder().encodeToString(enc.takeLast(16).toByteArray())))
+
+            val respIv = ByteArray(12) { 9 }
+            val respEnc = Cipher.getInstance("AES/GCM/NoPadding").run {
+                init(Cipher.ENCRYPT_MODE, SecretKeySpec(aes, "AES"), GCMParameterSpec(128, respIv))
+                updateAAD(aad); doFinal("""{"code":"OK","data":null}""".toByteArray())
+            }
+            val respJson = JSONObject().put("code", "OK").put("cipherSecretId", secretId)
+                .put("cipherNonce", Base64.getEncoder().encodeToString(respIv))
+                .put("cipherText", Base64.getEncoder().encodeToString(respEnc.dropLast(16).toByteArray()))
+                .put("cipherMac", Base64.getEncoder().encodeToString(respEnc.takeLast(16).toByteArray()))
+
+            val client = OttaiNetSecurity(deviceId,
+                exchange = { OttaiNetSecurity.Reply(200, exchangeResp) },
+                send = { _, _, _, _, _ -> OttaiNetSecurity.Reply(200, respJson) },
+                clock = { now }, keyPair = ::fixedKey)
+            assertEquals("OK", client.request("GET", "/x").getString("code"))
+        }
+
+        // Invalid coordinate lengths (empty, 34 bytes, non-zero-prefixed 33 bytes, all-zero) must still fail.
+        for (bad in listOf(ByteArray(0), ByteArray(34) { 1 }, ByteArray(33) { 1 }, ByteArray(32) { 0 })) {
+            val h = Harness()
+            h.exchangeReply.getJSONObject("data").put("serverPubKeyX", Base64.getEncoder().encodeToString(bad))
+            assertEquals("ota_exchange_crypto", assertThrows(OttaiOtaCloudException::class.java) { h.get() }.diagnostic)
+        }
+    }
+
+    @Test fun cipherIdentityEncryptsEightHeadersInOfficialOrderWithIdentityV1KeyAndSecretIdAad() {
+        val deviceId = fixture.getString("deviceId")
+        val sourceHeaders = mapOf(
+            "deviceId" to deviceId,
+            "versionName" to "1.53.5",
+            "ua" to "Android",
+            "deviceModel" to "SM-A205F/DS",
+            "packageName" to "com.ottai.seas",
+        )
+        var capturedHeaders: Map<String, String>? = null
+        val client = OttaiNetSecurity(
+            deviceId,
+            exchange = { OttaiNetSecurity.Reply(200, fixture.getJSONObject("exchangeResponse")) },
+            send = { _, _, headers, _, _ ->
+                capturedHeaders = headers
+                OttaiNetSecurity.Reply(200, fixture.getJSONObject("response"))
+            },
+            identityHeaders = sourceHeaders,
+            clock = { fixture.getLong("now") },
+            keyPair = ::fixedKey,
+            randomBytes = { size -> ByteArray(size) { (0x20 + it).toByte() } },
+        )
+        assertEquals("OK", client.request("GET", "/ota/upgradeVersion/judge",
+            mapOf("deviceVersion" to fixture.getJSONObject("query").getString("deviceVersion"))).getString("code"))
+
+        val cipherIdentity = requireNotNull(capturedHeaders?.get("cipherIdentity"))
+        val parts = cipherIdentity.split('.')
+        assertEquals(3, parts.size)
+
+        // Independently derive session AES key from fixture exchange and then identity:v1 key.
+        val exData = fixture.getJSONObject("exchangeResponse").getJSONObject("data")
+        val sx = Base64.getDecoder().decode(exData.getString("serverPubKeyX"))
+        val sy = Base64.getDecoder().decode(exData.getString("serverPubKeyY"))
+        val clientKey = fixedKey()
+        val serverPub = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(
+            ECPoint(BigInteger(1, sx), BigInteger(1, sy)), (clientKey.public as ECPublicKey).params))
+        val shared = KeyAgreement.getInstance("ECDH").run {
+            init(clientKey.private); doPhase(serverPub, true); generateSecret()
+        }
+        fun hmac(key: ByteArray, data: ByteArray) = Mac.getInstance("HmacSHA256").run {
+            init(SecretKeySpec(key, "HmacSHA256")); doFinal(data)
+        }
+        val secretId = exData.getString("secretId")
+        val expires = exData.get("expireTime").toString()
+        val sessionPrk = hmac(secretId.toByteArray(), shared)
+        val sessionAes = hmac(sessionPrk, "$deviceId#$expires#$secretId".toByteArray() + byteArrayOf(1))
+        val idPrk = hmac(secretId.toByteArray(), sessionAes)
+        val idKey = hmac(idPrk, "identity:v1".toByteArray() + byteArrayOf(1))
+
+        val nonce = Base64.getDecoder().decode(parts[0])
+        val ct = Base64.getDecoder().decode(parts[1])
+        val tag = Base64.getDecoder().decode(parts[2])
+        assertEquals(12, nonce.size)
+        assertEquals(16, tag.size)
+        val plain = Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(Cipher.DECRYPT_MODE, SecretKeySpec(idKey, "AES"), GCMParameterSpec(128, nonce))
+            updateAAD(secretId.toByteArray())
+            doFinal(ct + tag)
+        }.toString(Charsets.UTF_8)
+        assertFalse("Slash must not be escaped like org.json", plain.contains("\\/"))
+        val arr = JSONArray(plain)
+        assertEquals(9, arr.length())
+        assertEquals("1", arr.getString(0))
+        assertEquals(deviceId, arr.getString(1))
+        assertEquals("", arr.getString(2))
+        assertEquals("", arr.getString(3))
+        assertEquals("", arr.getString(4))
+        assertEquals("1.53.5", arr.getString(5))
+        assertEquals("Android", arr.getString(6))
+        assertEquals("SM-A205F/DS", arr.getString(7))
+        assertEquals("com.ottai.seas", arr.getString(8))
+    }
+
+    @Test fun duplicateCaseInsensitiveIdentityHeadersAreRejected() {
+        val client = OttaiNetSecurity(
+            fixture.getString("deviceId"),
+            exchange = { OttaiNetSecurity.Reply(200, fixture.getJSONObject("exchangeResponse")) },
+            send = { _, _, _, _, _ -> error("must not send duplicate identity headers") },
+            identityHeaders = mapOf("deviceId" to "a", "deviceid" to "b"),
+            clock = { fixture.getLong("now") },
+            keyPair = ::fixedKey,
+        )
+        assertThrows(IllegalArgumentException::class.java) { client.request("GET", "/x") }
     }
 }

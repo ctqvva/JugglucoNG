@@ -373,6 +373,141 @@ internal fun backfillCoversRange(
 ): Boolean = nextRequestId <= fromId && stopBeforeId >= gapStopBeforeId
 
 /**
+ * Bounded CT2/CT-14 pulls (`ct2-gap`, manual `user-requested`) ask for ids
+ * already known to lie behind a received live push. A `0x47` id=`0xFFFF`
+ * sentinel for one id therefore does not prove that newer ids before
+ * [stopBeforeId] are absent, whereas an unbounded forward pull must still stop.
+ */
+internal fun shouldAdvancePastCt2EndOfHistory(
+    isCt2: Boolean,
+    stopBeforeId: Int,
+): Boolean = isCt2 && stopBeforeId != Int.MAX_VALUE
+
+internal enum class Ct2EndOfHistoryAction {
+    /** Advance past the requested id and continue the bounded pull. */
+    ADVANCE,
+    /** Pause and remember the pull until the next GATT session because a timeout made answers ambiguous. */
+    PAUSE_AMBIGUOUS,
+    /** Ignore a late sentinel that arrived after a timeout already released the pull slot. */
+    IGNORE_LATE,
+    /** Use the legacy unbounded or non-CT2 empty-response stop path. */
+    FALL_THROUGH_EMPTY,
+}
+
+/**
+ * Decide how to handle a `0x47 id=0xFFFF` sentinel on CT2. Because the sentinel
+ * does not echo the requested id, once any CT2 pull times out on the current
+ * GATT session, a later sentinel cannot be attributed safely to the current id.
+ */
+internal fun ct2EndOfHistoryAction(
+    isCt2: Boolean,
+    push: Boolean,
+    backfillActive: Boolean,
+    pullInFlight: Boolean,
+    pullStartId: Int,
+    stopBeforeId: Int,
+    sentinelAnswerAmbiguous: Boolean,
+): Ct2EndOfHistoryAction {
+    if (push || !backfillActive || !isCt2) return Ct2EndOfHistoryAction.FALL_THROUGH_EMPTY
+    if (!pullInFlight) return Ct2EndOfHistoryAction.IGNORE_LATE
+    if (pullStartId < 0 || stopBeforeId == Int.MAX_VALUE) {
+        return Ct2EndOfHistoryAction.FALL_THROUGH_EMPTY
+    }
+    return if (sentinelAnswerAmbiguous) {
+        Ct2EndOfHistoryAction.PAUSE_AMBIGUOUS
+    } else {
+        Ct2EndOfHistoryAction.ADVANCE
+    }
+}
+
+/** True when a reconnect should resume an unfinished CT2 manual backfill cursor. */
+internal fun shouldResumeCt2ManualBackfill(
+    isCt2: Boolean,
+    interruptedFromId: Int,
+    manualNextStopBefore: Int,
+): Boolean = isCt2 && interruptedFromId < 0 && manualNextStopBefore > 0
+
+/**
+ * True when a non-push CT2 `0x47` record matches the currently in-flight pull
+ * request. A late duplicate reply for an earlier id may still be imported, but
+ * must not release the active pull slot, advance `historyLastPulledId`, or
+ * double-count progress across chunk boundaries.
+ */
+internal fun isCt2PullRecordForActiveRequest(
+    isCt2: Boolean,
+    backfillActive: Boolean,
+    pullInFlight: Boolean,
+    pullStartId: Int,
+    recordId: Int,
+): Boolean {
+    if (!isCt2 || !backfillActive) return true
+    return pullInFlight && pullStartId >= 0 && recordId == pullStartId
+}
+
+internal enum class Ct2ManualBackfillContinuation {
+    /** Active chunk completed; start the next older chunk (or finish if none remain). */
+    START_NEXT_CHUNK,
+    /** Disconnected or aborted before finishing the chunk; preserve state and stop for now. */
+    PRESERVE_AND_STOP,
+    /** Manager stopped or hit the sentinel cap; clear manual state and stop. */
+    CLEAR_AND_STOP,
+}
+
+/** Decide whether a finishing CT2 manual chunk should advance, pause, or clear. */
+internal fun ct2ManualBackfillContinuation(
+    stopped: Boolean,
+    streaming: Boolean,
+    rangeCompleted: Boolean,
+    hitSentinelCap: Boolean,
+): Ct2ManualBackfillContinuation = when {
+    stopped || hitSentinelCap -> Ct2ManualBackfillContinuation.CLEAR_AND_STOP
+    !streaming || !rangeCompleted -> Ct2ManualBackfillContinuation.PRESERVE_AND_STOP
+    else -> Ct2ManualBackfillContinuation.START_NEXT_CHUNK
+}
+
+/** True when automatic CT2 gap repair is allowed to start on the current session. */
+internal fun shouldStartCt2GapRepair(
+    isCt2: Boolean,
+    streaming: Boolean,
+    pausedForSession: Boolean,
+    fromId: Int,
+    stopBeforeId: Int,
+): Boolean = isCt2 && streaming && !pausedForSession && fromId >= 0 && stopBeforeId > fromId
+
+/**
+ * Next ascending CT2 manual-backfill chunk within `[0, stopBeforeId)`, choosing
+ * the newest contiguous missing run first (capped to [maxRecords]) so a recent
+ * outage is checked before old unservable holes such as id 5.
+ *
+ * Reuses [ct5NewestMissingRange] so each emitted `0x55` chunk still walks
+ * strictly ascending, matching captured CT-14 traffic.
+ */
+internal fun nextCt2ManualBackfillChunk(
+    stopBeforeId: Int,
+    cachedIds: Set<Int>,
+    maxRecords: Int,
+): AnytimeIdRange? = ct5NewestMissingRange(
+    pendingFromId = 0,
+    pendingStopBeforeId = stopBeforeId,
+    cachedIds = cachedIds,
+    maxRecords = maxRecords,
+)
+
+/** Count missing glucose ids inside `[fromId, stopBeforeId)`. */
+internal fun countMissingIds(
+    fromId: Int,
+    stopBeforeId: Int,
+    cachedIds: Set<Int>,
+): Int {
+    if (fromId < 0 || stopBeforeId <= fromId) return 0
+    var missing = 0
+    for (id in fromId until stopBeforeId) {
+        if (id !in cachedIds) missing++
+    }
+    return missing
+}
+
+/**
  * What is still owed from a persisted gap.
  *
  * Only ids **inside** the range count as progress. This is the whole point:

@@ -1,0 +1,39 @@
+<!-- Spanish translation of values/html.xml (from https://github.com/j-kaltes/Jugglucohelp). -->
+<resources>
+<string name="IOBhelp" >Primero, indica la etiqueta de insulina de acción rápida en menú izquierdo→Ajustes→Pantalla→IOB, en el teléfono. Este ajuste se enviará al reloj junto con las cantidades.
+</string>
+<string name="staticnum" >
+<![CDATA[<h1 align="center">Bloqueado</h1>
+<p style="margin-bottom: 0in"><span lang="en-US"><b>Menú central izquierdo→Espejo→«</b></span><em><span lang="en-US"><b>El espejo envía cantidades»</b></span></em><span lang="en-US"> está activado para impedir la introducción de cantidades en esta aplicación, ya que las cantidades recibidas a través de la conexión de espejo las sobrescribirían.</span></p>
+<p style="margin-bottom: 0in">Si esta aplicación no recibe cantidades de una conexión de espejo, desactiva esta opción.</p>
+<p style="margin-bottom: 0in">Este ajuste también se cambia, tanto en el reloj como en el teléfono, desde menú izquierdo→Reloj→Configuración de WearOS→«Cantidades introducidas en el reloj».</p>
+]]>
+</string>
+<string name="locationpermission" >
+<![CDATA[<h1>Permiso de ubicación</h1>
+<p style="margin-bottom: 0in">Los dispositivos con Android 6 a 11 necesitan
+permiso de ubicación para encontrar dispositivos Bluetooth. Esta búsqueda
+de dispositivos Bluetooth es necesaria para <b>Sibionics</b> y <b>Dexcom </b>,
+y Juggluco también la utiliza en Android 6, 7 y 7.1.</p>
+<p style="margin-bottom: 0in"><br/>
+
+</p>
+]]>
+</string>
+<string name="nearbypermission" >
+<![CDATA[<h1>Permiso DISPOSITIVOS CERCANOS</h1>
+<p style="line-height: 100%; margin-bottom: 0in">Juggluco necesita el permiso DISPOSITIVOS CERCANOS para recibir por Bluetooth valores de glucosa de sensores Freestyle Libre 2 y 3. Si Juggluco recibe estos valores de glucosa desde otra instancia de Juggluco que se ejecuta en otro teléfono o reloj, no necesita este permiso.</p>
+<p style="line-height: 100%; margin-bottom: 0in">Para conectarse a los relojes, Juggluco usa la aplicación complementaria del reloj, por lo que la propia aplicación Juggluco no necesita este permiso para conectarse a ellos.</p>
+]]>
+</string>
+<string name="notificationpermission" >
+<![CDATA[<h1>Notificaciones</h1>
+<p>A menos que uses Juggluco con sensores Freestyle Libre 0, Juggluco debe permanecer activo en segundo plano para recibir una lectura de glucosa cada minuto, directamente del sensor por Bluetooth o mediante una conexión de red. Para evitar que Android cierre las aplicaciones, Android exige que muestren una notificación para que sepas que la aplicación está activa en segundo plano. El texto «Conectar con el sensor» o «Intercambiar datos» explica por qué Juggluco debe permanecer activo en segundo plano.</p>
+<p>Juggluco también usa la notificación para mostrar el valor actual de glucosa y una flecha que indica la dirección del cambio.</p>
+<p><br/>
+<br/>
+
+</p>
+]]>
+</string>
+</resources>

@@ -118,6 +118,34 @@ class OttaiStreamRecoveryTests {
     }
 
     @Test
+    fun pendingSyaiBindKeepsLongestPreheatOnlyForTheActivatedSensor() {
+        val context = RuntimeEnvironment.getApplication() as Applic
+        val owner = OttaiCloudClient.LoginResult("owner", "owner-token", "root")
+        OttaiRegistry.saveCloudSession(context, OttaiConstants.API_BASE_SYAI, OttaiRegistry.SessionProfile.SYAI_PHONE, owner)
+        val pending = OttaiRegistry.PendingSyaiBind(oldStart, owner.userId)
+        OttaiRegistry.rememberSyaiValidationPreheat(context, sensor, 1_800_000L)
+        OttaiRegistry.rememberSyaiValidationPreheat(context, sensor, 60_000L)
+        assertEquals(1_800_000L, OttaiRegistry.syaiSetupPreheatMs(context, sensor, 0L))
+        OttaiRegistry.saveActiveTimeMs(context, sensor, oldStart)
+        OttaiRegistry.rememberSyaiValidationPreheat(context, sensor, 7_200_000L)
+        assertEquals(60_000L, OttaiRegistry.syaiSetupPreheatMs(context, sensor, 60_000L))
+        fun finish(mac: String, ms: Long): Long {
+            OttaiRegistry.savePendingSyaiBind(context, sensor, pending)
+            val device = JSONObject().put("mac", mac).put("preheatPeriodTime", ms)
+            val response = JSONObject().put("data", JSONObject().put("cgmDeviceRespVO", device))
+            assertTrue(OttaiCloudClient.finishPendingSyaiActivation(context, sensor, "X1", pending) { url, _, _ ->
+                OttaiCloudClient.CloudRequestResult(if (url.endsWith(OttaiConstants.EP_BIND_V3)) response else JSONObject(), null)
+            })
+            assertNull(OttaiRegistry.pendingSyaiBind(context, sensor))
+            return OttaiRegistry.loadMaterials(context, sensor).preheatPeriodMs
+        }
+        assertEquals(1_800_000L, finish(sensor, 0L))
+        assertEquals(1_800_000L, finish("001122334455", 3_600_000L))
+        assertEquals(3_600_000L, finish(OttaiConstants.macWithColons(sensor), 3_600_000L))
+        assertEquals(3_600_000L, finish(sensor, 600_000L))
+    }
+
+    @Test
     fun pendingSyaiBindUsesTheOriginalAccountEvenIfTheSessionChangesDuringTheRequest() {
         val context = RuntimeEnvironment.getApplication() as Applic
         val syai = OttaiConstants.API_BASE_SYAI
@@ -347,13 +375,12 @@ class OttaiStreamRecoveryTests {
     @Test
     fun rejectedCappedReadingDoesNotPinItsTimestamp() {
         val arrival = System.currentTimeMillis()
-        val start = arrival - 101 * 60_000L
+        val start = arrival - 5 * 60_000L
         set("streamStartTimeMs", start + 20_000L)
         set("streamStartReliable", true)
-        set("materials", (get("materials") as OttaiRegistry.DeviceMaterials).copy(activeTimeMs = arrival - 60_000L))
-        val r = reading(101)
+        // Capped at its arrival, then refused for warmup.
+        val r = reading(5)
         assertNull(invoke("emitReading", r, true, arrival, listOf(r), 0, false))
-        set("materials", (get("materials") as OttaiRegistry.DeviceMaterials).copy(activeTimeMs = start))
         assertEquals(arrival + 8_000L, invoke("resolveSampleTimeMs", r, true, arrival + 8_000L))
     }
 
@@ -462,6 +489,40 @@ class OttaiStreamRecoveryTests {
         assertFalse(get("holeRetryAwaitsJudgement") as Boolean)
         invoke("retryNextHistoryHole")
         assertEquals(listOf(100 to 30), OttaiRecoveryGatt.requests)
+    }
+
+    @Test
+    fun historyWaitsWithoutSpendingAttemptsWhileAClockStepAnchorIsOnProbation() {
+        streaming()
+        holes() += OttaiBleManager.HistoryHole(100, 130, 0)
+        // A clock step moved the anchor with a seed's lag; no notify has checked it yet.
+        set("laggedStepNotifiesLeft", 2)
+        val window = inFlight(100, 130).apply { mark((100 until 130).toList(), OttaiBleManager.RECORD_DEFERRED) }
+
+        invoke("settleHistoryWindow", window)
+        assertEquals(listOf(OttaiBleManager.HistoryHole(100, 130, 0)), holes())
+        invoke("retryNextHistoryHole")
+        assertTrue(OttaiRecoveryGatt.requests.isEmpty())
+        assertTrue(get("holeRetryAwaitsJudgement") as Boolean)
+
+        set("laggedStepNotifiesLeft", 0)
+        invoke("resumeDeferredHoleRetry")
+        invoke("retryNextHistoryHole")
+        assertEquals(listOf(100 to 30), OttaiRecoveryGatt.requests)
+    }
+
+    @Test
+    fun anEndedSensorDatesTheHistoryAClockStepProbationHeld() {
+        streaming()
+        set("commandStatus", 4)
+        set("lastDataNo", 140)
+        holes() += OttaiBleManager.HistoryHole(100, 130, 0)
+        set("laggedStepNotifiesLeft", 2)
+        set("holeRetryAwaitsJudgement", true)
+        // No live frame will come to end the probation; the final backfill dates as the anchor stands.
+        invoke("runEndedHistoryBackfill")
+        assertFalse(invoke("historyAwaitsArrivalCheck") as Boolean)
+        assertFalse(get("holeRetryAwaitsJudgement") as Boolean)
     }
 
     @Test

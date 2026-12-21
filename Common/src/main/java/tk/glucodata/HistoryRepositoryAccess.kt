@@ -88,13 +88,15 @@ object HistoryRepositoryAccess {
             .getOrDefault(HistoryWriteOutcome.FAILED)
 
     @JvmStatic
+    @JvmOverloads
     fun storeHistoryBatchBlocking(
         sensorSerial: String,
         timestamps: LongArray,
         valuesMgdl: FloatArray,
         rawValuesMgdl: FloatArray,
+        liveRate: HistoryLiveRate? = null,
     ): Boolean =
-        runCatching { bridge?.storeHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl) }
+        runCatching { bridge?.storeHistoryBatchBlocking(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl, liveRate) }
             .onFailure { Log.stack(TAG, "storeHistoryBatchBlocking failed", it) }
             .getOrNull() ?: false
 
@@ -183,6 +185,15 @@ object HistoryRepositoryAccess {
     ): LongArray? =
         runCatching { bridge?.getDeletedHistoryTimestampsForSensorBlocking(sensorSerial, startTime, endTime) }
             .onFailure { Log.stack(TAG, "getDeletedHistoryTimestampsForSensorOrNull failed", it) }
+            .getOrNull()
+
+    fun getDeletedPastHistoryTimestampsForSensorOrNull(
+        sensorSerial: String,
+        startTime: Long,
+        endTime: Long,
+    ): LongArray? =
+        runCatching { bridge?.getDeletedPastHistoryTimestampsForSensorBlocking(sensorSerial, startTime, endTime) }
+            .onFailure { Log.stack(TAG, "getDeletedPastHistoryTimestampsForSensorOrNull failed", it) }
             .getOrNull()
 
     @JvmStatic

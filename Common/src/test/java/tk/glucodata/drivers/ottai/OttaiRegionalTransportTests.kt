@@ -19,6 +19,7 @@ import javax.crypto.KeyAgreement
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -39,8 +40,8 @@ class OttaiRegionalTransportTests {
     @Test fun syaiPhoneLoginReceivesAMobileSessionWithANullTopLevelAccessToken() {
         val base = OttaiConstants.API_BASE_SYAI
         val server = Server(base)
-        val common = mapOf("appName" to "Syai Tag", "packageName" to "com.syai.tag", "versionCode" to "263931",
-            "deviceId" to "Syai Tag:a:n:synthetic-install", "timestamp" to "123")
+        val common = mapOf("appName" to "Syai Tag", "packageName" to "com.syai.tag",
+            "deviceId" to "Syai Tag:a:n:synthetic-install", "timestamp" to "123") + OttaiCloudClient.syaiVersionHeaders
         server.business = JSONObject("""{"code":"SUCCESS","data":{"accessToken":null,"userId":"42",
             "jwtToken":{"accessToken":"mobile-token"},"glucoseSecretKey":"sensor-root"}}""")
         val response = OttaiCloudClient.requestWithResult("POST", base + OttaiConstants.EP_MAIL_LOGIN,
@@ -50,6 +51,37 @@ class OttaiRegionalTransportTests {
         assertEquals("synthetic", server.clearBodies.single().getString("encryptInfo"))
         assertEquals(OttaiCloudClient.LoginResult("42", "mobile-token", "sensor-root"),
             OttaiCloudClient.mobileLoginResult(response.body!!.getJSONObject("data")))
+    }
+
+    @Test fun syaiAccountRequestsRequireConfirmedSuccess() {
+        fun read(code: String) = OttaiCloudClient.syaiData(OttaiCloudClient.CloudRequestResult(
+            JSONObject().put("code", code).put("data", JSONObject.NULL), null))
+        for (code in listOf("OK", "SUCCESS")) assertSame(JSONObject.NULL, read(code))
+        for (code in listOf("", "REJECTED")) assertTrue(runCatching { read(code) }.isFailure)
+        val failed = OttaiCloudClient.CloudRequestResult(JSONObject().put("code", "SUCCESS"),
+            OttaiCloudClient.CloudFailure("failed"))
+        assertTrue(runCatching { OttaiCloudClient.syaiData(failed) }.isFailure)
+    }
+
+    @Test fun syaiUploadUsesAppExchangeAndEncryptedCollectionEndpoint() {
+        val base = OttaiConstants.API_BASE_SYAI
+        val server = Server(base)
+        val common = mapOf("appName" to "Syai Tag", "packageName" to "com.syai.tag",
+            "deviceId" to "Syai Tag:a:n:synthetic-install", "timestamp" to "123") + OttaiCloudClient.syaiVersionHeaders
+        val url = base + OttaiRegionalTransport.SYAI_UPLOAD_PATH
+        fun post() = OttaiCloudClient.requestWithResult("POST", url, """{"deviceId":72,"dataList":[]}""",
+            common, publishFailure = false, openConnection = server::connection)
+        server.business = JSONObject("""{"code":"SUCCESS","data":null}""")
+        assertNull(post().failure)
+        assertEquals("$base/cgm/security/app/server/security/exchangeKey", server.calls.first().url)
+        assertEquals("$base/cgm/security/data/collect/collect/glucose/v2", server.calls.last().url)
+        assertEquals(72, server.clearBodies.single().getInt("deviceId"))
+        assertFalse(server.calls.last().body!!.contains("dataList"))
+        server.business = JSONObject("""{"code":"REJECTED"}""")
+        assertNotNull(post().failure)
+        server.plaintextResponse = true
+        server.business = JSONObject("""{"code":"SUCCESS"}""")
+        assertNotNull(post().failure)
     }
 
     private val headers = mapOf("deviceId" to "ottai-watch:a:synthetic-install", "appName" to "ottai-watch",
@@ -64,6 +96,7 @@ class OttaiRegionalTransportTests {
         val calls = mutableListOf<Call>()
         val clearQueries = mutableListOf<JSONObject>()
         val clearBodies = mutableListOf<JSONObject>()
+        val clearIdentities = mutableListOf<JSONArray>()
         val connections = mutableListOf<HttpURLConnection>()
         var business = JSONObject("""{"code":"OK","data":{"result":"synthetic-materials"}}""")
         var businessForPath: ((String) -> JSONObject)? = null
@@ -98,7 +131,8 @@ class OttaiRegionalTransportTests {
 
         private fun answer(call: Call): OttaiNetSecurity.Reply {
             val syaiPhone = base == OttaiConstants.API_BASE_SYAI && call.headers["appName"] == "Syai Tag"
-            val phone = base == OttaiConstants.API_BASE || syaiPhone
+            val globalPhone = base == OttaiConstants.API_BASE_GLOBAL && call.headers["packageName"] == "com.ottai.seas"
+            val phone = base == OttaiConstants.API_BASE || syaiPhone || globalPhone
             val identity = call.headers.getValue(if (phone) "deviceId" else "webDeviceId")
             if (call.url.endsWith("/security/exchangeKey")) {
                 exchangeFailure?.let { return OttaiNetSecurity.Reply(401, it) }
@@ -136,7 +170,24 @@ class OttaiRegionalTransportTests {
             check(call.headers[if (phone) "cipherUserId" else "webDeviceId"] == identity &&
                 call.headers["cipherSecretId"] == secretId)
             val version = when {
-                syaiPhone -> "263931"
+                syaiPhone -> {
+                    check(call.headers["versionName"] == "1.39.0")
+                    "264831"
+                }
+                globalPhone -> {
+                    check(call.headers["versionName"] == "1.53.5")
+                    val rawId = call.headers.getValue("cipherIdentity").split('.')
+                    check(rawId.size == 3)
+                    val idPrk = hmac(secretId.toByteArray(), aes)
+                    val idKey = hmac(idPrk, "identity:v1".toByteArray() + byteArrayOf(1))
+                    val idPlain = Cipher.getInstance("AES/GCM/NoPadding").run {
+                        init(Cipher.DECRYPT_MODE, SecretKeySpec(idKey, "AES"), GCMParameterSpec(128, decode(rawId[0])))
+                        updateAAD(secretId.toByteArray())
+                        doFinal(decode(rawId[1]) + decode(rawId[2]))
+                    }.toString(Charsets.UTF_8)
+                    clearIdentities += JSONArray(idPlain)
+                    "264626"
+                }
                 base == OttaiConstants.API_BASE -> "264122"
                 else -> "10000000"
             }
@@ -206,11 +257,42 @@ class OttaiRegionalTransportTests {
         }
     }
 
-    @Test fun unbindingRetainsPutWithAnEncryptedBody() {
+    @Test fun globalManualUnbindSendsNumericEndWearTypeInEncryptedPut() {
         val server = Server()
-        assertNull(server.request("PUT", "/deviceBind/unBindDevice", """{"mac":"001122334455"}""").failure)
+        val body = OttaiCloudClient.unbindBody("001122334455", server.base, temporary = false)
+        assertNull(server.request("PUT", "/deviceBind/unBindDevice", body.toString()).failure)
         assertEquals("PUT", server.calls.last().method)
-        assertEquals("001122334455", server.clearBodies.single().getString("mac"))
+        val sent = server.clearBodies.single()
+        assertEquals("001122334455", sent.getString("mac"))
+        assertEquals("cgm", sent.getString("deviceType"))
+        assertEquals(20, sent.get("unbindType"))
+    }
+
+    @Test fun temporaryCleanupAndOtherRegionsKeepLegacyUnbindType() {
+        for (base in listOf(OttaiConstants.API_BASE, OttaiConstants.API_BASE_GLOBAL, OttaiConstants.API_BASE_SYAI)) {
+            for (temporary in listOf(true, false)) {
+                if (!temporary && base == OttaiConstants.API_BASE_GLOBAL) continue
+                val body = OttaiCloudClient.unbindBody("001122334455", base, temporary)
+                assertEquals(0, body.get("unbindType"))
+            }
+        }
+    }
+
+    @Test fun rejectedSecureUnbindRequiresExplicitlyEmptyAccountBinding() {
+        for (data in listOf("null", "{}", """{"cgmDeviceRespVO":{"mac":"001122334455"}}""",
+            """{"unknown":true}""", """"unexpected"""")) {
+            val server = Server()
+            server.business = JSONObject("""{"code":"AppDevice_EndUsing"}""")
+            val rejection = server.request("PUT", "/deviceBind/unBindDevice", """{"mac":"001122334455"}""")
+            assertNull(rejection.body)
+            val result = OttaiCloudClient.unbindResponseResult(rejection) {
+                server.business = JSONObject("""{"code":"OK","data":$data}""")
+                server.request("GET", "/deviceBind/getBindDevice")
+            }
+            assertEquals(data, data == "null" || data == "{}", result.released)
+            if (result.released) assertNull(result.failure) else assertEquals(rejection.failure, result.failure)
+            assertEquals(1, server.calls.count { it.method == "PUT" })
+        }
     }
 
     @Test fun typedBoxSerialReachesTheEncryptedLookupBeforeAnySensorOperation() {
@@ -547,6 +629,44 @@ class OttaiRegionalTransportTests {
             assertEquals(2, server.calls.size)
             assertTrue(server.calls.last().url.endsWith("/cgmAuth/verify"))
         } finally { client.close() }
+    }
+
+    @Test fun globalPhoneUses1535HeadersCipherUserIdAndAuthenticatedCipherIdentity() {
+        val base = OttaiConstants.API_BASE_GLOBAL
+        val server = Server(base)
+        val common = OttaiCloudClient.globalPhoneHeaders(
+            deviceId = "synthetic-global",
+            accessToken = "synthetic-token",
+            timestamp = 123L,
+            traceId = "synthetic-trace",
+            deviceModel = "Pixel 8 Pro",
+            locale = java.util.Locale.UK,
+            timeZone = java.util.TimeZone.getTimeZone("UTC"),
+        ) + ("productModel" to "M8")
+        val result = OttaiCloudClient.requestWithResult(
+            "POST",
+            base + OttaiConstants.EP_VALIDATE_BY_MAC_V3,
+            """{"mac":"001122334455","signature":"synthetic-sig"}""",
+            common,
+            openConnection = server::connection,
+        )
+        assertNull(result.failure)
+        assertEquals(2, server.calls.size)
+        assertFalse(server.calls.first().headers.containsKey("cipherIdentity"))
+        val actual = server.calls.last()
+        assertEquals("$base/cgm/security/app/server/device/validateDeviceByMacV3", actual.url)
+        assertEquals("1.53.5", actual.headers["versionName"])
+        assertEquals("264626", actual.headers["versionCode"])
+        assertEquals("Android", actual.headers["ua"])
+        assertEquals("M8", actual.headers["productModel"])
+        assertEquals("ottai:a:synthetic-global", actual.headers["cipherUserId"])
+        assertFalse(actual.headers.containsKey("webDeviceId"))
+        assertFalse(actual.headers.keys.any { it.startsWith("X-Forwarded", true) })
+        val decodedIdentity = server.clearIdentities.single()
+        assertEquals(
+            listOf("1", "ottai:a:synthetic-global", "", "", "", "1.53.5", "Android", "Pixel 8 Pro", "com.ottai.seas"),
+            (0 until decodedIdentity.length()).map { decodedIdentity.getString(it) },
+        )
     }
 
     @Test fun regionalOtaCannotAcceptPlaintextOrUnauthenticatedOffers() {

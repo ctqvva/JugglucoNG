@@ -65,6 +65,8 @@ fun AccountPhoneField(
     countryPickerLabel: String? = null,
     normalizeInput: (String) -> String = { it },
     outputTransformation: OutputTransformation? = null,
+    inlinePrefix: Boolean = false,
+    suffix: (@Composable () -> Unit)? = null,
 ) {
     val field = key(prefix) { rememberTextFieldState(initialText = value) }
     val latestValue by rememberUpdatedState(value)
@@ -87,7 +89,10 @@ fun AccountPhoneField(
             if (normalized != asCharSequence().toString()) replace(0, length, normalized)
         },
         outputTransformation = outputTransformation,
-        leadingIcon = {
+        labelPosition = TextFieldLabelPosition.Attached(alwaysMinimize = inlinePrefix),
+        suffix = suffix,
+        prefix = if (inlinePrefix) ({ Text(prefix) }) else null,
+        leadingIcon = if (inlinePrefix) null else ({
             Row(
                 modifier = Modifier.heightIn(min = 48.dp)
                     .then(if (onCountryClick != null) Modifier.clickable(enabled = enabled,
@@ -98,7 +103,7 @@ fun AccountPhoneField(
                 Text(prefix)
                 if (onCountryClick != null) Icon(Symbols.ArrowDropDownFilled, null, Modifier.size(20.dp))
             }
-        },
+        }),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
         modifier = modifier.fillMaxWidth(),
     )

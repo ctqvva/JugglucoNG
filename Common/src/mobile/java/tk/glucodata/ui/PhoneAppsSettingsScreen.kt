@@ -11,11 +11,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,29 +24,25 @@ import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.RevealSettingsSearchAnchor
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsSwitchItem
-import tk.glucodata.ui.util.findActivity
 import tk.glucodata.ui.viewmodel.DashboardViewModel
 import tk.glucodata.ui.symbols.Symbols
 
 /**
- * Everything that hands readings to another app on the same phone: the broadcast
- * formats and Health Connect. Network destinations (Nightscout, Mirror, …) stay on the
- * Settings tab, because each of them has a screen of its own.
+ * Same-phone glucose broadcast formats (Patched Libre, xDrip, xDrip Follower, GlucoData).
+ * Health Connect and network destinations (Nightscout, Mirror, …) each have their own screen
+ * on the Settings tab.
  */
 @Composable
 fun PhoneAppsSettingsScreen(
     navController: NavController,
     viewModel: DashboardViewModel
 ) {
-    val context = LocalContext.current
     val xdripEnabled by viewModel.xDripBroadcastEnabled.collectAsStateWithLifecycle()
     val patchedLibreEnabled by viewModel.patchedLibreBroadcastEnabled.collectAsStateWithLifecycle()
     val glucodataBroadcastEnabled by viewModel.glucodataBroadcastEnabled.collectAsStateWithLifecycle()
     val xdripFollowerEnabled by viewModel.xdripFollowerEnabled.collectAsStateWithLifecycle()
     val xdripReportAsLibre2 by viewModel.xdripReportAsLibre2.collectAsStateWithLifecycle()
     val broadcastComputedTrend by viewModel.broadcastComputedTrend.collectAsStateWithLifecycle()
-    var healthConnectEnabled by rememberSaveable { mutableStateOf(PhoneAppsSettings.healthConnectEnabled()) }
-    val healthConnectSupported = PhoneAppsSettings.healthConnectSupported
 
     val showLibre2Identity = PhoneAppsSettings.showsLibre2Identity(xdripEnabled, xdripReportAsLibre2)
     val showAppTrend = PhoneAppsSettings.showsAppTrend(
@@ -76,7 +68,6 @@ fun PhoneAppsSettingsScreen(
             setOfNotNull(
                 SettingsSearchAnchors.XDRIP, SettingsSearchAnchors.XDRIP_FOLLOWER,
                 SettingsSearchAnchors.PATCHED_LIBRE, SettingsSearchAnchors.GLUCODATA,
-                SettingsSearchAnchors.HEALTH_CONNECT.takeIf { healthConnectSupported },
                 SettingsSearchAnchors.LIBRE2_IDENTITY.takeIf { showLibre2Identity },
                 SettingsSearchAnchors.APP_TREND.takeIf { showAppTrend },
             )
@@ -126,25 +117,10 @@ fun PhoneAppsSettingsScreen(
                         checked = glucodataBroadcastEnabled,
                         icon = Symbols.SendFilled,
                         iconTint = appColor,
-                        position = if (healthConnectSupported) CardPosition.MIDDLE else CardPosition.BOTTOM,
+                        position = CardPosition.BOTTOM,
                         searchAnchor = SettingsSearchAnchors.GLUCODATA,
                         onCheckedChange = { viewModel.toggleGlucodataBroadcast(it) }
                     )
-                    if (healthConnectSupported) {
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.health_connect_title),
-                            subtitle = stringResource(R.string.settings_health_connect_desc),
-                            checked = healthConnectEnabled,
-                            icon = Symbols.HealthAndSafetyFilled,
-                            iconTint = appColor,
-                            position = CardPosition.BOTTOM,
-                            searchAnchor = SettingsSearchAnchors.HEALTH_CONNECT,
-                            onCheckedChange = { enabled ->
-                                PhoneAppsSettings.setHealthConnectEnabled(context.findActivity(), enabled)
-                                healthConnectEnabled = enabled
-                            }
-                        )
-                    }
                 }
             }
 

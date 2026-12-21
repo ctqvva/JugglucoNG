@@ -58,6 +58,14 @@ login response contains `data.jwtToken.accessToken` and `data.glucoseSecretKey`;
 issuing profile for subsequent requests. Previously issued watch sessions keep
 their original profile.
 
+Syai Global requests use Syai Tag 1.39.0 (264831). Binding logs omit sensor
+addresses. Setup keeps the longest `preheatPeriodTime` (ms) reported for the
+same sensor. The final bind must also match the account. The ten-minute
+reading delay and BLE activation sequence stay the same.
+
+Reference: SyaiKit `a802ddc66277c8eb76c5cccd5ca4fdecbb53289c`. Tests used
+simulated responses only.
+
 Syai web registration completes `verifyMail` and `signUp` on the encrypted web
 route and then signs into the new account using the same `Syai Tag` mobile email
 login flow (`GET /user/apiToken` + `POST /user/mail/login`). An on-device
@@ -65,6 +73,57 @@ registration trace on 2026-12-14 showed `verifyMail` and `signUp` succeeding
 while upgrading the registration web JWT via `/user/getUser` returned
 `http=401 biz=AuthFailed_TokenInvalid`; signing into the freshly registered
 account via the mobile email login flow succeeded immediately.
+
+## Syai glucose upload
+
+Reference implementation: xdripswift `abbfcc2b3b94e7a545742b4fa9845120d4ce4a35`,
+`xDrip/BluetoothTransmitter/CGM/Ottai/Core/OttaiCloudUploader.swift` and
+`OttaiSyaiClient.swift`. The phone setup switch opts in one sensor and Syai
+mobile account. Only readings accepted for local persistence enter the queue.
+The upload worker applies the app’s user calibration to the formula value
+for that sensor and sample time before the first send. It saves the result
+for retries. Older pending rows contain stock values rounded to 0.1 mmol/L.
+The payload includes the original 12 bytes, resolved glucose in mmol/L, sample
+and reception times in milliseconds, and an additional type 2 checkpoint
+without origin at each nonzero multiple of five.
+
+The phone exchanges keys on the app server and posts the encrypted batch to
+`/cgm/security/data/collect/collect/glucose/v2`. Android activation owns
+binding. Each batch requires a matching current binding with a positive ID.
+A missing or different binding leaves the queue pending. A legacy watch login
+needs a fresh Syai mobile sign-in. Disabling pauses pending uploads.
+
+The private outbox retains one pending sample per 16-bit record number for
+each account and sensor until acknowledged. It sends batches of up to 200
+with retries from one to fifteen minutes. Non-finite calibration results and
+values that round to zero or below stay pending while valid samples upload.
+If none are ready, the worker checks again after fifteen minutes or when
+new samples arrive. Storage runs asynchronously so a process kill before
+the write can lose a queued upload.
+A lost acknowledgement can cause a repeat POST. Tests use synthetic records
+and a simulated encrypted gateway. Live server acceptance and follower
+visibility remain unverified.
+
+## Syai account tools on Android
+
+The phone setup screen uses the existing Syai mobile session. Each request
+checks the account before dispatch and again before returning the result.
+The protocol references are these xdripswift revisions.
+
+- `9965efb547d85a1f7e7ce1bd1b237439daf7888f` covers Syai Link and Doctor
+  invitations. Only pending and confirmed invitations have management actions.
+  Updating Link permissions requires all six original Boolean fields.
+- `6295901291b4bb6e75bd33016e921fc6e6e5520d` covers report pages and
+  signed PDF links. The phone tries the direct HTTPS link, then a token URL.
+  Files are limited to 16 MiB and redirects are disabled. Sharing uses a
+  temporary read grant through the existing export provider.
+- `abbfcc2b3b94e7a545742b4fa9845120d4ce4a35` covers sensor history. The
+  account screen uses the confirmed current binding. The coefficient view
+  reads local values first and can request missing values via signed
+  `device/authInfo`. It never writes coefficients or changes calibration.
+
+The account tools have synthetic tests. Invitation delivery, report files
+and history responses still need verification against a live account.
 
 ## Verification
 
@@ -121,3 +180,80 @@ checks returned `AuthFailed_TokenNull`. The actual mapping for the supplied seri
 has therefore not been verified against a signed-in account. The test mapping to
 `B4893117F817` is synthetic. Tests cover direct typed input, existing hex IDs,
 encrypted POST dispatch, response validation, route retirement and backend errors.
+
+## Ottai Global manual cloud unbind
+
+A December 2026 Global account trace and error screenshot showed HTTP 200
+with business code `Error` and `解绑类型输入不合法` (invalid unbind type) for
+the legacy numeric `unbindType=0`. The binding persisted after signing in again.
+
+The static reference is the local APKPure distribution of `com.ottai.seas`
+1.33.0, `Ottai_1.33.0_APKPure.xapk` (SHA-256
+`bb9e353dea1f0004541cbd1b030357ecb924afee4c2643d3a350e8a98b631955`).
+In `config.armeabi_v7a.apk`, `lib/armeabi-v7a/libapp.so` (SHA-256
+`d23baa40af63d6d4dd225a5ec77007029b9506542d2f0f6b2cce44400c1cbf78`):
+
+- The snapshot at file offset `0x308fb4` pairs enum index 12 with
+  `mine_monitor_end_wear_discard_sync`. This is the closest match for a
+  confirmed permanent account release without a final BLE sync.
+- The no-sync dispatch at `0x1172824` selects case 12 at `0x11728cc`,
+  loading the string `20` from pool offset `0x47e1f`. The manager stores
+  that value at `0x1172a00` and calls `0x1151f54`.
+- Follow `0x1151fc8` and `0x11523f0` to the request builder at `0x1152810`.
+  Pool offsets `0x47ea3`, `0x47ea7` and `0x47eab` identify the endpoint,
+  `cgm` and `unbindType`. The builder parses the type as an integer at
+  `0x11528d8` before storing it in the request.
+
+Use numeric 20 only for explicit Global releases. Temporary material cleanup
+and other regions retain their previous behavior. Never probe additional types
+on rejection. The synthetic encrypted PUT test checks serialization. Current
+server acceptance still needs confirmation on an intended account release.
+
+## Ottai Global 1.53.5 transport, `cipherIdentity`, and coordinate decoding
+
+A December 2026 Global trace (`juggluco-trace-20261221-171432.log`) showed
+`/user/apiToken`, `/user/login/thirdLoginByPassword`, `/deviceBind/list`, and
+`/deviceBind/getBindDevice` succeeding while `/device/validateDeviceByMacV2` and
+`/device/validateDeviceByMacV3` both returned HTTP 200 business errors on every
+attempt, alongside an intermittent `ota_exchange_crypto` failure during key
+exchange.
+
+Static reference: `Ottai_1.53.5.apks` (`com.ottai.seas` 1.53.5, `versionCode`
+264626), `split_config.arm64_v8a.apk` -> `lib/arm64-v8a/libapp.so` (SHA-256
+`40dc156760fd379b73972a084af12015cbd916bd6f5af418d86ba687ffaf6e92`, Dart 3.10.9
+snapshot `1ce86630892e2dca9a8543fdb8ed8e22`):
+
+- **Common phone headers** (`0xadc200`, prod config `0xad883c`): sends
+  `packageName=com.ottai.seas`, `versionName=1.53.5`, `versionCode=264626`,
+  `ua=Android`, `deviceModel`, `country`/`region` (fallback `GB`), `unit=mmol_L`,
+  and `cipherUserId` (not `webDeviceId`) as the cipher owner header.
+  `/device/validateDeviceByMacV3` (`0xb4df74`/`0xb4e074`, caller `0x1c2275c`)
+  keeps the same `{mac, signature}` POST body and MD5 formula and adds
+  `productModel=M8` in the request headers (`0x1c2287c`). The official APK also
+  uses `appName=ottai-seas` (`0xad8848` -> `0xadc3a0`); JugglucoNG currently
+  retains `appName=ottai` on `GLOBAL_PHONE` so existing signed-in tokens remain
+  valid without forcing re-login, and now logs sanitized bounded business codes
+  (`biz=...`) on cloud failures to confirm whether signed-in `validateDeviceByMacV3`
+  also requires migrating `appName`.
+- **`cipherIdentity` header** (`EncryptInterceptor` at `0x1c02dc8` -> builder
+  `0x1c03a40`, header list at snapshot offset `0x66fb7a`): every encrypted
+  request carries `cipherIdentity` formatted as
+  `Base64(nonce).Base64(ciphertext).Base64(tag)`. The plaintext is the UTF-8
+  JSON array `["1", deviceId, webDeviceId, fingerId, devicefingerprinting,
+  versionName, ua, deviceModel, packageName]` (case-insensitive header lookup,
+  missing values serialized as `""`). The 32-byte key is derived with
+  `HKDF-SHA256(ikm = sessionAesKey, salt = UTF8(secretId), info = UTF8("identity:v1"))`,
+  and AES-256-GCM uses a fresh 12-byte nonce with AAD `UTF8(secretId)`.
+- **Unpadded server ECDH coordinates** (`0x1bff91c`–`0x1bff97c`): the official
+  client decodes `serverPubKeyX`/`serverPubKeyY` as unsigned big-endian integers
+  (`BigInt.parse(bytesToHex(base64Decode(...)), radix: 16)`) without requiring
+  32-byte left padding. `OttaiNetSecurity` previously required `size == 32`,
+  failing with `ota_exchange_crypto` whenever the server omitted a leading
+  `0x00` byte. Coordinate decoding now accepts 1..33 unsigned big-endian bytes
+  (with a 33-byte input requiring a leading `0x00` sign byte) while keeping full
+  signature, curve-point, and exchange GCM verification.
+
+Anonymous probes against `seas.ottai.com` confirmed key exchange, `apiToken`,
+and negative `thirdLoginByPassword` reach ordinary `User_InvalidParams` with the
+1.53.5 headers and `cipherIdentity`. Signed-in `validateDeviceByMacV3` and
+sensor setup remain to be confirmed on-device.

@@ -2,7 +2,10 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
+#include <mutex>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -11,6 +14,19 @@
 using std::isnan;
 using jlong = int64_t;
 using HistorySamples = std::map<jlong, std::pair<jlong, jlong>>;
+
+struct WearPrecisionEntry {
+    uint32_t t = 0;
+    uint16_t autoMgdl10 = 0;
+    uint16_t rawMgdl10 = 0;
+};
+
+struct WearSyncedPrecision {
+    bool openExisting(std::string_view) { return false; }
+    WearPrecisionEntry readSlot(int) const { return {0, 0, 0}; }
+    static bool matchesAuto(const WearPrecisionEntry &, uint32_t, uint16_t) { return false; }
+    static bool matchesRaw(const WearPrecisionEntry &, uint32_t, uint16_t, double) { return false; }
+};
 
 struct Glucose {
     uint32_t time;
@@ -40,6 +56,13 @@ struct SensorGlucoseData {
     std::vector<ScanData> scans = {};
     bool libre3 = false;
     bool patchinfo = true; // all zero on a managed driver's direct stream shell
+    mutable WearSyncedPrecision wearSyncedPrecision{};
+    static std::recursive_mutex &pollWriteMutex() {
+        static std::recursive_mutex lock;
+        return lock;
+    }
+    std::string_view getsensordir() const { return {}; }
+    const ScanData *beginpolls() const { return polls.empty() ? nullptr : polls.data(); }
     bool isDexcom() const { return dexcom; }
     bool hasLibrePatchInfo() const { return patchinfo; }
     bool isAiDex() const { return aidex; }

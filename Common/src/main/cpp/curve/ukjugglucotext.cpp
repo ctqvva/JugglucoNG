@@ -1,7 +1,7 @@
 #include "jugglucotext.hpp"
 #ifdef INJUGGLUCO
 #ifndef WEAROS
-constexpr static std::string_view uklabels[]={"Вуглев","Дэкстр","Швидкий","Довгий","Велос","Прагул","Кров"};
+constexpr static std::string_view uklabels[]={"Вугл.","Декст","Швидк.","Довг.","Велос","Пішки","Кров"};
 constexpr static Shortcut_t  ukshortinit[]= { {"Bread",
         .48},
         {"Currantbun1",
