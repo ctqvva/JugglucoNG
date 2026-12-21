@@ -55,7 +55,34 @@ internal object WatchRelease {
         return null
     }
 
-    suspend fun download(context: Context, dir: File, progress: (Long, Long) -> Unit): File? {
+    suspend fun prepare(context: Context, dir: File, progress: (Long, Long) -> Unit): File? {
+        val file = if (BuildConfig.BUNDLED_WATCH) {
+            // The outer signed APK authenticates the asset. Still check the
+            // inner package, version and signers before enabling pairing.
+            val companion = File(dir, "wear-companion.apk")
+            context.assets.open(companion.name).use { input ->
+                companion.outputStream().use { output ->
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val size = input.read(buffer)
+                        if (size < 0) break
+                        output.write(buffer, 0, size)
+                    }
+                }
+            }
+            companion
+        } else {
+            download(context, dir, progress) ?: return null
+        }
+        val wearVersion = BuildConfig.VERSION_NAME.replace("-phone", "-wear")
+        ApkVerifier.verifyWatch(context, file, BuildConfig.VERSION_CODE + 1_000_000, wearVersion)?.let {
+            throw ReleaseFailure(it)
+        }
+        return file
+    }
+
+    private suspend fun download(context: Context, dir: File, progress: (Long, Long) -> Unit): File? {
         val hash = MessageDigest.getInstance("SHA-256")
         File(context.applicationInfo.sourceDir).inputStream().use { input ->
             val buffer = ByteArray(65536)
@@ -70,10 +97,7 @@ internal object WatchRelease {
         val update = findRelease(installed, context.packageName) ?: return null
         val result = UpdateDownloader.downloadTo(context, update, dir, progress)
         if (result is UpdateDownloader.Outcome.Failed) throw ReleaseFailure(result.error)
-        val file = (result as UpdateDownloader.Outcome.Ok).file
-        val wearVersion = BuildConfig.VERSION_NAME.replace("-phone", "-wear")
-        ApkVerifier.verify(context, file, update, wearVersion)?.let { throw ReleaseFailure(it) }
-        return file
+        return (result as UpdateDownloader.Outcome.Ok).file
     }
 
     internal suspend fun findRelease(

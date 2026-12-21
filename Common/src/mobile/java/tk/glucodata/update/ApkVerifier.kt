@@ -24,7 +24,13 @@ object ApkVerifier {
     private const val LOG_TAG = "AppUpdate"
 
     /** Null when the file is safe to install; otherwise the reason it is not. */
-    fun verify(context: Context, file: File, update: AvailableUpdate, wearVersion: String? = null): UpdateError? {
+    fun verify(context: Context, file: File, update: AvailableUpdate): UpdateError? =
+        verify(context, file, update.versionCode, null)
+
+    internal fun verifyWatch(context: Context, file: File, versionCode: Int, versionName: String): UpdateError? =
+        verify(context, file, versionCode, versionName)
+
+    private fun verify(context: Context, file: File, versionCode: Int?, wearVersion: String?): UpdateError? {
         val pm = context.packageManager
         val archive = archiveInfo(pm, file) ?: run {
             Log.w(LOG_TAG, "downloaded update is not a readable APK")
@@ -45,7 +51,7 @@ object ApkVerifier {
             Log.w(LOG_TAG, "refusing downgrade: $candidateCode <= $installedCode")
             return UpdateError.DOWNGRADE
         }
-        update.versionCode?.let { declared ->
+        versionCode?.let { declared ->
             if (declared.toLong() != candidateCode) {
                 Log.w(LOG_TAG, "APK version code $candidateCode does not match manifest $declared")
                 return UpdateError.PACKAGE_MISMATCH

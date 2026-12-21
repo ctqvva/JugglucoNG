@@ -523,8 +523,9 @@ private fun WatchSetup(watchVersion: String?, applicationId: String, onRefresh: 
     val context = LocalContext.current
     val suffix = watchApkSuffix(applicationId)
     var manual by remember { mutableStateOf(false) }
-    if (!manual && suffix != null && android.os.Build.VERSION.SDK_INT >= 31) {
-        WatchInstaller(watchVersion, onRefresh, onDone, onManual = { manual = true })
+    val bundled = BuildConfig.BUNDLED_WATCH && applicationId == BuildConfig.APPLICATION_ID
+    if (!manual && (bundled || suffix != null) && android.os.Build.VERSION.SDK_INT >= 31) {
+        WatchInstaller(watchVersion, bundled, onRefresh, onDone, onManual = { manual = true })
         return
     }
     Column(

@@ -50,7 +50,7 @@ internal sealed interface InstallStep {
     }
     data object Install : InstallStep
     data object Done : InstallStep
-    class Failed(val retry: Ready? = null) : InstallStep
+    class Failed(val retry: Ready? = null, val detail: String? = null) : InstallStep
 }
 
 private suspend fun selectWatch(discovery: WatchDiscovery, prompt: InstallStep.Discover) = coroutineScope {
@@ -64,18 +64,22 @@ private suspend fun selectWatch(discovery: WatchDiscovery, prompt: InstallStep.D
 
 @RequiresApi(31)
 @Composable
-internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () -> Unit, onManual: () -> Unit) {
+internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () -> Unit, onDone: () -> Unit, onManual: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val refresh by rememberUpdatedState(onRefresh)
     var attempt by remember { mutableIntStateOf(0) }
-    var step by remember { mutableStateOf<InstallStep>(InstallStep.Start) }
+    val initial = remember { InstallStep.Ready() }
+    var step by remember { mutableStateOf<InstallStep>(if (bundled) initial else InstallStep.Start) }
     var downloadError by remember { mutableStateOf<UpdateError?>(null) }
     var failure by remember { mutableIntStateOf(R.string.wear_no_release) }
     var progress by remember { mutableIntStateOf(0) }
     // Leaving setup cancels discovery, closes the transfer and removes this
     // attempt's private staging directory. Neither code nor key is saved.
     LaunchedEffect(attempt) {
-        if (attempt == 0) return@LaunchedEffect
+        if (attempt == 0) {
+            if (!bundled) return@LaunchedEffect
+            initial.proceed.await()
+        }
         step = InstallStep.Download
         progress = 0
         downloadError = null
@@ -84,14 +88,14 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
             withContext(Dispatchers.IO) {
                 val dir = Files.createTempDirectory(context.cacheDir.toPath(), "wear-").toFile()
                 try {
-                    val apk = WatchRelease.download(context, dir) { n, total ->
+                    val apk = WatchRelease.prepare(context, dir) { n, total ->
                         if (total > 0) progress = (100 * n / total).toInt()
                     } ?: throw IllegalStateException()
                     val discovery = WatchDiscovery(context.getSystemService(NsdManager::class.java)!!)
-                    var ready = InstallStep.Ready()
-                    step = ready
+                    var ready = if (bundled) null else InstallStep.Ready()
+                    ready?.let { step = it }
                     while (true) {
-                        ready.proceed.await()
+                        ready?.proceed?.await()
                         failure = R.string.wear_pair_again
                         try {
                             val addresses = InstallStep.Discover()
@@ -107,12 +111,14 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
                                 progress = (100 * n / apk.length()).toInt()
                             }
                             break
-                        } catch (_: Exception) {
+                        } catch (e: Exception) {
                             currentCoroutineContext().ensureActive()
+                            val tls = e as? WatchTlsFailure
+                            if (tls != null) failure = R.string.status_connection_failed
                             // A retry requires an explicit action and a fresh code.
                             // Keep the verified APK scoped to this open screen.
                             ready = InstallStep.Ready()
-                            step = InstallStep.Failed(ready)
+                            step = InstallStep.Failed(ready, if (bundled) tls?.diagnostic() else null)
                         }
                     }
                 } finally {
@@ -150,11 +156,15 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
                 SetupStep(Symbols.WifiFilled, stringResource(R.string.wear_same_wifi))
                 InstallButton(R.string.app_updates_action_download) { attempt++ }
             }
-            is InstallStep.Ready -> WatchReady(current)
+            is InstallStep.Ready -> {
+                if (bundled) SetupStep(Symbols.WifiFilled, stringResource(R.string.wear_same_wifi))
+                WatchReady(current)
+            }
             is InstallStep.Discover -> WatchAddresses(current)
             is InstallStep.Code -> WatchCode(current)
             InstallStep.Download, InstallStep.Install -> {
-                val title = if (step == InstallStep.Download) R.string.app_updates_downloading_title
+                val title = if (step == InstallStep.Download && bundled) R.string.loading_data
+                    else if (step == InstallStep.Download) R.string.app_updates_downloading_title
                     else if (progress == 0) R.string.connecting else R.string.wear_install_on_watch
                 Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
                 if (progress in 1..99) LinearProgressIndicator({ progress / 100f }, Modifier.fillMaxWidth())
@@ -163,7 +173,10 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
             is InstallStep.Failed -> {
                 Text(downloadError?.let { updateErrorText(it) } ?: stringResource(failure),
                     color = MaterialTheme.colorScheme.error)
-                if (current.retry != null && failure != R.string.wear_pair_again) Text(stringResource(R.string.wear_disable_debug))
+                current.detail?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                }
+                if (current.retry != null && failure == R.string.app_updates_error_install_failed) Text(stringResource(R.string.wear_disable_debug))
                 InstallButton(R.string.ottai_retry) {
                     if (current.retry != null) step = current.retry else attempt++
                 }
@@ -175,7 +188,7 @@ internal fun WatchInstaller(version: String?, onRefresh: () -> Unit, onDone: () 
                 InstallButton(R.string.libre_setup_done, action = onDone)
             }
         }
-        if (step == InstallStep.Start || step is InstallStep.Failed) {
+        if (step == InstallStep.Start || step is InstallStep.Failed || (bundled && step is InstallStep.Ready)) {
             TextButton(onClick = onManual, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.wear_use_installer))
             }

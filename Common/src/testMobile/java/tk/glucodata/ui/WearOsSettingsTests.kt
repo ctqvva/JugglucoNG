@@ -141,6 +141,10 @@ class WearOsSettingsTests {
         compose.onNodeWithText("Direct sensor on watch").assertDoesNotExist()
         compose.onNodeWithText("Set up a watch").performClick()
         compose.onNodeWithText("GitHub Releases").assertDoesNotExist()
+        compose.onNodeWithText("Use the Wear OS debug APK").assertDoesNotExist()
+        compose.onNodeWithText("Enable wireless debugging").assertIsDisplayed()
+        compose.onNodeWithText("On the watch, tap Pair new device").assertIsDisplayed()
+        compose.onNodeWithText("Continue").assertIsEnabled()
         capture("debug-setup")
     }
 
@@ -278,10 +282,12 @@ class WearOsSettingsTests {
 
     @Test
     fun unreachableAppDoesNotShowOldVersionOrOfferSensorHandoff() {
-        show(watch.copy(appReachable = false, claimState = WearSensorClaimState.CONNECTED))
+        show(watch.copy(appReachable = false, claimState = WearSensorClaimState.CONNECTED), mode = ThemeMode.DARK)
         compose.onNodeWithText("Not connected").assertIsDisplayed()
         compose.onNodeWithText("1.3.3-Alpha").assertDoesNotExist()
         compose.onNodeWithText("Direct sensor on watch").assertDoesNotExist()
-        compose.onNodeWithText("Set up a watch").assertIsDisplayed()
+        compose.onNodeWithText("Set up a watch").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Continue").assertIsDisplayed().assertIsEnabled()
+        capture("disconnected-setup")
     }
 }

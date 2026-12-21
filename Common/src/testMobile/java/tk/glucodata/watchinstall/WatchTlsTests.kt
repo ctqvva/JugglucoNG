@@ -1,0 +1,72 @@
+package tk.glucodata.watchinstall
+
+import java.net.InetAddress
+import java.net.Socket
+import java.security.KeyStore
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManagerFactory
+import org.junit.Assert.*
+import org.junit.Test
+
+class WatchTlsTests {
+    @Test fun diagnosticsExposeProviderErrorCodesWithoutRawMessages() {
+        val failure = SSLHandshakeException("192.168.1.1:11111, error:1000007d:SSL routines")
+        failure.initCause(java.security.SignatureException("private detail 123456"))
+        assertEquals("TLS PAIR · SSLHandshakeException → SignatureException · 1000007d",
+            WatchTlsFailure("TLS PAIR", failure).diagnostic())
+    }
+
+    @Test fun bothTls13ConnectionsAuthenticateWithOneTemporaryIdentity() {
+        val client = WirelessInstall.newIdentity()
+        val trust = KeyStore.getInstance("PKCS12").apply {
+            load(null, null)
+            setCertificateEntry("client", client.cert)
+        }
+        val trustManagers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+            init(trust)
+        }.trustManagers
+        // Pairing and adbd have separate self-signed server certificates.
+        repeat(2) {
+            val server = WirelessInstall.newIdentity()
+            val pass = CharArray(0)
+            val keys = KeyStore.getInstance("PKCS12").apply {
+                load(null, null)
+                setKeyEntry("server", server.getPrivateKey("server"), pass, arrayOf(server.cert))
+            }
+            val keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+                init(keys, pass)
+            }.keyManagers
+            val tls = SSLContext.getInstance("TLSv1.3").apply { init(keyManagers, trustManagers, null) }
+            val host = InetAddress.getLoopbackAddress()
+            (tls.serverSocketFactory.createServerSocket(0, 1, host) as SSLServerSocket).use { listener ->
+                listener.needClientAuth = true
+                listener.soTimeout = 5_000
+                val result = FutureTask {
+                    (listener.accept() as SSLSocket).use { peer ->
+                        peer.soTimeout = 5_000
+                        peer.startHandshake()
+                        peer.outputStream.write(42)
+                        peer.session.peerCertificates.single()
+                    }
+                }
+                Thread(result).start()
+                Socket(host, listener.localPort).use { raw ->
+                    raw.soTimeout = 5_000
+                    client.tls(raw).use { socket ->
+                        assertEquals("TLSv1.3", socket.session.protocol)
+                        assertEquals(42, socket.inputStream.read())
+                        assertEquals(server.cert, socket.session.peerCertificates.single())
+                    }
+                }
+                assertEquals(client.cert, result.get(5, TimeUnit.SECONDS))
+            }
+        }
+        assertNotEquals(client.cert.publicKey, WirelessInstall.newIdentity().cert.publicKey)
+    }
+}
