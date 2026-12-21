@@ -414,6 +414,7 @@ private fun JournalEntryType.historyFilterIcon(): ImageVector = when (this) {
     JournalEntryType.CARBS -> Symbols.RestaurantFilled
     JournalEntryType.FINGERSTICK -> Symbols.BloodtypeFilled
     JournalEntryType.ACTIVITY -> Symbols.DirectionsRunFilled
+    JournalEntryType.BLOOD_PRESSURE -> Symbols.SpeedFilled
     JournalEntryType.NOTE -> Symbols.LabelFilled
     JournalEntryType.TEMP_BASAL -> Symbols.VaccinesFilled
 }

@@ -3824,4 +3824,15 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="health_connect_section_import">Importálás</string>
     <string name="health_connect_manage_permissions_title">Engedélyek kezelése</string>
     <string name="health_connect_manage_permissions_with_count">Engedélyek kezelése (%1$d/%2$d)</string>
+
+    <string name="journal_type_blood_pressure">Vérnyomás</string>
+    <string name="journal_bp_systolic">Szisztolés (Hgmm)</string>
+    <string name="journal_bp_diastolic">Diasztolés (Hgmm)</string>
+    <string name="journal_bp_pulse">Pulzus (bpm)</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d Hgmm</string>
+    <string name="journal_bp_pulse_value">%1$d bpm</string>
+    <string name="health_connect_import_blood_pressure_title">Vérnyomás</string>
+    <string name="health_connect_import_blood_pressure_desc">Vérnyomásmérések hozzáadása a naplóhoz</string>
+    <string name="health_connect_blood_pressure_permission_needed">Engedélyezze a vérnyomás-hozzáférést a Health Connectben</string>
+    <string name="health_connect_blood_pressure_journal_off">Kapcsolja be a naplót az importált vérnyomás megtekintéséhez</string>
 </resources>

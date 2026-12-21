@@ -68,6 +68,7 @@ internal object SettingsSearchAnchors {
     const val JOURNAL_DOSE_CALCULATOR = "journal/dose-calculator"
     const val JOURNAL_HEALTH_ACTIVITY = "journal/health-activity"
     const val JOURNAL_HEALTH_WEIGHT = "journal/health-weight"
+    const val JOURNAL_HEALTH_BLOOD_PRESSURE = "journal/health-blood-pressure"
     const val JOURNAL_HEART_RATE = "journal/heart-rate"
     const val JOURNAL_AAPS_IMPORT = "journal/aaps-import"
     const val PREDICTION_MOMENTUM = "prediction/momentum"
@@ -625,6 +626,10 @@ internal object SettingsSearchIndex {
             route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
             keywords = listOf(R.string.journal_import_health_weight_desc), terms = listOf("Health Connect", "weight", "scale", "kg"),
             anchor = SettingsSearchAnchors.JOURNAL_HEALTH_WEIGHT),
+        SettingsSearchEntry(R.string.health_connect_import_blood_pressure_title, HEALTH_CONNECT, Symbols.SpeedFilled, T,
+            route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
+            keywords = listOf(R.string.health_connect_import_blood_pressure_desc), terms = listOf("Health Connect", "blood pressure", "mmHg", "BP"),
+            anchor = SettingsSearchAnchors.JOURNAL_HEALTH_BLOOD_PRESSURE),
         SettingsSearchEntry(R.string.health_connect_import_heart_rate_title, HEALTH_CONNECT, Symbols.FavoriteFilled, T,
             route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
             keywords = listOf(R.string.heart_rate_chart_desc), terms = listOf("Health Connect", "bpm", "heart rate"),

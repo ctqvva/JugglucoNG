@@ -2,6 +2,7 @@ package tk.glucodata
 
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodGlucoseRecord
+import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
@@ -17,6 +18,7 @@ class HealthConnectStatusTests {
     private val readSteps = HealthPermission.getReadPermission(StepsRecord::class)
     private val readExercise = HealthPermission.getReadPermission(ExerciseSessionRecord::class)
     private val readWeight = HealthPermission.getReadPermission(WeightRecord::class)
+    private val readBloodPressure = HealthPermission.getReadPermission(BloodPressureRecord::class)
     private val readHeartRate = HealthPermission.getReadPermission(HeartRateRecord::class)
     private val readBackground = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
 
@@ -73,12 +75,12 @@ class HealthConnectStatusTests {
         assertTrue(state.readWeightGranted)
         assertFalse(state.readBackgroundGranted)
         assertEquals(2, state.grantedCount)
-        assertEquals(6, state.totalKnownPermissions)
+        assertEquals(7, state.totalKnownPermissions)
         assertEquals(
             HealthConnectConnectionStatus.CONNECTED,
             state.connectionStatus(glucoseExport = false, activityImport = true, weightImport = true, heartRateImport = false),
         )
-        assertTrue(state.missingRequiredPermissions(false, true, true, false).isEmpty())
+        assertTrue(state.missingRequiredPermissions(false, true, true, false, false).isEmpty())
     }
 
     @Test
@@ -98,16 +100,22 @@ class HealthConnectStatusTests {
             state.permissionsToRequest(glucoseExport = true, activityImport = false, weightImport = false, heartRateImport = true),
         )
 
-        // Only weight is enabled and missing; requests weight + optional background, not steps/exercise.
+        // Only weight is enabled and missing; requests weight + optional background, not steps/exercise/BP.
         assertEquals(
             setOf(readWeight, readBackground),
-            state.permissionsToRequest(glucoseExport = true, activityImport = false, weightImport = true, heartRateImport = false),
+            state.permissionsToRequest(glucoseExport = true, activityImport = false, weightImport = true, bloodPressureImport = false, heartRateImport = false),
+        )
+
+        // Only blood pressure is enabled and missing; requests BP + optional background, not steps/exercise/weight.
+        assertEquals(
+            setOf(readBloodPressure, readBackground),
+            state.permissionsToRequest(glucoseExport = true, activityImport = false, weightImport = false, bloodPressureImport = true, heartRateImport = false),
         )
 
         // Activity enabled and missing core permissions requests steps, exercise, and optional background.
         assertEquals(
             setOf(readSteps, readExercise, readBackground),
-            state.permissionsToRequest(glucoseExport = true, activityImport = true, weightImport = false, heartRateImport = false),
+            state.permissionsToRequest(glucoseExport = true, activityImport = true, weightImport = false, bloodPressureImport = false, heartRateImport = false),
         )
     }
 
@@ -115,15 +123,18 @@ class HealthConnectStatusTests {
     fun grantedCountExcludesBackgroundWhenUnsupported() {
         val state = HealthConnectPermissionState.fromGrantedPermissions(
             sdkState = HealthConnectSdkState.AVAILABLE,
-            granted = setOf(writeGlucose, readSteps, readExercise, readWeight, readHeartRate, readBackground),
+            granted = setOf(writeGlucose, readSteps, readExercise, readWeight, readBloodPressure, readHeartRate, readBackground),
             supportsBackgroundRead = false,
         )
-        assertEquals(5, state.grantedCount)
-        assertEquals(5, state.totalKnownPermissions)
+        assertEquals(6, state.grantedCount)
+        assertEquals(6, state.totalKnownPermissions)
         assertFalse(state.readBackgroundGranted)
         assertEquals(
             HealthConnectConnectionStatus.CONNECTED,
-            state.connectionStatus(glucoseExport = true, activityImport = true, weightImport = true, heartRateImport = true),
+            state.connectionStatus(
+                glucoseExport = true, activityImport = true, weightImport = true,
+                bloodPressureImport = true, heartRateImport = true,
+            ),
         )
     }
 
@@ -133,6 +144,7 @@ class HealthConnectStatusTests {
             glucoseExport = true,
             activityImport = false,
             weightImport = true,
+            bloodPressureImport = true,
             heartRateImport = true,
         )
         assertFalse(snapshot.isEmpty)

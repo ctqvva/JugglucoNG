@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
@@ -34,6 +35,7 @@ internal object HealthConnectActivitySync {
     private const val PREFS = "tk.glucodata_preferences"
     private const val ENABLED = "dashboard_journal_health_connect_activity_enabled"
     private const val WEIGHT_ENABLED = "dashboard_journal_health_connect_weight_enabled"
+    private const val BLOOD_PRESSURE_ENABLED = "dashboard_journal_health_connect_blood_pressure_enabled"
     private const val WORK = "health_connect_activity_import"
     private const val INTERVAL_MINUTES = 15L
 
@@ -50,7 +52,10 @@ internal object HealthConnectActivitySync {
 
     fun isWeightEnabled(context: Context) = preferences(context).getBoolean(WEIGHT_ENABLED, false)
 
-    fun isAnyEnabled(context: Context) = isEnabled(context) || isWeightEnabled(context)
+    fun isBloodPressureEnabled(context: Context) = preferences(context).getBoolean(BLOOD_PRESSURE_ENABLED, false)
+
+    fun isAnyEnabled(context: Context) =
+        isEnabled(context) || isWeightEnabled(context) || isBloodPressureEnabled(context)
 
     @JvmStatic
     fun initialize(context: Context) {
@@ -72,6 +77,9 @@ internal object HealthConnectActivitySync {
 
     fun setWeightEnabled(context: Context, activity: MainActivity?, enabled: Boolean) =
         setImportEnabled(context, activity, WEIGHT_ENABLED, enabled)
+
+    fun setBloodPressureEnabled(context: Context, activity: MainActivity?, enabled: Boolean) =
+        setImportEnabled(context, activity, BLOOD_PRESSURE_ENABLED, enabled)
 
     private fun setImportEnabled(context: Context, activity: MainActivity?, key: String, enabled: Boolean) {
         preferences(context).edit().putBoolean(key, enabled).apply()
@@ -151,7 +159,7 @@ internal object HealthConnectActivitySync {
             client,
             healthConnectActivityPermissions(
                 client.permissionController.getGrantedPermissions(), supportsBackground,
-                isEnabled(context), isWeightEnabled(context),
+                isEnabled(context), isWeightEnabled(context), isBloodPressureEnabled(context),
             ),
         )
     }
@@ -183,11 +191,12 @@ internal object HealthConnectActivitySync {
             val permissions = healthConnectActivityPermissions(
                 access.client.permissionController.getGrantedPermissions(),
                 access.permissions.supportsBackground,
-                isEnabled(context), isWeightEnabled(context),
+                isEnabled(context), isWeightEnabled(context), isBloodPressureEnabled(context),
             )
             Log.i(TAG, "permissions trigger=$trigger exercise=${permissions.exercise} " +
-                "steps=${permissions.steps} weight=${permissions.weight} background=${permissions.background}")
-            if (!permissions.exercise && !permissions.steps && !permissions.weight) return
+                "steps=${permissions.steps} weight=${permissions.weight} " +
+                "bloodPressure=${permissions.bloodPressure} background=${permissions.background}")
+            if (!permissions.exercise && !permissions.steps && !permissions.weight && !permissions.bloodPressure) return
             if (trigger == Trigger.PERIODIC && !permissions.canReadInBackground) return
 
             val repository = JournalRepository()
@@ -239,6 +248,22 @@ internal object HealthConnectActivitySync {
                     if (firstFailure == null) firstFailure = failure
                 }
             }
+            if (isBloodPressureEnabled(context) && permissions.bloodPressure) {
+                try {
+                    val counts = importer.syncBloodPressure(
+                        isEnabled = { isBloodPressureEnabled(context) },
+                        write = repository::upsertHealthConnectBloodPressure,
+                        deleteUntouched = repository::deleteUntouchedHealthConnectBloodPressure,
+                    )
+                    Log.i(TAG, "blood pressure import finished trigger=$trigger records=${counts.records} " +
+                        "inserted=${counts.inserted} updated=${counts.updated} unchanged=${counts.unchanged} " +
+                        "filtered=${counts.filtered} deleted=${counts.deleted}")
+                } catch (cancelled: CancellationException) {
+                    if (!currentCoroutineContext().isActive) cancellation = cancelled
+                } catch (failure: Exception) {
+                    if (firstFailure == null) firstFailure = failure
+                }
+            }
             cancellation?.let { throw it }
             firstFailure?.let { throw it }
         }
@@ -253,11 +278,12 @@ internal data class ActivityPermissions(
     val exercise: Boolean,
     val steps: Boolean,
     val weight: Boolean,
+    val bloodPressure: Boolean,
     val background: Boolean,
     val supportsBackground: Boolean,
     val missing: Set<String>,
 ) {
-    val canReadInBackground get() = background && (exercise || steps || weight)
+    val canReadInBackground get() = background && (exercise || steps || weight || bloodPressure)
 }
 
 internal fun healthConnectActivityPermissions(
@@ -265,20 +291,24 @@ internal fun healthConnectActivityPermissions(
     supportsBackground: Boolean,
     activityEnabled: Boolean = true,
     weightEnabled: Boolean = false,
+    bloodPressureEnabled: Boolean = false,
 ): ActivityPermissions {
     val exercise = HealthPermission.getReadPermission(ExerciseSessionRecord::class)
     val steps = HealthPermission.getReadPermission(StepsRecord::class)
     val weight = HealthPermission.getReadPermission(WeightRecord::class)
+    val bloodPressure = HealthPermission.getReadPermission(BloodPressureRecord::class)
     val background = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
     val reads = buildSet {
         if (activityEnabled) { add(exercise); add(steps) }
         if (weightEnabled) add(weight)
+        if (bloodPressureEnabled) add(bloodPressure)
     }
-    val requested = if (supportsBackground) reads + background else reads
+    val requested = if (supportsBackground && reads.isNotEmpty()) reads + background else reads
     return ActivityPermissions(
         activityEnabled && exercise in granted,
         activityEnabled && steps in granted,
         weightEnabled && weight in granted,
+        bloodPressureEnabled && bloodPressure in granted,
         supportsBackground && background in granted,
         supportsBackground,
         requested - granted,
