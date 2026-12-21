@@ -101,13 +101,16 @@ class SmoothedRecordedHistoryTests {
         assertTrue(own.all { it.sensorSerial == serial })
 
         // A failed load is null, never a genuinely empty history: callers
-        // judging calibrations against it must defer, not delete.
-        val closed = Room.inMemoryDatabaseBuilder(Applic.app, HistoryDatabase::class.java)
+        // judging calibrations against it must defer, not delete. (Closing
+        // an in-memory database would not fail the query — Room reopens it
+        // empty — so break the schema instead.)
+        val broken = Room.inMemoryDatabaseBuilder(Applic.app, HistoryDatabase::class.java)
             .allowMainThreadQueries().build()
-        val closedRepository = HistoryRepository(closed)
-        closed.close()
-        assertNull(closedRepository.getHistoryForSensorOrNull(serial, base))
-        assertTrue(closedRepository.getHistoryForSensor(serial, base).isEmpty())
+        val brokenRepository = HistoryRepository(broken)
+        broken.openHelper.writableDatabase.execSQL("DROP TABLE history_readings")
+        assertNull(brokenRepository.getHistoryForSensorOrNull(serial, base))
+        assertTrue(brokenRepository.getHistoryForSensor(serial, base).isEmpty())
+        broken.close()
     }
 
     @Test fun historicalSensorWindowKeepsBothSensorsAndOnlyItsOwnRecordedOwnership() = runBlocking {
