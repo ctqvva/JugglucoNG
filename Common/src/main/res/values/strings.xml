@@ -585,6 +585,19 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="debug_nothing_to_share">Nothing recorded yet</string>
     <string name="debug_jump_to_latest">Jump to latest</string>
     <string name="debug_dismiss_howto">Hide these instructions</string>
+    <string name="bug_report_title">Report a problem</string>
+    <string name="bug_report_intro">Describe what went wrong. The report and the logs you pick are assembled on your phone; nothing is sent until you confirm in your mail or share app.</string>
+    <string name="bug_report_field_title">Short title</string>
+    <string name="bug_report_field_what">What happened?</string>
+    <string name="bug_report_field_expected">What did you expect?</string>
+    <string name="bug_report_field_steps">Steps to reproduce</string>
+    <string name="bug_report_field_sensor">Sensor (type, day of wear)</string>
+    <string name="bug_report_critical">Critical — app or sensor unusable</string>
+    <string name="bug_report_attach">Attach recorded logs</string>
+    <string name="bug_report_privacy">Sensor codes, Bluetooth addresses and passwords in the logs are masked automatically, but glucose values stay. Check the report before sending, and do not post it publicly.</string>
+    <string name="bug_report_share">Send report</string>
+    <string name="bug_report_github">GitHub issue</string>
+    <string name="bug_report_share_chooser">Send problem report</string>
 
     <!-- Mirror Settings Strings -->
     <string name="mirror_settings_title">Mirror Settings</string>
