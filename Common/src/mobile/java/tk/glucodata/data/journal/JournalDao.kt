@@ -123,6 +123,17 @@ interface JournalDao {
     )
     suspend fun getGlucoseEntriesSince(startMillis: Long): List<JournalEntryEntity>
 
+    /**
+     * The same finger sticks by id, regardless of age: calibration
+     * reconciliation has to tell a deleted or re-typed entry from one that
+     * merely fell outside its lookback.
+     */
+    @Query(
+        "SELECT * FROM journal_entries WHERE entryType = 'fingerstick' AND glucoseValueMgDl IS NOT NULL " +
+            "AND id IN (:ids) ORDER BY timestamp ASC, id ASC"
+    )
+    suspend fun getGlucoseEntriesByIds(ids: List<Long>): List<JournalEntryEntity>
+
     @Query("SELECT COUNT(*) FROM journal_entries WHERE entryType = :entryType")
     suspend fun countEntriesByType(entryType: String): Int
 
