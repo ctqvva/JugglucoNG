@@ -370,7 +370,7 @@ fun JournalSettingsScreen(
                             icon = Symbols.CalculateFilled,
                             iconTint = MaterialTheme.colorScheme.secondary,
                             position = CardPosition.TOP,
-                            enabled = journalEnabled,
+                            enabled = journalEnabled && LocalJournalInsulinUi.current.canAdd,
                             searchAnchor = SettingsSearchAnchors.JOURNAL_DOSE_CALCULATOR
                         )
                         // The profile, absorption, eIOB and the dose hints all live behind one
