@@ -2,6 +2,7 @@
     <string name="language">zh</string>
     <string name="languagename">语言</string>
 
+
     <string name="ok">确定</string>
     <string name="cancel">取消</string>
 
@@ -233,7 +234,7 @@
 
  <string name="finish">终止</string>
  <string name="finishsensormessage">停止使用此传感器进行蓝牙传输？</string>
- 
+
  <string name="email">电子邮件：</string>
  <string name="getaccountid">获取帐户 ID</string>
 
@@ -414,7 +415,7 @@
     <string name="amounts">数量</string>
     <string name="scans">扫描</string>
     <string name="stream">流</string>
-    
+
     <string name="exchanges">发送/接收</string>
     <string name="duration_days">天</string>
     <string name="sensor_state">状态</string>
@@ -444,6 +445,7 @@
     <string name="scan_sensor_instruction">扫描 Sibionics 传感器包装盒上的二维码。</string>
     <string name="scan_sensor_instruction_sibionics2">扫描 Sibionics 2 发射器上的连接码，或在下方通过蓝牙选择发射器。</string>
     <string name="scan_sensor_instruction_gs1procn">扫描 GS1 Pro 标签码，或从下方蓝牙列表选择传感器。</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3（中国版）通过蓝牙配对。请让传感器靠近手机，并在下方列表中选择它。</string>
     <string name="scan_qr_button">扫描二维码</string>
     <string name="select_gallery_button">从图库选择</string>
     <string name="skip_fake_sensor">跳过 (使用模拟传感器)</string>
@@ -708,6 +710,7 @@
     <string name="aidex_setup_title">AiDex / LinX 设置</string>
     <string name="alert_amount">数量提醒</string>
     <string name="alert_forecast_high">预测高</string>
+    <string name="alert_forecast_detail">%1$s，%2$d 分钟后</string>
     <string name="alert_forecast_low">预测低</string>
     <string name="alert_high">高</string>
     <string name="alert_loss">信号丢失</string>
@@ -946,6 +949,7 @@
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
+    <string name="gs3cn">Sibionics GS3 中国版</string>
     <string name="specifyblood">"请先选择指尖血糖对应的标签"</string>
     <string name="stability">稳定性</string>
     <string name="start_tracking">开始追踪您的血糖以查看统计数据</string>
@@ -3542,6 +3546,8 @@
     <string name="sensor_status_streaming_awaiting_data">数据流已建立（等待数据）</string>
     <string name="ottai_status_needs_cloud_bind">需要云端绑定</string>
     <string name="anytime_status_fetching_history">正在获取历史记录 %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">正在结束周期</string>
+    <string name="anytime_status_end_cycle_failed">结束周期失败</string>
 
     <!-- Kotlin Libre 3 driver -->
     <string name="libre3_managed_title">Libre 3</string>
@@ -3864,6 +3870,53 @@
     <string name="previous_sensor_visible">在图表上显示</string>
     <string name="sensor_line_labels">曲线上的传感器标签</string>
     <string name="previous_sensor_delete_confirm">要删除本机上 %1$s 的所有葡萄糖读数和已保存的显示值吗？该传感器将从列表中移除。此操作无法撤销。</string>
+    <string name="android_auto_glucose_title">葡萄糖</string>
+    <string name="android_auto_loading">正在加载葡萄糖…</string>
+    <string name="android_auto_no_current_reading">没有当前葡萄糖读数</string>
+    <string name="android_auto_open_phone">在手机上打开 Glucy 并检查传感器连接。</string>
+    <string name="android_auto_trend">趋势 %1$s</string>
+    <string name="android_auto_measured_at">测量时间 %1$s · %2$s</string>
+    <string name="android_auto_just_now">刚刚</string>
+    <string name="android_auto_minutes_ago">%1$d 分钟前</string>
+    <string name="android_auto_refresh">刷新</string>
+    <string name="health_connect_open_settings">Health Connect 设置</string>
+    <string name="health_connect_unavailable_toast">此设备不支持 Health Connect</string>
+    <string name="health_connect_status_connected">已连接</string>
+    <string name="health_connect_status_connected_desc">管理与 Health Connect 共享的数据</string>
+    <string name="health_connect_status_permissions_needed">需要权限</string>
+    <string name="health_connect_status_permissions_needed_desc">请在 Health Connect 中为已启用的数据类型授予访问权限</string>
+    <string name="health_connect_status_update_required">需要更新</string>
+    <string name="health_connect_status_update_required_desc">安装或更新 Health Connect 以共享数据</string>
+    <string name="health_connect_status_unavailable">不可用</string>
+    <string name="health_connect_status_unavailable_desc">此设备不支持 Health Connect</string>
+    <string name="health_connect_status_not_connected">未连接</string>
+    <string name="health_connect_status_not_connected_desc">开启下方任意数据类型即可连接</string>
+    <string name="health_connect_grant_permissions">授予权限</string>
+    <string name="health_connect_update_action">更新 Health Connect</string>
+    <string name="health_connect_export_glucose_title">血糖</string>
+    <string name="health_connect_export_glucose_desc">将血糖读数写入 Health Connect</string>
+    <string name="health_connect_export_glucose_permission_needed">请在 Health Connect 中允许写入血糖</string>
+    <string name="health_connect_import_activity_title">步数与锻炼</string>
+    <string name="health_connect_activity_permission_needed">请在 Health Connect 中允许读取步数和锻炼</string>
+    <string name="health_connect_activity_journal_off">启用日志以查看导入的锻炼和步数</string>
+    <string name="health_connect_import_heart_rate_title">心率</string>
+    <string name="health_connect_heart_rate_chart_summary">图表显示：%1$s</string>
+    <string name="health_connect_sync_started">正在从 Health Connect 同步</string>
+    <string name="health_connect_sync_background_active">每 15 分钟后台同步</string>
+    <string name="health_connect_sync_foreground_only">仅前台同步 — 请在权限中允许后台访问</string>
+    <string name="health_connect_sync_when_open">应用打开时同步</string>
+    <string name="journal_health_connect_manage_desc">管理 Health Connect 导入</string>
+    <string name="health_connect_status_paused">已暂停</string>
+    <string name="health_connect_status_paused_desc">重新开启以恢复之前的设置</string>
+    <string name="health_connect_sync_now_action">立即同步</string>
+    <string name="health_connect_import_weight_title">体重</string>
+    <string name="health_connect_weight_permission_needed">请在 Health Connect 中允许读取体重</string>
+    <string name="health_connect_weight_journal_off">启用日志以使用导入的体重</string>
+    <string name="journal_import_health_weight_desc">从 Health Connect 保持日志中的体重为最新</string>
+    <string name="health_connect_section_export">导出</string>
+    <string name="health_connect_section_import">导入</string>
+    <string name="health_connect_manage_permissions_title">管理权限</string>
+    <string name="health_connect_manage_permissions_with_count">管理权限 (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG 现已更名为 Glucy</string>
     <string name="glucy_rename_body">名称和图标变了，你的传感器、读数和设置都还在，不需要重新安装。</string>
 </resources>

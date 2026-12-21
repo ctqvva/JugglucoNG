@@ -2,6 +2,7 @@
     <string name="language">pl</string>
     <string name="languagename">Język</string>
 
+
     <string name="ok">OK</string>
     <string name="cancel">Anuluj</string>
 
@@ -234,7 +235,7 @@
 
  <string name="finish">Rozłącz</string>
  <string name="finishsensormessage">Przestać używać tego sensora do przesyłania strumieniowego?</string>
- 
+
  <string name="email">E-Mail:</string>
  <string name="getaccountid">Uzyskaj identyfikator konta Libreview</string>
 
@@ -377,20 +378,21 @@
     <string name="humaninsulin">Insulina ludzka /Humulin R/Novolin R</string>
     <string name="afrezza">Afrezza</string>
 
-    <string name="eusibionics">Sibionics GS1 Global</string>
+    <string name="eusibionics">Sibionics GS1 Globalny</string>
     <string name="chsibionics">Sibionics GS1 Chiny</string>
     <string name="hematonix">Hematonix - com.sisensing.rusibionics</string>
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
+    <string name="gs3cn">Sibionics GS3 Chiny</string>
     <string name="datapresent">&quot;Dane obecne: &quot;</string>
     <string name="overwrite">Nadpisać?</string>
     <string name="autoqr">Auto QR</string>
     <string name="autoqrmessage">Prześlij dane z tego telefonu do innego telefonu w sieci domowej. Naciśnięcie przycisku OK spowoduje wygenerowanie połączenia na tym telefonie i wyświetlenie kodu QR, który można zeskanować za pomocą innego urządzenia z systemem Android. Zeskanowanie kodu QR za pomocą lewego menu→Zdjęcie na drugim telefonie spowoduje wygenerowanie połączenia, dzięki któremu telefon będzie odbierał wszystkie dane z tego telefonu.</string>
-    
+
     <string name="googlescan">Skanowanie Google</string>
     <string name="usedweight">UWAGA: waga (%.1f) większa niż 0</string>
- 
+
  <string name="verylowglucose">" Poziom bardzo NISKI!"</string>
  <string name="veryhighglucose">" Poziom bardzo WYSOKI!"</string>
 
@@ -483,7 +485,7 @@
     <string name="amounts">Ilości</string>
     <string name="scans">Skany</string>
     <string name="stream">Strumień</string>
-    
+
     <string name="exchanges">Wyślij/Odbierz</string>
     <string name="duration_days">dni</string>
     <string name="sensor_state">Status</string>
@@ -513,6 +515,7 @@
     <string name="scan_sensor_instruction">Zeskanuj kod QR na pudełku sensora Sibionics.</string>
     <string name="scan_sensor_instruction_sibionics2">Zeskanuj kod połączenia na nadajniku Sibionics 2 lub wybierz nadajnik przez Bluetooth poniżej.</string>
     <string name="scan_sensor_instruction_gs1procn">Zeskanuj kod etykiety GS1 Pro lub wybierz sensor przez Bluetooth poniżej.</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Chiny) paruje się przez Bluetooth. Trzymaj sensor blisko i wybierz go z listy poniżej.</string>
     <string name="scan_qr_button">Skanuj QR</string>
     <string name="select_gallery_button">Wybierz z Galerii</string>
     <string name="skip_fake_sensor">Pomiń (Użyj fałszywego sensora)</string>
@@ -770,6 +773,7 @@
     <string name="aidex_setup_title">Konfiguracja AiDex/LinX</string>
     <string name="alert_amount">Alarm ilości</string>
     <string name="alert_forecast_high">Prognozowany wysoki</string>
+    <string name="alert_forecast_detail">%1$s za %2$d min</string>
     <string name="alert_forecast_low">Prognozowany niski</string>
     <string name="alert_high">Wysoki</string>
     <string name="alert_loss">Utrata sygnału</string>
@@ -3635,6 +3639,8 @@
     <string name="sensor_status_streaming_awaiting_data">Przesyłanie (oczekiwanie na dane)</string>
     <string name="ottai_status_needs_cloud_bind">Wymaga powiązania w chmurze</string>
     <string name="anytime_status_fetching_history">Pobieranie historii %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Kończenie cyklu</string>
+    <string name="anytime_status_end_cycle_failed">Nie udało się zakończyć cyklu</string>
     <string name="language_available_title">Dostępne języki</string>
 
     <string name="report_style_clinical">Kliniczny</string>
@@ -3763,6 +3769,53 @@
     <string name="previous_sensor_visible">Pokaż na wykresach</string>
     <string name="sensor_line_labels">Etykiety sensorów na liniach wykresu</string>
     <string name="previous_sensor_delete_confirm">Usunąć wszystkie lokalne odczyty glukozy i zapisane wartości wyświetlane dla %1$s? Sensor zniknie z tej listy. Tej czynności nie można cofnąć.</string>
+    <string name="android_auto_glucose_title">Glukoza</string>
+    <string name="android_auto_loading">Ładowanie glukozy…</string>
+    <string name="android_auto_no_current_reading">Brak bieżącego odczytu glukozy</string>
+    <string name="android_auto_open_phone">Otwórz Glucy w telefonie i sprawdź połączenie czujnika.</string>
+    <string name="android_auto_trend">Trend %1$s</string>
+    <string name="android_auto_measured_at">Zmierzono o %1$s · %2$s</string>
+    <string name="android_auto_just_now">przed chwilą</string>
+    <string name="android_auto_minutes_ago">%1$d min temu</string>
+    <string name="android_auto_refresh">Odśwież</string>
+    <string name="health_connect_open_settings">Ustawienia Health Connect</string>
+    <string name="health_connect_unavailable_toast">Health Connect jest niedostępny na tym urządzeniu</string>
+    <string name="health_connect_status_connected">Połączono</string>
+    <string name="health_connect_status_connected_desc">Zarządzaj danymi udostępnianymi przez Health Connect</string>
+    <string name="health_connect_status_permissions_needed">Wymagane uprawnienia</string>
+    <string name="health_connect_status_permissions_needed_desc">Zezwól na dostęp w Health Connect dla włączonych typów danych</string>
+    <string name="health_connect_status_update_required">Wymagana aktualizacja</string>
+    <string name="health_connect_status_update_required_desc">Zainstaluj lub zaktualizuj Health Connect, aby udostępniać dane</string>
+    <string name="health_connect_status_unavailable">Niedostępne</string>
+    <string name="health_connect_status_unavailable_desc">Health Connect jest niedostępny na tym urządzeniu</string>
+    <string name="health_connect_status_not_connected">Nie połączono</string>
+    <string name="health_connect_status_not_connected_desc">Włącz dowolny typ danych poniżej, aby się połączyć</string>
+    <string name="health_connect_grant_permissions">Przyznaj uprawnienia</string>
+    <string name="health_connect_update_action">Zaktualizuj Health Connect</string>
+    <string name="health_connect_export_glucose_title">Glukoza we krwi</string>
+    <string name="health_connect_export_glucose_desc">Zapisuj odczyty glukozy w Health Connect</string>
+    <string name="health_connect_export_glucose_permission_needed">Zezwól na dostęp do glukozy w Health Connect</string>
+    <string name="health_connect_import_activity_title">Kroki i treningi</string>
+    <string name="health_connect_activity_permission_needed">Zezwól na dostęp do kroków i ćwiczeń w Health Connect</string>
+    <string name="health_connect_activity_journal_off">Włącz dziennik, aby widzieć zaimportowane aktywności</string>
+    <string name="health_connect_import_heart_rate_title">Tętno</string>
+    <string name="health_connect_heart_rate_chart_summary">Na wykresie: %1$s</string>
+    <string name="health_connect_sync_started">Synchronizowanie z Health Connect</string>
+    <string name="health_connect_sync_background_active">Synchronizacja w tle co 15 min</string>
+    <string name="health_connect_sync_foreground_only">Tylko na pierwszym planie — zezwól na dostęp w tle</string>
+    <string name="health_connect_sync_when_open">Synchronizuje, gdy aplikacja jest otwarta</string>
+    <string name="journal_health_connect_manage_desc">Zarządzaj importem z Health Connect</string>
+    <string name="health_connect_status_paused">Wstrzymano</string>
+    <string name="health_connect_status_paused_desc">Włącz, aby przywrócić poprzednie ustawienia</string>
+    <string name="health_connect_sync_now_action">Synchronizuj</string>
+    <string name="health_connect_import_weight_title">Masa ciała</string>
+    <string name="health_connect_weight_permission_needed">Zezwól na dostęp do masy ciała w Health Connect</string>
+    <string name="health_connect_weight_journal_off">Włącz dziennik, aby używać zaimportowanej masy ciała</string>
+    <string name="journal_import_health_weight_desc">Aktualizuj masę ciała w dzienniku z Health Connect</string>
+    <string name="health_connect_section_export">Eksport</string>
+    <string name="health_connect_section_import">Import</string>
+    <string name="health_connect_manage_permissions_title">Zarządzaj uprawnieniami</string>
+    <string name="health_connect_manage_permissions_with_count">Zarządzaj uprawnieniami (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG to teraz Glucy</string>
     <string name="glucy_rename_body">Nowa nazwa i ikona. Twoje czujniki, odczyty i ustawienia są nadal dostępne. Nie trzeba ponownie instalować aplikacji.</string>
 </resources>

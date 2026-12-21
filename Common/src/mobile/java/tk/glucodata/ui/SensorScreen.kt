@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.material3.Slider
+import tk.glucodata.ui.components.StatusBarScrollScrim
 import tk.glucodata.ui.components.TabScreenDefaults
 import tk.glucodata.ui.restricted.addableSensorTypes
 import tk.glucodata.ui.components.TabScreenHeader
@@ -475,17 +476,20 @@ fun SensorScreen(
     }
 
     // Use Box instead of Scaffold to avoid double padding from parent nav
-    Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+    val topInset = TabScreenDefaults.statusBarTopInset()
+    val emptyScrollState = rememberScrollState()
+    val sensorListState = rememberLazyListState()
+    Box(modifier = Modifier.fillMaxSize()) {
         if (sensors.isEmpty()) {
             // Show sensor selection cards for empty state
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(emptyScrollState)
                     .padding(horizontal = TabScreenDefaults.Gutter)
                     .padding(bottom = TabScreenDefaults.BottomPadding)
             ) {
-                Spacer(modifier = Modifier.height(TabScreenDefaults.Gutter))
+                Spacer(modifier = Modifier.height(topInset + TabScreenDefaults.topPaddingForInset(topInset)))
                 SensorsHeader(previousAction)
                 if (!restrictedLocked) {
                     SensorsCgmReadinessBanner(onOpenReadiness = onNavigateToReadiness)
@@ -506,9 +510,10 @@ fun SensorScreen(
         } else {
             // LazyColumn with header that scrolls
             LazyColumn(
+                state = sensorListState,
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(0.dp),
-                contentPadding = TabScreenDefaults.contentPadding(hasFab = true)
+                contentPadding = TabScreenDefaults.contentPadding(hasFab = true, topInset = topInset)
             ) {
                 // Scrollable header
                 item {
@@ -538,6 +543,12 @@ fun SensorScreen(
                 }
             }
         }
+
+        StatusBarScrollScrim(
+            scrollableState = if (sensors.isEmpty()) emptyScrollState else sensorListState,
+            topInset = topInset,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
         
         // FAB overlay - only show when sensors exist
         if (sensors.isNotEmpty() && canAddSensor) {

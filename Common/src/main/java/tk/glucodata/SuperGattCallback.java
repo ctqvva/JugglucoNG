@@ -499,6 +499,29 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     private static String realtimeReadingSensorId = null;
     private static long realtimeReadingTimeMs = 0L;
 
+    private static final java.util.Map<String, Long> rollbackNativeMarks = new java.util.HashMap<>();
+
+    // Only a driver that independently confirmed a backward wall-clock step calls this.
+    // Keep ordering new live events, but disregard the old native timestamp until caught up.
+    protected static void resetRealtimeAfterRollback(String sensorId, long nowMs) {
+        synchronized (realtimeReadingOrderLock) {
+            if (realtimeReadingSensorId != null && SensorIdentity.matches(sensorId, realtimeReadingSensorId)
+                    && realtimeReadingTimeMs > nowMs) {
+                realtimeReadingTimeMs = 0L;
+            }
+            rollbackNativeMarks.remove(sensorId);
+            try {
+                String main = Natives.lastsensorname();
+                if (main != null && SensorIdentity.matches(sensorId, main)) {
+                    long previous = Natives.lastglucosetime();
+                    if (previous > nowMs) rollbackNativeMarks.put(sensorId, previous);
+                }
+            } catch (Throwable error) {
+                Log.stack(LOG_ID, "resetRealtimeAfterRollback", error);
+            }
+        }
+    }
+
     static long lastfound() {
         return lastfoundL;
     }
@@ -519,6 +542,14 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                 Log.stack(LOG_ID, "acceptRealtimeReading", error);
             }
 
+            final Long rollbackNativeMark = rollbackNativeMarks.get(sensorId);
+            if (rollbackNativeMark != null) {
+                if (readingTimeMs >= rollbackNativeMark) {
+                    rollbackNativeMarks.remove(sensorId);
+                } else if (nativeHighWaterMs == rollbackNativeMark) {
+                    nativeHighWaterMs = 0L;
+                }
+            }
             if (!RealtimeReadingPolicy.shouldDispatch(readingTimeMs, inMemoryHighWaterMs, nativeHighWaterMs)) {
                 if (doLog) {
                     Log.w(LOG_ID, "Ignoring stale realtime callback sensor=" + sensorId
@@ -1199,6 +1230,12 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     }
 
     boolean stopHealth = false;
+    // Set once a callback has claimed the export: with !stopHealth it marks the last claimer, so
+    // a callback added later that never exports does not hold the export.
+    private boolean ownsHealth = false;
+    // A sensor whose last reading is older than this no longer holds the Health Connect export.
+    private static final long HEALTH_OWNER_STALE_MS = 15 * 60 * 1000L;
+    private static final Object HEALTH_OWNER_LOCK = new Object();
 
     private boolean dohealth(SuperGattCallback one) {
         if (!isWearable) {
@@ -1206,20 +1243,36 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             if (blue == null)
                 return true; // false?
             final var gatts = blue.gattcallbacks;
-            boolean other = gatts.size() > 1;
-            if (!other) {
-                return true; // TODO stopHealth=false
+            // One claim at a time: two sensors taking over from a silent owner on their own
+            // threads would otherwise both pass the check and both keep the export. A leaf lock:
+            // nothing below takes another.
+            synchronized (HEALTH_OWNER_LOCK) {
+                // A newly registered callback has never been marked stopHealth. Check
+                // the current owner on every claim, including the first after setup.
+                if (hasLiveHealthOwner(gatts, one))
+                    return false;
+                for (var el : gatts) {
+                    if (el != one) {
+                        el.stopHealth = true;
+                        el.ownsHealth = false;
+                    }
+                }
+                stopHealth = false;
+                ownsHealth = true;
+                return true;
             }
-            if (stopHealth)
-                return false;
-            for (var el : gatts) {
-                if (el != one)
-                    el.stopHealth = true;
-            }
-            return true;
         } else {
             return false;
         }
+    }
+
+    private static boolean hasLiveHealthOwner(Iterable<SuperGattCallback> gatts, SuperGattCallback one) {
+        final long now = System.currentTimeMillis();
+        for (var el : gatts) {
+            if (el != one && el.ownsHealth && !el.stopHealth && !el.stop && el.charcha[0] > now - HEALTH_OWNER_STALE_MS)
+                return true;
+        }
+        return false;
     }
 
     /**
@@ -1237,11 +1290,12 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         final long sensorptr = nativeSensorPtr();
         // Checked before dohealth(): claiming the export for a sensor with nothing to hand over
         // would stop every other sensor from exporting.
-        if (sensorptr == 0L || !dohealth(this)) {
-            return;
-        }
+        if (sensorptr == 0L) return;
         var health = HealthConnectAccess.get();
-        if (health != null) health.writeAll(sensorptr, SerialNumber);
+        if (health == null) return;
+        synchronized (HEALTH_OWNER_LOCK) {
+            if (dohealth(this)) health.writeAll(sensorptr, SerialNumber);
+        }
     }
 
     /** Export recovered records without claiming or changing live export ownership. */

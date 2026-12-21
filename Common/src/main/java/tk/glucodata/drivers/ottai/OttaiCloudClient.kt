@@ -83,8 +83,7 @@ object OttaiCloudClient {
     // A bind rejection, not proof of an available/necessary update. The 2026-11-02 Global
     // test bound/activated on the same firmware using its full BLE revision instead.
     const val BIZ_OTA_UPGRADE_REQUIRED = "OTA_UPGRADE_REQUIRED"
-    // The server already considers the sensor finished. For [unbind] that is the state the caller
-    // was asking for, so it counts as released. Not yet observed on-device.
+    // A finished sensor alone does not establish the current account binding.
     const val BIZ_END_USING = "AppDevice_EndUsing"
     // The stored session is dead as far as the backend is concerned (http=401). Seen when a
     // web-only JWT was persisted as the mobile session (sign-up on 2026-09-18: every
@@ -995,7 +994,7 @@ object OttaiCloudClient {
         // The phone app waits before releasing the temporary binding. More importantly, never
         // return the synthetic activeTime=now from this request as the sensor's historical start.
         runCatching { Thread.sleep(TEMPORARY_UNBIND_DELAY_MS) }
-        val released = runCatching { sendUnbind(ctx, canonical, OttaiRegistry.cloudSession(ctx)).released }
+        val released = runCatching { sendUnbind(ctx, canonical, OttaiRegistry.cloudSession(ctx), temporary = true).released }
             .onFailure { Log.w(TAG, "unbind after material fetch failed: ${it.message}") }
             .getOrDefault(false)
         if (!released) Log.w(TAG, "temporary material binding cleanup was not confirmed")
@@ -1024,29 +1023,59 @@ object OttaiCloudClient {
         )
     }
 
-    private fun sendUnbind(ctx: Context, mac: String, session: OttaiRegistry.CloudSession): UnbindResult {
+    internal fun unbindBody(canonical: String, apiBase: String, temporary: Boolean): JSONObject =
+        JSONObject().apply {
+            put("mac", canonical)
+            put("deviceType", "cgm")
+            // Global manual end-wear without a final sync. See docs/ottai-login-network-security.md.
+            put("unbindType", if (apiBase == OttaiConstants.API_BASE_GLOBAL && !temporary) 20 else 0)
+        }
+
+    private fun sendUnbind(
+        ctx: Context,
+        mac: String,
+        session: OttaiRegistry.CloudSession,
+        temporary: Boolean = false,
+    ): UnbindResult {
         val canonical = OttaiConstants.canonicalSensorId(mac)
         if (canonical.isBlank()) return UnbindResult(false, CloudFailure("unbind requires mac"))
         val ts = now()
-        val body = JSONObject().apply {
-            put("mac", canonical)
-            put("deviceType", "cgm")
-            put("unbindType", 0)
-        }
+        val body = unbindBody(canonical, session.apiBase, temporary)
         val apiBase = session.apiBase
         val requestHeaders = headers(ctx, ts, apiBase, session.accessToken, profileFor(apiBase, session.profile))
         return unbindResponseResult(
             httpPutJsonWithResult(apiBase + OttaiConstants.EP_UNBIND, body.toString(), requestHeaders),
-        )
+        ) {
+            // Keep the check on the account that issued the PUT, even across a sign-in change.
+            requestWithResult(
+                "GET", apiBase + OttaiConstants.EP_GET_BIND_DEVICE, null,
+                headers(ctx, now(), apiBase, session.accessToken, profileFor(apiBase, session.profile)),
+                publishFailure = false,
+            )
+        }
     }
 
-    internal fun unbindResponseResult(result: CloudRequestResult): UnbindResult {
-        val resp = result.body ?: return UnbindResult(false, result.failure)
-        val bizCode = resp.opt("code")?.toString().orEmpty()
-        // BIZ_END_USING says the server had already finished with this sensor, so the binding the
-        // caller wanted released is gone either way — not a failure to report.
-        val released = result.failure == null || bizCode.equals(BIZ_END_USING, ignoreCase = true)
-        return UnbindResult(released, result.failure.takeUnless { released })
+    internal fun unbindResponseResult(
+        result: CloudRequestResult,
+        lookup: () -> CloudRequestResult,
+    ): UnbindResult {
+        val failure = result.failure ?: return UnbindResult(result.body != null)
+        // Secure routes discard rejected bodies. The per-request failure retains the business
+        // code, including AppDevice_EndUsing. Never repeat the destructive request.
+        if (failure.httpStatus != 200 || failure.isTokenInvalid || failure.code.isBlank()) {
+            return UnbindResult(false, failure)
+        }
+        val binding = lookup()
+        val released = binding.failure == null && binding.body?.let(::explicitlyUnbound) == true
+        // Avoid server messages and arbitrary response data in shared traces.
+        val code = failure.code.takeIf { it.matches(Regex("[A-Za-z][A-Za-z0-9_]{0,63}")) } ?: "other"
+        Log.w(TAG, "unbind biz=$code confirmedUnbound=$released lookupFailed=${binding.failure != null}")
+        return UnbindResult(released, failure.takeUnless { released })
+    }
+
+    private fun explicitlyUnbound(body: JSONObject): Boolean {
+        val fields = listOf("data", "result").filter(body::has)
+        return fields.isNotEmpty() && fields.all { body.isNull(it) || body.optJSONObject(it)?.length() == 0 }
     }
 
     /** GET /deviceBind/getBindDevice — current account-bound sensor, no signature. */
@@ -1121,9 +1150,7 @@ object OttaiCloudClient {
         if (!OttaiConstants.looksLikeMac(mac)) {
             // Explicit null/empty data means no binding. An unfamiliar non-empty response must
             // not be presented as proof that a sensor is unbound.
-            val explicitlyEmpty = if (data != null) data.length() == 0 else
-                (body.has("data") && body.isNull("data")) || (body.has("result") && body.isNull("result"))
-            if (!explicitlyEmpty) {
+            if (!explicitlyUnbound(body)) {
                 return AccountDevicesResult(null, CloudFailure("Account binding response has no valid sensor MAC"))
             }
             if (history.failure != null) return AccountDevicesResult(null, history.failure)

@@ -1,11 +1,34 @@
 package tk.glucodata.alerts
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AlertDisplayTextTests {
 
     private val units = listOf("mmol/L", "mg/dL")
+
+    // --- formatForecastGlucose & forecastMessage ---
+
+    @Test
+    fun forecastGlucoseUsesLocaleDecimalAndNoUnitLabel() {
+        assertEquals("3,4", AlertDisplayText.formatForecastGlucose(3.4f, isMmol = true, locale = Locale.GERMANY))
+        assertEquals("3.4", AlertDisplayText.formatForecastGlucose(3.4f, isMmol = true, locale = Locale.US))
+        assertEquals("61", AlertDisplayText.formatForecastGlucose(61.2f, isMmol = false, locale = Locale.GERMANY))
+        assertEquals("61", AlertDisplayText.formatForecastGlucose(61.2f, isMmol = false, locale = Locale.US))
+    }
+
+    @Test
+    fun forecastMessageCombinesLabelAndDetail() {
+        assertEquals(
+            "Forecast Low: 3,4 in 20 min",
+            AlertDisplayText.forecastMessage("Forecast Low", "3,4 in 20 min")
+        )
+        assertEquals(
+            "3,4 in 20 min",
+            AlertDisplayText.forecastMessage("", "3,4 in 20 min")
+        )
+    }
 
     // --- alarmDisplayValue ---
 
@@ -59,16 +82,16 @@ class AlertDisplayTextTests {
 
     @Test
     fun badgeKeepsForecastMessagesIntact() {
-        // The forecast message carries the projected value AND the horizon
-        // ("(30 Min)"); the digit-stripping meant for "Low 4.0 mmol/L" mangled
-        // it into "Forecast low:  ( min)" - live log, PRE_LOW at reboot.
+        // The forecast message carries the projected value AND the horizon;
+        // the digit-stripping meant for "Low 4.0 mmol/L" mangled it into
+        // "Forecast low:  ( min)" - live log, PRE_LOW at reboot.
         assertEquals(
-            "Forecast low: 33 mg/dL (30 min)",
-            AlertDisplayText.notificationBadge(AlertType.PRE_LOW, false, "Forecast low: 33 mg/dL (30 min)")
+            "Forecast Low: 3,4 in 20 min",
+            AlertDisplayText.notificationBadge(AlertType.PRE_LOW, false, "Forecast Low: 3,4 in 20 min")
         )
         assertEquals(
-            "Forecast high: 12.5 mmol/L (20 min)",
-            AlertDisplayText.notificationBadge(AlertType.PRE_HIGH, false, "Forecast high: 12.5 mmol/L (20 min)")
+            "Forecast High: 12,5 in 20 min",
+            AlertDisplayText.notificationBadge(AlertType.PRE_HIGH, false, "Forecast High: 12,5 in 20 min")
         )
     }
 
@@ -146,15 +169,28 @@ class AlertDisplayTextTests {
     }
 
     @Test
-    fun alarmKeepsForecastHorizon() {
+    fun alarmStripsRepeatedLabelFromForecastSupportingText() {
+        // The big header already says "Forecast Low"; repeating "Forecast Low:"
+        // underneath it adds clutter. Keep only the projected value and horizon.
         assertEquals(
-            "Forecast Low: 4.7 (30 min)",
+            "3,4 in 20 min",
             AlertDisplayText.alarmSupportingText(
                 parsedValueMessage = "",
-                rawMessage = "Forecast Low: 4.7 (30 min)",
-                rawValue = "5.6",
-                parsedValueRaw = "5.6",
+                rawMessage = "Forecast Low: 3,4 in 20 min",
+                rawValue = "4,1",
+                parsedValueRaw = "4,1",
                 alertLabel = "Forecast Low",
+                unitLabels = units
+            )
+        )
+        assertEquals(
+            "3,4 через 20 мин",
+            AlertDisplayText.alarmSupportingText(
+                parsedValueMessage = "",
+                rawMessage = "Прогноз низкого: 3,4 через 20 мин",
+                rawValue = "4,1",
+                parsedValueRaw = "4,1",
+                alertLabel = "Прогноз низкого",
                 unitLabels = units
             )
         )

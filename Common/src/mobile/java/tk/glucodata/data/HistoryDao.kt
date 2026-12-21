@@ -295,6 +295,16 @@ interface HistoryDao {
     """)
     suspend fun getDeletedTimestampsForSensors(serials: List<String>, startTime: Long, endTime: Long): List<Long>
 
+    // A tombstone dated more than a minute after its own deletion is mostly a row a clock or
+    // dating fault put in the future: its time names no reading, so a driver that maps
+    // tombstones back to its own records leaves it out.
+    @Query("""
+        SELECT timestamp FROM history_deleted_readings
+        WHERE sensorSerial IN (:serials) AND timestamp BETWEEN :startTime AND :endTime
+        AND timestamp <= deletedAt + 60000
+    """)
+    suspend fun getDeletedTimestampsDatedBeforeDeletion(serials: List<String>, startTime: Long, endTime: Long): List<Long>
+
     @Query("""
         SELECT COUNT(*) FROM history_deleted_readings
         WHERE sensorSerial IN (:serials)

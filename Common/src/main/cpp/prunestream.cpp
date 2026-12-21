@@ -41,6 +41,7 @@ void SensorGlucoseData::prunestream() {
 					}
 				}
 		      pollsdata[i]={.t=pollsdata[i+1].t-45,.id=pollsdata[i+1].id-1,.g=0};
+		      clearWearPrecision(i);
 		       LOGGER("changed to id=%d %.1f %s",pollsdata[i].id,pollsdata[i].getmgdL()/convfactordL,ctime(&tim));
 			}
 		}

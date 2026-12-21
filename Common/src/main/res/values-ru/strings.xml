@@ -14,6 +14,7 @@
 	<string name="amountshort">@string/amountsname</string>
     <string name="amountsname">Значения</string>
 	<string name="android13">Android</string>
+
     <string name="background">Зад. фон</string>
     <string name="backgroundshort">Позади</string>
     <string name="blueormirror">Датчик через Bluetooth должен быть включен или он должен быть настроен как клон</string>
@@ -401,7 +402,7 @@
     <string name="amounts">Объемы</string>
     <string name="scans">Сканы</string>
     <string name="stream">Поток</string>
-    
+
     <string name="exchanges">Отправить/Получить</string>
 
     <!-- Missing UI Translations -->
@@ -413,7 +414,7 @@
     <string name="theme_dark">Темная</string>
     <string name="advanced_title">Дополнительно</string>
     <string name="debug_logs">Журналы отладки</string>
-    
+
     <!-- LibreView Settings -->
     <string name="libreview_config">LibreView</string>
     <string name="libreview_desc">Синхронизация с Abbott LibreView</string>
@@ -483,19 +484,19 @@
     <string name="reconnect_sensor_desc">Это сбросит соединение и попытается подключиться снова.</string>
     <string name="reconnect">Переподключить</string>
     <string name="ican_reset_bluetooth_binding">Сбросить привязку Bluetooth (данные сохранятся)</string>
-    
+
     <string name="forget_sensor_title">Забыть датчик?</string>
     <string name="forget_sensor_desc">Это удалит датчик из списка. Он может появиться снова при сканировании.</string>
     <string name="forget">Забыть</string>
-    
+
     <string name="reset_sensor_title">Сброс датчика?</string>
     <string name="reset_sensor_desc">Это сбросит датчик Sibionics 2. Продолжить?</string>
     <string name="reset_sensor">Сброс датчика</string>
-    
+
     <string name="reset_all_title">Сбросить все?</string>
     <string name="reset_all_desc">Очистить старые данные, калибровки и сбросить датчик?</string>
     <string name="reset_all">Сбросить все</string>
-    
+
     <string name="enabled_status">Включен</string>
     <string name="disabled_status">Отключен</string>
     <string name="last_ble_status">Статус BLE</string>
@@ -508,7 +509,7 @@
     <string name="auto_reset_title">Автосброс</string>
     <string name="auto_reset_days">%1$d дней</string>
     <string name="auto_reset_never">Никогда</string>
-    
+
     <string name="googlescan">Сканирование Google</string>
     <string name="xdripbroadcast">Libre (patched App)</string>
 
@@ -537,6 +538,7 @@
     <string name="scan_sensor_instruction">QR-код на коробке вашего сенсора Sibionics</string>
     <string name="scan_sensor_instruction_sibionics2">Отсканируйте код подключения на передатчике Sibionics 2 или выберите передатчик через Bluetooth ниже.</string>
     <string name="scan_sensor_instruction_gs1procn">Отсканируйте код этикетки GS1 Pro или выберите датчик по Bluetooth ниже.</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Китай) подключается по Bluetooth. Держите датчик рядом и выберите его в списке ниже.</string>
     <string name="scan_qr_button">Сканировать QR</string>
     <string name="select_gallery_button">Выбрать из Галереи</string>
     <string name="skip_fake_sensor">Пропустить (Исп. фиктивный сенсор)</string>
@@ -699,7 +701,7 @@
     <string name="juggluco_native">Нативный Juggluco</string>
     <string name="window_label">окно</string>
     <string name="auto_restart_algorithm">Автоперезапуск алгоритма</string>
-    
+
     <string name="status_bluetooth_off">Bluetooth выкл.</string>
     <string name="status_connection_failed">Ошибка подключения</string>
     <string name="status_connected">Подключено</string>
@@ -710,7 +712,7 @@
     <string name="sensor_warming_up">Идёт прогрев</string>
     <string name="sensor_error_code">Код ошибки датчика</string>
     <string name="status_disconnected">Отключено</string>
-    
+
     <string name="select_sensor_type">Выберите тип сенсора</string>
     <string name="choose_theme">Выберите тему</string>
     <string name="anytime_setup_title">Настройка Anytime / Yuwell</string>
@@ -819,6 +821,7 @@
     <string name="aidex_setup_title">Настройка AiDex/LinX</string>
     <string name="alert_amount">Оповещение о количестве</string>
     <string name="alert_forecast_high">Прогноз высокого</string>
+    <string name="alert_forecast_detail">%1$s через %2$d мин</string>
     <string name="alert_forecast_low">Прогноз низкого</string>
     <string name="alert_high">Высокий</string>
     <string name="alert_loss">Потеря сигнала</string>
@@ -877,7 +880,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="delete_calibration">Delete calibration?</string>
     <string name="dexfuture">Predict (Dexcom)</string>
     <string name="enternums">Enter amounts on</string>
-    <string name="eusibionics">Sibionics GS1 Global</string>
+    <string name="eusibionics">Sibionics GS1 Глобальный</string>
     <string name="exclude">Exclude</string>
     <string name="factory_reset_confirm">Сбросить к заводским настройкам?</string>
     <string name="factory_reset_message">Удаляет все показания, записи журнала, датчики и настройки, а также выданные разрешения, затем закрывает приложение. Мониторинг глюкозы и оповещения остановятся, пока вы снова не настроите датчик, и отменить это нельзя.</string>
@@ -980,6 +983,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
+    <string name="gs3cn">Sibionics GS3 Китай</string>
     <string name="specifyblood">"First select the label for blood glucose"</string>
     <string name="stability">Стабильность</string>
     <string name="start_tracking">Начните отслеживать уровень глюкозы, чтобы увидеть статистику</string>
@@ -3705,6 +3709,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">Поток (ожидание данных)</string>
     <string name="ottai_status_needs_cloud_bind">Нужна привязка в облаке</string>
     <string name="anytime_status_fetching_history">Загрузка истории %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Завершение цикла</string>
+    <string name="anytime_status_end_cycle_failed">Не удалось завершить цикл</string>
     <string name="language_available_title">Доступные языки</string>
 
     <string name="report_style_clinical">Клинический</string>
@@ -3833,6 +3839,53 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Показывать на графиках</string>
     <string name="sensor_line_labels">Подписи сенсоров на линиях графика</string>
     <string name="previous_sensor_delete_confirm">Удалить с устройства все показания глюкозы и сохранённые значения с экрана для %1$s? Сенсор исчезнет из этого списка. Отменить удаление нельзя.</string>
+    <string name="android_auto_glucose_title">Глюкоза</string>
+    <string name="android_auto_loading">Загрузка глюкозы…</string>
+    <string name="android_auto_no_current_reading">Нет текущего показания глюкозы</string>
+    <string name="android_auto_open_phone">Откройте Glucy на телефоне и проверьте подключение датчика.</string>
+    <string name="android_auto_trend">Тренд %1$s</string>
+    <string name="android_auto_measured_at">Измерено в %1$s · %2$s</string>
+    <string name="android_auto_just_now">только что</string>
+    <string name="android_auto_minutes_ago">%1$d мин назад</string>
+    <string name="android_auto_refresh">Обновить</string>
+    <string name="health_connect_open_settings">Настройки Health Connect</string>
+    <string name="health_connect_unavailable_toast">Health Connect недоступен на этом устройстве</string>
+    <string name="health_connect_status_connected">Подключено</string>
+    <string name="health_connect_status_connected_desc">Управление данными, передаваемыми в Health Connect</string>
+    <string name="health_connect_status_permissions_needed">Нужны разрешения</string>
+    <string name="health_connect_status_permissions_needed_desc">Разрешите доступ в Health Connect для включённых типов данных</string>
+    <string name="health_connect_status_update_required">Требуется обновление</string>
+    <string name="health_connect_status_update_required_desc">Установите или обновите Health Connect для обмена данными</string>
+    <string name="health_connect_status_unavailable">Недоступно</string>
+    <string name="health_connect_status_unavailable_desc">Health Connect недоступен на этом устройстве</string>
+    <string name="health_connect_status_not_connected">Не подключено</string>
+    <string name="health_connect_status_not_connected_desc">Включите любой тип данных ниже для подключения</string>
+    <string name="health_connect_grant_permissions">Выдать разрешения</string>
+    <string name="health_connect_update_action">Обновить Health Connect</string>
+    <string name="health_connect_export_glucose_title">Глюкоза крови</string>
+    <string name="health_connect_export_glucose_desc">Записывать показания глюкозы в Health Connect</string>
+    <string name="health_connect_export_glucose_permission_needed">Разрешите запись глюкозы в Health Connect</string>
+    <string name="health_connect_import_activity_title">Шаги и тренировки</string>
+    <string name="health_connect_activity_permission_needed">Разрешите доступ к шагам и тренировкам в Health Connect</string>
+    <string name="health_connect_activity_journal_off">Включите дневник, чтобы видеть импортированные тренировки и шаги</string>
+    <string name="health_connect_import_heart_rate_title">Пульс</string>
+    <string name="health_connect_heart_rate_chart_summary">На графике: %1$s</string>
+    <string name="health_connect_sync_started">Синхронизация с Health Connect</string>
+    <string name="health_connect_sync_background_active">Фоновая синхронизация каждые 15 мин</string>
+    <string name="health_connect_sync_foreground_only">Только при открытом приложении — разрешите фоновый доступ</string>
+    <string name="health_connect_sync_when_open">Синхронизируется, пока приложение открыто</string>
+    <string name="journal_health_connect_manage_desc">Настроить импорт из Health Connect</string>
+    <string name="health_connect_status_paused">Приостановлено</string>
+    <string name="health_connect_status_paused_desc">Включите, чтобы вернуть прежние настройки</string>
+    <string name="health_connect_sync_now_action">Синхронизировать</string>
+    <string name="health_connect_import_weight_title">Вес тела</string>
+    <string name="health_connect_weight_permission_needed">Разрешите доступ к весу в Health Connect</string>
+    <string name="health_connect_weight_journal_off">Включите дневник, чтобы использовать импортированный вес</string>
+    <string name="journal_import_health_weight_desc">Поддерживать массу тела в журнале актуальной из Health Connect</string>
+    <string name="health_connect_section_export">Экспорт</string>
+    <string name="health_connect_section_import">Импорт</string>
+    <string name="health_connect_manage_permissions_title">Управление разрешениями</string>
+    <string name="health_connect_manage_permissions_with_count">Управление разрешениями (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG теперь называется Glucy</string>
     <string name="glucy_rename_body">Новое имя и значок. Датчики, показания и настройки на месте. Переустанавливать приложение не нужно.</string>
 </resources>

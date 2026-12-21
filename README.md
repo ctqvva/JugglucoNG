@@ -1,14 +1,10 @@
 <img alt="Glucy" src="docs/brand/lockup.svg" width="360">
 
-# Glucy
+Glucy (formerly JugglucoNG) is an open-source CGM app for Android and Wear OS, based on [Juggluco](https://github.com/j-kaltes/Juggluco) by Jaap Korthals Altes.
 
-Glucy (formerly JugglucoNG) is an experimental continuous glucose monitoring app for Android.
+[Website](https://glucy.org/) · [Discord](https://discord.gg/bmc22btqjP) · [Telegram](https://t.me/glucyorg)
 
-Originally forked from [Juggluco](https://github.com/j-kaltes/Juggluco) by Jaap Korthals Altes, it continues to evolve with a modern Compose UI using Material 3, a sensor-independent data layer, support for multiple CGM systems, a treatment journal with IOB/eIOB/COB tracking, predictive simulation, a redesigned alarm engine, and bidirectional Nightscout integration.
-
-[Website](https://glucy.org/) · [Discord](https://discord.gg/bmc22btqjP) · [Telegram announcements](https://t.me/glucyorg)
-
-<sub>English · Беларуская · 中文 · Deutsch · Español · Français · Italiano · Nederlands · Polski · Português · Русский · Svenska · Soomaali · Türkçe · Українська · Монгол</sub>
+<sub>English · Беларуская · 中文 · Deutsch · Español · Français · Magyar · Italiano · Монгол · Nederlands · Polski · Português · Português (Brasil) · Русский · Slovenčina · Soomaali · Svenska · Türkçe · Українська</sub>
 
 > [!WARNING]
 > **Experimental software — not a medical device.**
@@ -20,6 +16,8 @@ Originally forked from [Juggluco](https://github.com/j-kaltes/Juggluco) by Jaap 
 <!-- download-info:start -->
 [![Download Glucy 1.3.3-Alpha for Android](docs/assets/download-android.svg?version=1.3.3-Alpha)][download-phone] [![Nightly builds](docs/assets/download-nightly.svg)](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true)
 <!-- download-info:end -->
+
+[Add to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
 
 <sub>Android 8.0 or newer · [Release notes][download-release] · [Wear OS][download-wear] · [Phone DUB][download-phone-dub] · [Wear OS DUB][download-wear-dub]</sub>
 
@@ -34,7 +32,7 @@ the matching APK updates your existing installation.
 | --- | --- |
 | **[Android phone][download-phone]** | The standard phone app; the right choice for most people |
 | [Wear OS][download-wear] | A Wear OS watch |
-| [Phone DUB][download-phone-dub] | A second, separate phone app with its own data |
+| [Phone DUB][download-phone-dub] | A second phone app with its own data |
 | [Wear OS DUB][download-wear-dub] | The matching separate app on a Wear OS watch |
 
 Standard and DUB installations update with their matching APK. Watch APKs are
@@ -60,26 +58,25 @@ To verify the authenticity of official APKs using AppVerifier or similar tools, 
 [download-release]: https://github.com/ctqvva/JugglucoNG/releases/tag/1.3.3-Alpha
 <!-- download-links:end -->
 
-## A look at Glucy
+![Glucy dashboard, statistics, sensor management and settings](docs/screenshots/glucy-screens.png)
 
-![Glucy screenshots: multisensor dashboard, time-in-range and AGP statistics, Settings, and the illustrated sensor picker](docs/screenshots/glucy-screens.webp)
+## Supported sensors
 
-## Sensor and data-source support
-
-- Abbott FreeStyle Libre / 2 / 2+ / 3 / 3+
+- Abbott FreeStyle Libre, Libre 2 / 2 Plus / 3 / 3 Plus
 - Dexcom G7 / ONE+ / Flex
-- CareSens Air
-- Accu-Chek SmartGuide
-
-- Sibionics GS1 (EU, Chinese, and Hematonix), Sibionics 2
-- AiDex X / LinX
-- iCan i3 / i6 (Sinocare)
-- Anytime / Yuwell
-- MQ / Glutec
-- Ottai / SyAi
+- Roche Accu-Chek SmartGuide
+- i-SENS CareSens Air
+- Sibionics GS1 (EU, Chinese, Hematonix) / GS1 Pro (China) / Sibionics 2
+- MicroTech AiDex X / LinX / Vista / Smart / Lumi
+- Sinocare iCan i3 / i6
+- Yuwell Anytime CT3 / CT4 / CT5
+- Glutec MQ RGMS-30 / V3
+- Ottai M8 / X1 (SyAi)
 - Medtrum TouchCare Nano (MD3658 sensor / MD1158 transmitter)
 
-Follower sources: Nightscout and the HTTP API.
+Limited compatibility: Abbott Lingo (requires a compatible identity file) and Sibionics GS3 (China; hardware validation is incomplete).
+
+Follower sources: Nightscout, HTTP API and Lumiflex.
 
 Handheld readers: the FreeStyle Libre 2 reader can be [imported over a USB OTG cable](docs/libre2-reader-usb.md) into the glucose history and the journal.
 
@@ -115,7 +112,7 @@ git submodule update --init
 ./gradlew :Common:assembleMobileRelease --no-daemon
 ```
 
-The app is localized into 15 languages; new user-facing strings go into `Common/src/main/res/values/strings.xml` and every `values-*` locale.
+New user-facing strings go into `Common/src/main/res/values/strings.xml` and every `values-*` locale.
 
 Build helpers live in [scripts/](scripts/README.md), developer tools in `tools/`, and documentation images in `docs/assets/`. Historical root files are preserved in [tools/archive/root-cleanup/](tools/archive/root-cleanup/README.md).
 

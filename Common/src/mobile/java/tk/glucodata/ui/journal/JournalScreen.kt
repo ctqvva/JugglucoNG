@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -63,6 +62,8 @@ import tk.glucodata.data.journal.JournalActiveInsulinSummary
 import tk.glucodata.data.journal.JournalIobCalculator
 import tk.glucodata.ui.ChartViewportSnapshot
 import tk.glucodata.ui.DashboardChartSection
+import tk.glucodata.ui.components.StatusBarScrollScrim
+import tk.glucodata.ui.components.TabScreenDefaults
 import tk.glucodata.ui.isRawHealthConnectStepBatch
 import tk.glucodata.ui.isRibbonExercise
 import tk.glucodata.ui.GlucosePoint
@@ -196,19 +197,26 @@ fun JournalScreen(
         chartActionAmountFraction = null
     }
 
+    val topInset = if (useStatusBarsPadding) TabScreenDefaults.statusBarTopInset() else 0.dp
+    val listState = rememberLazyListState().scrollsUnderTopBar()
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .then(if (useStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
     ) {
         LazyColumn(
-            state = rememberLazyListState().scrollsUnderTopBar(),
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = if (showTitle) 16.dp else 8.dp,
+                top = if (useStatusBarsPadding) {
+                    topInset + TabScreenDefaults.topPaddingForInset(topInset)
+                } else if (showTitle) {
+                    16.dp
+                } else {
+                    8.dp
+                },
                 bottom = bottomContentPadding
             )
         ) {
@@ -408,6 +416,14 @@ fun JournalScreen(
                     }
                 }
             }
+        }
+
+        if (useStatusBarsPadding) {
+            StatusBarScrollScrim(
+                scrollableState = listState,
+                topInset = topInset,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
         }
 
         JournalExpandableFab(

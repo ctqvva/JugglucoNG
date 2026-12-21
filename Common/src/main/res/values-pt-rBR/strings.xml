@@ -4,6 +4,7 @@
 
     <string name="languagename">Idioma</string>
 
+
 <string name="ok">OK</string>
 <string name="cancel">Cancelar</string>
 
@@ -307,7 +308,7 @@
     <string name="amounts">Quantidades</string>
     <string name="scans">Scans</string>
     <string name="stream">Fluxo</string>
-    
+
     <string name="exchanges">Trocar dados</string>
     <string name="duration_days">dias</string>
     <string name="sensor_state">Status</string>
@@ -337,6 +338,7 @@
     <string name="scan_sensor_instruction">Escaneie o código QR na caixa do sensor Sibionics genérico.</string>
     <string name="scan_sensor_instruction_sibionics2">Escaneie o código de conexão no transmissor Sibionics 2 ou escolha o transmissor via Bluetooth abaixo.</string>
     <string name="scan_sensor_instruction_gs1procn">Escaneie o código do rótulo GS1 Pro ou selecione o sensor por Bluetooth abaixo.</string>
+    <string name="scan_sensor_instruction_gs3cn">O Sibionics GS3 (China) emparelha por Bluetooth. Mantenha o sensor por perto e escolha-o na lista abaixo.</string>
     <string name="scan_qr_button">Escanear QR</string>
     <string name="select_gallery_button">Selecionar da galeria</string>
     <string name="skip_fake_sensor">Pular (usar sensor falso)</string>
@@ -596,6 +598,7 @@
     <string name="aidex_setup_title">Configuração AiDex/LinX</string>
     <string name="alert_amount">Alerta de quantidade</string>
     <string name="alert_forecast_high">Previsão alta</string>
+    <string name="alert_forecast_detail">%1$s em %2$d min</string>
     <string name="alert_forecast_low">Previsão baixa</string>
     <string name="alert_high">Alto</string>
     <string name="alert_loss">Perda de sinal</string>
@@ -900,6 +903,7 @@
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
     <string name="gs1procn">Sibionics GS1 Pro</string>
+    <string name="gs3cn">Sibionics GS3 China</string>
     <string name="speakalarms">Falar alarmes</string>
     <string name="speakglucose">Falar glicose</string>
     <string name="speakmessages">Falar mensagens</string>
@@ -3630,6 +3634,8 @@
     <string name="sensor_status_streaming_awaiting_data">Transmitindo (aguardando dados)</string>
     <string name="ottai_status_needs_cloud_bind">Requer vínculo na nuvem</string>
     <string name="anytime_status_fetching_history">Obtendo histórico %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Encerrando o ciclo</string>
+    <string name="anytime_status_end_cycle_failed">Falha ao encerrar o ciclo</string>
     <string name="language_available_title">Idiomas disponíveis</string>
 
     <string name="report_style_clinical">Clínico</string>
@@ -3757,6 +3763,53 @@
     <string name="previous_sensor_visible">Mostrar nos gráficos</string>
     <string name="sensor_line_labels">Rótulos dos sensores nas curvas</string>
     <string name="previous_sensor_delete_confirm">Excluir todas as leituras locais de glicose e os valores exibidos salvos de %1$s? O sensor será removido desta lista. Não é possível desfazer esta ação.</string>
+    <string name="android_auto_glucose_title">Glicose</string>
+    <string name="android_auto_loading">Carregando glicose…</string>
+    <string name="android_auto_no_current_reading">Sem leitura atual de glicose</string>
+    <string name="android_auto_open_phone">Abra o Glucy no celular e verifique a conexão do sensor.</string>
+    <string name="android_auto_trend">Tendência %1$s</string>
+    <string name="android_auto_measured_at">Medido às %1$s · %2$s</string>
+    <string name="android_auto_just_now">agora mesmo</string>
+    <string name="android_auto_minutes_ago">há %1$d min</string>
+    <string name="android_auto_refresh">Atualizar</string>
+    <string name="health_connect_open_settings">Configurações do Conexão Saúde</string>
+    <string name="health_connect_unavailable_toast">O Conexão Saúde não está disponível neste dispositivo</string>
+    <string name="health_connect_status_connected">Conectado</string>
+    <string name="health_connect_status_connected_desc">Gerencie os dados compartilhados com o Conexão Saúde</string>
+    <string name="health_connect_status_permissions_needed">Permissões necessárias</string>
+    <string name="health_connect_status_permissions_needed_desc">Permita o acesso no Conexão Saúde para os tipos de dados ativos</string>
+    <string name="health_connect_status_update_required">Atualização necessária</string>
+    <string name="health_connect_status_update_required_desc">Instale ou atualize o Conexão Saúde para compartilhar dados</string>
+    <string name="health_connect_status_unavailable">Indisponível</string>
+    <string name="health_connect_status_unavailable_desc">O Conexão Saúde não está disponível neste dispositivo</string>
+    <string name="health_connect_status_not_connected">Não conectado</string>
+    <string name="health_connect_status_not_connected_desc">Ative qualquer tipo de dados abaixo para conectar</string>
+    <string name="health_connect_grant_permissions">Conceder permissões</string>
+    <string name="health_connect_update_action">Atualizar Conexão Saúde</string>
+    <string name="health_connect_export_glucose_title">Glicose no sangue</string>
+    <string name="health_connect_export_glucose_desc">Gravar leituras de glicose no Conexão Saúde</string>
+    <string name="health_connect_export_glucose_permission_needed">Permita o acesso à glicose no Conexão Saúde</string>
+    <string name="health_connect_import_activity_title">Passos e treinos</string>
+    <string name="health_connect_activity_permission_needed">Permita o acesso a passos e exercícios no Conexão Saúde</string>
+    <string name="health_connect_activity_journal_off">Ative o diário para ver treinos e passos importados</string>
+    <string name="health_connect_import_heart_rate_title">Frequência cardíaca</string>
+    <string name="health_connect_heart_rate_chart_summary">No gráfico: %1$s</string>
+    <string name="health_connect_sync_started">Sincronizando do Conexão Saúde</string>
+    <string name="health_connect_sync_background_active">Sincronização em segundo plano a cada 15 min</string>
+    <string name="health_connect_sync_foreground_only">Apenas em primeiro plano — permita acesso em segundo plano</string>
+    <string name="health_connect_sync_when_open">Sincroniza enquanto o app está aberto</string>
+    <string name="journal_health_connect_manage_desc">Gerenciar importações do Conexão Saúde</string>
+    <string name="health_connect_status_paused">Pausado</string>
+    <string name="health_connect_status_paused_desc">Ative para restaurar as configurações anteriores</string>
+    <string name="health_connect_sync_now_action">Sincronizar</string>
+    <string name="health_connect_import_weight_title">Peso corporal</string>
+    <string name="health_connect_weight_permission_needed">Permita o acesso ao peso no Conexão Saúde</string>
+    <string name="health_connect_weight_journal_off">Ative o diário para usar o peso corporal importado</string>
+    <string name="journal_import_health_weight_desc">Manter o peso corporal do diário atualizado a partir do Health Connect</string>
+    <string name="health_connect_section_export">Exportar</string>
+    <string name="health_connect_section_import">Importar</string>
+    <string name="health_connect_manage_permissions_title">Gerenciar permissões</string>
+    <string name="health_connect_manage_permissions_with_count">Gerenciar permissões (%1$d/%2$d)</string>
     <string name="glucy_rename_title">JugglucoNG agora é Glucy</string>
     <string name="glucy_rename_body">Novo nome e ícone. Seus sensores, leituras e configurações continuam aqui. Não é preciso reinstalar o app.</string>
 </resources>
