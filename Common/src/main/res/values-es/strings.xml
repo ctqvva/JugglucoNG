@@ -3671,7 +3671,7 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
      <string name="food_recent">Reciente</string>
      <string name="food_my_foods">Mis alimentos</string>
      <string name="food_common_foods">Alimentos comunes</string>
-     <string name="food_reference_tables">Tablas de alimentos (inglés)</string>
+     <string name="food_reference_tables">Tablas de alimentos</string>
      <string name="food_search_online">Buscar en Open Food Facts</string>
      <string name="food_online_empty">No se encontró nada en Open Food Facts</string>
      <string name="food_online_failed">No se pudo contactar con Open Food Facts</string>
