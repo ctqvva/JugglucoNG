@@ -3569,6 +3569,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">Streaming (in attesa di dati)</string>
     <string name="ottai_status_needs_cloud_bind">Serve il collegamento cloud</string>
     <string name="anytime_status_fetching_history">Recupero cronologia %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Chiusura del ciclo</string>
+    <string name="anytime_status_end_cycle_failed">Impossibile chiudere il ciclo</string>
     <string name="language_available_title">Lingue disponibili</string>
 
     <string name="report_style_clinical">Clinico</string>

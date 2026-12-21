@@ -3670,6 +3670,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">Паток (чаканне даных)</string>
     <string name="ottai_status_needs_cloud_bind">Патрэбна прывязка ў воблаку</string>
     <string name="anytime_status_fetching_history">Загрузка гісторыі %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Завяршэнне цыкла</string>
+    <string name="anytime_status_end_cycle_failed">Не ўдалося завяршыць цыкл</string>
     <string name="language_available_title">Даступныя мовы</string>
 
     <string name="report_style_clinical">Клінічны</string>

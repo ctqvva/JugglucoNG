@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-     <string name="libresetalllabels">Primero especifica (en el teléfono compañero) para cada etiqueta qué hacer con ella.</string>
+     <string name="libresetalllabels">Primero indica en el teléfono vinculado qué hacer con cada etiqueta.</string>
     <string name="watch_face_name" translatable="false">Juggluco</string>
     <string name="colors_style_setting">@string/colors</string>
     <!-- Subtitle for the menu option to select the watch face color theme [CHAR LIMIT=20] -->
@@ -29,7 +29,7 @@
     <string name="wear_sensor_day_format">Día %1$s</string>
     <string name="wear_return_sensor_to_phone">Devolver sensor al teléfono</string>
     <string name="wear_claim_watch_owns">El reloj está leyendo el sensor</string>
-    <string name="wear_claim_waiting">Esperando conexión al sensor</string>
+    <string name="wear_claim_waiting">Esperando la conexión con el sensor</string>
     <string name="wear_calibration_on">Calibración activada</string>
     <string name="wear_calibration_off">Calibración desactivada</string>
     <string name="wear_calibration_clear">Borrar calibraciones</string>

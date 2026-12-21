@@ -3580,6 +3580,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">Transmitindo (aguardando dados)</string>
     <string name="ottai_status_needs_cloud_bind">Requer vínculo na nuvem</string>
     <string name="anytime_status_fetching_history">Obtendo histórico %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">A terminar o ciclo</string>
+    <string name="anytime_status_end_cycle_failed">Falha ao terminar o ciclo</string>
     <string name="language_available_title">Idiomas disponíveis</string>
 
     <string name="report_style_clinical">Clínico</string>

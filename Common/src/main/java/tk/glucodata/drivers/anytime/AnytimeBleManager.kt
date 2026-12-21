@@ -5822,7 +5822,7 @@ class AnytimeBleManager(
         ct5EndCycleReRegisterInFlight = false
         ct5EndCycleReRegisterDone = false
         ct5EndCycleSsnInFlight = false
-        constatstatusstr = "End cycle failed"
+        constatstatusstr = Applic.app?.getString(R.string.anytime_status_end_cycle_failed) ?: "End cycle failed"
         UiRefreshBus.requestStatusRefresh()
     }
 
@@ -5981,7 +5981,7 @@ class AnytimeBleManager(
         ct5EndCycleReRegisterInFlight = false
         ct5EndCycleReRegisterDone = false
         ct5EndCycleSsnInFlight = false
-        constatstatusstr = "Ending cycle"
+        constatstatusstr = Applic.app?.getString(R.string.anytime_status_ending_cycle) ?: "Ending cycle"
         UiRefreshBus.requestStatusRefresh()
         val written = writeFrame(
             bytes = AnytimeFrames.Builders.ct5CheckId(randomB),
