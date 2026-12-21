@@ -118,7 +118,6 @@ object OttaiCloudClient {
     data class UnbindResult(val released: Boolean, val failure: CloudFailure? = null)
 
     internal val syaiVersionHeaders = mapOf("versionName" to "1.39.0", "versionCode" to "264831")
-    internal val globalPhoneVersionHeaders = mapOf("versionName" to "1.53.5", "versionCode" to "264626")
     private val SAFE_DIAGNOSTIC_CODE = Regex("(?:[A-Za-z][A-Za-z0-9_]{0,95}|-?[0-9]{1,10})")
 
     internal fun sanitizeDiagnosticCode(code: String): String =
@@ -418,7 +417,7 @@ object OttaiCloudClient {
             "timestamp" to timestamp.toString(),
             "traceId" to traceId,
         ).apply {
-            putAll(globalPhoneVersionHeaders)
+            putAll(OttaiConstants.GLOBAL_PHONE_VERSION_HEADERS)
             if (accessToken.isNotBlank()) put("Authorization", accessToken)
         }
     }

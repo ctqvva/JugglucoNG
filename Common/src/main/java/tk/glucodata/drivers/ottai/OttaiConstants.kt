@@ -100,6 +100,7 @@ object OttaiConstants {
     const val HEADER_PACKAGE = "com.ottai.tag"
     const val HEADER_APP_TYPE = "ottai_main"
     const val CN_FORWARD_IP = "114.114.114.114"
+    internal val GLOBAL_PHONE_VERSION_HEADERS = mapOf("versionName" to "1.53.5", "versionCode" to "264626")
 
     // ---- Identity / matching ----
 

@@ -15,7 +15,7 @@ internal class OttaiRegionalTransport(
     private val common = when {
         route.cn -> headers + mapOf("versionName" to "1.63.0", "versionCode" to "264122")
         route.syaiPhone -> headers
-        route.globalPhone -> headers + OttaiCloudClient.globalPhoneVersionHeaders
+        route.globalPhone -> headers + OttaiConstants.GLOBAL_PHONE_VERSION_HEADERS
         // The regional watch and web gateways use the website's compatibility version.
         else -> headers + mapOf("versionCode" to "10000000", "webDeviceId" to identity) +
             if (route.web) mapOf("deviceId" to headers.getValue("deviceFingerprinting")) else emptyMap()
