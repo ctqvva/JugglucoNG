@@ -24,7 +24,7 @@ import tk.glucodata.Applic
 import tk.glucodata.Natives
 import tk.glucodata.WearNightscoutUploadAccess
 
-internal object WearSibionicsUploader : WearNightscoutUploadAccess.Output {
+internal object WearNightscoutUploader : WearNightscoutUploadAccess.Output {
     private const val MAX_QUEUE = 4320
     private const val MAX_BATCH_SIZE = 100
     private const val MAX_BATCH_TIME_MS = 45_000L
@@ -168,14 +168,14 @@ internal object WearSibionicsUploader : WearNightscoutUploadAccess.Output {
             synchronized(lock) {
                 val cfg = settings(app) ?: return@synchronized
                 if (generation != captureGeneration || acceptedAt < cfg.sinceMs) return@synchronized
-                runCatching { queue(app, cfg, sensor, sampleMs) }
+                runCatching { queue(app, cfg, sensor, sampleMs, acceptedAt) }
                     .onFailure { runCatching { record(database(app), cfg.session, -3) } }
             }
         }
     }
 
-    private fun queue(context: Context, cfg: WearUploadConfig, sensor: String, sampleMs: Long) {
-        val now = System.currentTimeMillis()
+    private fun queue(context: Context, cfg: WearUploadConfig, sensor: String, sampleMs: Long, acceptedAt: Long) {
+        val now = acceptedAt
         if (Natives.getuseuploader() || sampleMs < cfg.sinceMs ||
             sampleMs < now - MAX_LIVE_AGE_MS || sampleMs > now + MAX_FUTURE_MS
         ) return
@@ -224,7 +224,7 @@ internal object WearSibionicsUploader : WearNightscoutUploadAccess.Output {
             val point = synchronized(lock) {
                 if (settings(context) !== cfg || Natives.getuseuploader()) return@send true
                 database(context).rawQuery(
-                    "SELECT identifier, sample_ms, payload FROM queue WHERE session=? ORDER BY sample_ms LIMIT 1",
+                    WearUploadQueueOrder.NEXT_POINT_SQL,
                     arrayOf(cfg.session),
                 ).use { if (it.moveToFirst()) Point(it.getString(0), it.getLong(1), it.getString(2)) else null }
             } ?: return@send true
@@ -259,7 +259,7 @@ internal object WearSibionicsUploader : WearNightscoutUploadAccess.Output {
 
 class WearNightscoutWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result = try {
-        if (WearSibionicsUploader.drain(applicationContext) { isStopped }) Result.success() else Result.retry()
+        if (WearNightscoutUploader.drain(applicationContext) { isStopped }) Result.success() else Result.retry()
     } catch (_: Exception) {
         Result.retry()
     }

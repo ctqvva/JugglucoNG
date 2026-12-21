@@ -55,7 +55,7 @@ internal class WearNightscoutClient(
             conn.outputStream.use { it.write(bytes) }
             val status = conn.responseCode
             if (status == 200 || status == 201) {
-                if (JSONObject(response(conn)).optString("identifier") != identifier) {
+                if (!WearUploadAcknowledgement.matches(identifier, JSONObject(response(conn)))) {
                     throw IOException("Nightscout did not acknowledge the reading identifier")
                 }
             }

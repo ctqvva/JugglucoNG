@@ -855,7 +855,7 @@ class AiDexBleManager(
     // -- SharedPreferences for per-sensor state persistence --
     private val algorithmRuntime by lazy {
         AiDexAlgorithmRuntime(Applic.app, SerialNumber, { dataptr }, { write -> withNativeData(write) != null }, { sensorstartmsec },
-            { historyDownloading }, storeLive = { row, previous -> storeAlgorithmLive(row, previous) },
+            { historyDownloading }, storeLive = { row, previous -> storeAlgorithmLive(row, previous, directBle = true) },
             publish = { row, live -> publishAlgorithmReading(row, live) },
             requestSourceHistory = { time -> requestOriginalHistoryRecovery(time) })
     }
@@ -933,7 +933,7 @@ class AiDexBleManager(
     }
 
     private fun storeAlgorithmLive(row: AiDexAlgorithmReading, previous: AiDexAlgorithmReading?,
-        trend: Int = Natives.AIDEX_TREND_UNKNOWN): AiDexAlgorithmReading {
+        trend: Int = Natives.AIDEX_TREND_UNKNOWN, directBle: Boolean = false): AiDexAlgorithmReading {
         markLocalReadingAccepted(row.source.timestampMs)
         val raw = row.source.rawMgDl.takeIf { it.isFinite() } ?: 0f
         runCatching {
@@ -943,6 +943,9 @@ class AiDexBleManager(
                     if (algorithmRuntime.controller.appliedSelection.adaptive) Natives.AIDEX_TREND_UNKNOWN else trend)
             }
             if (result != null && result != 0L && result != 1L) tk.glucodata.NightscoutUploadWake.afterLiveNativeWrite("aidex-managed", row.source.timestampMs)
+            if (tk.glucodata.drivers.aidex.AiDexWearUploadPolicy.shouldOffer(directBle, row.source.origin, result)) {
+                tk.glucodata.WearNightscoutUploadAccess.offer(SerialNumber, row.source.timestampMs)
+            }
         }.onFailure { Log.stack(TAG, "selected live native write", it) }
         // The sensor's trend byte in Stock; otherwise a difference between
         // neighbouring readings, never across a dropout. Unknown publishes as 0,

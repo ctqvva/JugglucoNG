@@ -3,9 +3,9 @@
     <string name="wear_upload_native_enabled">Turn off the other Nightscout uploader on this watch first.</string>
     <string name="wear_upload_title">Nightscout from watch</string>
     <string name="wear_upload_token">Nightscout access token</string>
-    <string name="wear_upload_start_hint">Nightscout API v3 receives new readings from a Sibionics sensor connected directly to this watch.</string>
+    <string name="wear_upload_start_hint">Nightscout API v3 receives new readings from a supported sensor (Sibionics or AiDEX) connected directly to this watch.</string>
     <string name="wear_upload_token_help">Create a token with permission to write readings in Nightscout. The watch keeps this token locally.</string>
-    <string name="wear_upload_only_uploader">I turned off sending these readings to this server on my phone and other devices</string>
+    <string name="wear_upload_only_uploader">I understand that sending from multiple devices to the same server may create duplicates.</string>
     <string name="wear_upload_phone_outputs">Set up phone uploads, the outbound API, and recipient broadcasts on the phone.</string>
     <string name="wear_upload_start">Enable</string>
     <string name="wear_upload_stop">Stop upload</string>

@@ -52,7 +52,7 @@ import tk.glucodata.ui.WearSectionTitle
 internal fun WearUploadScreen(onEdit: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<WearSibionicsUploader.Status?>(null) }
+    var status by remember { mutableStateOf<WearNightscoutUploader.Status?>(null) }
     var feedback by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirmStop by remember { mutableStateOf(false) }
@@ -60,13 +60,13 @@ internal fun WearUploadScreen(onEdit: () -> Unit) {
     LaunchedEffect(Unit) {
         while (true) {
             status = try {
-                withContext(Dispatchers.IO) { WearSibionicsUploader.readStatus(context) }
+                withContext(Dispatchers.IO) { WearNightscoutUploader.readStatus(context) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: IllegalStateException) {
-                WearSibionicsUploader.Status(null, 0, -3, 0)
+                WearNightscoutUploader.Status(null, 0, -3, 0)
             } catch (_: android.database.sqlite.SQLiteException) {
-                WearSibionicsUploader.Status(null, 0, -3, 0)
+                WearNightscoutUploader.Status(null, 0, -3, 0)
             }
             if (status?.pending == 0L && feedback == R.string.wear_upload_send_requested) feedback = null
             delay(2_000L)
@@ -89,8 +89,8 @@ internal fun WearUploadScreen(onEdit: () -> Unit) {
                             busy = true
                             scope.launch {
                                 try {
-                                    withContext(Dispatchers.IO) { WearSibionicsUploader.stop(context) }
-                                    status = WearSibionicsUploader.Status(null, 0, 0, 0)
+                                    withContext(Dispatchers.IO) { WearNightscoutUploader.stop(context) }
+                                    status = WearNightscoutUploader.Status(null, 0, 0, 0)
                                     feedback = null
                                     confirmStop = false
                                 } catch (cancelled: CancellationException) {
@@ -124,7 +124,7 @@ internal fun WearUploadScreen(onEdit: () -> Unit) {
                                 busy = true
                                 scope.launch {
                                     try {
-                                        val queued = withContext(Dispatchers.IO) { WearSibionicsUploader.sendNow(context) }
+                                        val queued = withContext(Dispatchers.IO) { WearNightscoutUploader.sendNow(context) }
                                         feedback = if (queued) {
                                             R.string.wear_upload_send_requested
                                         } else {
@@ -160,7 +160,7 @@ internal fun WearUploadScreen(onEdit: () -> Unit) {
 }
 
 @Composable
-private fun UploadStatusCard(status: WearSibionicsUploader.Status) {
+private fun UploadStatusCard(status: WearNightscoutUploader.Status) {
     val context = LocalContext.current
     val last = remember(status.sentMs, context) {
         if (status.sentMs == 0L) "—" else {
@@ -214,7 +214,7 @@ internal fun WearUploadSettingsScreen(onSaved: () -> Unit) {
 
     LaunchedEffect(Unit) {
         try {
-            val saved = withContext(Dispatchers.IO) { WearSibionicsUploader.readStatus(context).address }
+            val saved = withContext(Dispatchers.IO) { WearNightscoutUploader.readStatus(context).address }
             address = saved.orEmpty()
             savedAddress = saved
             loaded = true
@@ -293,13 +293,13 @@ internal fun WearUploadSettingsScreen(onSaved: () -> Unit) {
                             scope.launch {
                                 try {
                                     withContext(Dispatchers.IO) {
-                                        WearSibionicsUploader.saveSettings(context, newAddress, newToken)
+                                        WearNightscoutUploader.saveSettings(context, newAddress, newToken)
                                     }
                                     token = ""
                                     onSaved()
-                                } catch (_: WearSibionicsUploader.PendingOnPreviousServer) {
+                                } catch (_: WearNightscoutUploader.PendingOnPreviousServer) {
                                     error = R.string.wear_upload_pending_on_previous
-                                } catch (_: WearSibionicsUploader.NativeUploaderEnabled) {
+                                } catch (_: WearNightscoutUploader.NativeUploaderEnabled) {
                                     error = R.string.wear_upload_native_enabled
                                 } catch (_: WearUploadConfig.InvalidAddress) {
                                     error = R.string.wear_upload_bad_address
