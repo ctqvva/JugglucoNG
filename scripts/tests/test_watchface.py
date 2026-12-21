@@ -15,7 +15,12 @@ package and would break silently again:
   wear manifest, offering the preset type;
 - every shipped locale has the watch-face strings;
 - the build script agrees with the manifest on version and SDK
-  levels, and with Common/build.gradle on the target SDK.
+  levels, and with Common/build.gradle on the target SDK;
+- the glucose slot renders the measured-at title and the chart slot
+  renders LONG_TEXT text (a text complication may have no image);
+- the complication data carries the reading's deadline, so an expired
+  value cannot stay on the face, and the README does not claim CI
+  coverage the package does not have.
 """
 
 from pathlib import Path
@@ -156,6 +161,63 @@ class WatchFacePackageTests(unittest.TestCase):
         # The trend arrow arrives as an image, not in the text; a face
         # rendering only the text shows a value with no arrow.
         self.assertIn("[COMPLICATION.MONOCHROMATIC_IMAGE]", xml)
+
+    def test_glucose_slot_renders_measured_at_title(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slot = next(
+            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
+        )
+        for type_ in ("SHORT_TEXT", "LONG_TEXT"):
+            comp = next(c for c in slot.findall("Complication") if c.get("type") == type_)
+            # Without the title a several-minute-old reading looks like
+            # one that just arrived.
+            self.assertIn(
+                "[COMPLICATION.TITLE]",
+                ET.tostring(comp, encoding="unicode"),
+                type_,
+            )
+
+    def test_chart_slot_long_text_renders_text(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slot = next(
+            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "2"
+        )
+        long_text = next(
+            c for c in slot.findall("Complication") if c.get("type") == "LONG_TEXT"
+        )
+        # LONG_TEXT may carry no image; rendering only SMALL_IMAGE
+        # would leave a valid text complication blank in this slot.
+        self.assertIn(
+            "[COMPLICATION.TEXT]", ET.tostring(long_text, encoding="unicode")
+        )
+
+    def test_provider_data_expires_with_the_reading(self):
+        data = (
+            ROOT
+            / "Common/src/wear/java/tk/glucodata/glucosecomplication"
+            / "GlucoseComplicationData.kt"
+        ).read_text()
+        # Freshness is only checked when a provider is asked, so the
+        # data itself must carry the reading's deadline.
+        self.assertIn("setValidTimeRange", data)
+        self.assertIn("TimeRange.before", data)
+        self.assertIn("Notify.glucosetimeout", data)
+        arrow = (
+            ROOT
+            / "Common/src/wear/java/tk/glucodata/glucosecomplication"
+            / "ArrowValueDataSourceService.kt"
+        ).read_text()
+        # The preset provider supplies the measured-at title the face
+        # renders, and its image forms expire too.
+        self.assertIn("title = GlucoseComplicationData.readingTimeText", arrow)
+        self.assertIn("setValidTimeRange(validRange)", arrow)
+
+    def test_readme_does_not_overstate_ci_coverage(self):
+        readme = (WATCHFACE / "README.md").read_text()
+        # No workflow builds this package; claiming otherwise makes a
+        # green CI run imply coverage it lacks.
+        self.assertNotIn("CI builds this package", readme)
+        self.assertIn("CI does not build this package yet", readme)
 
     def test_chart_slot_renders_photo_image(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")

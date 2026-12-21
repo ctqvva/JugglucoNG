@@ -16,10 +16,14 @@ with no manual complication picking:
 
 - **Glucose slot** — `ArrowValueDataSourceService` as `SHORT_TEXT`.
   The text is the value only; the trend arrow is the monochromatic
-  image, and both are rendered. With no current reading — including a
-  stale one past the app's glucose timeout — the provider sends its
-  "no value" text and no arrow, so a stale value is never presented
-  as current.
+  image and the title is the time the reading was taken, and all
+  three are rendered, so the age of the value is visible at a glance.
+  With no current reading — including a stale one past the app's
+  glucose timeout — the provider sends its "no value" text and no
+  arrow, and the complication data carries a valid-time range ending
+  at the reading's deadline (`GlucoseComplicationData`), so a stale
+  value is never presented as current even if no later update
+  callback arrives.
 - **Chart slot** — `ChartDataSourceService` as `PHOTO_IMAGE` (the
   wear manifest lists the type by its legacy name `LARGE_IMAGE`).
 
@@ -50,11 +54,15 @@ package into `scripts/build-dist.sh` and the nightly/release
 artifacts (for example as `JugglucoNG-<tag>-watchface.apk`) is a
 maintainer decision and is not done here.
 
-CI builds this package in the compile job as a compile check, and
-`scripts/tests/test_watchface.py` checks the format structure, that
-the preset providers exist in the wear manifest with matching types,
-that every shipped locale has the strings, and that the build script
-agrees with the manifest.
+CI does not build this package yet: no workflow calls
+`watchface/build.sh`, and the compile job assembles only `Common`.
+What CI does run is `scripts/tests/test_watchface.py`, which checks
+the format structure, that the preset providers exist in the wear
+manifest with matching types, that every shipped locale has the
+strings, and that the build script agrees with the manifest. Those
+structural tests do not compile or link the APK, so a green CI run
+does not by itself prove the package builds; adding a compile step
+that runs `watchface/build.sh` is left to the maintainer.
 
 ## Install (test build)
 

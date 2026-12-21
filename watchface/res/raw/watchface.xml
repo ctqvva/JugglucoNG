@@ -13,10 +13,14 @@
   no manual complication picking:
 
   - ArrowValueDataSourceService SHORT_TEXT: text is the value only; the
-    trend arrow is the monochromatic/small image. Both are rendered
-    here. When there is no current reading (including a stale one past
-    the app's glucose timeout) the provider sends its "no value" text
-    and no arrow, so a stale value is never shown as current.
+    trend arrow is the monochromatic/small image and the title is the
+    time the reading was taken. All three are rendered here, so a
+    several-minute-old reading does not look like one that just
+    arrived. When there is no current reading (including a stale one
+    past the app's glucose timeout) the provider sends its "no value"
+    text and no arrow, and the data carries a valid-time range ending
+    at the reading's deadline, so a stale value is never shown as
+    current even if no later callback arrives.
   - ChartDataSourceService PHOTO_IMAGE: the glucose trace. (The wear
     manifest lists this provider type by its legacy name LARGE_IMAGE;
     in Watch Face Format the type is PHOTO_IMAGE.)
@@ -68,30 +72,50 @@
                 defaultSystemProviderType="SHORT_TEXT" />
             <BoundingBox x="0" y="0" width="380" height="108" outlinePadding="2.0" />
             <Complication type="SHORT_TEXT">
-                <PartText x="20" y="4" width="260" height="96">
+                <PartText x="20" y="0" width="260" height="74">
                     <Text align="CENTER" ellipsis="TRUE">
-                        <Font family="SYNC_TO_DEVICE" size="80" weight="BOLD"
+                        <Font family="SYNC_TO_DEVICE" size="68" weight="BOLD"
                             color="#ffffffff">
                             <Template><![CDATA[%s]]><Parameter expression="[COMPLICATION.TEXT]" /></Template>
                         </Font>
                     </Text>
                 </PartText>
-                <PartImage x="288" y="22" width="64" height="64">
+                <PartImage x="288" y="10" width="56" height="56">
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
+                <!-- Measured-at time (the provider's title), so the age
+                     of the value is visible at a glance, ambient too. -->
+                <PartText x="20" y="76" width="260" height="30">
+                    <Text align="CENTER" ellipsis="TRUE">
+                        <Font family="SYNC_TO_DEVICE" size="24"
+                            color="#ffb0bec5">
+                            <Template><![CDATA[%s]]><Parameter expression="[COMPLICATION.TITLE]" /></Template>
+                        </Font>
+                    </Text>
+                </PartText>
             </Complication>
             <Complication type="LONG_TEXT">
-                <PartText x="20" y="4" width="260" height="96">
+                <PartText x="20" y="0" width="260" height="74">
                     <Text align="CENTER" ellipsis="TRUE">
-                        <Font family="SYNC_TO_DEVICE" size="80" weight="BOLD"
+                        <Font family="SYNC_TO_DEVICE" size="68" weight="BOLD"
                             color="#ffffffff">
                             <Template><![CDATA[%s]]><Parameter expression="[COMPLICATION.TEXT]" /></Template>
                         </Font>
                     </Text>
                 </PartText>
-                <PartImage x="288" y="22" width="64" height="64">
+                <PartImage x="288" y="10" width="56" height="56">
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
+                <!-- Measured-at time (the provider's title), so the age
+                     of the value is visible at a glance, ambient too. -->
+                <PartText x="20" y="76" width="260" height="30">
+                    <Text align="CENTER" ellipsis="TRUE">
+                        <Font family="SYNC_TO_DEVICE" size="24"
+                            color="#ffb0bec5">
+                            <Template><![CDATA[%s]]><Parameter expression="[COMPLICATION.TITLE]" /></Template>
+                        </Font>
+                    </Text>
+                </PartText>
             </Complication>
             <Complication type="SMALL_IMAGE">
                 <PartImage x="140" y="4" width="100" height="100">
@@ -136,7 +160,17 @@
                 </PartImage>
             </Complication>
             <Complication type="LONG_TEXT">
-                <PartImage x="0" y="0" width="340" height="92">
+                <!-- A LONG_TEXT complication may carry no image at all;
+                     rendering only the image would leave the slot blank. -->
+                <PartText x="0" y="24" width="230" height="44">
+                    <Text align="CENTER" ellipsis="TRUE">
+                        <Font family="SYNC_TO_DEVICE" size="32"
+                            color="#ffffffff">
+                            <Template><![CDATA[%s]]><Parameter expression="[COMPLICATION.TEXT]" /></Template>
+                        </Font>
+                    </Text>
+                </PartText>
+                <PartImage x="238" y="0" width="102" height="92">
                     <Image resource="[COMPLICATION.SMALL_IMAGE]" />
                 </PartImage>
             </Complication>
