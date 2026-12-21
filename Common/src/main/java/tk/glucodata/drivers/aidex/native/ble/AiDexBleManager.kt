@@ -6488,7 +6488,7 @@ class AiDexBleManager(
         connectTime = 0L
         resetConnectionRuntimeState(reason = "bluetooth-adapter-off", resetInvalidSetupCounter = false)
         setPhase(Phase.IDLE)
-        constatstatusstr = "Bluetooth off"
+        constatstatusstr = Applic.app?.getString(R.string.status_bluetooth_off) ?: "Bluetooth off"
         UiRefreshBus.requestStatusRefresh()
     }
 
