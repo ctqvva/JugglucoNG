@@ -5,6 +5,7 @@ import androidx.health.connect.client.records.BloodGlucoseRecord
 import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
 import org.junit.Assert.assertEquals
@@ -20,6 +21,7 @@ class HealthConnectStatusTests {
     private val readWeight = HealthPermission.getReadPermission(WeightRecord::class)
     private val readBloodPressure = HealthPermission.getReadPermission(BloodPressureRecord::class)
     private val readHeartRate = HealthPermission.getReadPermission(HeartRateRecord::class)
+    private val readRestingHeartRate = HealthPermission.getReadPermission(RestingHeartRateRecord::class)
     private val readBackground = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
 
     @Test
@@ -75,7 +77,7 @@ class HealthConnectStatusTests {
         assertTrue(state.readWeightGranted)
         assertFalse(state.readBackgroundGranted)
         assertEquals(2, state.grantedCount)
-        assertEquals(7, state.totalKnownPermissions)
+        assertEquals(8, state.totalKnownPermissions)
         assertEquals(
             HealthConnectConnectionStatus.CONNECTED,
             state.connectionStatus(glucoseExport = false, activityImport = true, weightImport = true, heartRateImport = false),
@@ -112,6 +114,15 @@ class HealthConnectStatusTests {
             state.permissionsToRequest(glucoseExport = true, activityImport = false, weightImport = false, bloodPressureImport = true, heartRateImport = false),
         )
 
+        // Only resting heart rate is enabled and missing; requests resting HR alone, no background/steps/BP.
+        assertEquals(
+            setOf(readRestingHeartRate),
+            state.permissionsToRequest(
+                glucoseExport = true, activityImport = false, weightImport = false,
+                bloodPressureImport = false, heartRateImport = false, restingHeartRateImport = true,
+            ),
+        )
+
         // Activity enabled and missing core permissions requests steps, exercise, and optional background.
         assertEquals(
             setOf(readSteps, readExercise, readBackground),
@@ -123,17 +134,20 @@ class HealthConnectStatusTests {
     fun grantedCountExcludesBackgroundWhenUnsupported() {
         val state = HealthConnectPermissionState.fromGrantedPermissions(
             sdkState = HealthConnectSdkState.AVAILABLE,
-            granted = setOf(writeGlucose, readSteps, readExercise, readWeight, readBloodPressure, readHeartRate, readBackground),
+            granted = setOf(
+                writeGlucose, readSteps, readExercise, readWeight, readBloodPressure,
+                readHeartRate, readRestingHeartRate, readBackground,
+            ),
             supportsBackgroundRead = false,
         )
-        assertEquals(6, state.grantedCount)
-        assertEquals(6, state.totalKnownPermissions)
+        assertEquals(7, state.grantedCount)
+        assertEquals(7, state.totalKnownPermissions)
         assertFalse(state.readBackgroundGranted)
         assertEquals(
             HealthConnectConnectionStatus.CONNECTED,
             state.connectionStatus(
                 glucoseExport = true, activityImport = true, weightImport = true,
-                bloodPressureImport = true, heartRateImport = true,
+                bloodPressureImport = true, heartRateImport = true, restingHeartRateImport = true,
             ),
         )
     }
@@ -146,6 +160,7 @@ class HealthConnectStatusTests {
             weightImport = true,
             bloodPressureImport = true,
             heartRateImport = true,
+            restingHeartRateImport = true,
         )
         assertFalse(snapshot.isEmpty)
         assertEquals(snapshot, HealthConnectPauseSnapshot.decode(snapshot.encode()))

@@ -3951,4 +3951,9 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="health_connect_import_blood_pressure_desc">Ku dar cabbirrada cadaadiska dhiigga buug-qoraalka</string>
     <string name="health_connect_blood_pressure_permission_needed">U oggolow gelitaanka cadaadiska dhiigga gudaha Health Connect</string>
     <string name="health_connect_blood_pressure_journal_off">Shid buug-qoraalka si aad u aragto cadaadiska dhiigga la soo dejiyay</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Garaaca nasashada</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Muuji calaamadaha garaaca nasashada iyo garaaca cadaadiska dhiigga</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">U oggolow gelitaanka garaaca nasashada gudaha Health Connect</string>
+    <string name="resting_heart_rate_tooltip_value">Nasasho %1$d bpm</string>
 </resources>

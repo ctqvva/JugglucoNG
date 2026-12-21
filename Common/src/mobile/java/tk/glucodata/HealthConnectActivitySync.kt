@@ -36,6 +36,7 @@ internal object HealthConnectActivitySync {
     private const val ENABLED = "dashboard_journal_health_connect_activity_enabled"
     private const val WEIGHT_ENABLED = "dashboard_journal_health_connect_weight_enabled"
     private const val BLOOD_PRESSURE_ENABLED = "dashboard_journal_health_connect_blood_pressure_enabled"
+    private const val RESTING_HEART_RATE_ENABLED = "dashboard_journal_health_connect_resting_heart_rate_enabled"
     private const val WORK = "health_connect_activity_import"
     private const val INTERVAL_MINUTES = 15L
 
@@ -53,6 +54,13 @@ internal object HealthConnectActivitySync {
     fun isWeightEnabled(context: Context) = preferences(context).getBoolean(WEIGHT_ENABLED, false)
 
     fun isBloodPressureEnabled(context: Context) = preferences(context).getBoolean(BLOOD_PRESSURE_ENABLED, false)
+
+    fun isRestingHeartRateEnabled(context: Context) =
+        preferences(context).getBoolean(RESTING_HEART_RATE_ENABLED, false)
+
+    fun setRestingHeartRateEnabled(context: Context, enabled: Boolean) {
+        preferences(context).edit().putBoolean(RESTING_HEART_RATE_ENABLED, enabled).apply()
+    }
 
     fun isAnyEnabled(context: Context) =
         isEnabled(context) || isWeightEnabled(context) || isBloodPressureEnabled(context)
@@ -188,11 +196,14 @@ internal object HealthConnectActivitySync {
         importLock.withLock {
             if (!isAnyEnabled(context)) return
             // A run may have waited behind another importer. Check current grants before reading.
+            val granted = access.client.permissionController.getGrantedPermissions()
             val permissions = healthConnectActivityPermissions(
-                access.client.permissionController.getGrantedPermissions(),
+                granted,
                 access.permissions.supportsBackground,
                 isEnabled(context), isWeightEnabled(context), isBloodPressureEnabled(context),
             )
+            val canPairRestingPulse = isRestingHeartRateEnabled(context) &&
+                HealthConnectRestingHeartRate.readPermission in granted
             Log.i(TAG, "permissions trigger=$trigger exercise=${permissions.exercise} " +
                 "steps=${permissions.steps} weight=${permissions.weight} " +
                 "bloodPressure=${permissions.bloodPressure} background=${permissions.background}")
@@ -254,6 +265,19 @@ internal object HealthConnectActivitySync {
                         isEnabled = { isBloodPressureEnabled(context) },
                         write = repository::upsertHealthConnectBloodPressure,
                         deleteUntouched = repository::deleteUntouchedHealthConnectBloodPressure,
+                        pulseForRecord = { bp ->
+                            if (canPairRestingPulse) {
+                                try {
+                                    findMatchingRestingPulse(access.client, bp)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            } else {
+                                null
+                            }
+                        },
                     )
                     Log.i(TAG, "blood pressure import finished trigger=$trigger records=${counts.records} " +
                         "inserted=${counts.inserted} updated=${counts.updated} unchanged=${counts.unchanged} " +

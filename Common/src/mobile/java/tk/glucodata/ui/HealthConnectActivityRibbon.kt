@@ -26,6 +26,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -194,12 +195,13 @@ internal fun rememberActivityChartHistory(
     enabled: Boolean,
     chartVisible: Boolean,
     heartRate: Boolean = false,
+    restingHeartRate: Boolean = false,
 ): ActivityChartHistory? {
-    if (!enabled && !heartRate) return null
+    if (!enabled && !heartRate && !restingHeartRate) return null
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val history = remember { ActivityChartHistory() }
-    LaunchedEffect(context, owner, history, enabled, chartVisible, heartRate) {
+    LaunchedEffect(context, owner, history, enabled, chartVisible, heartRate, restingHeartRate) {
         if (!chartVisible) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
@@ -220,10 +222,17 @@ internal fun rememberActivityChartHistory(
                         history.heartRate.clear()
                         history.latestHeartRate.value = null
                     }
+                    if (restingHeartRate) {
+                        launch { refreshChartRestingHeartRate(context, history) }
+                    } else {
+                        history.restingHeartRateReadable.value = false
+                        history.restingHeartRate.value = emptyList()
+                    }
                 }
             } finally {
                 history.stepsReadable.value = false
                 history.heartRateReadable.value = false
+                history.restingHeartRateReadable.value = false
                 history.exercisesReadable.value = false
             }
         }
@@ -353,6 +362,15 @@ internal fun rememberLatestHeartRate(enabled: Boolean): HeartRateSample? {
 }
 
 @Composable
+internal fun rememberHealthConnectRestingHeartRate(enabled: Boolean): List<HeartRateSample> {
+    if (!enabled) return emptyList()
+    val history = LocalActivityChartHistory.current ?: return emptyList()
+    val readable by history.restingHeartRateReadable.collectAsStateWithLifecycle()
+    val samples by history.restingHeartRate.collectAsStateWithLifecycle()
+    return if (readable) samples else emptyList()
+}
+
+@Composable
 internal fun rememberHealthConnectExercises(enabled: Boolean): List<RibbonExercise> {
     if (!enabled) return emptyList()
     val history = LocalActivityChartHistory.current ?: return emptyList()
@@ -421,6 +439,34 @@ private suspend fun refreshChartHeartRate(context: Context, history: ActivityCha
             }
         }
         history.awaitNextHeartRateRefresh()
+    }
+}
+
+private suspend fun refreshChartRestingHeartRate(context: Context, history: ActivityChartHistory) {
+    while (true) {
+        val access = withContext(Dispatchers.IO) {
+            readActivitySafely { Result.success(context.activityReader(RestingHeartRateRecord::class)) }
+        }
+        if (access != null) {
+            val client = access.getOrNull()
+            history.restingHeartRateReadable.value = client != null
+            if (client == null) {
+                history.restingHeartRate.value = emptyList()
+                delay(ACTIVITY_REFRESH_MS)
+                continue
+            }
+            val now = System.currentTimeMillis()
+            val start = now - 14L * ACTIVITY_DAY_MS
+            val samples = withTimeoutOrNull(4_000L) {
+                withContext(Dispatchers.IO) {
+                    readActivitySafely {
+                        Result.success(tk.glucodata.readRestingHeartRateSamples(client, start, now))
+                    }
+                }
+            }
+            if (samples != null) history.restingHeartRate.value = samples.getOrNull().orEmpty()
+        }
+        delay(ACTIVITY_REFRESH_MS)
     }
 }
 

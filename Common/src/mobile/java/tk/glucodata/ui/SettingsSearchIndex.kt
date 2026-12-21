@@ -54,6 +54,7 @@ internal object SettingsSearchAnchors {
     const val GLUCODATA = "phone-apps/glucodata"
     const val HEALTH_CONNECT_GLUCOSE_EXPORT = "health-connect/glucose-export"
     const val HEALTH_CONNECT_HEART_RATE = "health-connect/heart-rate"
+    const val HEALTH_CONNECT_RESTING_HEART_RATE = "health-connect/resting-heart-rate"
     const val LIBRE2_IDENTITY = "phone-apps/libre2-identity"
     const val APP_TREND = "phone-apps/app-trend"
     const val HANDOVER = "connection/handover"
@@ -634,6 +635,10 @@ internal object SettingsSearchIndex {
             route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
             keywords = listOf(R.string.heart_rate_chart_desc), terms = listOf("Health Connect", "bpm", "heart rate"),
             anchor = SettingsSearchAnchors.HEALTH_CONNECT_HEART_RATE),
+        SettingsSearchEntry(R.string.health_connect_import_resting_heart_rate_title, HEALTH_CONNECT, Symbols.FavoriteFilled, T,
+            route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
+            keywords = listOf(R.string.health_connect_import_resting_heart_rate_desc), terms = listOf("Health Connect", "bpm", "pulse", "resting"),
+            anchor = SettingsSearchAnchors.HEALTH_CONNECT_RESTING_HEART_RATE),
         SettingsSearchEntry(R.string.nightscout_settings_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/nightscout"),
             keywords = listOf(R.string.nightscout_desc)),
         SettingsSearchEntry(R.string.nightscout_send_treatments, NIGHTSCOUT, Symbols.MedicationFilled, T,

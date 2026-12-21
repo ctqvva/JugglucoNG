@@ -3835,4 +3835,9 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="health_connect_import_blood_pressure_desc">Vérnyomásmérések hozzáadása a naplóhoz</string>
     <string name="health_connect_blood_pressure_permission_needed">Engedélyezze a vérnyomás-hozzáférést a Health Connectben</string>
     <string name="health_connect_blood_pressure_journal_off">Kapcsolja be a naplót az importált vérnyomás megtekintéséhez</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Nyugalmi pulzus</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Nyugalmi pulzusjelzők és vérnyomás-pulzus megjelenítése</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Engedélyezze a nyugalmi pulzus elérését a Health Connectben</string>
+    <string name="resting_heart_rate_tooltip_value">Nyugalmi %1$d bpm</string>
 </resources>

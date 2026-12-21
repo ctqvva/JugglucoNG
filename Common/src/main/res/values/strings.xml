@@ -4092,4 +4092,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_import_blood_pressure_desc">Add blood pressure measurements to the journal</string>
     <string name="health_connect_blood_pressure_permission_needed">Allow blood pressure access in Health Connect</string>
     <string name="health_connect_blood_pressure_journal_off">Enable Journal to view imported blood pressure</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Resting heart rate</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Show resting heart rate markers and blood pressure pulse</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Allow resting heart rate access in Health Connect</string>
+    <string name="resting_heart_rate_tooltip_value">Resting %1$d bpm</string>
 </resources>

@@ -113,4 +113,16 @@ class HeartRateChartTests {
         assertEquals(108f, bounds.start, 0.001f)
         assertEquals(136f, bounds.endInclusive, 0.001f)
     }
+
+    @Test
+    fun restingHeartRateLookupMatchesNearestWithinReachAndHandlesEmpty() {
+        assertNull(restingHeartRateAt(emptyList(), 30 * minute))
+        val samples = listOf(
+            HeartRateSample(10 * minute, 62),
+            HeartRateSample(50 * minute, 70),
+        )
+        assertEquals(HeartRateSample(10 * minute, 62), restingHeartRateAt(samples, 20 * minute))
+        assertEquals(HeartRateSample(50 * minute, 70), restingHeartRateAt(samples, 42 * minute))
+        assertNull(restingHeartRateAt(samples, 30 * minute))
+    }
 }

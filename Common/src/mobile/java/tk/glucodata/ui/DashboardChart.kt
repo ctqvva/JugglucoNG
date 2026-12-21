@@ -897,6 +897,7 @@ fun DashboardChartSection(
     journalMarkers: List<JournalChartMarker> = emptyList(),
     healthConnectActivity: Boolean = false,
     heartRateView: HeartRateChartView = HeartRateChartView.OFF,
+    restingHeartRateEnabled: Boolean = false,
     healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
@@ -1015,6 +1016,7 @@ fun DashboardChartSection(
                         journalMarkers = journalMarkers,
                         healthConnectActivity = healthConnectActivity,
                         heartRateView = heartRateView,
+                        restingHeartRateEnabled = restingHeartRateEnabled,
                         healthConnectExerciseEntries = healthConnectExerciseEntries,
                         activeInsulinSummary = activeInsulinSummary,
                         activeCarbsGrams = activeCarbsGrams,
@@ -1306,6 +1308,7 @@ fun InteractiveGlucoseChart(
     journalMarkers: List<JournalChartMarker> = emptyList(),
     healthConnectActivity: Boolean = false,
     heartRateView: HeartRateChartView = HeartRateChartView.OFF,
+    restingHeartRateEnabled: Boolean = false,
     healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
@@ -1821,6 +1824,7 @@ fun InteractiveGlucoseChart(
     val effectiveHeartRateView = heartRateView
     val heartRateBuckets = rememberHealthConnectHeartRate(effectiveHeartRateView.showsTooltip, centerTimeState, visibleDurationState)
     val latestHeartRate = rememberLatestHeartRate(effectiveHeartRateView.showsTooltip)
+    val restingHeartRateSamples = rememberHealthConnectRestingHeartRate(restingHeartRateEnabled)
     val heartRateLineRuns = remember(heartRateBuckets, effectiveHeartRateView) {
         if (effectiveHeartRateView.draws) heartRateRuns(heartRateBuckets) else emptyList()
     }
@@ -3425,6 +3429,20 @@ fun InteractiveGlucoseChart(
                         )
                     }
                     else -> Unit
+                }
+                if (restingHeartRateEnabled && restingHeartRateSamples.isNotEmpty()) {
+                    val restingBounds = if (effectiveHeartRateView == HeartRateChartView.STRIP) {
+                        heartRateStripBounds(chartHeight, density)
+                    } else {
+                        null
+                    }
+                    val rTop = restingBounds?.start ?: 0f
+                    val rHeight = restingBounds?.let { it.endInclusive - it.start } ?: chartHeight
+                    drawRestingHeartRateMarkers(
+                        restingHeartRateSamples, rTop, rHeight, viewportStart, viewportEnd,
+                        dataWidth, heartRateColor, ::timeToDataX,
+                        reusableDiamondPath = reusableHeartRateLinePath,
+                    )
                 }
 
                 // --- 1. DRAW Y-AXIS GRID ---
@@ -5871,6 +5889,27 @@ fun InteractiveGlucoseChart(
                                     )
                                     Text(
                                         text = stringResource(R.string.heart_rate_tooltip_value, avg, min, max),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                        color = statusContentColor.copy(alpha = 0.68f),
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (restingHeartRateEnabled) {
+                            restingHeartRateAt(restingHeartRateSamples, point.timestamp)?.let { resting ->
+                                Row(
+                                    modifier = Modifier.padding(top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = tk.glucodata.ui.symbols.Symbols.FavoriteFilled,
+                                        contentDescription = null,
+                                        tint = heartRateColor,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.resting_heart_rate_tooltip_value, resting.bpm),
                                         style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                         color = statusContentColor.copy(alpha = 0.68f),
                                         modifier = Modifier.padding(start = 4.dp),

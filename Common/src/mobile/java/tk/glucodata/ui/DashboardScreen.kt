@@ -407,6 +407,7 @@ fun DashboardScreen(
     val journalEntries by viewModel.journalEntries.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
+    val restingHeartRateEnabled by viewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
     val journalTempBasals by viewModel.journalTempBasals.collectAsStateWithLifecycle()
     val journalDashboardHiddenTypes by viewModel.journalDashboardHiddenTypes.collectAsStateWithLifecycle()
     val journalInsulinPresets by viewModel.journalInsulinPresets.collectAsStateWithLifecycle()
@@ -1933,6 +1934,7 @@ fun DashboardScreen(
                                         journalMarkers = journalChartMarkers,
                                         healthConnectActivity = showHealthConnectActivity,
                                         heartRateView = heartRateChartView,
+                                        restingHeartRateEnabled = restingHeartRateEnabled,
                                         healthConnectExerciseEntries = healthConnectExerciseEntries,
                                         activeInsulinSummary = activeInsulinSummary,
                                         activeCarbsGrams = activeCarbsGrams,
@@ -2206,6 +2208,7 @@ fun DashboardScreen(
                                     journalMarkers = journalChartMarkers,
                                     healthConnectActivity = showHealthConnectActivity,
                                     heartRateView = heartRateChartView,
+                                    restingHeartRateEnabled = restingHeartRateEnabled,
                                     healthConnectExerciseEntries = healthConnectExerciseEntries,
                                     activeInsulinSummary = activeInsulinSummary,
                                     activeCarbsGrams = activeCarbsGrams,

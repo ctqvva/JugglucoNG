@@ -187,3 +187,51 @@ internal fun currentHeartRate(sample: HeartRateSample?, now: Long): HeartRateSam
 
 /** A value older than fifteen minutes shows its age, so a late sync never looks current. */
 internal fun heartRateShowsAge(sample: HeartRateSample, now: Long): Boolean = now - sample.time > HEART_RATE_FRESH_MS
+
+/** Nearest resting heart rate sample within [reachMs] of [time], or null when none is near. */
+internal fun restingHeartRateAt(
+    samples: List<HeartRateSample>,
+    time: Long,
+    reachMs: Long = 15 * 60_000L,
+): HeartRateSample? = samples
+    .asSequence()
+    .map { it to abs(it.time - time) }
+    .filter { (_, delta) -> delta <= reachMs }
+    .minByOrNull { (_, delta) -> delta }
+    ?.first
+
+/**
+ * Draws standalone [RestingHeartRateRecord] points as isolated hollow diamonds on the fixed
+ * 40-200 bpm scale. Never connects consecutive points into a continuous trace.
+ */
+internal fun DrawScope.drawRestingHeartRateMarkers(
+    samples: List<HeartRateSample>,
+    top: Float,
+    height: Float,
+    viewportStart: Long,
+    viewportEnd: Long,
+    dataWidth: Float,
+    color: Color,
+    timeToX: (Long) -> Float,
+    reusableDiamondPath: Path = Path(),
+) {
+    if (height <= 0f || samples.isEmpty()) return
+    val radius = 4.dp.toPx()
+    val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val dotRadius = 1.5.dp.toPx()
+    clipRect(right = dataWidth, top = top, bottom = top + height) {
+        for (sample in samples) {
+            if (sample.time < viewportStart || sample.time > viewportEnd) continue
+            val x = timeToX(sample.time)
+            val y = heartRateY(sample.bpm, top, height)
+            reusableDiamondPath.rewind()
+            reusableDiamondPath.moveTo(x, y - radius)
+            reusableDiamondPath.lineTo(x + radius, y)
+            reusableDiamondPath.lineTo(x, y + radius)
+            reusableDiamondPath.lineTo(x - radius, y)
+            reusableDiamondPath.close()
+            drawPath(reusableDiamondPath, color.copy(alpha = 0.85f), style = stroke)
+            drawCircle(color.copy(alpha = 0.85f), radius = dotRadius, center = Offset(x, y))
+        }
+    }
+}

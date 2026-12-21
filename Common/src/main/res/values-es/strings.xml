@@ -4034,4 +4034,9 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
     <string name="health_connect_import_blood_pressure_desc">Añadir mediciones de presión arterial al diario</string>
     <string name="health_connect_blood_pressure_permission_needed">Permite el acceso a presión arterial en Health Connect</string>
     <string name="health_connect_blood_pressure_journal_off">Activa el diario para ver la presión arterial importada</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Frecuencia en reposo</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Mostrar marcadores de pulso en reposo y pulso de presión arterial</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Permite el acceso a frecuencia en reposo en Health Connect</string>
+    <string name="resting_heart_rate_tooltip_value">En reposo %1$d lpm</string>
 </resources>

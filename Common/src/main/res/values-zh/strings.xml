@@ -3928,4 +3928,9 @@
     <string name="health_connect_import_blood_pressure_desc">将血压测量值添加到日志</string>
     <string name="health_connect_blood_pressure_permission_needed">请在 Health Connect 中允许读取血压</string>
     <string name="health_connect_blood_pressure_journal_off">启用日志以查看导入的血压</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">静息心率</string>
+    <string name="health_connect_import_resting_heart_rate_desc">显示静息心率标记和血压脉搏</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">请在 Health Connect 中允许读取静息心率</string>
+    <string name="resting_heart_rate_tooltip_value">静息 %1$d bpm</string>
 </resources>

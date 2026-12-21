@@ -3923,4 +3923,9 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="health_connect_import_blood_pressure_desc">Pridávať merania krvného tlaku do denníka</string>
     <string name="health_connect_blood_pressure_permission_needed">Povoľte prístup ku krvnému tlaku v Health Connect</string>
     <string name="health_connect_blood_pressure_journal_off">Zapnite denník na zobrazenie importovaného tlaku</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Pokojový tep</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Zobrazovať značky pokojového tepu a pulz z tlakomeru</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Povoľte prístup k pokojovému tepu v Health Connect</string>
+    <string name="resting_heart_rate_tooltip_value">Pokojový %1$d bpm</string>
 </resources>

@@ -3793,4 +3793,9 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="health_connect_import_blood_pressure_desc">Tansiyon ölçümlerini günlüğe ekle</string>
     <string name="health_connect_blood_pressure_permission_needed">Health Connect\'te tansiyon erişimine izin verin</string>
     <string name="health_connect_blood_pressure_journal_off">İçe aktarılan tansiyonu görmek için Günlüğü açın</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Dinlenme nabzı</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Dinlenme nabzı işaretlerini ve tansiyon nabzını göster</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Health Connect\'te dinlenme nabzı erişimine izin verin</string>
+    <string name="resting_heart_rate_tooltip_value">Dinlenme %1$d bpm</string>
 </resources>
