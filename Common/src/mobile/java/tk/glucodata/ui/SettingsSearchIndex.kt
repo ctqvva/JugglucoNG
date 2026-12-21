@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import tk.glucodata.CloneIceNetworkConfigStore
+import tk.glucodata.GlucoseMeterManager
 import tk.glucodata.Natives
 import tk.glucodata.drivers.nightscout.NightscoutFollowerRegistry
 import tk.glucodata.NotificationForwardingSettings
+import tk.glucodata.data.calibration.CalibrationManager
 import tk.glucodata.R
 import tk.glucodata.ui.restricted.RestrictedBiometrics
 import tk.glucodata.update.UpdateEligibility
@@ -153,6 +155,12 @@ internal enum class SettingsSearchCondition {
 
     /** The update options; a store or debug build has none. */
     APP_UPDATES_SUPPORTED,
+
+    /**
+     * Auto-calibrate from a connected meter: once a meter is set up, and
+     * while the mode stays enabled after the last meter is removed.
+     */
+    CONNECTED_METER,
 }
 
 /**
@@ -226,6 +234,7 @@ internal object SettingsSearchIndex {
         /** Whether each Nightscout mode sends insulin and carbs (Upload, then Follow). */
         val nightscoutUploadSendsTreatments: Boolean,
         val nightscoutFollowSendsTreatments: Boolean,
+        val connectedMeter: Boolean,
     )
 
     fun hiddenRows(context: Context): HiddenRows {
@@ -242,6 +251,8 @@ internal object SettingsSearchIndex {
             appUpdatesSupported = UpdateEligibility.blocker(context) == null,
             nightscoutUploadSendsTreatments = Natives.getpostTreatments(),
             nightscoutFollowSendsTreatments = NightscoutFollowerRegistry.loadSendTreatments(context),
+            connectedMeter = GlucoseMeterManager.configuredMeters().isNotEmpty() ||
+                CalibrationManager.also { it.init(context) }.autoMeterCalibration.value,
         )
     }
 
@@ -388,6 +399,9 @@ internal object SettingsSearchIndex {
         // The calibration switches are toggle rows in one card that a result cannot scroll to.
         SettingsSearchEntry(R.string.calibration_from_journal_title, CALIBRATION, Symbols.WaterDropFilled, P,
             route("settings/calibrations"), terms = listOf("fingerstick"), inner = true),
+        SettingsSearchEntry(R.string.calibration_auto_meter_title, CALIBRATION, Symbols.WaterDropFilled, P,
+            route("settings/calibrations"), terms = listOf("fingerstick", "meter"),
+            condition = SettingsSearchCondition.CONNECTED_METER, inner = true),
         SettingsSearchEntry(R.string.calibratepast, CALIBRATION, Symbols.WaterDropFilled, P,
             route("settings/calibrations"), inner = true),
         SettingsSearchEntry(R.string.calibrate_a, CALIBRATION, Symbols.WaterDropFilled, P,
