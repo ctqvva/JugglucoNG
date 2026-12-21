@@ -2,7 +2,12 @@ package tk.glucodata.ui
 
 import android.app.Application
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -12,7 +17,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import java.io.File
+import java.net.InetSocketAddress
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -27,6 +38,7 @@ import tk.glucodata.WatchInterop.WearNodeInfo
 import tk.glucodata.WearProtocol
 import tk.glucodata.WearSensorClaimState
 import tk.glucodata.ui.components.SettingsSearchReveal
+import tk.glucodata.ui.symbols.Symbols
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class, qualifiers = "en-w390dp-h844dp-mdpi")
@@ -168,24 +180,78 @@ class WearOsSettingsTests {
         assertTrue(enabled)
     }
 
-    @Test
-    fun installRequiresSixDigitsAndClearsTheCode() {
-        var submitted = ""
+    private fun showPrompt(mode: ThemeMode, content: @Composable () -> Unit) {
         compose.setContent {
-            JugglucoTheme(ThemeMode.DARK) {
-                androidx.compose.foundation.layout.Column {
-                    WatchCode(java.net.InetSocketAddress("192.168.1.1", 37111)) { submitted = it }
+            JugglucoTheme(mode) {
+                Surface {
+                    Column(
+                        Modifier.fillMaxWidth().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        WatchIllustration(false, Symbols.WifiFilled)
+                        content()
+                    }
                 }
             }
         }
+    }
+
+    @Test
+    fun continueBeforeTheWorkerWaitsCompletesOnlyTheCurrentPrompt() {
+        val ready = InstallStep.Ready()
+        showPrompt(ThemeMode.LIGHT) { WatchReady(ready) }
+        compose.onNodeWithText("Continue").performClick()
+        assertTrue(ready.proceed.isCompleted)
+        assertFalse(ready.proceed.complete(Unit))
+        assertFalse(InstallStep.Ready().proceed.isCompleted)
+    }
+
+    @Test
+    fun installRequiresSixDigitsAndClearsTheCode() {
+        val prompt = InstallStep.Code(InetSocketAddress("192.168.1.1", 37111))
+        showPrompt(ThemeMode.DARK) { WatchCode(prompt) }
         val field = compose.onNode(hasSetTextAction())
         field.performTextInput("01234")
         val install = compose.onNodeWithText("Install on the watch")
         install.assertIsNotEnabled()
         field.performTextInput("5")
         install.assertIsEnabled().performClick()
-        assertEquals("012345", submitted)
+        // The worker has not started awaiting the submission yet.
+        assertFalse(prompt.response.complete("999999"))
+        assertEquals("012345", runBlocking { prompt.response.await() })
+        assertFalse(InstallStep.Code(prompt.endpoint).response.isCompleted)
         install.assertIsNotEnabled()
+    }
+
+    @Test
+    fun pairingRequiresAnExplicitAddressAndCanSelectTheSecondDevice() {
+        val other = InetSocketAddress("192.168.1.2", 37001)
+        val watch = InetSocketAddress("192.168.1.3", 37002)
+        val prompt = InstallStep.Discover().apply { addresses = listOf(other) }
+        showPrompt(ThemeMode.LIGHT) { WatchAddresses(prompt) }
+        compose.onNodeWithText("192.168.1.2:37001").assertIsDisplayed()
+        assertFalse(prompt.choice.isCompleted)
+        compose.runOnIdle { prompt.addresses = listOf(other, watch) }
+        capture("addresses")
+        compose.onNodeWithText("192.168.1.3:37002").performClick()
+        assertEquals(watch, runBlocking { withTimeout(1_000) { prompt.choice.await() } })
+        assertFalse(prompt.choice.complete(other))
+    }
+
+    @Test
+    fun rescanningDiscardsTheOldCodeAndDoesNotSubmitItToAnotherAddress() {
+        val prompt = InstallStep.Code(InetSocketAddress("192.168.1.2", 37001))
+        val next = InstallStep.Code(InetSocketAddress("192.168.1.3", 37002))
+        val current = androidx.compose.runtime.mutableStateOf(prompt)
+        showPrompt(ThemeMode.DARK) { WatchCode(current.value) }
+        compose.onNode(hasSetTextAction()).performTextInput("123456")
+        compose.onNodeWithText("Refresh").performClick()
+        assertNull(runBlocking { withTimeout(1_000) { prompt.response.await() } })
+        compose.runOnIdle { current.value = next }
+        compose.onNodeWithText("Install on the watch").assertIsNotEnabled()
+        assertFalse(next.response.isCompleted)
+        capture("code")
     }
 
     @Test
