@@ -2484,6 +2484,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="bug_report_share">Тайлан илгээх</string>
     <string name="bug_report_github">GitHub issue</string>
     <string name="bug_report_share_chooser">Асуудлын тайлан илгээх</string>
+    <string name="bug_report_error">Тайланг бэлтгэх эсвэл нээх боломжгүй байлаа. Таны текст энд хэвээр байна — дахин оролдоно уу.</string>
+    <string name="bug_report_github_copied">Тайланг хуулсан — GitHub issue-д буулгана уу. Одоогоор юу ч илгээгээгүй.</string>
     <string name="gri_title">Гликемийн эрсдэлийн индекс</string>
     <string name="gri_description">Бүх хугацааны нэг оноо, таны өөрийн зорилтот мужид тулгуурлана. Бага утга нь өндөр утгаас ойролцоогоор гурав дахин их жинтэй тул дундажийг бус бодит эрсдэлийг харуулна.</string>
     <string name="gri_zone_a">A бүс · хамгийн бага эрсдэл</string>

@@ -558,6 +558,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="bug_report_share">Jelentés küldése</string>
     <string name="bug_report_github">GitHub issue</string>
     <string name="bug_report_share_chooser">Problémajelentés küldése</string>
+    <string name="bug_report_error">A jelentést nem sikerült előkészíteni vagy megnyitni. A szöveged megmaradt — próbáld újra.</string>
+    <string name="bug_report_github_copied">A jelentés másolva — illeszd be a GitHub issue-ba. Még semmi sem lett elküldve.</string>
     <string name="mirror_settings_title">Tükrözési beállítások</string>
     <string name="auto_qr">Automatikus QR</string>
     <string name="home_net">Otthoni hálózat</string>

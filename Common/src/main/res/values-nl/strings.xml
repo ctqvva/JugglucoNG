@@ -2418,6 +2418,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="bug_report_share">Rapport verzenden</string>
     <string name="bug_report_github">GitHub-issue</string>
     <string name="bug_report_share_chooser">Probleemrapport verzenden</string>
+    <string name="bug_report_error">Het rapport kon niet worden voorbereid of geopend. Je tekst staat er nog — probeer het opnieuw.</string>
+    <string name="bug_report_github_copied">Rapport gekopieerd — plak het in de GitHub-issue. Er is nog niets verzonden.</string>
     <string name="gri_title">Glykemische risico-index</string>
     <string name="gri_description">Eén score voor de hele periode, opgebouwd uit je eigen streefwaarden. Lage waarden wegen ongeveer drie keer zo zwaar als hoge, zodat de score het werkelijke risico volgt in plaats van het gemiddelde.</string>
     <string name="gri_zone_a">Zone A · laagste risico</string>

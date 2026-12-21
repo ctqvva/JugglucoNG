@@ -2366,6 +2366,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="bug_report_share">Invia rapporto</string>
     <string name="bug_report_github">Issue GitHub</string>
     <string name="bug_report_share_chooser">Invia rapporto del problema</string>
+    <string name="bug_report_error">Non è stato possibile preparare o aprire la segnalazione. Il tuo testo è ancora qui: riprova.</string>
+    <string name="bug_report_github_copied">Segnalazione copiata: incollala nella issue di GitHub. Non è stato ancora inviato nulla.</string>
     <string name="gri_title">Indice di rischio glicemico</string>
     <string name="gri_description">Un solo punteggio per tutto il periodo, costruito sui tuoi obiettivi. Le ipo pesano circa tre volte più delle iper, così il valore segue il rischio reale invece della media.</string>
     <string name="gri_zone_a">Zona A · rischio minimo</string>
