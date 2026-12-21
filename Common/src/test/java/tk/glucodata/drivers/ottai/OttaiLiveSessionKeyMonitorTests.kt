@@ -146,6 +146,34 @@ class OttaiLiveSessionKeyMonitorTests {
     }
 
     @Test
+    fun oldAnchorRejectsArbitraryCounterInsideElapsedGap() {
+        val monitor = OttaiLiveSessionKeyMonitor()
+        val fiveDaysMs = 5L * 24L * 60L * minute
+        // After 5 days (~7200 minutes), a wrong-key counter of 4000 is far from both the
+        // old anchor (300) and the elapsed-time expectation (~7500) and must be held.
+        assertEquals(
+            OttaiLiveSessionKeyMonitor.Verdict.INCOHERENT,
+            monitor.observe(
+                latestDataNo = 4000,
+                nowMs = t0 + fiveDaysMs,
+                knownAcceptedDataNo = 300,
+                knownAcceptedAtMs = t0,
+            ),
+        )
+        // A huge elapsed gap (> 65535 minutes) must not widen the window to accept arbitrary values.
+        val sixtyDaysMs = 60L * 24L * 60L * minute
+        assertEquals(
+            OttaiLiveSessionKeyMonitor.Verdict.INCOHERENT,
+            monitor.observe(
+                latestDataNo = 50000,
+                nowMs = t0 + sixtyDaysMs,
+                knownAcceptedDataNo = 300,
+                knownAcceptedAtMs = t0,
+            ),
+        )
+    }
+
+    @Test
     fun coherentCeilingDropsStillAllowDistrustingStaleActiveTimeBound() {
         assertTrue(OttaiLiveSessionKeyMonitor.isCoherentCeilingDrop(-1, 15000, live = true))
         assertTrue(OttaiLiveSessionKeyMonitor.isCoherentCeilingDrop(15000, 15001, live = true))
@@ -162,6 +190,10 @@ class OttaiLiveSessionKeyMonitorTests {
         assertEquals(120_000L, OttaiLiveSessionKeyMonitor.staleKeyReconnectDelayMs(3))
         assertEquals(300_000L, OttaiLiveSessionKeyMonitor.staleKeyReconnectDelayMs(4))
         assertEquals(300_000L, OttaiLiveSessionKeyMonitor.staleKeyReconnectDelayMs(10))
+        assertEquals(0L, OttaiLiveSessionKeyMonitor.remainingBackoffMs(0L, 1_000L))
+        assertEquals(115_000L, OttaiLiveSessionKeyMonitor.remainingBackoffMs(125_000L, 10_000L))
+        assertEquals(0L, OttaiLiveSessionKeyMonitor.remainingBackoffMs(125_000L, 125_000L))
+        assertEquals(0L, OttaiLiveSessionKeyMonitor.remainingBackoffMs(125_000L, 130_000L))
 
         val monitor = OttaiLiveSessionKeyMonitor()
         monitor.observe(300, t0)

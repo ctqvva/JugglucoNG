@@ -99,17 +99,18 @@ internal class OttaiLiveSessionKeyMonitor(
         minDelta: Int,
     ): Boolean {
         val delta = curDataNo - prevDataNo
-        val elapsedMinutes = if (prevAtMs > 0L && nowMs > prevAtMs) {
-            ((nowMs - prevAtMs) / RECORD_INTERVAL_MS).coerceAtMost(65_535L).toInt()
-        } else {
-            0
-        }
-        val maxForward = maxForwardJitter + elapsedMinutes
-        return delta in minDelta..maxForward
+        if (delta < minDelta) return false
+        if (delta <= maxForwardJitter) return true
+        if (prevAtMs <= 0L || nowMs <= prevAtMs) return false
+        val elapsedMinutes = ((nowMs - prevAtMs) / RECORD_INTERVAL_MS)
+        if (elapsedMinutes !in 1L..MAX_OFFLINE_ELAPSED_MINUTES) return false
+        val expected = elapsedMinutes.toInt()
+        return delta in (expected - maxForwardJitter)..(expected + maxForwardJitter)
     }
 
     companion object {
         private const val RECORD_INTERVAL_MS = 60_000L
+        private const val MAX_OFFLINE_ELAPSED_MINUTES = 65_535L
         const val DEFAULT_MAX_FORWARD_JITTER = 120
         const val MAX_BACKWARD_JITTER = 15
         const val STALE_KEY_INCOHERENT_FRAMES = 3
@@ -137,5 +138,13 @@ internal class OttaiLiveSessionKeyMonitor(
             attempt == 3 -> 120_000L
             else -> 300_000L
         }
+
+        /** Remaining monotonic backoff wait before automatic reconnect may run, or 0 if elapsed. */
+        fun remainingBackoffMs(notBeforeElapsedMs: Long, nowElapsedMs: Long): Long =
+            if (notBeforeElapsedMs > 0L && nowElapsedMs < notBeforeElapsedMs) {
+                notBeforeElapsedMs - nowElapsedMs
+            } else {
+                0L
+            }
     }
 }
