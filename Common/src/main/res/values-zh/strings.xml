@@ -1741,7 +1741,7 @@
     <string name="journal_dose_food_component">餐食 %1$s</string>
     <string name="journal_dose_correction_component">校正 %1$s</string>
     <string name="journal_manage_title">日志设置</string>
-    <string name="journal_manage_desc">关闭后隐藏胰岛素录入和剂量建议</string>
+    <string name="journal_insulin_library_disabled">已隐藏胰岛素录入和剂量建议</string>
     <string name="journal_quick_actions">快速记录</string>
     <string name="journal_show_tab_title">显示日志标签</string>
     <string name="journal_show_tab_desc">将日志加入底部导航</string>

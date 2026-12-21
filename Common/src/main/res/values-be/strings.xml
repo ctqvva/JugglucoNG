@@ -1802,7 +1802,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dose_food_component">Ежа %1$s</string>
     <string name="journal_dose_correction_component">Карэкцыя %1$s</string>
     <string name="journal_manage_title">Налады журнала</string>
-    <string name="journal_manage_desc">Пры выключэнні хаваюцца ўвод інсуліну і падказкі доз</string>
+    <string name="journal_insulin_library_disabled">Увод інсуліну і падказкі доз схаваны</string>
     <string name="journal_quick_actions">Хуткі запіс</string>
     <string name="journal_show_tab_title">Паказваць укладку журнала</string>
     <string name="journal_show_tab_desc">Дадае Журнал у ніжнюю навігацыю</string>

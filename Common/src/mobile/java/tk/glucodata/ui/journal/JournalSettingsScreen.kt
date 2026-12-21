@@ -264,11 +264,7 @@ fun JournalSettingsScreen(
                         title = stringResource(R.string.journal_insulin_library),
                         checked = insulinEnabled,
                         onCheckedChange = viewModel::setJournalInsulinLibraryEnabled,
-                        subtitle = stringResource(
-                            R.string.journal_insulin_library_count,
-                            if (insulinEnabled) activePresets.size else 0,
-                            allPresets.size
-                        ),
+                        subtitle = insulinLibrarySubtitle(insulinEnabled, activePresets.size, allPresets.size),
                         onClick = { navController.navigate("settings/journal/insulin") },
                         icon = Symbols.VaccinesFilled,
                         iconTint = MaterialTheme.colorScheme.secondary,
@@ -705,6 +701,14 @@ private fun JournalHistoryButton(onClick: () -> Unit) {
 }
 
 @Composable
+internal fun insulinLibrarySubtitle(enabled: Boolean, active: Int, total: Int): String =
+    if (enabled) {
+        stringResource(R.string.journal_insulin_library_count, active, total)
+    } else {
+        stringResource(R.string.journal_insulin_library_disabled)
+    }
+
+@Composable
 fun JournalInsulinLibraryScreen(
     navController: NavController,
     viewModel: DashboardViewModel
@@ -735,7 +739,7 @@ fun JournalInsulinLibraryScreen(
             item(key = "insulin_library_gate") {
                 MasterSwitchCard(
                     title = stringResource(R.string.journal_insulin_library),
-                    subtitle = stringResource(R.string.journal_manage_desc),
+                    subtitle = insulinLibrarySubtitle(insulinEnabled, activePresets.size, allPresets.size),
                     checked = insulinEnabled,
                     onCheckedChange = viewModel::setJournalInsulinLibraryEnabled,
                     icon = Symbols.VaccinesFilled

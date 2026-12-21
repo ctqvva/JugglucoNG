@@ -1738,7 +1738,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="journal_dose_food_component">Food %1$s</string>
     <string name="journal_dose_correction_component">Correction %1$s</string>
     <string name="journal_manage_title">Journal setup</string>
-    <string name="journal_manage_desc">Унтраавал инсулин оруулах хэсэг болон тунгийн саналыг нууна</string>
+    <string name="journal_insulin_library_disabled">Инсулин оруулах хэсэг болон тунгийн саналыг нуусан</string>
     <string name="journal_import_health_activity">Health Connect идэвхжил</string>
     <string name="journal_settings_summary">%1$s · %2$d insulin types</string>
     <string name="journal_quick_actions">Quick log</string>

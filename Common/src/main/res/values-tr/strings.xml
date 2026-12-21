@@ -1753,7 +1753,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="journal_dose_food_component">Yemek %1$s</string>
     <string name="journal_dose_correction_component">Düzeltme %1$s</string>
     <string name="journal_manage_title">Günlük ayarları</string>
-    <string name="journal_manage_desc">Kapatıldığında insülin girişi ve doz önerileri gizlenir</string>
+    <string name="journal_insulin_library_disabled">İnsülin girişi ve doz önerileri gizli</string>
     <string name="journal_quick_actions">Hızlı kayıt</string>
     <string name="journal_show_tab_title">Günlük sekmesini göster</string>
     <string name="journal_show_tab_desc">Günlüğü alt gezinmeye ekler</string>
