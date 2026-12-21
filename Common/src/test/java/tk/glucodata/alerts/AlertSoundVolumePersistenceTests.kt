@@ -21,19 +21,22 @@ class AlertSoundVolumePersistenceTests {
 
     @Test fun repositorySaveReloadUsesThePlaybackPreferenceKey() {
         // Exercise actual preference persistence without unrelated JNI/sensor setup.
-        val save = AlertRepository::class.java.getDeclaredMethod("saveToPrefs", AlertConfig::class.java)
-            .apply { isAccessible = true }
+        val save = AlertRepository::class.java.getDeclaredMethod(
+            "saveToPrefs", AlertConfig::class.java, Float::class.javaObjectType
+        ).apply { isAccessible = true }
+        // Local edits have no phone-supplied mg/dL margin.
+        fun saveLocal(config: AlertConfig) = save.invoke(AlertRepository, config, null)
         val load = AlertRepository::class.java.getDeclaredMethod("loadFromPrefs", AlertType::class.java, AlertConfig::class.java)
             .apply { isAccessible = true }
         val prefs = Applic.app.getSharedPreferences("tk.glucodata.alerts", Context.MODE_PRIVATE)
         for (type in AlertType.entries.filter { it != AlertType.SENSOR_EXPIRY }) {
             val defaults = AlertDefaults.defaultConfig(type, false)
-            save.invoke(AlertRepository, defaults.copy(soundVolumePercent = 55, hapticProfile = HapticProfile.SOFT))
+            saveLocal(defaults.copy(soundVolumePercent = 55, hapticProfile = HapticProfile.SOFT))
             assertEquals(55, prefs.getInt(AlertSoundVolume.preferenceKey(type.id), 100))
             val restored = load.invoke(AlertRepository, type, defaults) as AlertConfig
             assertEquals(55, restored.soundVolumePercent)
             assertEquals(HapticProfile.SOFT, restored.hapticProfile)
-            save.invoke(AlertRepository, defaults.copy(soundVolumePercent = 100))
+            saveLocal(defaults.copy(soundVolumePercent = 100))
             assertEquals(100, (load.invoke(AlertRepository, type, defaults) as AlertConfig).soundVolumePercent)
             prefs.edit().remove(AlertSoundVolume.preferenceKey(type.id)).commit()
             assertEquals(80, (load.invoke(AlertRepository, type, defaults) as AlertConfig).soundVolumePercent)
