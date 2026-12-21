@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.URLDecoder
 
 class BugReportTests {
 
@@ -65,17 +64,44 @@ class BugReportTests {
     }
 
     @Test
-    fun `github url is prefilled encoded and bounded`() {
-        val url = githubIssueUrl(
-            input.copy(whatHappened = "x".repeat(20_000)),
-            "# Juggluco 1.0\n",
+    fun `redaction removes quoted json tokens and authorization values`() {
+        val log = """{"token":"nightscout-secret-1","expires":123} """ +
+            "Authorization: Bearer bearer-secret-2 " +
+            "Authorization: Basic basic-secret-3 " +
+            "token=\"quoted-secret-4\""
+        val redacted = redactSensitive(log)
+        assertFalse(redacted.contains("nightscout-secret-1"))
+        assertFalse(redacted.contains("bearer-secret-2"))
+        assertFalse(redacted.contains("basic-secret-3"))
+        assertFalse(redacted.contains("quoted-secret-4"))
+        assertTrue(redacted.contains("\"expires\":123"))
+    }
+
+    @Test
+    fun `redaction removes bare serials and libreview credentials`() {
+        val log = "0M000123ABC no complete packet for 60s, reconnecting\n" +
+            "SerialNumber 3MH00XYZ99 disconnect\n" +
+            "postgetauth user@example.com hunter2\n" +
+            "postgetauth: status=200 glucose 5.4"
+        val redacted = redactSensitive(log)
+        assertFalse(redacted.contains("0M000123ABC"))
+        assertFalse(redacted.contains("3MH00XYZ99"))
+        assertFalse(redacted.contains("user@example.com"))
+        assertFalse(redacted.contains("hunter2"))
+        assertTrue(redacted.contains("postgetauth: status=200"))
+        assertTrue(redacted.contains("glucose 5.4"))
+    }
+
+    @Test
+    fun `github path copies text and opens a blank issue`() {
+        // The report must not travel in the URL: opening the form would
+        // hand the draft to GitHub before the user confirms submission.
+        assertEquals(
+            "https://github.com/ctqvva/JugglucoNG/issues/new",
+            GITHUB_NEW_ISSUE_URL,
         )
-        assertTrue(url.startsWith("https://github.com/ctqvva/JugglucoNG/issues/new?title="))
-        val query = url.substringAfter('?').split('&').associate {
-            it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8")
-        }
-        assertEquals("[critical] Sensor does not connect", query["title"])
-        assertTrue(query.getValue("body").contains("## What happened"))
-        assertTrue(query.getValue("body").length < 7_000)
+        val text = githubReportText(input, "# Juggluco 1.0\n")
+        assertTrue(text.startsWith("# [critical] Sensor does not connect"))
+        assertTrue(text.contains("## What happened"))
     }
 }
