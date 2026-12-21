@@ -1,8 +1,8 @@
 package tk.glucodata.data.calibration
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.json.JSONObject
 import org.junit.Test
 import tk.glucodata.data.ExportPackageExporter
 
@@ -542,7 +542,6 @@ class JournalCalibrationPolicyTests {
             entries = listOf(meter),
             existing = listOf(derived),
             history = divergent,
-            linkedEntries = listOf(meter),
         )
         assertEquals(listOf(3), reconciled.deleteIds)
     }
