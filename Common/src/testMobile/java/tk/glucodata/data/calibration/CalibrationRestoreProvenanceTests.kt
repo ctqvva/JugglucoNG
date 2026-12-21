@@ -1,10 +1,21 @@
 package tk.glucodata.data.calibration
 
+import android.app.Application
+import androidx.room.Room
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
 import tk.glucodata.data.ExportPackageExporter
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 class CalibrationRestoreProvenanceTests {
     private val now = 1_700_000_000_000L
     private val sensor = "SENSOR-A"
@@ -68,5 +79,76 @@ class CalibrationRestoreProvenanceTests {
             setOf(false, true),
             rows.filter { it.journalEntryId == null }.map { it.isRawMode }.toSet(),
         )
+    }
+
+    @Test
+    fun restoringTheSameCalibrationOnlyPackageTwiceDoesNotDoubleTheCorrection() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(
+            RuntimeEnvironment.getApplication(),
+            CalibrationDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        try {
+            val dao = database.calibrationDao()
+            // The package parser supplies no database id, so each restore
+            // presents the same derived point as a fresh row.
+            val packageRows = listOf(restored(id = 0, entryId = 42L))
+
+            assertEquals(
+                2,
+                ExportPackageExporter.importCalibrationRows(database, packageRows, emptySet()),
+            )
+            var stored = dao.getAllSync()
+            assertEquals(2, stored.size)
+            assertEquals(1, stored.count { it.isEnabled && CalibrationManager.matchesMode(it, false) })
+            assertEquals(1, stored.count { it.isEnabled && CalibrationManager.matchesMode(it, true) })
+
+            // The user disables the auto-lane point between restores. The
+            // second restore must neither re-enable it nor add an enabled
+            // twin beside it.
+            val autoPoint = stored.single { !it.isRawMode }
+            dao.update(autoPoint.copy(isEnabled = false))
+
+            assertEquals(
+                0,
+                ExportPackageExporter.importCalibrationRows(database, packageRows, emptySet()),
+            )
+            stored = dao.getAllSync()
+            assertEquals(2, stored.size)
+            assertEquals(0, stored.count { it.isEnabled && CalibrationManager.matchesMode(it, false) })
+            assertEquals(1, stored.count { it.isEnabled && CalibrationManager.matchesMode(it, true) })
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun repeatSafeRestoreKeepsDistinctIdenticalCorrections() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(
+            RuntimeEnvironment.getApplication(),
+            CalibrationDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        try {
+            val dao = database.calibrationDao()
+            // Two distinct derived corrections that happen to carry the
+            // same values: matching by count restores both pairs, and a
+            // repeated restore adds neither again.
+            val packageRows = listOf(
+                restored(id = 0, entryId = 42L),
+                restored(id = 0, entryId = 43L),
+            )
+
+            assertEquals(
+                4,
+                ExportPackageExporter.importCalibrationRows(database, packageRows, emptySet()),
+            )
+            assertEquals(4, dao.getAllSync().size)
+            assertEquals(
+                0,
+                ExportPackageExporter.importCalibrationRows(database, packageRows, emptySet()),
+            )
+            assertEquals(4, dao.getAllSync().size)
+        } finally {
+            database.close()
+        }
     }
 }

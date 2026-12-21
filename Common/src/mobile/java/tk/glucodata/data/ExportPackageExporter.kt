@@ -970,10 +970,11 @@ object ExportPackageExporter {
         // reconciliation would rewrite the restored point from it. Every
         // other link is detached, which also keeps the point from being
         // read as a deletion by the next journal sync.
-        val rows = detachCalibrationsFromMissingJournalEntries(parsedRows, restoredGlucoseEntryIds)
-        if (rows.isNotEmpty()) {
-            CalibrationDatabase.getInstance(context).calibrationDao().insertAll(rows)
-        }
+        val importedRows = importCalibrationRows(
+            CalibrationDatabase.getInstance(context),
+            parsedRows,
+            restoredGlucoseEntryIds,
+        )
 
         val sensorEnablement = calibrations.optJSONArray("sensorEnablement")
         if (sensorEnablement != null) {
@@ -1054,7 +1055,104 @@ object ExportPackageExporter {
             )
         )
         CalibrationManager.loadCalibrations()
-        return rows.size
+        return importedRows
+    }
+
+    /**
+     * Inserts restored calibrations, making the detached rows repeat-safe.
+     *
+     * A detached row has no stable identity: the package carries no
+     * database id and the journal link that identified the correction is
+     * gone, so restoring the same calibration-only package twice would
+     * append a second auto/raw pair and count the same correction twice
+     * per lane. A detached row is therefore skipped when an identical
+     * standalone row is already stored. Identity covers every stored
+     * field except the generated id and the user's on/off choice, so a
+     * point disabled between restores stays disabled instead of gaining
+     * an enabled twin, and no stored row is overwritten. Matching is by
+     * count, not mere presence: a package that legitimately carries two
+     * identical corrections still restores both, and a row the user
+     * deleted is restored again by the next import.
+     */
+    internal suspend fun importCalibrationRows(
+        database: CalibrationDatabase,
+        parsedRows: List<CalibrationEntity>,
+        restoredJournalEntryIds: Set<Long>,
+    ): Int = database.withTransaction {
+        val dao = database.calibrationDao()
+        val prepared = prepareCalibrationImport(parsedRows, restoredJournalEntryIds)
+        val alreadyStored = dao.getAllSync()
+            .groupingBy { it.detachedIdentity() }
+            .eachCount()
+            .toMutableMap()
+        val rowsToInsert = prepared.filter { row ->
+            if (!row.detached) {
+                true
+            } else {
+                val identity = row.entity.detachedIdentity()
+                val storedCount = alreadyStored[identity] ?: 0
+                if (storedCount > 0) {
+                    alreadyStored[identity] = storedCount - 1
+                    false
+                } else {
+                    true
+                }
+            }
+        }.map { it.entity }
+        if (rowsToInsert.isNotEmpty()) dao.insertAll(rowsToInsert)
+        rowsToInsert.size
+    }
+
+    private data class PreparedCalibrationRow(
+        val entity: CalibrationEntity,
+        val detached: Boolean,
+    )
+
+    private data class DetachedCalibrationIdentity(
+        val timestamp: Long,
+        val sensorId: String,
+        val sensorValue: Float,
+        val sensorValueRaw: Float,
+        val userValue: Float,
+        val isRawMode: Boolean,
+        val journalEntryId: Long?,
+        val sensorValueStock: Float,
+        val valueUnit: Int,
+    )
+
+    private fun CalibrationEntity.detachedIdentity() = DetachedCalibrationIdentity(
+        timestamp = timestamp,
+        sensorId = sensorId,
+        sensorValue = sensorValue,
+        sensorValueRaw = sensorValueRaw,
+        userValue = userValue,
+        isRawMode = isRawMode,
+        journalEntryId = journalEntryId,
+        sensorValueStock = sensorValueStock,
+        valueUnit = valueUnit,
+    )
+
+    private fun prepareCalibrationImport(
+        rows: List<CalibrationEntity>,
+        restoredJournalEntryIds: Set<Long>,
+    ): List<PreparedCalibrationRow> = rows.flatMap { row ->
+        val entryId = row.journalEntryId
+        if (entryId == null || entryId in restoredJournalEntryIds) {
+            listOf(PreparedCalibrationRow(row, detached = false))
+        } else {
+            listOf(
+                PreparedCalibrationRow(
+                    row.copy(journalEntryId = null, isRawMode = false),
+                    detached = true,
+                ),
+                // A fresh id: the parsed rows carry none, and reusing the
+                // first row's id would replace it on insert.
+                PreparedCalibrationRow(
+                    row.copy(id = 0, journalEntryId = null, isRawMode = true),
+                    detached = true,
+                ),
+            )
+        }
     }
 
     /**
@@ -1081,19 +1179,8 @@ object ExportPackageExporter {
     internal fun detachCalibrationsFromMissingJournalEntries(
         rows: List<CalibrationEntity>,
         restoredJournalEntryIds: Set<Long>,
-    ): List<CalibrationEntity> = rows.flatMap { row ->
-        val entryId = row.journalEntryId
-        if (entryId == null || entryId in restoredJournalEntryIds) {
-            listOf(row)
-        } else {
-            listOf(
-                row.copy(journalEntryId = null, isRawMode = false),
-                // A fresh id: the parsed rows carry none, and reusing the
-                // first row's id would replace it on insert.
-                row.copy(id = 0, journalEntryId = null, isRawMode = true),
-            )
-        }
-    }
+    ): List<CalibrationEntity> =
+        prepareCalibrationImport(rows, restoredJournalEntryIds).map { it.entity }
 
     /** Mirrors HistoryRepository's display key: the minute, and nothing else. */
     private fun sealedDisplayKey(timestamp: Long): Long = ReadingDisplay.minuteOf(timestamp)
