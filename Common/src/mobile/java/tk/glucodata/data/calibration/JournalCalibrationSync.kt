@@ -10,10 +10,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import tk.glucodata.Applic
-import tk.glucodata.NotificationHistorySource
+import tk.glucodata.Natives
 import tk.glucodata.SensorIdentity
+import tk.glucodata.data.HistoryRepository
 import tk.glucodata.data.journal.JournalEntry
 import tk.glucodata.data.journal.JournalRepository
+import tk.glucodata.ui.util.inDisplayUnit
 
 /**
  * Keeps the calibration table in step with the journal's blood-glucose entries
@@ -36,6 +38,8 @@ object JournalCalibrationSync {
 
     /** Long enough to swallow an import loop, short enough to feel immediate. */
     private const val COALESCE_MS = 1_500L
+
+    private const val MGDL_PER_MMOL = 18.0182f
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncLock = Mutex()
@@ -97,6 +101,17 @@ object JournalCalibrationSync {
             val since = now - LOOKBACK_MS
             val isMmol = Applic.unit == 1
 
+            // One successfully loaded snapshot for the whole pass. Reading the
+            // cache separately for the linked-entry lookup and for each plan
+            // let a load that failed at startup and succeeded later present
+            // rows whose entries were never looked up, and the policy read
+            // that as confirmed deletions. A failed load defers the pass.
+            if (!CalibrationManager.isCalibrationStateLoaded()) {
+                Log.w(TAG, "Skipping sync ($reason): calibrations unavailable")
+                return
+            }
+            val calibrations = CalibrationManager.getCachedCalibrations()
+
             val repository = JournalRepository()
             val entries = runCatching {
                 repository.getGlucoseEntriesSince(since)
@@ -109,7 +124,7 @@ object JournalCalibrationSync {
             // regardless of age. Without this, deleting a finger stick
             // older than the lookback — could never remove its
             // point, because the pass only ever saw recent entries.
-            val linkedIds = CalibrationManager.getCachedCalibrations()
+            val linkedIds = calibrations
                 .mapNotNull { it.journalEntryId }
                 .distinct()
             val linkedEntries = runCatching {
@@ -123,16 +138,20 @@ object JournalCalibrationSync {
 
             // Every sensor holding derived points is reconciled, not just the
             // current one: an edit or deletion must reach a retired sensor's
-            // points too, or they keep steering that sensor's readings.
+            // points too, or they keep steering that sensor's readings. Each
+            // record expands to its whole calibration group: after a driver
+            // handover the successor record holds the later readings while
+            // every point still names the legacy record, and omitting it
+            // would judge a stick corrected into its range as unpairable.
             val sensorIds = SensorIdentity.distinctLogicalSensorIds(
                 buildList<String?> {
                     add(currentSensorId)
                     addAll(
-                        CalibrationManager.getCachedCalibrations()
+                        calibrations
                             .filter { it.journalEntryId != null }
                             .map { it.sensorId }
                     )
-                }
+                }.flatMap { SensorIdentity.calibrationGroupSensorIds(it) }
             )
             if (sensorIds.isEmpty()) {
                 Log.d(TAG, "Skipping sync ($reason): no current sensor")
@@ -158,39 +177,46 @@ object JournalCalibrationSync {
                 )
             }
 
+            val historyRepository = HistoryRepository()
             groups.forEach { group ->
                 val histories = mutableListOf<List<JournalCalibrationPolicy.SensorLanes>>()
                 var historyUnavailable = false
                 for (sensorId in group) {
-                    val history = runCatching {
-                        // History starts one match window before the
-                        // journal cutoff: a stick just inside the cutoff
-                        // still needs a reading to pair against, or the
-                        // rolling cutoff would delete a valid point it
-                        // can no longer recreate. The journal query and
-                        // checkedSinceMillis stay at `since`.
-                        NotificationHistorySource.getDisplayHistory(
-                            since - JournalCalibrationPolicy.MATCH_WINDOW_MS,
-                            isMmol,
-                            sensorId,
-                        )
-                    }.getOrElse {
-                        // A partial combined history would judge the missing
-                        // record's points against a stretch they are not part
-                        // of, so pairing waits for the next pass. The
-                        // linked-entry cleanup below needs no history and
-                        // still runs.
-                        Log.w(TAG, "History unavailable for sensors $group ($reason)", it)
-                        historyUnavailable = true
-                        emptyList()
+                    // History starts one match window before the journal
+                    // cutoff: a stick just inside the cutoff still needs a
+                    // reading to pair against, or the rolling cutoff would
+                    // delete a valid point it can no longer recreate. The
+                    // journal query and checkedSinceMillis stay at `since`.
+                    val historyStart = since - JournalCalibrationPolicy.MATCH_WINDOW_MS
+                    // Only the record's own readings may pair: display
+                    // history also carries imported and unknown-source rows,
+                    // and a stick retimed past a retired sensor's end into
+                    // that stretch must not steer its calibration. A failed
+                    // load is told apart from a genuinely empty one, or a
+                    // temporary read error deletes accepted points.
+                    val roomHistory = historyRepository.getHistoryForSensorOrNull(sensorId, historyStart)
+                    val lanes = when {
+                        roomHistory == null -> {
+                            Log.w(TAG, "History unavailable for sensors $group ($reason)")
+                            historyUnavailable = true
+                            emptyList()
+                        }
+                        roomHistory.isNotEmpty() -> roomHistory.map { point ->
+                            val display = point.inDisplayUnit(isMmol)
+                            JournalCalibrationPolicy.SensorLanes(
+                                timestamp = display.timestamp,
+                                autoValue = display.value,
+                                rawValue = display.rawValue,
+                            )
+                        }
+                        else -> nativeLanes(sensorId, historyStart, isMmol).also { native ->
+                            if (native == null) {
+                                Log.w(TAG, "History unavailable for sensors $group ($reason)")
+                                historyUnavailable = true
+                            }
+                        } ?: emptyList()
                     }
-                    histories += history.map { point ->
-                        JournalCalibrationPolicy.SensorLanes(
-                            timestamp = point.timestamp,
-                            autoValue = point.value,
-                            rawValue = point.rawValue,
-                        )
-                    }
+                    histories += lanes
                 }
                 // A failed history load is not a genuinely empty history:
                 // the policy is told so explicitly and defers every
@@ -206,7 +232,7 @@ object JournalCalibrationSync {
                 val plan = JournalCalibrationPolicy.plan(
                     entries = bloodGlucose(entries),
                     history = history,
-                    existing = CalibrationManager.getCachedCalibrations(),
+                    existing = calibrations,
                     sensorId = group.first(),
                     isMmol = isMmol,
                     nowMillis = now,
@@ -223,5 +249,51 @@ object JournalCalibrationSync {
                 CalibrationManager.applyJournalCalibrationPlan(plan, reason)
             }
         }
+    }
+
+    /**
+     * A native-backed record's own readings when Room holds none yet, in the
+     * display unit, or null when native storage could not answer at all.
+     * Room-owned records have no native fallback: an empty Room history is
+     * genuinely empty for them. A name native does not know answers null,
+     * which must not read as "this sensor never recorded anything" — the
+     * pass defers pairing instead of deleting points it cannot recreate.
+     */
+    private fun nativeLanes(
+        sensorId: String,
+        startTimeMs: Long,
+        isMmol: Boolean,
+    ): List<JournalCalibrationPolicy.SensorLanes>? {
+        if (!SensorIdentity.shouldUseNativeHistorySync(sensorId)) return emptyList()
+        val names = SensorIdentity.resolveNativeHistorySensorNames(sensorId)
+            .ifEmpty { listOf(sensorId) }
+        var answered = false
+        for (name in names) {
+            val history = try {
+                Natives.getGlucoseHistoryForSensor(name, startTimeMs / 1000L)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Native history load failed for $name", t)
+                null
+            } ?: continue
+            answered = true
+            val lanes = mutableListOf<JournalCalibrationPolicy.SensorLanes>()
+            for (i in history.indices step 3) {
+                if (i + 2 >= history.size) break
+                var value = history[i + 1] / 10f
+                var rawValue = history[i + 2] / 10f
+                if (value <= 0f && rawValue <= 0f) continue
+                if (isMmol) {
+                    value /= MGDL_PER_MMOL
+                    rawValue /= MGDL_PER_MMOL
+                }
+                lanes += JournalCalibrationPolicy.SensorLanes(
+                    timestamp = history[i] * 1000L,
+                    autoValue = value,
+                    rawValue = rawValue,
+                )
+            }
+            if (lanes.isNotEmpty()) return lanes
+        }
+        return if (answered) emptyList() else null
     }
 }

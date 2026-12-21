@@ -88,6 +88,28 @@ class SmoothedRecordedHistoryTests {
         assertTrue(repository.getHistoryForSensor(serial, end, start).isEmpty())
     }
 
+    @Test fun sensorHistoryOrNullExcludesImportedRowsAndReportsFailure() = runBlocking {
+        database.historyDao().insertAll(listOf(
+            HistoryReading(timestamp = base + 60_000L, sensorSerial = HistoryRepository.IMPORTED_SENSOR_SERIAL,
+                value = 200f, rawValue = 200f, rate = null),
+            HistoryReading(timestamp = base + 2 * 60_000L, sensorSerial = "unknown",
+                value = 210f, rawValue = 210f, rate = null),
+        ))
+        val own = repository.getHistoryForSensorOrNull(serial, base)
+        assertNotNull(own)
+        assertTrue(own!!.isNotEmpty())
+        assertTrue(own.all { it.sensorSerial == serial })
+
+        // A failed load is null, never a genuinely empty history: callers
+        // judging calibrations against it must defer, not delete.
+        val closed = Room.inMemoryDatabaseBuilder(Applic.app, HistoryDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val closedRepository = HistoryRepository(closed)
+        closed.close()
+        assertNull(closedRepository.getHistoryForSensorOrNull(serial, base))
+        assertTrue(closedRepository.getHistoryForSensor(serial, base).isEmpty())
+    }
+
     @Test fun historicalSensorWindowKeepsBothSensorsAndOnlyItsOwnRecordedOwnership() = runBlocking {
         val peer = "X-000000PEER"
         val older = base + 2 * 60_000L

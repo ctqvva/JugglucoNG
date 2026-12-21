@@ -1748,9 +1748,20 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
     }
 
     /**
-     * Get history for a specific sensor (suspend, Raw mg/dL).
+     * Get history for a specific sensor (suspend, Raw mg/dL). Only that
+     * sensor's own rows: imported and unknown-source history belongs to the
+     * display timeline, never to a sensor's calibration pairing.
      */
-    suspend fun getHistoryForSensor(serial: String, startTime: Long, endTime: Long = Long.MAX_VALUE): List<GlucosePoint> {
+    suspend fun getHistoryForSensor(serial: String, startTime: Long, endTime: Long = Long.MAX_VALUE): List<GlucosePoint> =
+        getHistoryForSensorOrNull(serial, startTime, endTime) ?: emptyList()
+
+    /**
+     * As [getHistoryForSensor], or null when the query could not be answered.
+     * Callers that judge existing calibrations against this history must not
+     * read a failed load as a genuinely empty one — that deletes accepted
+     * points a retired sensor cannot recreate.
+     */
+    suspend fun getHistoryForSensorOrNull(serial: String, startTime: Long, endTime: Long = Long.MAX_VALUE): List<GlucosePoint>? {
         val serials = resolveQuerySensorSerials(serial)
         if (serials.isEmpty()) return emptyList()
         return withContext(Dispatchers.IO) {
@@ -1762,9 +1773,11 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                         .filter { it.sensorSerial in serials }.indexed() }.getOrDefault(emptyMap()),
                     displayRecordsFor(startTime, endTime)
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error getting history for sensor $serial", e)
-                emptyList()
+                null
             }
         }
     }
