@@ -2341,6 +2341,8 @@
     <string name="bug_report_share">Enviar relatório</string>
     <string name="bug_report_github">Issue do GitHub</string>
     <string name="bug_report_share_chooser">Enviar relatório do problema</string>
+    <string name="bug_report_error">Não foi possível preparar nem abrir o relatório. Seu texto continua aqui — tente novamente.</string>
+    <string name="bug_report_github_copied">Relatório copiado — cole-o na issue do GitHub. Nada foi enviado ainda.</string>
     <string name="gri_title">Índice de Risco Glicêmico</string>
     <string name="gri_description">Uma única pontuação para todo o período, calculada a partir das suas próprias faixas-alvo. As baixas pesam cerca de três vezes mais que as altas, então o valor acompanha o risco que você sente, e não a média.</string>
     <string name="gri_zone_a">Zona A · risco mais baixo</string>

@@ -2377,6 +2377,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="bug_report_share">Enviar relatório</string>
     <string name="bug_report_github">Issue do GitHub</string>
     <string name="bug_report_share_chooser">Enviar relatório do problema</string>
+    <string name="bug_report_error">Não foi possível preparar nem abrir o relatório. O teu texto continua aqui — tenta outra vez.</string>
+    <string name="bug_report_github_copied">Relatório copiado — cola-o na issue do GitHub. Ainda nada foi enviado.</string>
     <string name="gri_title">Índice de risco glicémico</string>
     <string name="gri_description">Uma pontuação para todo o período, construída a partir dos seus próprios objetivos. As hipos pesam cerca de três vezes mais do que as hipers, por isso o valor acompanha o risco real em vez da média.</string>
     <string name="gri_zone_a">Zona A · risco mais baixo</string>

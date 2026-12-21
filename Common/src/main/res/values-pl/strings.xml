@@ -2409,6 +2409,8 @@
     <string name="bug_report_share">Wyślij raport</string>
     <string name="bug_report_github">Zgłoszenie GitHub</string>
     <string name="bug_report_share_chooser">Wyślij raport o problemie</string>
+    <string name="bug_report_error">Nie udało się przygotować ani otworzyć zgłoszenia. Twój tekst nadal tu jest — spróbuj ponownie.</string>
+    <string name="bug_report_github_copied">Zgłoszenie skopiowane — wklej je do issue na GitHubie. Nic jeszcze nie wysłano.</string>
     <string name="gri_title">Wskaźnik ryzyka glikemicznego</string>
     <string name="gri_description">Jedna liczba dla całego okresu, oparta na Twoich własnych zakresach docelowych. Niedocukrzenia ważą około trzy razy więcej niż przecukrzenia, więc wynik podąża za rzeczywistym ryzykiem, a nie za średnią.</string>
     <string name="gri_zone_a">Strefa A · najniższe ryzyko</string>
