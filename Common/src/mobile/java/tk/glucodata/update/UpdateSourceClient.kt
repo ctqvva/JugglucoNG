@@ -226,12 +226,12 @@ object UpdateSourceClient {
     fun isDownloadableUrl(url: String): Boolean =
         runCatching { URL(url).protocol.equals("https", ignoreCase = true) }.getOrDefault(false)
 
-    internal fun releaseListing(url: String): String? =
-        (getText(url, "application/vnd.github+json", MAX_LISTING_BYTES) as? TextResponse.Ok)?.body
+    internal fun releaseListing(url: String): TextResponse =
+        getText(url, "application/vnd.github+json", MAX_LISTING_BYTES)
 
-    private sealed interface TextResponse {
+    internal sealed interface TextResponse {
         data class Ok(val body: String) : TextResponse
-        data class Error(val error: UpdateError) : TextResponse
+        data class Error(val error: UpdateError, val httpCode: Int? = null) : TextResponse
     }
 
     private fun getText(url: String, accept: String, maxBytes: Int = MAX_METADATA_BYTES): TextResponse {
@@ -254,7 +254,7 @@ object UpdateSourceClient {
                 }
                 else -> {
                     Log.w(LOG_TAG, "update metadata request failed, HTTP $code")
-                    TextResponse.Error(UpdateError.NETWORK)
+                    TextResponse.Error(UpdateError.NETWORK, code)
                 }
             }
         } catch (_: Exception) {

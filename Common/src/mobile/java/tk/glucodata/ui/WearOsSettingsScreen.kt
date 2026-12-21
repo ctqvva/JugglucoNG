@@ -260,7 +260,6 @@ internal fun WearOsContent(
                                 )
                                 SettingsItem(
                                     title = stringResource(R.string.wear_alarms_title),
-                                    searchAnchor = SettingsSearchAnchors.forRow(R.string.wear_alarms_title),
                                     icon = Symbols.NotificationsFilled,
                                     position = CardPosition.MIDDLE,
                                     onClick = onAlerts,

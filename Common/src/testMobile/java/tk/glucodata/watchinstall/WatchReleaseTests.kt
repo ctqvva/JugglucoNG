@@ -1,8 +1,11 @@
 package tk.glucodata.watchinstall
 
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
+import tk.glucodata.update.UpdateError
+import tk.glucodata.update.UpdateSourceClient.TextResponse
 
 class WatchReleaseTests {
     private val hash = "a".repeat(64)
@@ -17,6 +20,37 @@ class WatchReleaseTests {
           "browser_download_url":"https://github.com/ctqvva/JugglucoNG/releases/download/tag/$watch.apk"}
         ]}
     """.trimIndent()
+
+    @Test fun quotaErrorsOnEitherLookupStopImmediately() {
+        for (limitAt in 1..2) {
+            var requests = 0
+            val failure = assertThrows(ReleaseFailure::class.java) {
+                runBlocking {
+                    WatchRelease.findRelease(hash, pkg) {
+                        if (++requests == limitAt) TextResponse.Error(UpdateError.RATE_LIMITED)
+                        else TextResponse.Ok("[]")
+                    }
+                }
+            }
+            assertEquals(UpdateError.RATE_LIMITED, failure.reason)
+            assertEquals(limitAt, requests)
+        }
+    }
+
+    @Test fun distinguishesMissingStableReleaseFromMalformedResponseAndNetworkFailure() {
+        fun lookup(response: TextResponse) = runBlocking {
+            WatchRelease.findRelease(hash, pkg) { url ->
+                if (url.endsWith("/latest")) response else TextResponse.Ok("[]")
+            }
+        }
+        assertNull(lookup(TextResponse.Error(UpdateError.NETWORK, 404)))
+        assertEquals(UpdateError.NETWORK, assertThrows(ReleaseFailure::class.java) {
+            lookup(TextResponse.Error(UpdateError.NETWORK))
+        }.reason)
+        assertEquals(UpdateError.PARSE, assertThrows(ReleaseFailure::class.java) {
+            lookup(TextResponse.Ok("invalid"))
+        }.reason)
+    }
 
     @Test fun requiresRunningBinaryAndExactSibling() {
         val listing = JSONArray("[${release("$nightly-phone-dub", "$nightly-wear-dub")}]")

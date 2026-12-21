@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
+import org.json.JSONException
 import tk.glucodata.BuildConfig
 import tk.glucodata.update.ApkVerifier
 import tk.glucodata.update.AvailableUpdate
@@ -11,7 +12,9 @@ import tk.glucodata.update.UpdateError
 import tk.glucodata.update.UpdateArtifact
 import tk.glucodata.update.UpdateDownloader
 import tk.glucodata.update.UpdateSourceClient
+import tk.glucodata.update.UpdateSourceClient.TextResponse
 import java.io.File
+import java.net.HttpURLConnection
 import java.security.MessageDigest
 
 internal class ReleaseFailure(val reason: UpdateError) : Exception()
@@ -64,19 +67,39 @@ internal object WatchRelease {
             }
         }
         val installed = hash.digest().joinToString("") { "%02x".format(it) }
+        val update = findRelease(installed, context.packageName) ?: return null
+        val result = UpdateDownloader.downloadTo(context, update, dir, progress)
+        if (result is UpdateDownloader.Outcome.Failed) throw ReleaseFailure(result.error)
+        val file = (result as UpdateDownloader.Outcome.Ok).file
+        val wearVersion = BuildConfig.VERSION_NAME.replace("-phone", "-wear")
+        ApkVerifier.verify(context, file, update, wearVersion)?.let { throw ReleaseFailure(it) }
+        return file
+    }
+
+    internal suspend fun findRelease(
+        installed: String,
+        packageId: String,
+        fetch: (String) -> TextResponse = UpdateSourceClient::releaseListing,
+    ): AvailableUpdate? {
         val api = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases"
         // Also check the latest stable release when nightlies fill the first page.
         for (url in listOf("$api?per_page=50", "$api/latest")) {
             currentCoroutineContext().ensureActive()
-            val body = UpdateSourceClient.releaseListing(url) ?: throw ReleaseFailure(UpdateError.NETWORK)
-            val list = JSONArray(if (url.endsWith("/latest")) "[$body]" else body)
-            val update = match(list, installed, BuildConfig.BASE_VERSION_NAME, context.packageName) ?: continue
-            val result = UpdateDownloader.downloadTo(context, update, dir, progress)
-            if (result is UpdateDownloader.Outcome.Failed) throw ReleaseFailure(result.error)
-            val file = (result as UpdateDownloader.Outcome.Ok).file
-            val wearVersion = BuildConfig.VERSION_NAME.replace("-phone", "-wear")
-            ApkVerifier.verify(context, file, update, wearVersion)?.let { throw ReleaseFailure(it) }
-            return file
+            val latest = url.endsWith("/latest")
+            val body = when (val response = fetch(url)) {
+                is TextResponse.Ok -> response.body
+                is TextResponse.Error -> {
+                    // A repository with only prereleases has no latest stable release.
+                    if (latest && response.httpCode == HttpURLConnection.HTTP_NOT_FOUND) return null
+                    throw ReleaseFailure(response.error)
+                }
+            }
+            try {
+                val list = JSONArray(if (latest) "[$body]" else body)
+                match(list, installed, BuildConfig.BASE_VERSION_NAME, packageId)?.let { return it }
+            } catch (_: JSONException) {
+                throw ReleaseFailure(UpdateError.PARSE)
+            }
         }
         return null
     }
