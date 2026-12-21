@@ -2490,6 +2490,8 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="bug_report_share">Bericht senden</string>
     <string name="bug_report_github">GitHub-Issue</string>
     <string name="bug_report_share_chooser">Problembericht senden</string>
+    <string name="bug_report_error">Der Bericht konnte nicht erstellt oder geöffnet werden. Dein Text ist noch da — versuche es erneut.</string>
+    <string name="bug_report_github_copied">Bericht kopiert — füge ihn in das GitHub-Issue ein. Es wurde noch nichts gesendet.</string>
     <string name="gri_title">Glykämie-Risikoindex</string>
     <string name="gri_description">Ein Wert für den gesamten Zeitraum, gebildet aus Ihren eigenen Zielbereichen. Tiefe zählen etwa dreimal so stark wie Hochs, damit der Wert dem tatsächlichen Risiko folgt und nicht dem Mittelwert.</string>
     <string name="gri_zone_a">Zone A · geringstes Risiko</string>

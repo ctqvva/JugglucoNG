@@ -595,6 +595,8 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
     <string name="bug_report_share">Enviar informe</string>
     <string name="bug_report_github">Issue de GitHub</string>
     <string name="bug_report_share_chooser">Enviar informe del problema</string>
+    <string name="bug_report_error">No se pudo preparar ni abrir el informe. Tu texto sigue aquí: inténtalo de nuevo.</string>
+    <string name="bug_report_github_copied">Informe copiado: pégalo en el issue de GitHub. Aún no se ha enviado nada.</string>
 
      <!-- Mirror Settings Strings -->
      <string name="mirror_settings_title">Ajustes de espejo</string>

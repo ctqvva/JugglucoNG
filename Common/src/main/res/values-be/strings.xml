@@ -2441,6 +2441,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="bug_report_share">Адправіць справаздачу</string>
     <string name="bug_report_github">Issue на GitHub</string>
     <string name="bug_report_share_chooser">Адправіць справаздачу пра праблему</string>
+    <string name="bug_report_error">Справаздачу не ўдалося падрыхтаваць або адкрыць. Ваш тэкст застаўся тут — паспрабуйце яшчэ раз.</string>
+    <string name="bug_report_github_copied">Справаздача скапіравана — устаўце яе ў GitHub issue. Пакуль нічога не адпраўлена.</string>
     <string name="gri_title">Індэкс глікемічнага рызыкі</string>
     <string name="gri_description">Адзін лік за ўвесь перыяд, пабудаваны на вашых уласных мэтавых дыяпазонах. Нізкія значэнні важаць прыкладна ўтрая больш за высокія, таму індэкс адлюстроўвае рэальную рызыку, а не сярэдняе.</string>
     <string name="gri_zone_a">Зона A · найменшая рызыка</string>
