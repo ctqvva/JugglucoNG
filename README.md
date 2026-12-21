@@ -1,6 +1,6 @@
 <img alt="Glucy" src="docs/brand/lockup.svg" width="360">
 
-Glucy (formerly JugglucoNG) is an open-source CGM app for Android and Wear OS, based on [Juggluco](https://github.com/j-kaltes/Juggluco) by Jaap Korthals Altes.
+Glucy (formerly JugglucoNG) is an open-source continuous glucose monitoring app for Android and Wear OS.
 
 [Website](https://glucy.org/) · [Discord](https://discord.gg/bmc22btqjP) · [Telegram](https://t.me/glucyorg)
 
@@ -66,27 +66,21 @@ To verify the authenticity of official APKs using AppVerifier or similar tools, 
 - Dexcom G7 / ONE+ / Flex
 - Roche Accu-Chek SmartGuide
 - i-SENS CareSens Air
-- Sibionics GS1 (EU, Chinese, Hematonix) / GS1 Pro (China) / Sibionics 2
+- Sibionics GS1 (EU, Chinese, Hematonix) / GS1 Pro / GS3 (China) / Sibionics 2
 - MicroTech AiDex X / LinX / Vista / Smart / Lumi
 - Sinocare iCan i3 / i6
 - Yuwell Anytime CT3 / CT4 / CT5
 - Glutec MQ RGMS-30 / V3
 - Ottai M8 / X1 (SyAi)
-- Medtrum TouchCare Nano (MD3658 sensor / MD1158 transmitter)
+- Medtrum TouchCare Nano (MD3658)
 
-Limited compatibility: Abbott Lingo (requires a compatible identity file) and Sibionics GS3 (China; hardware validation is incomplete).
-
-Follower sources: Nightscout, HTTP API and Lumiflex.
-
-Handheld readers: the FreeStyle Libre 2 reader can be [imported over a USB OTG cable](docs/libre2-reader-usb.md) into the glucose history and the journal.
-
-Multiple direct sensors can run at the same time. An opt-in handover mode starts the next sensor automatically when the current one reaches its official expiry. Bluetooth fingerstick meters can log readings straight into the journal.
+Abbott Lingo requires a compatible identity file.
 
 Support for individual sensors is community-developed and may change or stop working as manufacturers update firmware, protocols, or online services.
 
 ## Features
 
-**Glucose display.** Material 3 dashboard with trend arrow, delta, and reading history; statistics (time in range, GMI, AGP percentile views, exportable reports) with persistent time ranges; charts in the notification shade; always-on display; floating overlay; home-screen widgets; automatic dark mode.
+**Glucose display.** Material 3 multisensor dashboard with trend arrow, delta, and reading history; statistics (time in range, GMI, AGP percentile views, exportable reports) with persistent time ranges; charts in the notification shade; always-on display; floating overlay; home-screen widgets; automatic dark mode.
 
 **Alarms.** Custom alarm engine: low/high with time ranges and episodes, rate-of-change alarms (falling/rising fast), sensor-expiry warnings at configurable thresholds, signal-loss and forecast alerts, follower alerts. Alarms can be spoken (TTS), delayed, or vibrate-first, and a failed delivery does not silently consume the alarm.
 
