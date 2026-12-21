@@ -1457,8 +1457,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Kalibrera från blodsockermätningar</string>
     <string name="calibration_from_journal_subtitle">Blodsocker i journalen, från en mätare eller inskrivet för hand, räknas också som en kalibreringspunkt.</string>
     <string name="calibration_from_journal_badge">Från journalen</string>
-    <string name="calibration_auto_meter_title">Autokalibrera från ansluten mätare</string>
-    <string name="calibration_auto_meter_subtitle">Ett värde från en ansluten mätare kalibrerar automatiskt, men bara när glukosen är stabil och nära sensorvärdet. Annars stannar det bara i dagboken. Att slå på detta stänger av ”Kalibrera från blodsockermätningar”.</string>
     <string name="sibionics_ble_probe_title">Sibionics BLE i närheten (FF30)</string>
     <string name="sibionics_ble_probe_desc">Om sensorn visas här fungerar Bluetooth. QR-skanning rekommenderas fortfarande för fullständig konfiguration.</string>
     <string name="sibionics_ble_probe_empty">Inga Sibionics FF30-enheter hittades ännu.</string>

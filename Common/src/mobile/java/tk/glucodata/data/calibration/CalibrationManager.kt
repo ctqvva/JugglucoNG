@@ -49,7 +49,6 @@ object CalibrationManager {
         (tk.glucodata.chart.MainSensorOwnership.DEFAULT_SEAL_GRACE_MS / 3_600_000L).toInt()
     private const val KEY_VISUAL_CONTINUITY = "calibration_visual_continuity"
     private const val KEY_CALIBRATE_FROM_JOURNAL = "calibration_from_journal_bg"
-    private const val KEY_AUTO_METER_CALIBRATION = "calibration_auto_meter_stable"
     private const val KEY_JOURNAL_DISMISSED_TIMESTAMPS = "calibration_journal_dismissed_timestamps"
     private const val KEY_KEEP_DISABLED_HISTORY = "calibration_keep_disabled_history"
     private const val KEY_WEIGHT_MODE = "calibration_weight_mode"
@@ -254,9 +253,6 @@ object CalibrationManager {
     private val _calibrateFromJournal = MutableStateFlow(false)
     val calibrateFromJournal: StateFlow<Boolean> = _calibrateFromJournal
 
-    private val _autoMeterCalibration = MutableStateFlow(false)
-    val autoMeterCalibration: StateFlow<Boolean> = _autoMeterCalibration
-
     private val _weightMode = MutableStateFlow(CalibrationWeightMode.FRESH)
     val weightMode: StateFlow<CalibrationWeightMode> = _weightMode
 
@@ -327,11 +323,7 @@ object CalibrationManager {
             .takeIf { it in DISPLAY_SEAL_GRACE_HOURS_CHOICES }
             ?: DEFAULT_DISPLAY_SEAL_GRACE_HOURS
         _visualContinuity.value = prefs.getBoolean(KEY_VISUAL_CONTINUITY, true)
-        _autoMeterCalibration.value = prefs.getBoolean(KEY_AUTO_METER_CALIBRATION, false)
-        // The two journal modes are exclusive (see setAutoMeterCalibration); if an
-        // older build or an import left both on, the narrower guarded mode wins.
-        _calibrateFromJournal.value = !_autoMeterCalibration.value &&
-            prefs.getBoolean(KEY_CALIBRATE_FROM_JOURNAL, false)
+        _calibrateFromJournal.value = prefs.getBoolean(KEY_CALIBRATE_FROM_JOURNAL, false)
         _weightMode.value = CalibrationWeightMode.fromStorage(
             prefs.getString(KEY_WEIGHT_MODE, CalibrationWeightMode.FRESH.storageValue)
         )
@@ -1150,77 +1142,18 @@ object CalibrationManager {
      * are untouched either way.
      */
     fun setCalibrateFromJournal(enabled: Boolean) {
-        setJournalCalibrationModes(
-            calibrateFromJournal = enabled,
-            autoMeterCalibration = if (enabled) false else _autoMeterCalibration.value
-        )
-    }
-
-    /**
-     * Sets both journal-derived modes as one change and only then decides
-     * whether derived points are reconciled or purged. Restoring the two
-     * switches one after the other would pass through "both off" and queue
-     * a purge even when the restored state ends with a mode on; points
-     * older than the sync lookback could not be recreated afterwards.
-     *
-     * The modes are exclusive: with both on, the journal-wide mode would
-     * silently bypass the meter-only mode's stability and deviation
-     * guards, so a request for both resolves to the narrower mode, as
-     * restoring the switches in journal-then-meter order did before.
-     */
-    fun setJournalCalibrationModes(
-        calibrateFromJournal: Boolean,
-        autoMeterCalibration: Boolean
-    ) {
-        val journal = calibrateFromJournal && !autoMeterCalibration
-        if (_calibrateFromJournal.value == journal &&
-            _autoMeterCalibration.value == autoMeterCalibration
-        ) return
-        _calibrateFromJournal.value = journal
-        _autoMeterCalibration.value = autoMeterCalibration
+        if (_calibrateFromJournal.value == enabled) return
+        _calibrateFromJournal.value = enabled
         if (::prefs.isInitialized) {
-            prefs.edit()
-                .putBoolean(KEY_CALIBRATE_FROM_JOURNAL, journal)
-                .putBoolean(KEY_AUTO_METER_CALIBRATION, autoMeterCalibration)
-                .apply()
+            prefs.edit().putBoolean(KEY_CALIBRATE_FROM_JOURNAL, enabled).apply()
         }
-        Log.i(
-            TAG,
-            "Journal calibration modes: journal=$journal, autoMeter=$autoMeterCalibration"
-        )
-        JournalCalibrationSync.onSettingChanged(journal || autoMeterCalibration)
+        Log.i(TAG, "Calibrate from journal BG: $enabled")
+        JournalCalibrationSync.onSettingChanged(enabled)
     }
 
     fun shouldCalibrateFromJournal(): Boolean {
         ensureInitialized()
         return _calibrateFromJournal.value
-    }
-
-    /**
-     * The narrower companion to [setCalibrateFromJournal]: a reading pushed in
-     * by a connected Bluetooth meter becomes a calibration point on its own,
-     * but only when the CGM curve was stable at that moment and the meter and
-     * sensor values are not implausibly far apart (see
-     * [JournalCalibrationPolicy]). Anything else stays a journal entry only and
-     * can still be calibrated by hand. Off by default; switching it off removes
-     * the points it derived unless "calibrate from BG entries" still wants them.
-     */
-    fun setAutoMeterCalibration(enabled: Boolean) {
-        setJournalCalibrationModes(
-            calibrateFromJournal = if (enabled) false else _calibrateFromJournal.value,
-            autoMeterCalibration = enabled
-        )
-    }
-
-    fun shouldAutoMeterCalibration(): Boolean {
-        ensureInitialized()
-        return _autoMeterCalibration.value
-    }
-
-    /** Either journal-derived calibration mode is on, so sync passes must run. */
-    fun shouldSyncJournalCalibrations(): Boolean {
-        ensureInitialized()
-        return _calibrateFromJournal.value || _autoMeterCalibration.value
     }
 
     /**
@@ -1257,7 +1190,7 @@ object CalibrationManager {
     }
 
     private fun dismissJournalTimestamps(timestamps: Collection<Long>) {
-        if (timestamps.isEmpty() || !shouldSyncJournalCalibrations()) return
+        if (timestamps.isEmpty() || !shouldCalibrateFromJournal()) return
         persistDismissedJournalTimestamps(readDismissedJournalTimestamps() + timestamps)
     }
 

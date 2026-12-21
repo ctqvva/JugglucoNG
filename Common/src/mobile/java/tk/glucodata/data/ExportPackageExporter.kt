@@ -773,7 +773,6 @@ object ExportPackageExporter {
             .put("overwriteSensorValues", CalibrationManager.overwriteSensorValues.value)
             .put("visualContinuity", CalibrationManager.visualContinuity.value)
             .put("calibrateFromJournal", CalibrationManager.calibrateFromJournal.value)
-            .put("autoMeterCalibration", CalibrationManager.autoMeterCalibration.value)
             .put("weightMode", CalibrationManager.getWeightMode().storageValue)
             .put("rawAlgorithm", CalibrationManager.getAlgorithmForMode(isRawMode = true).storageValue)
             .put("autoAlgorithm", CalibrationManager.getAlgorithmForMode(isRawMode = false).storageValue)
@@ -1035,17 +1034,8 @@ object ExportPackageExporter {
         CalibrationManager.setVisualContinuity(
             calibrations.optBoolean("visualContinuity", CalibrationManager.visualContinuity.value)
         )
-        // Both modes in one step: restoring them one after the other would
-        // pass through "both off" and queue a purge of the linked points
-        // even when the restored state ends with a mode on.
-        val (calibrateFromJournal, autoMeterCalibration) = restoredJournalCalibrationModes(
-            calibrations,
-            currentCalibrateFromJournal = CalibrationManager.calibrateFromJournal.value,
-            currentAutoMeterCalibration = CalibrationManager.autoMeterCalibration.value,
-        )
-        CalibrationManager.setJournalCalibrationModes(
-            calibrateFromJournal = calibrateFromJournal,
-            autoMeterCalibration = autoMeterCalibration,
+        CalibrationManager.setCalibrateFromJournal(
+            calibrations.optBoolean("calibrateFromJournal", CalibrationManager.calibrateFromJournal.value)
         )
         CalibrationManager.setWeightMode(
             CalibrationManager.CalibrationWeightMode.fromStorage(
@@ -1066,36 +1056,6 @@ object ExportPackageExporter {
         )
         CalibrationManager.loadCalibrations()
         return importedRows
-    }
-
-    /**
-     * The journal calibration modes a calibrations section restores to.
-     *
-     * A backup written before the auto-meter mode existed carries only
-     * `calibrateFromJournal`. The missing `autoMeterCalibration` field
-     * means that mode was off, not "keep whatever this device has":
-     * defaulting it to the current value would restore an older
-     * journal-mode backup onto a meter-only device as both modes on,
-     * which resolves to meter-only, and the next reconciliation could
-     * purge the restored journal points that do not pass the meter
-     * guards. So when the section carries either mode, a missing one
-     * restores as off; a section carrying neither (older than both)
-     * leaves the current modes untouched.
-     */
-    internal fun restoredJournalCalibrationModes(
-        calibrations: JSONObject,
-        currentCalibrateFromJournal: Boolean,
-        currentAutoMeterCalibration: Boolean,
-    ): Pair<Boolean, Boolean> {
-        val hasJournalMode = calibrations.has("calibrateFromJournal") &&
-            !calibrations.isNull("calibrateFromJournal")
-        val hasAutoMeterMode = calibrations.has("autoMeterCalibration") &&
-            !calibrations.isNull("autoMeterCalibration")
-        if (!hasJournalMode && !hasAutoMeterMode) {
-            return currentCalibrateFromJournal to currentAutoMeterCalibration
-        }
-        return calibrations.optBoolean("calibrateFromJournal", false) to
-            calibrations.optBoolean("autoMeterCalibration", false)
     }
 
     /**

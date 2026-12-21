@@ -296,7 +296,6 @@ fun ExpressiveSettingsScreen(
                 SettingsSearchCondition.CLONE_CUSTOM_SERVER -> hiddenRows.customCloneServer
                 SettingsSearchCondition.CLONE_CUSTOM_RENDEZVOUS -> hiddenRows.customRendezvous
                 SettingsSearchCondition.APP_UPDATES_SUPPORTED -> hiddenRows.appUpdatesSupported
-                SettingsSearchCondition.CONNECTED_METER -> hiddenRows.connectedMeter
             }
         }
     }
