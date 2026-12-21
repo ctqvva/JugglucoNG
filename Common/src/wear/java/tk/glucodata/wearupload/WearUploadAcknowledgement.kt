@@ -1,10 +1,37 @@
 package tk.glucodata.wearupload
 
 import java.security.MessageDigest
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Nocturne may expose a non-ObjectId legacy identifier as its 24-hex SHA-256 prefix. */
 internal object WearUploadAcknowledgement {
+    private val safeIdentifier = Regex("[A-Za-z0-9][A-Za-z0-9_.~-]{0,127}")
+
+    /** The server may have deduplicated against an entry created by a different client. */
+    fun duplicateIdentifier(response: JSONObject): String? =
+        response.optString("identifier").takeIf {
+            response.optBoolean("isDeduplication") && safeIdentifier.matches(it)
+        }
+
+    /** Confirm what the existing identifier actually names before removing it from the outbox. */
+    fun matchesStoredEntry(identifier: String, sent: JSONObject, response: JSONObject): Boolean {
+        val stored = when (val result = response.opt("result")) {
+            is JSONObject -> result
+            is JSONArray -> if (result.length() == 1) result.optJSONObject(0) else null
+            else -> null
+        } ?: return false
+        val device = sent.optString("device")
+        val date = sent.optLong("date", -1L)
+        val sgv = sent.optDouble("sgv")
+        return stored.optString("identifier") == identifier &&
+            sent.optString("type") == "sgv" && stored.optString("type") == "sgv" &&
+            device.isNotBlank() && stored.optString("device") == device &&
+            date > 0 && stored.optDouble("date") == date.toDouble() &&
+            sgv.isFinite() && stored.optDouble("sgv") == sgv &&
+            stored.optBoolean("isValid", true)
+    }
+
     fun matches(expected: String, response: JSONObject): Boolean {
         val actual = response.optString("identifier")
         if (expected.isBlank() || actual.isBlank()) return false
