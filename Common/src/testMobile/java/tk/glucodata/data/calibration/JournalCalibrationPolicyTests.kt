@@ -1,6 +1,7 @@
 package tk.glucodata.data.calibration
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,6 +22,17 @@ class JournalCalibrationPolicyTests {
                 timestamp = minutesAgo(step * 5L),
                 autoValue = autoValue,
                 rawValue = rawValue,
+            )
+        }
+
+    /** History rising [riseMgdlPerMin] mg/dL/min, a reading every 5 minutes for 60 min. */
+    private fun risingHistory(riseMgdlPerMin: Float) =
+        (0..12).map { step ->
+            val minutes = step * 5L
+            JournalCalibrationPolicy.SensorLanes(
+                timestamp = minutesAgo(minutes),
+                autoValue = 100f + riseMgdlPerMin * (60f - minutes),
+                rawValue = 96f + riseMgdlPerMin * (60f - minutes),
             )
         }
 
@@ -53,6 +65,7 @@ class JournalCalibrationPolicyTests {
         assertEquals(96f, point.sensorValueRaw, 0.001f)
         assertEquals(120f, point.userValue, 0.001f)
         assertEquals(1L, point.journalEntryId)
+        assertTrue(point.isEnabled)
     }
 
     @Test
@@ -240,5 +253,122 @@ class JournalCalibrationPolicyTests {
         )
 
         assertTrue(result.inserts.isEmpty())
+    }
+
+    @Test
+    fun gatesAJournalPointTakenOnAFastRise() {
+        val result = plan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 150f)),
+            history = risingHistory(2f),
+        )
+        assertEquals(1, result.inserts.size)
+        assertFalse(result.inserts.single().isEnabled)
+    }
+
+    @Test
+    fun gatesAJournalPointTakenOnAFastFall() {
+        val result = plan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(30), mgdl = 80f)),
+            history = risingHistory(-2f),
+        )
+        assertEquals(1, result.inserts.size)
+        assertFalse(result.inserts.single().isEnabled)
+    }
+
+    @Test
+    fun keepsAJournalPointTakenOnFlatGlucose() {
+        val result = plan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 120f)),
+            history = risingHistory(0.3f),
+        )
+        assertEquals(1, result.inserts.size)
+        assertTrue(result.inserts.single().isEnabled)
+    }
+
+    @Test
+    fun gatesOnFastRiseMeasuredInMmolHistory() {
+        // A 2 mg/dL/min rise expressed in mmol/L: divide the values, not the rate.
+        val mmolHistory = risingHistory(2f).map {
+            it.copy(autoValue = it.autoValue / 18.0182f, rawValue = it.rawValue / 18.0182f)
+        }
+        val result = plan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 150f)),
+            history = mmolHistory,
+            isMmol = true,
+        )
+        assertEquals(1, result.inserts.size)
+        assertFalse(result.inserts.single().isEnabled)
+    }
+
+    @Test
+    fun allowsAPointWhenTheSlopeWindowHasTooFewReadings() {
+        val sparse = listOf(
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(10), 100f, 96f),
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(40), 100f, 96f),
+        )
+        val result = plan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 120f)),
+            history = sparse,
+        )
+        assertEquals(1, result.inserts.size)
+        assertTrue(result.inserts.single().isEnabled)
+    }
+
+    @Test
+    fun gatesOnAFastRiseInTheRawLaneWhenAutoIsUnavailable() {
+        val rawOnly = risingHistory(2f).map {
+            it.copy(autoValue = Float.NaN, rawValue = it.rawValue)
+        }
+        val result = plan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 150f)),
+            history = rawOnly,
+        )
+        assertEquals(1, result.inserts.size)
+        assertFalse(result.inserts.single().isEnabled)
+    }
+
+    @Test
+    fun anEnabledRowKeepsItsUsersToggleWhenARePairWouldGateIt() {
+        val enabled = CalibrationEntity(
+            id = 7,
+            timestamp = minutesAgo(10),
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 120f,
+            isEnabled = true,
+            journalEntryId = 1L,
+        )
+        val result = plan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 150f)),
+            existing = listOf(enabled),
+            history = risingHistory(2f),
+        )
+        assertEquals(1, result.updates.size)
+        assertTrue(result.updates.single().isEnabled)
+    }
+
+    @Test
+    fun gatesWhenTheWindowHasReadingsOnlyBeforeTheEntry() {
+        val oneSided = (0..5).map { step ->
+            val minutes = 10L + step * 5L   // readings at t-35..t-10, nothing after the entry
+            JournalCalibrationPolicy.SensorLanes(
+                timestamp = minutesAgo(minutes),
+                autoValue = 100f + 2f * (35f - minutes),
+                rawValue = 96f + 2f * (35f - minutes),
+            )
+        }
+        val result = plan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(10), mgdl = 150f)),
+            history = oneSided,
+        )
+        assertEquals(1, result.inserts.size)
+        assertFalse(result.inserts.single().isEnabled)
+    }
+
+    @Test
+    fun pinsTheGateConstants() {
+        assertEquals(15L * 60_000L, JournalCalibrationPolicy.ROC_WINDOW_MS)
+        assertEquals(1.0f, JournalCalibrationPolicy.ROC_GATE_THRESHOLD_MGDL_PER_MIN)
     }
 }
