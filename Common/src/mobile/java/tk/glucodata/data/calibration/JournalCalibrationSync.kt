@@ -192,9 +192,11 @@ object JournalCalibrationSync {
                         )
                     }
                 }
-                // With no usable history nothing pairs, and the policy keeps
-                // every point whose linked entry is still valid; only
-                // confirmed deletions and mode exclusions are removed.
+                // A failed history load is not a genuinely empty history:
+                // the policy is told so explicitly and defers every
+                // pairing-dependent update or deletion, keeping each
+                // point whose linked entry is still valid. Only confirmed
+                // journal deletions and value-only edits still apply.
                 val history = if (historyUnavailable) {
                     emptyList()
                 } else {
@@ -216,6 +218,7 @@ object JournalCalibrationSync {
                     // other groups are visited to maintain existing links.
                     createNewPoints = currentSensorId.isNotBlank() &&
                         group.any { CalibrationManager.calibrationMatchesSensor(it, currentSensorId) },
+                    historyAvailable = !historyUnavailable,
                 )
                 CalibrationManager.applyJournalCalibrationPlan(plan, reason)
             }

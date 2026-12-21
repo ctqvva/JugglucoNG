@@ -35,6 +35,7 @@ class JournalCalibrationPolicyTests {
         matchesSensor: (String, String) -> Boolean = exactMatch,
         sensorId: String = sensor,
         createNewPoints: Boolean = true,
+        historyAvailable: Boolean = true,
     ) = JournalCalibrationPolicy.plan(
         entries = entries,
         history = history,
@@ -47,6 +48,7 @@ class JournalCalibrationPolicyTests {
         checkedSinceMillis = checkedSinceMillis,
         linkedEntries = linkedEntries,
         createNewPoints = createNewPoints,
+        historyAvailable = historyAvailable,
     )
 
     @Test
@@ -798,5 +800,168 @@ class JournalCalibrationPolicyTests {
         )
         assertTrue(deleted.inserts.isEmpty())
         assertEquals(listOf(3), deleted.deleteIds)
+    }
+
+    @Test
+    fun anUnpersistedDuplicateReplacementKeepsTheRetiredSensorsPoint() {
+        // A stick imported within a minute after the linked stick wins
+        // duplicate eligibility, but on a retired sensor its point is
+        // never inserted. The existing point must not be deleted as
+        // superseded by a replacement that is not saved — neither when
+        // the linked stick is inside the loaded period nor when it
+        // predates it.
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = minutesAgo(60),
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+        )
+        val imported = entry(id = 2L, timestamp = minutesAgo(60) + 30_000L, mgdl = 118f)
+        val loaded = plan(
+            entries = listOf(entry(id = 1L, timestamp = minutesAgo(60), mgdl = 112f), imported),
+            existing = listOf(derived),
+            linkedEntries = listOf(entry(id = 1L, timestamp = minutesAgo(60), mgdl = 112f)),
+            createNewPoints = false,
+        )
+        assertTrue(loaded.isEmpty)
+
+        val preCutoff = plan(
+            entries = listOf(imported),
+            existing = listOf(derived),
+            checkedSinceMillis = minutesAgo(30),
+            linkedEntries = listOf(entry(id = 1L, timestamp = minutesAgo(60), mgdl = 112f)),
+            createNewPoints = false,
+        )
+        assertTrue(preCutoff.isEmpty)
+    }
+
+    @Test
+    fun aFailedHistoryLoadDefersARetimeInsteadOfDroppingThePoint() {
+        // The history load failed, so no pairing at the corrected time
+        // could be checked. The point stays exactly as it is until a
+        // pass with history judges the retime; a genuinely empty
+        // history still drops it (covered above). A value-only edit at
+        // the original time needs no history and still applies.
+        val dayMs = 24L * 60L * 60_000L
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = now - 31 * dayMs,
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+            valueUnit = 0,
+        )
+        val correctedAt = now - 31 * dayMs + 2 * 60 * 60_000L
+        val retimed = plan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            history = emptyList(),
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = listOf(entry(id = 1L, timestamp = correctedAt, mgdl = 145f)),
+            historyAvailable = false,
+        )
+        assertTrue(retimed.isEmpty)
+
+        val valueOnly = plan(
+            entries = emptyList(),
+            existing = listOf(derived),
+            history = emptyList(),
+            checkedSinceMillis = now - 30 * dayMs,
+            linkedEntries = listOf(entry(id = 1L, timestamp = now - 31 * dayMs, mgdl = 145f)),
+            historyAvailable = false,
+        )
+        assertTrue(valueOnly.deleteIds.isEmpty())
+        assertEquals(145f, valueOnly.updates.single().userValue, 0.001f)
+    }
+
+    @Test
+    fun duplicateResolutionIncludesALoadedPointOutsideHistoryCoverage() {
+        // History ends twenty minutes ago, so coverage ends ten minutes
+        // ago. A pre-cutoff stick retimed to just inside coverage pairs
+        // and would move its point beside a loaded point just beyond
+        // coverage, which the later pass preserves. Both must not
+        // survive weighting one measurement twice: the newer loaded
+        // point wins and the retimed point is removed.
+        val tailHistory = (4..24).map { step ->
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(step * 5L), 100f, 96f)
+        }
+        val retimed = CalibrationEntity(
+            id = 3,
+            timestamp = minutesAgo(50),
+            sensorId = sensor,
+            sensorValue = 90f,
+            sensorValueRaw = 86f,
+            userValue = 112f,
+            journalEntryId = 1L,
+            valueUnit = 0,
+        )
+        val loaded = CalibrationEntity(
+            id = 4,
+            timestamp = minutesAgo(10) + 15_000L,
+            sensorId = sensor,
+            sensorValue = 101f,
+            sensorValueRaw = 97f,
+            userValue = 113f,
+            journalEntryId = 2L,
+            valueUnit = 0,
+        )
+        val loadedEntry = entry(id = 2L, timestamp = minutesAgo(10) + 15_000L, mgdl = 113f)
+        val result = plan(
+            entries = listOf(loadedEntry),
+            existing = listOf(retimed, loaded),
+            history = tailHistory,
+            checkedSinceMillis = minutesAgo(10),
+            linkedEntries = listOf(
+                entry(id = 1L, timestamp = minutesAgo(10) - 30_000L, mgdl = 112f),
+                loadedEntry,
+            ),
+        )
+
+        assertEquals(listOf(3), result.deleteIds)
+        assertTrue(result.inserts.isEmpty())
+        assertTrue(result.updates.isEmpty())
+    }
+
+    @Test
+    fun anUnpersistedDuplicateKeepsThePointWhenItsNearestLaneIsInvalid() {
+        // Dense history: the imported stick pairs with the valid lane
+        // after it, while the linked stick's nearest lane reads invalid.
+        // The replacement is not inserted on the retired sensor, so the
+        // existing point keeps its stored pairing instead of being
+        // deleted for the invalid lane.
+        val derived = CalibrationEntity(
+            id = 3,
+            timestamp = minutesAgo(60),
+            sensorId = sensor,
+            sensorValue = 100f,
+            sensorValueRaw = 96f,
+            userValue = 112f,
+            journalEntryId = 1L,
+        )
+        val denseHistory = listOf(
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(60) - 40_000L, 0f, 0f),
+            JournalCalibrationPolicy.SensorLanes(minutesAgo(60) + 80_000L, 100f, 96f),
+        )
+        val result = plan(
+            entries = listOf(
+                entry(id = 1L, timestamp = minutesAgo(60), mgdl = 145f),
+                entry(id = 2L, timestamp = minutesAgo(60) + 50_000L, mgdl = 118f),
+            ),
+            existing = listOf(derived),
+            history = denseHistory,
+            linkedEntries = listOf(entry(id = 1L, timestamp = minutesAgo(60), mgdl = 145f)),
+            createNewPoints = false,
+        )
+
+        assertTrue(result.inserts.isEmpty())
+        assertTrue(result.deleteIds.isEmpty())
+        val updated = result.updates.single()
+        assertEquals(145f, updated.userValue, 0.001f)
+        assertEquals(100f, updated.sensorValue, 0.001f)
     }
 }

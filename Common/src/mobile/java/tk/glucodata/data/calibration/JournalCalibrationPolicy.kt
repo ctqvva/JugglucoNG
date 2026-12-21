@@ -70,10 +70,12 @@ object JournalCalibrationPolicy {
     /**
      * Reconciles the journal-derived calibrations of one sensor.
      *
-     * [history] must hold the sensor's own readings in the display unit and must
-     * not be empty — an empty history is indistinguishable from "no entry pairs
-     * any more", and acting on it would wipe every derived point. The caller
-     * checks that before planning.
+     * [history] must hold the sensor's own readings in the display unit.
+     * [historyAvailable] separates a genuinely empty history from a failed
+     * load: when the load failed, pairing-dependent updates and deletions
+     * are deferred instead of reading the missing history as a confirmed
+     * lack of pairing. Confirmed journal deletions and value-only edits at
+     * the original time need no history and still apply.
      *
      * [existing] is the whole calibration table; rows belonging to other sensors
      * are ignored rather than deleted, since their history was never loaded.
@@ -110,6 +112,7 @@ object JournalCalibrationPolicy {
         checkedSinceMillis: Long = Long.MIN_VALUE,
         linkedEntries: List<JournalBloodGlucose>? = null,
         createNewPoints: Boolean = true,
+        historyAvailable: Boolean = true,
     ): Plan {
         if (sensorId.isBlank()) return Plan()
 
@@ -118,7 +121,7 @@ object JournalCalibrationPolicy {
         val settledTimestamps = ownRows.filter { it.journalEntryId == null }.map { it.timestamp } +
             dismissedTimestamps
 
-        val orderedHistory = history.sortedBy { it.timestamp }
+        val orderedHistory = if (historyAvailable) history.sortedBy { it.timestamp } else emptyList()
         val desired = LinkedHashMap<Long, CalibrationEntity>()
 
         eligibleEntries(entries, nowMillis).forEach { entry ->
@@ -139,6 +142,15 @@ object JournalCalibrationPolicy {
         }
 
         val existingByEntryId = derivedRows.associateBy { it.journalEntryId }
+        // Only desired rows that will actually be saved may supersede an
+        // existing point. On a retired sensor (createNewPoints = false) a
+        // newly imported stick can win duplicate eligibility over the
+        // linked stick, yet its point is never inserted; deleting the
+        // existing point as superseded would leave neither calibration.
+        val persistedDesired = desired.filter { (entryId, _) ->
+            createNewPoints || entryId in existingByEntryId
+        }
+        val nonPersistedDesired = desired.filterKeys { it !in persistedDesired }
         val inserts = mutableListOf<CalibrationEntity>()
         val updates = mutableListOf<CalibrationEntity>()
         desired.forEach { (entryId, row) ->
@@ -176,19 +188,36 @@ object JournalCalibrationPolicy {
         val linkedUpdates = mutableListOf<CalibrationEntity>()
         val linkedDeleteIds = mutableSetOf<Int>()
 
-        // Duplicate winners are chosen across the old linked entries too,
-        // not only against [desired]: correcting one pre-cutoff entry's
-        // time to within the duplicate window of another pre-cutoff point
-        // must not leave both calibrations weighting one measurement
-        // twice. The winner rule matches eligibleEntries — newest entry
-        // first, then highest id — and points already superseded by a
-        // manual point or a desired point do not compete.
+        // Duplicate winners are chosen across every surviving linked
+        // point, not only against [desired]: correcting one entry's time
+        // to within the duplicate window of another point — pre-cutoff,
+        // or loaded but outside the history coverage so the later pass
+        // preserves it — must not leave both calibrations weighting one
+        // measurement twice. The winner rule matches eligibleEntries —
+        // newest entry first, then highest id — and points already
+        // superseded by a manual point or a persisted desired point, or
+        // judged and rejected in the loaded period, do not compete.
         val oldDuplicateLoserIds = run {
             val candidates = derivedRows.mapNotNull { row ->
                 val entryId = row.journalEntryId ?: return@mapNotNull null
                 if (entryId in desired.keys) return@mapNotNull null
                 val linked = linkedByEntryId?.get(entryId) ?: return@mapNotNull null
-                if (linked.timestamp >= checkedSinceMillis) return@mapNotNull null
+                if (linked.timestamp >= checkedSinceMillis &&
+                    coverageStart != null && coverageEnd != null &&
+                    linked.timestamp in coverageStart..coverageEnd &&
+                    entryId in loadedEntryIds
+                ) {
+                    // Judged in the loaded period and not desired: this
+                    // point is deleted below and must not knock out a
+                    // surviving neighbour first. A point kept only
+                    // because its duplicate replacement will not be
+                    // persisted is the exception — it survives, so it
+                    // competes like any other surviving point.
+                    val keptForUnpersistedDuplicate = nonPersistedDesired.values.any {
+                        abs(it.timestamp - linked.timestamp) <= DUPLICATE_WINDOW_MS
+                    }
+                    if (!keptForUnpersistedDuplicate) return@mapNotNull null
+                }
                 if (linkedEntryConfirmedGoneOrExcluded(
                         linkedByEntryId,
                         entryId,
@@ -198,7 +227,7 @@ object JournalCalibrationPolicy {
                     return@mapNotNull null
                 }
                 if (manualPointTakesPrecedence(linked.timestamp, settledTimestamps) ||
-                    desired.values.any {
+                    persistedDesired.values.any {
                         abs(it.timestamp - linked.timestamp) <= DUPLICATE_WINDOW_MS
                     }
                 ) {
@@ -233,6 +262,29 @@ object JournalCalibrationPolicy {
             losers
         }
 
+        // Points whose only duplicate rival is a desired row that will
+        // not be persisted survive this pass; the coverage deletion at
+        // the end must not remove them for losing eligibility to a
+        // replacement that is never saved.
+        val protectedIds = derivedRows.mapNotNull { row ->
+            val entryId = row.journalEntryId ?: return@mapNotNull null
+            if (entryId in desired.keys) return@mapNotNull null
+            val linked = linkedByEntryId?.get(entryId) ?: return@mapNotNull null
+            if (linkedEntryConfirmedGoneOrExcluded(linkedByEntryId, entryId, nowMillis)) {
+                return@mapNotNull null
+            }
+            val superseded = manualPointTakesPrecedence(linked.timestamp, settledTimestamps) ||
+                persistedDesired.values.any {
+                    it.journalEntryId != entryId &&
+                        abs(it.timestamp - linked.timestamp) <= DUPLICATE_WINDOW_MS
+                }
+            if (superseded) return@mapNotNull null
+            val rivalUnpersisted = nonPersistedDesired.values.any {
+                abs(it.timestamp - linked.timestamp) <= DUPLICATE_WINDOW_MS
+            }
+            if (rivalUnpersisted) row.id else null
+        }.toSet()
+
         // The linked lookup also carries edits to entries too old to be in
         // [entries]. Reflect a corrected value in the existing point
         // instead of leaving the stale pair behind. A corrected time is
@@ -257,18 +309,27 @@ object JournalCalibrationPolicy {
                     coverageStart != null && coverageEnd != null &&
                     linked.timestamp in coverageStart..coverageEnd
                 val superseded = manualPointTakesPrecedence(linked.timestamp, settledTimestamps) ||
-                    desired.values.any {
+                    persistedDesired.values.any {
                         it.journalEntryId != entryId &&
                             abs(it.timestamp - linked.timestamp) <= DUPLICATE_WINDOW_MS
                     }
                 if (superseded || row.id in oldDuplicateLoserIds ||
-                    (judgeable && entryId in loadedEntryIds)
+                    (judgeable && entryId in loadedEntryIds && row.id !in protectedIds)
                 ) {
                     // This pass saw the entry and deliberately did not
                     // desire it (manual precedence, a duplicate winner, or
                     // a failed guard), so the old point must not survive
                     // merely because its previous timestamp was unchecked.
                     linkedDeleteIds += row.id
+                    return@forEach
+                }
+                if (!historyAvailable && linked.timestamp != row.timestamp) {
+                    // The history load failed, so whether a valid pairing
+                    // exists at the corrected time is unknown. Defer the
+                    // retime — point, timestamp and value stay as they
+                    // are — instead of deleting a still-valid point for
+                    // a pairing this pass never actually checked. A
+                    // genuinely empty history still drops it below.
                     return@forEach
                 }
 
@@ -284,7 +345,7 @@ object JournalCalibrationPolicy {
                     return@forEach
                 }
 
-                val lanes = nearestLanes(orderedHistory, linked.timestamp)
+                val lanes = if (historyAvailable) nearestLanes(orderedHistory, linked.timestamp) else null
                 if (lanes == null && linked.timestamp != row.timestamp) {
                     // The entry moved to a moment with no sensor reading
                     // to pair against — before the sensor started, after
@@ -305,19 +366,26 @@ object JournalCalibrationPolicy {
                 if (lanes != null) {
                     val autoValue = lanes.pairedValue()
                     if (autoValue == null) {
-                        linkedDeleteIds += row.id
+                        // A point kept because its duplicate replacement
+                        // will not be persisted keeps its stored pairing
+                        // at the original time even when the nearest lane
+                        // now reads invalid; only the value follows.
+                        if (!(row.id in protectedIds && linked.timestamp == row.timestamp)) {
+                            linkedDeleteIds += row.id
+                            return@forEach
+                        }
+                    } else {
+                        val rawValue = lanes.rawValue.takeIf { it.isFinite() && it > 0f } ?: autoValue
+                        linkedUpdates += row.copy(
+                            timestamp = linked.timestamp,
+                            sensorValue = autoValue,
+                            sensorValueRaw = rawValue,
+                            userValue = displayValue(linked.glucoseMgDl, isMmol),
+                            isRawMode = false,
+                            valueUnit = if (isMmol) 1 else 0,
+                        )
                         return@forEach
                     }
-                    val rawValue = lanes.rawValue.takeIf { it.isFinite() && it > 0f } ?: autoValue
-                    linkedUpdates += row.copy(
-                        timestamp = linked.timestamp,
-                        sensorValue = autoValue,
-                        sensorValueRaw = rawValue,
-                        userValue = displayValue(linked.glucoseMgDl, isMmol),
-                        isRawMode = false,
-                        valueUnit = if (isMmol) 1 else 0,
-                    )
-                    return@forEach
                 }
 
                 linkedUpdates += row.copy(
@@ -340,7 +408,8 @@ object JournalCalibrationPolicy {
                         linkedByEntryId,
                         row.journalEntryId,
                         nowMillis,
-                    ) || (row.timestamp >= checkedSinceMillis &&
+                    ) || (row.id !in protectedIds &&
+                        row.timestamp >= checkedSinceMillis &&
                         coverageStart != null && coverageEnd != null &&
                         row.timestamp in coverageStart..coverageEnd)
             }
