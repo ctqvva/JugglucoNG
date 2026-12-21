@@ -134,11 +134,17 @@ fun CalibrationListScreen(
     val visualContinuity by CalibrationManager.visualContinuity.collectAsStateWithLifecycle()
     val calibrateFromJournal by CalibrationManager.calibrateFromJournal.collectAsStateWithLifecycle()
     val autoMeterCalibration by CalibrationManager.autoMeterCalibration.collectAsStateWithLifecycle()
-    // Read on each entry to this screen, not remembered: removing the last
-    // meter on its own screen and coming back must hide the row again --
-    // unless the mode is still on, when the row is the only place showing
-    // that state and offering the off switch.
-    val hasConfiguredMeter = GlucoseMeterManager.configuredMeters().isNotEmpty()
+    // Read once on each entry to this screen, outside composition and off
+    // the main thread: removing the last meter on its own screen and coming
+    // back must hide the row again -- unless the mode is still on, when the
+    // row is the only place showing that state and offering the off switch.
+    // Null until the read lands, so the row stays hidden rather than
+    // flashing for users without a meter.
+    val hasConfiguredMeter by produceState<Boolean?>(initialValue = null) {
+        value = withContext(Dispatchers.IO) {
+            GlucoseMeterManager.configuredMeters().isNotEmpty()
+        }
+    }
     val weightMode by CalibrationManager.weightMode.collectAsStateWithLifecycle()
 
     val dateFormatter = rememberDisplayDateFormat()
@@ -1755,9 +1761,11 @@ private fun ClearOptionsBottomSheet(
  * visible while the mode is enabled even if the last meter is removed:
  * forgetting a meter leaves its journal entries (and this mode) in place,
  * so hiding the row would hide an active calibration mode with no direct
- * way to switch it off.
+ * way to switch it off. A null [hasConfiguredMeter] means the configured
+ * meters have not been read yet; the row stays hidden until they have,
+ * unless the mode is on.
  */
 internal fun autoMeterRowVisible(
-    hasConfiguredMeter: Boolean,
+    hasConfiguredMeter: Boolean?,
     autoMeterCalibrationEnabled: Boolean,
-): Boolean = hasConfiguredMeter || autoMeterCalibrationEnabled
+): Boolean = hasConfiguredMeter == true || autoMeterCalibrationEnabled
