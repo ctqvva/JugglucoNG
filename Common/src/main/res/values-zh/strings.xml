@@ -1681,7 +1681,6 @@
     <string name="journal_aaps_insulin_title">AAPS 胰岛素</string>
     <string name="journal_food_library">食物库</string>
     <string name="journal_food_library_count">%1$d 个启用 · 共 %2$d 个</string>
-    <string name="journal_insulin_disable_message">隐藏胰岛素录入、剂量建议和空白胰岛素卡片？记录和预设将保留。如有活性胰岛素或今日剂量，卡片仍会显示。</string>
     <string name="journal_insulin_library_count">%1$d 个启用 · 共 %2$d 个</string>
     <string name="journal_food_disabled_library">已停用食物</string>
     <string name="journal_add_food">添加食物</string>
@@ -1742,7 +1741,7 @@
     <string name="journal_dose_food_component">餐食 %1$s</string>
     <string name="journal_dose_correction_component">校正 %1$s</string>
     <string name="journal_manage_title">日志设置</string>
-    <string name="journal_manage_desc">调整胰岛素类型和作用区间</string>
+    <string name="journal_manage_desc">关闭后隐藏胰岛素录入和剂量建议</string>
     <string name="journal_quick_actions">快速记录</string>
     <string name="journal_show_tab_title">显示日志标签</string>
     <string name="journal_show_tab_desc">将日志加入底部导航</string>

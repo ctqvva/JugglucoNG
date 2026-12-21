@@ -54,7 +54,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -174,7 +173,6 @@ fun JournalSettingsScreen(
     val journalDashboardHiddenTypes by viewModel.journalDashboardHiddenTypes.collectAsStateWithLifecycle()
     val journalDoseCalculatorEnabled by viewModel.journalDoseCalculatorEnabled.collectAsStateWithLifecycle()
     val insulinEnabled = LocalJournalInsulinUi.current.enabled
-    val changeInsulinLibrary = rememberInsulinLibraryChange(viewModel)
     val journalFoodLibraryEnabled by viewModel.journalFoodLibraryEnabled.collectAsStateWithLifecycle()
     val journalQuickAddAlwaysNow by viewModel.journalQuickAddAlwaysNow.collectAsStateWithLifecycle()
     val journalDashboardQuickAddButton by viewModel.journalDashboardQuickAddButton.collectAsStateWithLifecycle()
@@ -265,7 +263,7 @@ fun JournalSettingsScreen(
                     SettingsNavSwitchItem(
                         title = stringResource(R.string.journal_insulin_library),
                         checked = insulinEnabled,
-                        onCheckedChange = changeInsulinLibrary,
+                        onCheckedChange = viewModel::setJournalInsulinLibraryEnabled,
                         subtitle = stringResource(
                             R.string.journal_insulin_library_count,
                             if (insulinEnabled) activePresets.size else 0,
@@ -707,40 +705,11 @@ private fun JournalHistoryButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun rememberInsulinLibraryChange(viewModel: DashboardViewModel): (Boolean) -> Unit {
-    var confirming by rememberSaveable { mutableStateOf(false) }
-    if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.journal_insulin_library)) },
-            text = { Text(stringResource(R.string.journal_insulin_disable_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirming = false
-                    viewModel.setJournalInsulinLibraryEnabled(false)
-                }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) {
-                    Text(stringResource(R.string.disable))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirming = false }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
-    }
-    return { enabled ->
-        if (enabled) viewModel.setJournalInsulinLibraryEnabled(true) else confirming = true
-    }
-}
-
-@Composable
 fun JournalInsulinLibraryScreen(
     navController: NavController,
     viewModel: DashboardViewModel
 ) {
     val insulinEnabled = LocalJournalInsulinUi.current.enabled
-    val changeInsulinLibrary = rememberInsulinLibraryChange(viewModel)
     val allPresets by viewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val activePresets = remember(allPresets) { allPresets.filter { !it.isArchived } }
     val archivedPresets = remember(allPresets) { allPresets.filter { it.isArchived } }
@@ -768,7 +737,7 @@ fun JournalInsulinLibraryScreen(
                     title = stringResource(R.string.journal_insulin_library),
                     subtitle = stringResource(R.string.journal_manage_desc),
                     checked = insulinEnabled,
-                    onCheckedChange = changeInsulinLibrary,
+                    onCheckedChange = viewModel::setJournalInsulinLibraryEnabled,
                     icon = Symbols.VaccinesFilled
                 )
             }

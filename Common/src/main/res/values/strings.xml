@@ -2330,7 +2330,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_aaps_insulin_title">AAPS insulin</string>
     <string name="journal_food_library">Food library</string>
     <string name="journal_food_library_count">%1$d active · %2$d total</string>
-    <string name="journal_insulin_disable_message">Hide insulin entry, dose suggestions and empty insulin cards? Records and presets are kept. Cards remain visible for active insulin or doses today.</string>
     <string name="journal_insulin_library_count">%1$d active · %2$d total</string>
     <string name="journal_food_disabled_library">Disabled foods</string>
     <string name="journal_add_food">Add food</string>
@@ -2391,7 +2390,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dose_food_component">Food %1$s</string>
     <string name="journal_dose_correction_component">Correction %1$s</string>
     <string name="journal_manage_title">Journal setup</string>
-    <string name="journal_manage_desc">Build insulin types, colors, and activity curves</string>
+    <string name="journal_manage_desc">When off, insulin entry and dose suggestions are hidden</string>
     <string name="journal_import_health_activity">Health Connect activity</string>
     <string name="journal_settings_summary">%1$s · %2$d insulin types</string>
     <string name="journal_quick_actions">Quick log</string>

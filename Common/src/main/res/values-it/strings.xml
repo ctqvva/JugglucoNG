@@ -1656,7 +1656,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_aaps_insulin_title">Insulina AAPS</string>
     <string name="journal_food_library">Libreria alimenti</string>
     <string name="journal_food_library_count">%1$d attivi · %2$d totali</string>
-    <string name="journal_insulin_disable_message">Nascondere l’inserimento di insulina, i suggerimenti di dose e le schede insulina vuote? Le registrazioni e le preimpostazioni vengono conservate. Le schede restano visibili in presenza di insulina attiva o dosi odierne.</string>
     <string name="journal_insulin_library_count">%1$d attivi · %2$d totali</string>
     <string name="journal_food_disabled_library">Alimenti disattivati</string>
     <string name="journal_add_food">Aggiungi alimento</string>
@@ -1717,7 +1716,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dose_food_component">Cibo %1$s</string>
     <string name="journal_dose_correction_component">Correzione %1$s</string>
     <string name="journal_manage_title">Configurazione diario</string>
-    <string name="journal_manage_desc">Regola tipi di insulina e finestre di attività</string>
+    <string name="journal_manage_desc">Se disattivata, nasconde l’inserimento di insulina e i suggerimenti di dose</string>
     <string name="journal_quick_actions">Registrazione rapida</string>
     <string name="journal_show_tab_title">Mostra scheda Diario</string>
     <string name="journal_show_tab_desc">Aggiunge Diario alla navigazione inferiore</string>

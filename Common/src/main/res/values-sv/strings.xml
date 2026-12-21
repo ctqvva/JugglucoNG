@@ -1666,7 +1666,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_aaps_insulin_title">AAPS-insulin</string>
     <string name="journal_food_library">Matbibliotek</string>
     <string name="journal_food_library_count">%1$d aktiva · %2$d totalt</string>
-    <string name="journal_insulin_disable_message">Dölja insulinregistrering, dosförslag och tomma insulinkort? Poster och förinställningar sparas. Korten visas fortfarande vid aktivt insulin eller doser idag.</string>
     <string name="journal_insulin_library_count">%1$d aktiva · %2$d totalt</string>
     <string name="journal_food_disabled_library">Inaktiverad mat</string>
     <string name="journal_add_food">Lägg till mat</string>
@@ -1727,7 +1726,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dose_food_component">Mat %1$s</string>
     <string name="journal_dose_correction_component">Korrigering %1$s</string>
     <string name="journal_manage_title">Journalinställningar</string>
-    <string name="journal_manage_desc">Justera insulintyper och verkansfönster</string>
+    <string name="journal_manage_desc">När funktionen är avstängd döljs insulinregistrering och dosförslag</string>
     <string name="journal_quick_actions">Snabblogg</string>
     <string name="journal_show_tab_title">Visa journalflik</string>
     <string name="journal_show_tab_desc">Lägg till Journal i den nedre navigeringen</string>

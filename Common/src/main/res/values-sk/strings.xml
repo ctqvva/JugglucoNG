@@ -2190,7 +2190,6 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="journal_aaps_insulin_title">Inzulín AAPS</string>
     <string name="journal_food_library">Knižnica potravín</string>
     <string name="journal_food_library_count">%1$d aktívnych · %2$d spolu</string>
-    <string name="journal_insulin_disable_message">Skryť zadávanie inzulínu, návrhy dávok a prázdne karty inzulínu? Záznamy a predvoľby sa zachovajú. Pri aktívnom inzulíne alebo dnešných dávkach zostanú karty viditeľné.</string>
     <string name="journal_insulin_library_count">%1$d aktívnych · %2$d spolu</string>
     <string name="journal_food_disabled_library">Zakázané potraviny</string>
     <string name="journal_add_food">Pridať potravinu</string>
@@ -2250,7 +2249,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="journal_dose_food_component">Jedlo %1$s</string>
     <string name="journal_dose_correction_component">Korekcia %1$s</string>
     <string name="journal_manage_title">Nastavenie denníka</string>
-    <string name="journal_manage_desc">Vytvárať typy inzulínu, farby a krivky aktivity</string>
+    <string name="journal_manage_desc">Po vypnutí sa skryje zadávanie inzulínu a návrhy dávok</string>
     <string name="journal_import_health_activity">Aktivita Health Connect</string>
     <string name="journal_settings_summary">%1$s · %2$d typov inzulínu</string>
     <string name="journal_quick_actions">Rýchly záznam</string>

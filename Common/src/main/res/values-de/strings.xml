@@ -1795,7 +1795,6 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="journal_aaps_insulin_title">AAPS-Insulin</string>
     <string name="journal_food_library">Lebensmittelbibliothek</string>
     <string name="journal_food_library_count">%1$d aktiv · %2$d gesamt</string>
-    <string name="journal_insulin_disable_message">Insulineingabe, Dosisvorschläge und leere Insulinkarten ausblenden? Einträge und Vorlagen bleiben erhalten. Bei aktivem Insulin oder heutigen Dosen bleiben die Karten sichtbar.</string>
     <string name="journal_insulin_library_count">%1$d aktiv · %2$d gesamt</string>
     <string name="journal_food_disabled_library">Deaktivierte Lebensmittel</string>
     <string name="journal_add_food">Lebensmittel hinzufügen</string>
@@ -1857,7 +1856,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="journal_dose_food_component">Essen %1$s</string>
     <string name="journal_dose_correction_component">Korrektur %1$s</string>
     <string name="journal_manage_title">Journal einrichten</string>
-    <string name="journal_manage_desc">Insulintypen und Wirkbänder anpassen</string>
+    <string name="journal_manage_desc">Beim Ausschalten werden Insulineingabe und Dosisvorschläge ausgeblendet</string>
     <string name="journal_quick_actions">Schnell protokollieren</string>
     <string name="journal_show_tab_title">Journal-Reiter anzeigen</string>
     <string name="journal_show_tab_desc">Journal zur unteren Navigation hinzufügen</string>

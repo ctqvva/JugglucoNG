@@ -1667,7 +1667,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_aaps_insulin_title">Insulina AAPS</string>
     <string name="journal_food_library">Biblioteca de alimentos</string>
     <string name="journal_food_library_count">%1$d ativos · %2$d no total</string>
-    <string name="journal_insulin_disable_message">Ocultar a introdução de insulina, as sugestões de dose e os cartões de insulina vazios? Os registos e as predefinições são mantidos. Os cartões permanecem visíveis se houver insulina ativa ou doses de hoje.</string>
     <string name="journal_insulin_library_count">%1$d ativos · %2$d no total</string>
     <string name="journal_food_disabled_library">Alimentos desativados</string>
     <string name="journal_add_food">Adicionar alimento</string>
@@ -1728,7 +1727,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dose_food_component">Comida %1$s</string>
     <string name="journal_dose_correction_component">Correção %1$s</string>
     <string name="journal_manage_title">Configuração do diário</string>
-    <string name="journal_manage_desc">Ajuste tipos de insulina e janelas de ação</string>
+    <string name="journal_manage_desc">Ao desativar, a introdução de insulina e as sugestões de dose ficam ocultas</string>
     <string name="journal_quick_actions">Registro rápido</string>
     <string name="journal_show_tab_title">Mostrar aba Diário</string>
     <string name="journal_show_tab_desc">Adiciona Diário à navegação inferior</string>

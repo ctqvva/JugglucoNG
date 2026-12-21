@@ -1708,7 +1708,6 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_aaps_insulin_title">AAPS-insuline</string>
     <string name="journal_food_library">Voedingsbibliotheek</string>
     <string name="journal_food_library_count">%1$d actief · %2$d totaal</string>
-    <string name="journal_insulin_disable_message">Insuline-invoer, dosisadviezen en lege insulinekaarten verbergen? Gegevens en voorinstellingen blijven bewaard. Bij actieve insuline of doses van vandaag blijven de kaarten zichtbaar.</string>
     <string name="journal_insulin_library_count">%1$d actief · %2$d totaal</string>
     <string name="journal_food_disabled_library">Uitgeschakelde voeding</string>
     <string name="journal_add_food">Voeding toevoegen</string>
@@ -1769,7 +1768,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="journal_dose_food_component">Eten %1$s</string>
     <string name="journal_dose_correction_component">Correctie %1$s</string>
     <string name="journal_manage_title">Dagboekinstellingen</string>
-    <string name="journal_manage_desc">Insulinetypen en werkingsvensters aanpassen</string>
+    <string name="journal_manage_desc">Bij uitschakelen verdwijnen insuline-invoer en dosisadviezen</string>
     <string name="journal_quick_actions">Snel loggen</string>
     <string name="journal_show_tab_title">Tab Journal weergeven</string>
     <string name="journal_show_tab_desc">Voeg Journal toe aan de onderste navigatie</string>
