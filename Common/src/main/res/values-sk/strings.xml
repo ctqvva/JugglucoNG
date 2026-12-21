@@ -1876,6 +1876,8 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="calibration_from_journal_title">Kalibrovať zo záznamov glykémie</string>
     <string name="calibration_from_journal_subtitle">Glykémia zapísaná v denníku, z glukomera alebo zadaná ručne, sa tiež počíta ako kalibračný bod.</string>
     <string name="calibration_from_journal_badge">Z denníka</string>
+    <string name="calibration_auto_meter_title">Automatická kalibrácia z pripojeného glukomera</string>
+    <string name="calibration_auto_meter_subtitle">Hodnota z pripojeného glukomera kalibruje automaticky, ale len pri stabilnej glykémii a blízko hodnoty senzora. Inak zostane len v denníku. Zapnutím sa vypne „Kalibrovať zo záznamov glykémie“.</string>
     <string name="scan_with_follower">Naskenujte tento QR kód na zariadení sledovateľa</string>
     <string name="sibionics_ble_probe_title">Sibionics BLE v okolí (FF30)</string>
     <string name="sibionics_ble_probe_desc">Ak sa váš senzor zobrazí tu, Bluetooth funguje. Na úplné nastavenie je stále vhodnejšie skenovanie QR kódu.</string>

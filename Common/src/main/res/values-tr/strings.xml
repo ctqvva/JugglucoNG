@@ -1484,6 +1484,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="calibration_from_journal_title">Kan şekeri kayıtlarından kalibre et</string>
     <string name="calibration_from_journal_subtitle">Günlüğe kaydedilen kan şekeri — ölçüm cihazından gelen ya da elle girilen — kalibrasyon noktası olarak da sayılır.</string>
     <string name="calibration_from_journal_badge">Günlükten</string>
+    <string name="calibration_auto_meter_title">Bağlı ölçüm cihazından otomatik kalibrasyon</string>
+    <string name="calibration_auto_meter_subtitle">Bağlı bir ölçüm cihazının değeri otomatik kalibre eder, ancak yalnızca glikoz dengeliyken ve sensör değerine yakınken. Aksi hâlde yalnızca günlükte kalır. Bunu açmak “Kan şekeri kayıtlarından kalibre et” seçeneğini kapatır.</string>
     <string name="sibionics_ble_probe_title">Yakındaki Sibionics BLE (FF30)</string>
     <string name="sibionics_ble_probe_desc">Sensör burada görünüyorsa Bluetooth çalışıyor demektir. Tam kurulum için QR taraması yine de tercih edilir.</string>
     <string name="sibionics_ble_probe_empty">Henüz FF30 Sibionics cihazı bulunamadı.</string>
