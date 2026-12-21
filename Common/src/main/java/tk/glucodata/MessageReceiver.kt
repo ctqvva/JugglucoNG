@@ -99,7 +99,7 @@ class MessageReceiver: WearableListenerService() {
             WearMessagePath.PROTOCOL -> {
                 // Each side advertises its protocol version on the handshake; a mismatch is logged
                 // here instead of the peers silently disagreeing about message shapes.
-                WearProtocol.onPeerVersionReport(data)
+                WearProtocol.onPeerVersionReport(data, messageEvent.sourceNodeId)
                 if (isWearable) WearSync2.onPhoneProtocol(messageEvent.sourceNodeId, data)
                 else if (WearProtocol.supportsHistoryRepair(data)) MessageSender.sendProtocol(messageEvent.sourceNodeId)
                 WearAlertSync.pushTo(messageEvent.sourceNodeId)

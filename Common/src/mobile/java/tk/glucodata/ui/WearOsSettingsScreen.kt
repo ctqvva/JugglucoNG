@@ -1,0 +1,596 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
+package tk.glucodata.ui
+
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavController
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import tk.glucodata.AutoSensorSwitch
+import tk.glucodata.BuildConfig
+import tk.glucodata.MessageSender
+import tk.glucodata.R
+import tk.glucodata.WatchInterop
+import tk.glucodata.WatchInterop.WearNodeInfo
+import tk.glucodata.WearProtocol
+import tk.glucodata.WearSensorClaimState
+import tk.glucodata.WearSensorClaimStatus
+import tk.glucodata.WearToggleSync
+import tk.glucodata.ui.components.*
+import tk.glucodata.ui.symbols.Symbols
+import tk.glucodata.update.UpdateArtifacts
+
+// The switches express intent. Only a fresh claim can confirm a handoff.
+internal val WearNodeInfo.directChecked: Boolean
+    get() = directRequested || when (claimState) {
+        null -> directSensorMode > 0
+        else -> claimState != WearSensorClaimState.PHONE_OWNS
+    }
+
+private val WearNodeInfo.enterChecked get() = enterRequested || watchNumsMode > 0
+
+internal val WearNodeInfo.sensorStatus: Int
+    get() = when {
+        claimState == WearSensorClaimState.CONNECTED -> R.string.wear_claim_state_connected
+        claimState == WearSensorClaimState.REQUESTING || directPending -> R.string.wear_claim_state_requesting
+        claimState == WearSensorClaimState.PHONE_OWNS -> R.string.wear_route_via_phone
+        else -> R.string.unknown
+    }
+
+@Composable
+fun WearOsConfigScreen(navController: NavController) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var nodes by remember { mutableStateOf<List<WearNodeInfo>?>(null) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var automatic by remember { mutableStateOf(AutoSensorSwitch.isEnabled()) }
+    var busy by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val revision by WearSensorClaimStatus.revision.collectAsStateWithLifecycle()
+    val reports by WearProtocol.peerReports.collectAsStateWithLifecycle()
+    val enabled = remember { WatchInterop.isWearOsEnabled() && WatchInterop.isGooglePlayServicesAvailable() }
+
+    // Only explicit refresh requests rediscovery. While visible, re-read local
+    // Play Services state and expiring claims without starting sync or handoff.
+    LaunchedEffect(lifecycle, enabled, revision, refresh, busy) {
+        if (busy) return@LaunchedEffect
+        if (!enabled) {
+            refreshing = false
+            nodes = emptyList()
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val latest = withContext(Dispatchers.IO) { WatchInterop.getWearNodes() }
+                nodes = latest
+                if (latest.none { it.id == selectedId }) {
+                    selectedId = (latest.firstOrNull { it.appReachable } ?: latest.firstOrNull())?.id
+                }
+                automatic = AutoSensorSwitch.isEnabled()
+                refreshing = false
+                delay(15_000)
+            }
+        }
+    }
+
+    val node = nodes?.firstOrNull { it.id == selectedId }
+    fun runAction(notify: Boolean = false, action: () -> Boolean) {
+        if (busy || refreshing) return
+        busy = true
+        scope.launch {
+            try {
+                val ok = withContext(Dispatchers.IO) { action() }
+                if (!ok || notify) {
+                    Toast.makeText(context, if (ok) R.string.wear_request_queued else R.string.wentwrong, Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                refresh++
+                refreshing = true
+                busy = false
+            }
+        }
+    }
+
+    WearOsContent(
+        nodes = nodes, selected = node, peer = reports[selectedId], automatic = automatic,
+        enabled = enabled, busy = busy || refreshing,
+        onBack = { navController.popBackStack() },
+        onRefresh = {
+            runAction {
+                WatchInterop.refreshWearNodes()
+                true
+            }
+        },
+        onSelect = { selectedId = it },
+        onAlerts = { navController.navigate("settings/alerts") },
+        onSync = { runAction(notify = true) { WatchInterop.syncWearNow() } },
+        onRestart = { if (node != null) runAction(notify = true) { WatchInterop.startWearApp(node.id, node.isGalaxy) } },
+        onReset = { if (node != null) runAction(notify = true) { WatchInterop.applyWearDefaults(node.id, node.isGalaxy) } },
+        onAutomatic = { checked ->
+            if (!checked && node?.appReachable != true) {
+                // Off must survive Back even when no watch is reachable.
+                AutoSensorSwitch.setEnabled(false)
+                automatic = false
+                MessageSender.scope.launch { WearToggleSync.push() }
+            } else if (node != null) {
+                runAction { WatchInterop.setAutoSensorSwitch(node.id, checked) }
+            }
+        },
+        onDirect = { checked ->
+            if (node != null) runAction {
+                WatchInterop.applyStandaloneSensorMode(node.id, node.isGalaxy, checked, node.enterChecked)
+            }
+        },
+        onEnter = { checked ->
+            if (node != null) runAction {
+                WatchInterop.applyWearNodeRouting(node.id, node.isGalaxy, node.directChecked, checked)
+            }
+        },
+    )
+}
+
+@Composable
+internal fun WearOsContent(
+    nodes: List<WearNodeInfo>?,
+    selected: WearNodeInfo?,
+    peer: WearProtocol.Peer?,
+    automatic: Boolean,
+    enabled: Boolean,
+    busy: Boolean,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onSelect: (String) -> Unit,
+    onAlerts: () -> Unit,
+    onSync: () -> Unit,
+    onRestart: () -> Unit,
+    onReset: () -> Unit,
+    onAutomatic: (Boolean) -> Unit,
+    onDirect: (Boolean) -> Unit,
+    onEnter: (Boolean) -> Unit,
+    applicationId: String = BuildConfig.APPLICATION_ID,
+) {
+    val connected = enabled && selected?.appReachable == true
+    val canChange = connected && !busy
+    val mismatch = connected && peer != null && peer.protocol != WearProtocol.VERSION
+    var reset by remember(selected?.id, connected) { mutableStateOf(false) }
+    var activity by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable {
+        mutableStateOf(
+            if (SettingsSearchReveal.isPending(SettingsSearchAnchors.forRow(R.string.wear_auto_sensor_switch)) ||
+                SettingsSearchReveal.isPending(SettingsSearchAnchors.forRow(R.string.watch_enter_amounts))
+            ) WatchPage.Advanced else WatchPage.Overview
+        )
+    }
+    fun back() {
+        if (page == WatchPage.Overview) onBack() else page = WatchPage.Overview
+    }
+    BackHandler(enabled = page != WatchPage.Overview) { back() }
+    AppScaffold(
+        topBar = {
+            AppTopBar(
+                title = stringResource(when (page) {
+                    WatchPage.Overview -> R.string.wear_os_title
+                    WatchPage.Setup -> if (connected) R.string.wear_updates_title else R.string.wear_setup_watch
+                    WatchPage.Advanced -> R.string.advanced_title
+                }),
+                onNavigateBack = ::back,
+                below = { if (busy || nodes == null) LinearWavyProgressIndicator(Modifier.fillMaxWidth()) },
+            )
+        },
+    ) { padding ->
+        key(page) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(padding)
+                    .verticalScroll(rememberScrollState().scrollsUnderTopBar())
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                when (page) {
+                    WatchPage.Overview -> {
+                        WatchIdentity(nodes, selected, enabled, mismatch, onSelect)
+                        if (connected) {
+                            val direct = selected.directChecked
+                            SettingsSwitchItem(
+                                title = stringResource(R.string.wear_direct_sensor_on_watch),
+                                subtitle = stringResource(selected.sensorStatus),
+                                checked = direct,
+                                onCheckedChange = onDirect,
+                                enabled = canChange,
+                                icon = Symbols.SensorsFilled,
+                                iconTint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.switchState(direct),
+                                searchAnchor = SettingsSearchAnchors.forRow(R.string.wear_direct_sensor_on_watch),
+                                containerColor = if (direct) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                SettingsItem(
+                                    title = stringResource(R.string.wear_updates_title),
+                                    subtitle = if (mismatch) stringResource(R.string.wear_updates_protocol_mismatch)
+                                        else peer?.release ?: stringResource(R.string.wear_install_steps_heading),
+                                    searchAnchor = SettingsSearchAnchors.forRow(R.string.wear_updates_title),
+                                    icon = Symbols.SystemUpdateFilled,
+                                    position = CardPosition.TOP,
+                                    onClick = { page = WatchPage.Setup },
+                                )
+                                SettingsItem(
+                                    title = stringResource(R.string.wear_alarms_title),
+                                    searchAnchor = SettingsSearchAnchors.forRow(R.string.wear_alarms_title),
+                                    icon = Symbols.NotificationsFilled,
+                                    position = CardPosition.MIDDLE,
+                                    onClick = onAlerts,
+                                )
+                                SettingsItem(
+                                    title = stringResource(R.string.advanced_title),
+                                    icon = Symbols.TuneFilled,
+                                    position = CardPosition.BOTTOM,
+                                    onClick = { page = WatchPage.Advanced },
+                                )
+                            }
+                        } else if (nodes != null && enabled) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = { page = WatchPage.Setup },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                        .settingsSearchAnchor(SettingsSearchAnchors.forRow(R.string.wear_updates_title)),
+                                    shapes = ButtonDefaults.shapes(),
+                                ) { Text(stringResource(R.string.wear_setup_watch)) }
+                                TextButton(onClick = onRefresh, enabled = !busy, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                                    Icon(Symbols.RefreshFilled, null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.refresh))
+                                }
+                            }
+                        }
+                        if (!connected && automatic) {
+                            AutomaticSwitch(automatic, !busy, onAutomatic)
+                        }
+                    }
+                    WatchPage.Setup -> WatchSetup(if (connected) peer?.release else null, applicationId)
+                    WatchPage.Advanced -> {
+                        Text(
+                            selected?.displayName ?: stringResource(if (nodes == null) R.string.scanning_devices else R.string.watch_none_found),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            AutomaticSwitch(automatic, canChange || (automatic && !busy), onAutomatic, CardPosition.TOP)
+                            val enter = selected?.enterChecked == true
+                            SettingsSwitchItem(
+                                title = stringResource(R.string.watch_enter_amounts),
+                                checked = enter,
+                                enabled = canChange,
+                                onCheckedChange = onEnter,
+                                modifier = Modifier.switchState(enter),
+                                searchAnchor = SettingsSearchAnchors.forRow(R.string.watch_enter_amounts),
+                                position = CardPosition.BOTTOM,
+                            )
+                        }
+                        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            WatchAction(R.string.watch_sync_now, Symbols.SyncFilled, canChange, onSync)
+                            WatchAction(R.string.refresh, Symbols.RefreshFilled, enabled && !busy, onRefresh)
+                            WatchAction(R.string.watch_restart_app, Symbols.RestartAltFilled, canChange, onRestart)
+                            WatchAction(R.string.wear_phone_activity, Symbols.InfoFilled, true) { activity = true }
+                        }
+                        if (selected != null) {
+                            DeviceDetailTable(listOf(DeviceDetail(stringResource(R.string.wear_detail_node_id), selected.id)), Modifier.padding(horizontal = 16.dp))
+                            OutlinedButton(
+                                onClick = { reset = true },
+                                enabled = canChange,
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            ) { Text(stringResource(R.string.watch_send_defaults)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (activity) PhoneActivityDialog { activity = false }
+    if (reset && selected != null) {
+        AlertDialog(
+            onDismissRequest = { reset = false },
+            title = { Text(selected.displayName) },
+            text = { Text(stringResource(R.string.wear_reset_defaults_confirm)) },
+            confirmButton = {
+                TextButton(onClick = { reset = false; onReset() }, enabled = canChange, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.resetname), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { reset = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+private fun Modifier.switchState(checked: Boolean) = semantics {
+    role = Role.Switch
+    toggleableState = ToggleableState(checked)
+}
+
+@Composable
+private fun AutomaticSwitch(
+    automatic: Boolean,
+    enabled: Boolean,
+    onAutomatic: (Boolean) -> Unit,
+    position: CardPosition = CardPosition.SINGLE,
+) {
+    SettingsSwitchItem(
+        title = stringResource(R.string.wear_auto_sensor_switch),
+        searchAnchor = SettingsSearchAnchors.forRow(R.string.wear_auto_sensor_switch),
+        checked = automatic,
+        enabled = enabled,
+        onCheckedChange = onAutomatic,
+        modifier = Modifier.switchState(automatic),
+        position = position,
+    )
+}
+
+private enum class WatchPage { Overview, Setup, Advanced }
+
+@Composable
+private fun WatchAction(label: Int, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        shapes = ButtonDefaults.shapes(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+    ) {
+        Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+        Spacer(Modifier.width(16.dp))
+        Text(stringResource(label), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun WatchIdentity(
+    nodes: List<WearNodeInfo>?,
+    selected: WearNodeInfo?,
+    enabled: Boolean,
+    mismatch: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    val connected = enabled && selected?.appReachable == true
+    var choosing by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        WatchIllustration(connected)
+        val name = selected?.displayName ?: stringResource(when {
+            !enabled -> R.string.watch_wearos_config_disabled
+            nodes == null -> R.string.scanning_devices
+            else -> R.string.watch_none_found
+        })
+        if (nodes != null && nodes.size > 1) {
+            Box {
+                TextButton(onClick = { choosing = true }, shapes = ButtonDefaults.shapes()) {
+                    Text(name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f, fill = false))
+                    Icon(Symbols.ExpandMoreFilled, stringResource(R.string.wear_watches_section))
+                }
+                DropdownMenuPopup(expanded = choosing, onDismissRequest = { choosing = false }) {
+                    DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+                        nodes.forEach { node ->
+                            DropdownMenuItem(
+                                text = { Text(node.displayName) },
+                                leadingIcon = {
+                                    Icon(if (selected?.id == node.id) Symbols.CheckCircleFilled else Symbols.WatchFilled, null)
+                                },
+                                onClick = { choosing = false; onSelect(node.id) },
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Text(name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        }
+        if (enabled && nodes != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val color = when {
+                    mismatch -> MaterialTheme.colorScheme.error
+                    connected -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                if (connected) Icon(
+                    if (mismatch) Symbols.InfoFilled else Symbols.CheckCircleFilled,
+                    null, Modifier.size(20.dp), tint = color,
+                )
+                Text(
+                    stringResource(when {
+                        mismatch -> R.string.wear_status_protocol_mismatch
+                        connected -> R.string.status_connected
+                        selected != null -> R.string.wear_no_watch_connected_short
+                        else -> R.string.wear_open_on_watch
+                    }),
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                    color = color,
+                )
+            }
+        }
+    }
+}
+
+/** Show the state of the companion link without simulating a glucose reading. */
+@Composable
+private fun WatchIllustration(connected: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val accent = if (connected) colors.primary else colors.onSurfaceVariant
+    Box(Modifier.size(112.dp, 136.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val scale = size.width / 112f
+            fun band(x: Float, y: Float, w: Float, h: Float, r: Float, color: Color) {
+                drawRoundRect(color, Offset(x * scale, y * scale), Size(w * scale, h * scale), CornerRadius(r * scale))
+            }
+            band(28f, 0f, 56f, 136f, 12f, colors.secondaryContainer)
+            band(32f, 0f, 48f, 136f, 8f, colors.secondary.copy(alpha = 0.18f))
+            band(100f, 44f, 8f, 16f, 4f, colors.outline)
+            band(100f, 76f, 8f, 16f, 4f, colors.outline)
+            drawCircle(colors.outline, 50f * scale)
+            drawCircle(colors.onSurfaceVariant, 48f * scale)
+            drawCircle(colors.surfaceContainerHigh, 44f * scale)
+            repeat(12) { mark ->
+                rotate(mark * 30f) {
+                    val major = mark % 3 == 0
+                    drawLine(
+                        if (major) accent else colors.outlineVariant,
+                        Offset(center.x, center.y - 38f * scale),
+                        Offset(center.x, center.y - (if (major) 34f else 36f) * scale),
+                        strokeWidth = 2f * scale, cap = StrokeCap.Round,
+                    )
+                }
+            }
+        }
+        Icon(
+            if (connected) Symbols.LinkFilled else Symbols.BluetoothSearchingFilled,
+            null, Modifier.size(40.dp), tint = accent,
+        )
+    }
+}
+
+// Named releases and nightlies use different prefixes. Both end with
+// the same Wear variant suffix. Debug packages require a local build.
+internal fun watchApkSuffix(applicationId: String): String? {
+    val tokens = UpdateArtifacts.expectedTokens(applicationId) ?: return null
+    if ("dub2" in tokens) return null // No public Wear DUB2 asset.
+    return if ("dub" in tokens) "-wear-dub.apk" else "-wear.apk"
+}
+
+@Composable
+private fun WatchSetup(watchVersion: String?, applicationId: String) {
+    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    val suffix = watchApkSuffix(applicationId)
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        if (watchVersion != null) {
+            DeviceDetailTable(listOf(
+                DeviceDetail(stringResource(R.string.wear_sheet_phone_version), BuildConfig.BASE_VERSION_NAME),
+                DeviceDetail(stringResource(R.string.wear_sheet_watch_version), watchVersion),
+            ))
+        }
+        SetupStep(
+            Symbols.DownloadFilled,
+            stringResource(when {
+                suffix != null -> R.string.app_updates_action_download
+                applicationId.endsWith(".debug") -> R.string.wear_debug_apk
+                else -> R.string.wear_matching_build
+            }),
+            if (suffix == null) null else "${BuildConfig.BASE_VERSION_NAME}  ·  *$suffix",
+        ) {
+            if (suffix != null) {
+                FilledTonalButton(
+                    onClick = {
+                        try {
+                            uriHandler.openUri("https://github.com/${BuildConfig.UPDATE_REPO}/releases")
+                        } catch (_: IllegalArgumentException) {
+                            Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Icon(Symbols.OpenInNewFilled, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.wear_releases))
+                }
+            }
+        }
+        SetupStep(Symbols.WifiFilled, stringResource(R.string.wear_wireless_debug), stringResource(R.string.wear_developer_options))
+        SetupStep(Symbols.SystemUpdateFilled, stringResource(R.string.wear_install_on_watch), stringResource(R.string.wear_use_installer))
+        SetupStep(Symbols.WatchFilled, stringResource(R.string.wear_open_on_watch))
+    }
+}
+
+@Composable
+private fun SetupStep(icon: ImageVector, title: String, hint: String? = null, action: @Composable () -> Unit = {}) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = if (hint == null) Alignment.CenterVertically else Alignment.Top) {
+        IconTile(icon = icon, tint = MaterialTheme.colorScheme.primary)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (hint != null) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            action()
+        }
+    }
+}
+
+@Composable
+private fun PhoneActivityDialog(onDismiss: () -> Unit) {
+    // Serve counters include partial transfers and live tails across all watches.
+    val status by produceState(initialValue = WatchInterop.getWearSyncStatus()) {
+        while (true) {
+            delay(2_000)
+            value = WatchInterop.getWearSyncStatus()
+        }
+    }
+    val formatter = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    val unknown = stringResource(R.string.unknown)
+    fun time(ms: Long) = if (ms > 0) formatter.format(Date(ms)) else unknown
+    val attempt = time(status.lastServedMs)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.wear_phone_activity)) },
+        text = {
+            DeviceDetailTable(listOf(
+                DeviceDetail(
+                    stringResource(R.string.wear_history_attempt),
+                    if (status.lastChunkCount > 0) stringResource(R.string.wear_detail_history_chunks, attempt, status.lastChunkCount) else attempt,
+                ),
+                DeviceDetail(stringResource(R.string.wear_detail_network_info), time(status.lastNetInfoExchangeMs)),
+            ), modifier = Modifier.verticalScroll(rememberScrollState()))
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.close)) }
+        },
+    )
+}

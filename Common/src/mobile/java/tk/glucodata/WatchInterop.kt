@@ -28,7 +28,7 @@ object WatchInterop {
         val directSensorMode: Int,
         val claimState: WearSensorClaimState?,
         val watchNumsMode: Int,
-        val appInstalled: Boolean,
+        val appReachable: Boolean,
         /** What the user asked for, which the watch may not have honoured yet. */
         val directRequested: Boolean = false,
         val enterRequested: Boolean = false
@@ -120,8 +120,9 @@ object WatchInterop {
 
     @JvmStatic
     fun getWearNodes(): List<WearNodeInfo> {
+        // This screen reports reachability. The sender cache can outlive a
+        // disconnect, and a missing capability does not prove an uninstall.
         val appNodes = getWearNodesWithApp()
-            .ifEmpty { getWearMessageSender()?.nodes?.toList() ?: emptyList() }
         val appNodeIds = appNodes.mapTo(HashSet()) { it.id }
         val nodesById = LinkedHashMap<String, Node>()
         getConnectedWearNodes().forEach { node -> nodesById[node.id] = node }
@@ -129,15 +130,15 @@ object WatchInterop {
 
         return nodesById.values.map { node ->
             val id = node.id
-            val appInstalled = id in appNodeIds
+            val appReachable = id in appNodeIds
             WearNodeInfo(
                 id = id,
                 displayName = node.displayName ?: id,
                 isGalaxy = MessageSender.isGalaxy(node),
-                directSensorMode = if (appInstalled) try { Natives.directsensorwatch(id) } catch (_: Throwable) { -1 } else -1,
+                directSensorMode = if (appReachable) try { Natives.directsensorwatch(id) } catch (_: Throwable) { -1 } else -1,
                 claimState = WearSensorClaimStatus.remoteState(id),
-                watchNumsMode = if (appInstalled) try { Natives.hasWatchNums(id) } catch (_: Throwable) { -1 } else -1,
-                appInstalled = appInstalled,
+                watchNumsMode = if (appReachable) try { Natives.hasWatchNums(id) } catch (_: Throwable) { -1 } else -1,
+                appReachable = appReachable,
                 directRequested = WearRoutingRequest.directRequested(id),
                 enterRequested = WearRoutingRequest.enterRequested(id)
             )

@@ -1,0 +1,188 @@
+package tk.glucodata.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import tk.glucodata.BuildConfig
+import tk.glucodata.R
+import tk.glucodata.WatchInterop.WearNodeInfo
+import tk.glucodata.WearProtocol
+import tk.glucodata.WearSensorClaimState
+import tk.glucodata.ui.components.SettingsSearchReveal
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class, qualifiers = "en-w390dp-h844dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WearOsSettingsTests {
+    @get:Rule val compose = createComposeRule()
+
+    private val watch = WearNodeInfo(
+        id = "test-node", displayName = "Galaxy Watch5 Pro", isGalaxy = true,
+        directSensorMode = 0, claimState = WearSensorClaimState.PHONE_OWNS,
+        watchNumsMode = 0, appReachable = true,
+    )
+
+    @Test
+    fun onlyAConfirmedClaimShowsDirectCollection() {
+        val pending = watch.copy(directRequested = true)
+        assertTrue(pending.directChecked)
+        assertEquals(R.string.wear_claim_state_requesting, pending.sensorStatus)
+        assertEquals(R.string.wear_claim_state_connected, pending.copy(claimState = WearSensorClaimState.CONNECTED).sensorStatus)
+        assertEquals(R.string.wear_route_via_phone, watch.sensorStatus)
+        assertEquals(R.string.unknown, watch.copy(claimState = null, directSensorMode = 1).sensorStatus)
+    }
+
+    @Test
+    fun setupNamesTheWearArtifactForThePhoneVariant() {
+        assertEquals("-wear.apk", watchApkSuffix("tk.glucodata.ng"))
+        assertEquals("-wear-dub.apk", watchApkSuffix("tk.glucodata.ng.dub"))
+        assertEquals(null, watchApkSuffix("tk.glucodata.ng.dub2"))
+        assertEquals(null, watchApkSuffix("tk.glucodata.ng.debug"))
+    }
+
+    private var autoOff = false
+    private var resets = 0
+    private var syncs = 0
+
+    private fun show(
+        node: WearNodeInfo?,
+        mode: ThemeMode = ThemeMode.LIGHT,
+        largeRtl: Boolean = false,
+        automatic: Boolean = false,
+        applicationId: String = BuildConfig.APPLICATION_ID,
+        peer: WearProtocol.Peer? = WearProtocol.Peer(WearProtocol.VERSION, "1.3.3-Alpha"),
+    ) {
+        compose.setContent {
+            JugglucoTheme(mode) {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f, if (largeRtl) 1.4f else 1f),
+                    LocalLayoutDirection provides if (largeRtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                ) {
+                    WearOsContent(
+                        nodes = listOfNotNull(node), selected = node, peer = peer,
+                        automatic = automatic, enabled = true, busy = false, applicationId = applicationId,
+                        onBack = {}, onRefresh = {}, onSelect = {}, onAlerts = {},
+                        onSync = { syncs++ }, onRestart = {}, onReset = { resets++ },
+                        onAutomatic = { autoOff = !it },
+                        onDirect = { error("Unexpected handoff") }, onEnter = { error("Unexpected routing") },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun capture(name: String) {
+        val output = File("build/outputs/layout-regressions/wear-os-$name.png")
+        output.parentFile?.mkdirs()
+        output.outputStream().use {
+            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    @Test
+    fun connectedWatchHasLocalFactsAndResetRequiresConfirmation() {
+        show(watch, mode = ThemeMode.DARK)
+        compose.onNodeWithText("Via phone").assertIsDisplayed()
+        compose.onNodeWithText("1.3.3-Alpha").assertIsDisplayed()
+        compose.onNodeWithText(watch.id).assertDoesNotExist()
+        compose.onNodeWithText("Switch sensor automatically").assertDoesNotExist()
+        compose.onNodeWithText("Enter amounts on watch").assertDoesNotExist()
+        compose.onNodeWithText("Direct sensor on watch").assertIsDisplayed().assertIsOff()
+        capture("connected")
+        compose.onNodeWithText("Advanced").performClick()
+        compose.onNodeWithText("Sync now").performClick()
+        assertEquals(1, syncs)
+        capture("advanced")
+        compose.onNodeWithText("Send defaults").performScrollTo().performClick()
+        assertEquals(0, resets)
+        compose.onNodeWithText("Reset").performClick()
+        assertEquals(1, resets)
+    }
+
+    @Test
+    fun noWatchStillAllowsTurningOffAutomaticSwitchingAndOpeningSetup() {
+        show(null, automatic = true)
+        compose.onNodeWithText("No Wear OS watches found").assertIsDisplayed()
+        compose.onNodeWithText("1.3.3-Alpha").assertDoesNotExist()
+        capture("empty")
+        compose.onNodeWithText("Switch sensor automatically").assertIsOn().performClick()
+        assertTrue(autoOff)
+        compose.onNodeWithText("Direct sensor on watch").assertDoesNotExist()
+        compose.onNodeWithText("Set up a watch").performClick()
+        compose.onNodeWithText("GitHub Releases").assertDoesNotExist()
+        capture("debug-setup")
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h720dp-mdpi")
+    fun legacyWatchAndPendingRequestStayDistinctAtLargeFontScale() {
+        show(watch.copy(directRequested = true), largeRtl = true, peer = null)
+        compose.onNodeWithText("1.3.3-Alpha").assertDoesNotExist()
+        compose.onNodeWithText("Watch requesting sensor").assertIsDisplayed()
+        capture("narrow-rtl")
+        val switch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+        compose.onNodeWithText("Direct sensor on watch").performScrollTo().assert(switch).assertIsOn()
+        compose.onNodeWithText("Advanced").performScrollTo().performClick()
+        compose.onNodeWithText("Enter amounts on watch").performScrollTo().assert(switch).assertIsOff()
+        capture("routing-rtl")
+    }
+
+    @Test
+    fun releaseGuideUsesThePhoneVariant() {
+        show(null, applicationId = "tk.glucodata.ng.dub")
+        capture("first-run")
+        compose.onNodeWithText("Set up a watch").performClick()
+        compose.onNodeWithText("-wear-dub.apk", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("GitHub Releases").assertIsDisplayed()
+        capture("setup")
+    }
+
+    @Test
+    fun directReadingShowsConfirmedOwnershipAndOnlyOneMainSwitch() {
+        show(watch.copy(claimState = WearSensorClaimState.CONNECTED, directRequested = true))
+        compose.onNodeWithText("Watch connected to sensor").assertIsDisplayed()
+        compose.onNodeWithText("Direct sensor on watch").assertIsOn()
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)).assertCountEquals(1)
+        capture("direct")
+    }
+
+    @Test
+    fun searchingForWatchEntriesOpensAdvanced() {
+        val anchor = SettingsSearchAnchors.forRow(R.string.watch_enter_amounts)
+        SettingsSearchReveal.request(anchor)
+        try {
+            show(watch)
+            compose.onNodeWithText("Enter amounts on watch").assertIsDisplayed().assertIsOff()
+            compose.onNodeWithText("Direct sensor on watch").assertDoesNotExist()
+        } finally {
+            SettingsSearchReveal.request(null)
+        }
+    }
+
+    @Test
+    fun unreachableAppDoesNotShowOldVersionOrOfferSensorHandoff() {
+        show(watch.copy(appReachable = false, claimState = WearSensorClaimState.CONNECTED))
+        compose.onNodeWithText("Not connected").assertIsDisplayed()
+        compose.onNodeWithText("1.3.3-Alpha").assertDoesNotExist()
+        compose.onNodeWithText("Direct sensor on watch").assertDoesNotExist()
+        compose.onNodeWithText("Set up a watch").assertIsDisplayed()
+    }
+}
