@@ -4,12 +4,12 @@ import androidx.annotation.Keep;
 
 public final class NightscoutCalibration {
     private static final float MGDL_PER_MMOLL = 18.0182f;
-    // Temporary upload-calibration diagnostics: android.util.Log so the logs
-    // reach logcat even where the in-app doLog switch is off (the watch).
     private static final String DIAG_TAG = "CalBridge";
 
     private static void diag(String message) {
-        android.util.Log.i(DIAG_TAG, message);
+        if (tk.glucodata.Log.doLog) {
+            tk.glucodata.Log.i(DIAG_TAG, message);
+        }
     }
 
     private NightscoutCalibration() {}

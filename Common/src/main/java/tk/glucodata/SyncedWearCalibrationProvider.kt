@@ -2,6 +2,11 @@ package tk.glucodata
 
 object SyncedWearCalibrationProvider : CalibrationProvider {
     private const val MGDL_PER_MMOL = 18.0182f
+    private const val DIAG_TAG = "CalBridge"
+
+    private fun diag(message: String) {
+        if (Log.doLog) Log.i(DIAG_TAG, message)
+    }
     private const val PREFS = "tk.glucodata_preferences"
     private const val KEY = "wear_synced_calibration_v1"
 
@@ -107,9 +112,6 @@ object SyncedWearCalibrationProvider : CalibrationProvider {
         emitDiagnostics: Boolean,
         sensorId: String?,
     ): Float {
-        // Temporary upload-calibration diagnostics: android.util.Log so the logs
-        // reach logcat even where the in-app doLog switch is off (the watch).
-        fun diag(message: String) = android.util.Log.i("CalBridge", message)
         val current = matchingPayload(sensorId)
         if (current == null) {
             diag("provider sensor=$sensorId raw=$isRawMode -> no matching payload")
@@ -142,7 +144,7 @@ object SyncedWearCalibrationProvider : CalibrationProvider {
     ): Float {
         val anchors = mode(payload, isRawMode).anchorsMgdl
         if (anchors.isEmpty() || !value.isFinite() || value <= 0f) {
-            android.util.Log.i("CalBridge", "payload raw=$isRawMode -> anchors empty, pass-through")
+            diag("payload raw=$isRawMode -> anchors empty, pass-through")
             return value
         }
         // The phone's managed driver folded the fit into the value it stored for
@@ -150,12 +152,12 @@ object SyncedWearCalibrationProvider : CalibrationProvider {
         // the anchors here as well showed the watch a second correction of an
         // already corrected reading — 7,8 on the phone read 7,4 here.
         if (integratedByDriver(payload, isRawMode)) {
-            android.util.Log.i("CalBridge", "payload raw=$isRawMode -> integratedByDriver, pass-through")
+            diag("payload raw=$isRawMode -> integratedByDriver, pass-through")
             return value
         }
         val points = pointsOf(mode(payload, isRawMode), payload.sourceUnitMgdlPerUnit.toFloat())
         if (points.isEmpty()) {
-            android.util.Log.i("CalBridge", "payload raw=$isRawMode -> points empty, pass-through")
+            diag("payload raw=$isRawMode -> points empty, pass-through")
             return value
         }
         val tuning = if (isRawMode) payload.rawTuning else payload.tuning
@@ -166,7 +168,7 @@ object SyncedWearCalibrationProvider : CalibrationProvider {
             tuning = tuning,
         )
         if (resolved.isEmpty()) {
-            android.util.Log.i("CalBridge", "payload raw=$isRawMode -> no anchors resolved at $timestamp")
+            diag("payload raw=$isRawMode -> no anchors resolved at $timestamp")
             return value
         }
         return evaluate(value, timestamp, watchUnitMgdlPerUnit, payload, tuning, resolved)

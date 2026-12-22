@@ -912,7 +912,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libresetalllabels">First specify for each label what should be done with it.</string>
     <string name="lispro">Insulin Lispro/Humalog</string>
     <string name="loading_data">Загрузка…</string>
-    <string name="logging">Logging</string>
+    <string name="logging">Логирование</string>
     <string name="lossofsignal">Loss of signal</string>
     <string name="low_range">Низкий</string>
     <string name="max">Макс</string>
