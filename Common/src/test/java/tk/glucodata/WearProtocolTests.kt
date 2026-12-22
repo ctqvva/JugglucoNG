@@ -70,4 +70,22 @@ class WearProtocolTests {
         assertNull(WearProtocol.peerVersion())
         assertNull(WearProtocol.onPeerVersionReport(null))
     }
+
+    @Test
+    fun releaseMetadataPreservesRepairAndIsScopedToTheReportingWatch() {
+        val wire = WearProtocol.handshake()
+        assertTrue(WearProtocol.supportsHistoryRepair(wire))
+        WearProtocol.onPeerVersionReport(wire, "A")
+        WearProtocol.onPeerVersionReport("v:2\napp:other".toByteArray(), "B")
+        assertEquals(WearProtocol.Peer(WearProtocol.VERSION, BuildConfig.BASE_VERSION_NAME),
+            WearProtocol.peerReports.value["A"])
+        assertEquals(WearProtocol.Peer(2, "other"), WearProtocol.peerReports.value["B"])
+        assertNull(WearProtocol.peerReports.value["C"])
+
+        // A legacy handshake after a downgrade must clear the old release.
+        WearProtocol.onPeerVersionReport("v:1".toByteArray(), "A")
+        assertNull(WearProtocol.peerReports.value.getValue("A").release)
+        WearProtocol.onPeerVersionReport("v:1\napp:bad value".toByteArray(), "B")
+        assertNull(WearProtocol.peerReports.value.getValue("B").release)
+    }
 }

@@ -11,6 +11,9 @@ import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import tk.glucodata.nums.AllData
 import tk.glucodata.nums.AllDataAccess
 import java.util.concurrent.TimeUnit
@@ -28,7 +31,7 @@ object WatchInterop {
         val directSensorMode: Int,
         val claimState: WearSensorClaimState?,
         val watchNumsMode: Int,
-        val appInstalled: Boolean,
+        val appReachable: Boolean,
         /** What the user asked for, which the watch may not have honoured yet. */
         val directRequested: Boolean = false,
         val enterRequested: Boolean = false
@@ -37,6 +40,18 @@ object WatchInterop {
         val directPending: Boolean
             get() = directRequested && claimState != WearSensorClaimState.CONNECTED
     }
+
+    // A view-only, short-lived snapshot for navigation continuity. A screen
+    // using it must still read reachability before enabling transport actions.
+    internal data class WearNodesPreview(val nodes: List<WearNodeInfo>, val observedAtMs: Long) {
+        fun recent(nowMs: Long): List<WearNodeInfo>? =
+            nodes.takeIf { nowMs - observedAtMs in 0L..15_000L }
+    }
+
+    @Volatile private var wearNodesPreview: WearNodesPreview? = null
+
+    internal fun recentWearNodes(): List<WearNodeInfo>? =
+        wearNodesPreview?.recent(android.os.SystemClock.elapsedRealtime())
 
     data class GarminSnapshot(
         val sdkReady: Boolean,
@@ -56,6 +71,7 @@ object WatchInterop {
 
     @JvmStatic
     fun setWearOsEnabled(enabled: Boolean): Boolean {
+        wearNodesPreview = null
         val app = Applic.app ?: return false
         return try {
             val pm = app.packageManager
@@ -110,38 +126,72 @@ object WatchInterop {
         )
     }
 
+    internal suspend fun installedWatchBuild(nodeId: String) = getWearMessageSender()?.watchBuildInfo(nodeId)
+
+    internal suspend fun verifiedAdbPin(nodeId: String, endpoint: java.net.InetSocketAddress): String? =
+        getWearMessageSender()?.watchAdbPin(nodeId, endpoint)
+
+    internal suspend fun receipts(nodeId: String) = getWearMessageSender()?.watchReceipts(nodeId)
+
     @JvmStatic
-    fun syncWearNow(): Boolean {
-        if (getWearMessageSender() == null) return false
+    fun syncWearNow(nodeId: String): Boolean {
+        if (!isWearOsEnabled() || getWearMessageSender() == null) return false
+        WearPrefsSync.pushTo(nodeId)
+        WearToggleSync.pushTo(nodeId)
+        WearAlertConfigSync.pushTo(nodeId)
+        WearAlertSync.pushTo(nodeId)
+        GlucoseColorSync.pushTo(nodeId)
         WearSync2.serveAll()
         MessageSender.sendnetinfo()
         return true
     }
 
-    @JvmStatic
-    fun getWearNodes(): List<WearNodeInfo> {
+    internal suspend fun getWearNodes(selectedId: String?): List<WearNodeInfo> {
+        // This screen reports reachability. The sender cache can outlive a
+        // disconnect, and a missing capability does not prove an uninstall.
         val appNodes = getWearNodesWithApp()
-            .ifEmpty { getWearMessageSender()?.nodes?.toList() ?: emptyList() }
-        val appNodeIds = appNodes.mapTo(HashSet()) { it.id }
         val nodesById = LinkedHashMap<String, Node>()
         getConnectedWearNodes().forEach { node -> nodesById[node.id] = node }
         appNodes.forEach { node -> nodesById[node.id] = node }
+        val appNodeIds = reachableApps(nodesById.keys, appNodes.mapTo(HashSet()) { it.id }, selectedId, ::receipts)
 
-        return nodesById.values.map { node ->
+        val nodes = nodesById.values.map { node ->
             val id = node.id
-            val appInstalled = id in appNodeIds
+            val appReachable = id in appNodeIds
             WearNodeInfo(
                 id = id,
                 displayName = node.displayName ?: id,
                 isGalaxy = MessageSender.isGalaxy(node),
-                directSensorMode = if (appInstalled) try { Natives.directsensorwatch(id) } catch (_: Throwable) { -1 } else -1,
+                directSensorMode = if (appReachable) try { Natives.directsensorwatch(id) } catch (_: Throwable) { -1 } else -1,
                 claimState = WearSensorClaimStatus.remoteState(id),
-                watchNumsMode = if (appInstalled) try { Natives.hasWatchNums(id) } catch (_: Throwable) { -1 } else -1,
-                appInstalled = appInstalled,
+                watchNumsMode = if (appReachable) try { Natives.hasWatchNums(id) } catch (_: Throwable) { -1 } else -1,
+                appReachable = appReachable,
                 directRequested = WearRoutingRequest.directRequested(id),
                 enterRequested = WearRoutingRequest.enterRequested(id)
             )
         }
+        currentCoroutineContext().ensureActive()
+        wearNodesPreview = WearNodesPreview(nodes, android.os.SystemClock.elapsedRealtime())
+        return nodes
+    }
+
+    // Play Services can take time to publish a new app's capability. Only
+    // a fresh reply from this exact node can fill the gap for this refresh.
+    internal suspend fun reachableApps(
+        connected: Set<String>,
+        advertised: Set<String>,
+        selectedId: String?,
+        request: suspend (String) -> WearReceipts.Status?,
+    ): Set<String> {
+        val id = selectedId ?: connected.singleOrNull() ?: return advertised
+        if (id !in connected || id in advertised) return advertised
+        val reply = try {
+            withTimeoutOrNull(2_000) { request(id) }
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
+        return if (reply == null) advertised else advertised + id
     }
 
     private fun getConnectedWearNodes(): List<Node> {
@@ -308,6 +358,17 @@ object WatchInterop {
      * already handles.
      */
     private fun allData(): AllData? = AllDataAccess.phone()
+
+    /** Cached status of the selected Garmin device, not just the bridge toggle. */
+    internal fun connectedGarminWatchName(): String? {
+        val data = allData() ?: return null
+        return runCatching {
+            if (!data.sdkready() || !data.usewatch) return@runCatching null
+            val device = data.devices?.getOrNull(data.devused) ?: return@runCatching null
+            if (device.status != com.garmin.android.connectiq.IQDevice.IQDeviceStatus.CONNECTED) return@runCatching null
+            device.friendlyName?.takeIf { it.isNotBlank() } ?: "Garmin Connect IQ"
+        }.getOrNull()
+    }
 
     @JvmStatic
     fun getGarminSnapshot(): GarminSnapshot {

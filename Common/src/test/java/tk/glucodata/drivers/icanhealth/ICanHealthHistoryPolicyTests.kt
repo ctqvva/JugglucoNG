@@ -7,6 +7,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ICanHealthHistoryPolicyTests {
+    @Test
+    fun watchNativeHistoryCanKeepItsOriginPastThePhoneMirrorWindow() {
+        val origin = 1_798_000_000L
+        val day16 = origin + 16 * 86_400L
+        assertTrue(ICanHealthHistoryPolicy.nativeSlotFits(origin, day16, 28 * 1440))
+        assertFalse(ICanHealthHistoryPolicy.nativeSlotFits(origin, day16, 15 * 1440))
+        assertTrue(ICanHealthHistoryPolicy.nativeSlotFits(origin, origin + 28 * 86_400L - 60, 28 * 1440))
+        assertFalse(ICanHealthHistoryPolicy.nativeSlotFits(origin, origin + 28 * 86_400L, 28 * 1440))
+        assertFalse(ICanHealthHistoryPolicy.nativeSlotFits(origin, day16, 0))
+    }
+
 
     @Test
     fun liveGap_tracksThreeMissingI3ReadingsWithoutIncludingTheNewLiveEdge() {

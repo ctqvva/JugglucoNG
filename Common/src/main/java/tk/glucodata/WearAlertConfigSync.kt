@@ -75,6 +75,8 @@ object WearAlertConfigSync {
         val sameDirectionSuppressionMinutes: Int = AlertDefaults.SAME_DIRECTION_SUPPRESSION_MINUTES,
         val acknowledgedHighCoverageEnabled: Boolean = AlertDefaults.ACKNOWLEDGED_HIGH_COVERAGE_ENABLED,
         val notificationDismissAction: AlertNotificationDismissAction = AlertNotificationDismissAction.DISMISS,
+        // Older watches can still apply the known types, but must not acknowledge the whole payload.
+        val hasUnsupportedTypes: Boolean = false,
     )
 
     @JvmStatic
@@ -260,6 +262,7 @@ object WearAlertConfigSync {
             sameDirectionSuppressionMinutes = sameDirSupp,
             acknowledgedHighCoverageEnabled = ackHighCov,
             notificationDismissAction = dismissAction,
+            hasUnsupportedTypes = perAlert.size != configs.size,
         )
     }
 
@@ -318,8 +321,8 @@ object WearAlertConfigSync {
         hapticProfile = existingLocal.hapticProfile,
     )
 
-    internal fun apply(snapshot: Snapshot, targetIsMmol: Boolean): Int {
-        runCatching {
+    internal fun apply(snapshot: Snapshot, targetIsMmol: Boolean, onComplete: () -> Unit = {}): Int {
+        val globals = runCatching {
             AlertRepository.applySyncedGlobalsFromPhone(
                 sameDirectionSuppressionMinutes = snapshot.sameDirectionSuppressionMinutes,
                 acknowledgedHighCoverageEnabled = snapshot.acknowledgedHighCoverageEnabled,
@@ -342,17 +345,20 @@ object WearAlertConfigSync {
             }.onFailure { Log.stack(LOG_ID, "apply ${incoming.type}", it) }
         }
         if (applied > 0) UiRefreshBus.requestStatusRefresh()
+        if (globals.isSuccess && !snapshot.hasUnsupportedTypes && applied > 0 && applied == snapshot.configs.size) onComplete()
         return applied
     }
 
     // ------------------------------------------------------------- watch side
 
     @JvmStatic
-    fun onState(data: ByteArray?) {
-        if (!Applic.isWearable) return
-        val snapshot = decode(data) ?: return
+    fun onState(data: ByteArray?): Boolean {
+        if (!Applic.isWearable) return false
+        val snapshot = decode(data) ?: return false
         val targetIsMmol = runCatching { Applic.unit == 1 }.getOrDefault(snapshot.sourceIsMmol)
-        apply(snapshot, targetIsMmol)
+        var complete = false
+        apply(snapshot, targetIsMmol) { complete = true }
+        return complete
     }
 
     // ------------------------------------------------------------- phone side

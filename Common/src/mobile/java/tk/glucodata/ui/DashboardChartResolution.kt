@@ -44,6 +44,7 @@ internal class ChartResolutionInputs(
     val isMmol: Boolean = true,
     val settlingDisplay: Boolean = false,
     val selectionRevision: Long = -1L,
+    val historyCalibrationGraceMs: Long? = null,
 ) {
 /** A settling or stale selection snapshot cannot replace the current chart. */
 fun isCoherent(): Boolean =
@@ -67,6 +68,7 @@ fun isCoherent(): Boolean =
             calibrationRevision == other.calibrationRevision &&
             selectionRevision == other.selectionRevision &&
             settlingDisplay == other.settlingDisplay &&
+            historyCalibrationGraceMs == other.historyCalibrationGraceMs &&
             viewMode == other.viewMode &&
             hasCalibration == other.hasCalibration &&
             hideInitialWhenCalibrated == other.hideInitialWhenCalibrated &&
@@ -94,6 +96,15 @@ internal class ChartResolutionCache {
     fun get(inputs: ChartResolutionInputs): ChartResolution? =
         entries.firstOrNull { inputs.sameAs(it.first) }?.second
 
+    fun resolveCurrent(
+        inputs: ChartResolutionInputs,
+        isCurrent: () -> Boolean,
+        resolve: (ChartResolutionInputs) -> ChartResolution,
+    ): ChartResolution? {
+        if (!isCurrent()) return null
+        return get(inputs) ?: resolve(inputs).takeIf { isCurrent() }?.also { put(inputs, it) }
+    }
+
     fun put(inputs: ChartResolutionInputs, resolution: ChartResolution) {
         entries.removeAll { inputs.sameAs(it.first) }
         entries.add(0, inputs to resolution)
@@ -107,8 +118,11 @@ private val recentChartResolutions = ChartResolutionCache()
 private fun cachedOrResolve(
     inputs: ChartResolutionInputs,
     resolve: (ChartResolutionInputs) -> ChartResolution,
-): ChartResolution = recentChartResolutions.get(inputs)
-    ?: resolve(inputs).also { recentChartResolutions.put(inputs, it) }
+): ChartResolution? = recentChartResolutions.resolveCurrent(
+    inputs,
+    isCurrent = { tk.glucodata.data.calibration.CalibrationManager.canPresent(inputs.calibrationRevision) },
+    resolve = resolve,
+)
 
 /**
  * Resolves the chart off the main thread, keeping the last resolution on
@@ -128,7 +142,7 @@ private fun cachedOrResolve(
  * age colour) leaves the in-flight one alone.
  */
 private class ChartResolutionHolder(
-    var resolvedFor: ChartResolutionInputs,
+    var resolvedFor: ChartResolutionInputs?,
     var resolution: ChartResolution,
 )
 
@@ -149,8 +163,11 @@ internal fun rememberChartResolution(
     // this same composition has already read; the async path bumps
     // [asyncRevision] to be recomposed.
     val holder = remember {
-        ChartResolutionHolder(inputs, if (inputs.isCoherent()) cachedOrResolve(inputs, resolve)
-            else ChartResolution(emptyList(), emptyList(), tk.glucodata.chart.HistoryChartModel.EMPTY))
+        val initial = if (inputs.isCoherent()) cachedOrResolve(inputs, resolve) else null
+        ChartResolutionHolder(
+            inputs.takeIf { initial != null },
+            initial ?: ChartResolution(emptyList(), emptyList(), tk.glucodata.chart.HistoryChartModel.EMPTY),
+        )
     }
     var asyncRevision by remember { mutableStateOf(0) }
     // Diagnostics: inputs that restarted the resolution before it could publish.
@@ -159,12 +176,16 @@ internal fun rememberChartResolution(
     // resolved in composition: a chart that composed empty — the history
     // screen waiting for a range to load — draws its first readings in the
     // frame they arrive, not a resolution later.
-    if (inputs.isCoherent() && !inputs.sameAs(holder.resolvedFor) && holder.resolution.renderData.isEmpty() && inputs.safeData.isNotEmpty()) {
-        holder.resolution = cachedOrResolve(inputs, resolve)
-        holder.resolvedFor = inputs
+    if (inputs.isCoherent() && holder.resolvedFor?.sameAs(inputs) != true &&
+        holder.resolution.renderData.isEmpty() && inputs.safeData.isNotEmpty()
+    ) {
+        cachedOrResolve(inputs, resolve)?.let {
+            holder.resolution = it
+            holder.resolvedFor = inputs
+        }
     }
     LaunchedEffect(inputs) {
-        if (!inputs.isCoherent() || inputs.sameAs(holder.resolvedFor)) return@LaunchedEffect
+        if (!inputs.isCoherent() || holder.resolvedFor?.sameAs(inputs) == true) return@LaunchedEffect
         restarts[0]++
         val startedMs = android.os.SystemClock.elapsedRealtime()
         val resolution = recentChartResolutions.get(inputs)
