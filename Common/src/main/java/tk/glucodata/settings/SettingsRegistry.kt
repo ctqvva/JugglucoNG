@@ -26,6 +26,7 @@ const val KEY_PREDICTION_ADAPTIVE = "dashboard_prediction_adaptive_enabled"
 const val KEY_SENSOR_SELECTION = "dashboard_multi_sensor_selection_order"
 const val KEY_SENSOR_COLORS = "sensor_color_overrides_argb"
 const val KEY_SENSOR_DISPLAY_NAMES = "sensor_display_names"
+const val KEY_OWNERSHIP_FRESH_MINUTES = "sensor_ownership_fresh_minutes"
 
 // The defaults, declared once (plan §2.4). Before this, prediction-horizon 120 lived in four files
 // and carb-absorption 35 in five, all agreeing only by hand.
@@ -44,6 +45,8 @@ const val DEFAULT_PREDICTION_CARB_ABSORPTION_G_PER_H = 35f
 const val DEFAULT_PREDICTION_HORIZON_MINUTES = 120
 const val DEFAULT_PREDICTION_ANALYSIS = false
 const val DEFAULT_PREDICTION_ADAPTIVE = false
+/** The old compiled-in value of [tk.glucodata.SensorOwnershipRuntime]'s per-reading freshness. */
+const val DEFAULT_OWNERSHIP_FRESH_MINUTES = 5
 
 /** Where a setting belongs and who may write it. */
 enum class SettingScope { PHONE, WATCH, MIRRORED }
@@ -235,8 +238,18 @@ object SettingsRegistry {
         SettingScope.MIRRORED, SettingBackup.INCLUDED, minValue = 1f, maxValue = 5f,
     )
 
+    /**
+     * How many minutes a connect-per-reading sensor still counts as ours after its last reading.
+     * Both ends arbitrate with it, so it is mirrored, not phone-only.
+     */
+    val OWNERSHIP_FRESH_MINUTES = SettingDefinition(
+        KEY_OWNERSHIP_FRESH_MINUTES, SettingType.INT, DEFAULT_OWNERSHIP_FRESH_MINUTES,
+        SettingScope.MIRRORED, SettingBackup.INCLUDED, minValue = 1f, maxValue = 30f,
+    )
+
     val definitions: List<SettingDefinition> = listOf(
         DELTA_INTERVAL_MINUTES,
+        OWNERSHIP_FRESH_MINUTES,
         SMOOTHING_MINUTES,
         SMOOTHING_GRAPH_ONLY,
         SMOOTHING_COLLAPSE_CHUNKS,

@@ -2030,6 +2030,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_auto_sensor_switch">Switch sensor automatically</string>
     <string name="wear_auto_sensor_switch_on_desc">Phone and watch hand the sensor over on their own, so whichever one is in range of it reads it.</string>
     <string name="wear_auto_sensor_switch_off_desc">Only the device you choose reads the sensor.</string>
+    <string name="wear_ownership_fresh_section">Sensor ownership</string>
+    <string name="wear_ownership_fresh_minutes">Freshness of the newest reading</string>
+    <string name="wear_ownership_fresh_minutes_desc">How many minutes a device still counts as reading a sensor after its newest reading. Lower hands a sensor that stopped delivering to the other device sooner; higher waits out radio hiccups.</string>
     <string name="wear_direct_sensor_on_watch">Direct sensor on watch</string>
     <string name="wear_direct_sensor_watch_desc">The watch scans the sensor and takes over Bluetooth after its first accepted reading.</string>
     <string name="wear_direct_sensor_phone_desc">Companion mode: phone scans and sends readings.</string>

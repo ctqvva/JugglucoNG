@@ -48,4 +48,30 @@ class SettingsRegistryPrefsTest {
 
         assertEquals(360, SettingsRegistry.PREDICTION_HORIZON.readIntClamped(context))
     }
+
+    @Test
+    fun theOwnershipFreshDefaultIsTheOldCompiledInFiveMinutes() {
+        // With no preference stored at all the runtime must arbitrate exactly as
+        // the compiled-in 5-minute constant did.
+        SettingsRegistry.OWNERSHIP_FRESH_MINUTES.prefs(context)!!.edit()
+            .remove(KEY_OWNERSHIP_FRESH_MINUTES).commit()
+
+        assertEquals(
+            DEFAULT_OWNERSHIP_FRESH_MINUTES,
+            SettingsRegistry.OWNERSHIP_FRESH_MINUTES.readInt(context),
+        )
+        assertEquals(
+            DEFAULT_OWNERSHIP_FRESH_MINUTES * 60_000L,
+            tk.glucodata.SensorOwnershipRuntime.perReadingOwnershipFreshMs(),
+        )
+    }
+
+    @Test
+    fun theOwnershipFreshRangeClampsBothWays() {
+        val prefs = SettingsRegistry.OWNERSHIP_FRESH_MINUTES.prefs(context)!!
+        prefs.edit().putInt(KEY_OWNERSHIP_FRESH_MINUTES, 0).commit()
+        assertEquals(1, SettingsRegistry.OWNERSHIP_FRESH_MINUTES.readIntClamped(context))
+        prefs.edit().putInt(KEY_OWNERSHIP_FRESH_MINUTES, 99).commit()
+        assertEquals(30, SettingsRegistry.OWNERSHIP_FRESH_MINUTES.readIntClamped(context))
+    }
 }

@@ -71,6 +71,7 @@ import java.net.NetworkInterface
 import java.text.DateFormat
 import java.util.Collections
 import java.util.Date
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,7 +82,10 @@ import tk.glucodata.webserver.WebServerCertificate
 import tk.glucodata.Applic
 import tk.glucodata.AutoSensorSwitch
 import tk.glucodata.WearToggleSync
+import tk.glucodata.WearPrefsSync
 import tk.glucodata.MessageSender
+import tk.glucodata.settings.KEY_OWNERSHIP_FRESH_MINUTES
+import tk.glucodata.settings.SettingsRegistry
 import tk.glucodata.GoogleServices
 import tk.glucodata.Natives
 import tk.glucodata.NotificationForwardingSettings
@@ -96,7 +100,9 @@ import tk.glucodata.watchdrip
 import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.MasterSwitchCard
 import tk.glucodata.ui.components.SectionLabel
+import tk.glucodata.ui.components.SettingsControlsCard
 import tk.glucodata.ui.components.SettingsItem
+import tk.glucodata.ui.components.SettingsSlider
 import tk.glucodata.ui.components.SettingsSwitchItem
 import tk.glucodata.ui.components.StyledSwitch
 import tk.glucodata.ui.components.cardShape
@@ -425,6 +431,9 @@ fun WearOsConfigScreen(navController: NavController) {
     // Phone-owned and not part of a node's routing, so it is read straight from
     // the setting rather than seeded from what a watch has confirmed.
     var autoSwitch by rememberSaveable { mutableStateOf(AutoSensorSwitch.isEnabled()) }
+    var ownershipFreshMinutes by rememberSaveable {
+        mutableStateOf(SettingsRegistry.OWNERSHIP_FRESH_MINUTES.readIntClamped(context))
+    }
     var refreshingNodes by remember { mutableStateOf(false) }
     var syncStatus by remember { mutableStateOf(WatchInterop.getWearSyncStatus()) }
     val claimRevision by WearSensorClaimStatus.revision.collectAsStateWithLifecycle()
@@ -576,6 +585,18 @@ fun WearOsConfigScreen(navController: NavController) {
         context.getString(R.string.never)
     } else {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(timeMs))
+    }
+
+    // Written on drag end, not per tick: every write would ship the whole
+    // mirrored payload to the watches, and a minute of dragging would queue
+    // them all.
+    fun persistOwnershipFreshMinutes() {
+        val prefs = SettingsRegistry.OWNERSHIP_FRESH_MINUTES.prefs(context) ?: return
+        if (prefs.getInt(KEY_OWNERSHIP_FRESH_MINUTES, -1) == ownershipFreshMinutes) return
+        prefs.edit()
+            .putInt(KEY_OWNERSHIP_FRESH_MINUTES, ownershipFreshMinutes)
+            .apply()
+        MessageSender.scope.launch { WearPrefsSync.push() }
     }
 
     AppScaffold(
@@ -774,6 +795,27 @@ fun WearOsConfigScreen(navController: NavController) {
                                 enabled = selected != null && canSetNums
                             )
                         }
+                    )
+                }
+            }
+
+            item("wear_ownership_fresh") {
+                SectionLabel(stringResource(R.string.wear_ownership_fresh_section), topPadding = 0.dp)
+                SettingsControlsCard {
+                    SettingsSlider(
+                        title = stringResource(R.string.wear_ownership_fresh_minutes),
+                        searchAnchor = SettingsSearchAnchors.forRow(R.string.wear_ownership_fresh_minutes),
+                        valueText = stringResource(R.string.minutes_short_format, ownershipFreshMinutes),
+                        value = ownershipFreshMinutes.toFloat(),
+                        onValueChange = { ownershipFreshMinutes = it.roundToInt() },
+                        onValueChangeFinished = { persistOwnershipFreshMinutes() },
+                        range = 1f..30f,
+                        steps = 28,
+                    )
+                    Text(
+                        text = stringResource(R.string.wear_ownership_fresh_minutes_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

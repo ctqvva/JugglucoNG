@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import tk.glucodata.settings.SettingsRegistry
 
 enum class SensorHandoffUiState {
     NONE,
@@ -272,19 +273,14 @@ object SensorOwnershipRuntime {
 
     /**
      * How long a connect-per-reading sensor still counts as ours after its
-     * last accepted reading. Sized for the one-minute cadence of AiDEX and
-     * Libre streams: a few missed minutes plus slack, so a single radio hiccup
-     * does not hand the sensor over.
+     * last accepted reading. A user setting in minutes, sized for the
+     * one-minute cadence of AiDEX and Libre streams: a few missed minutes plus
+     * slack, so a single radio hiccup does not hand the sensor over. Read at
+     * every use, so a change applies without a restart; the mirrored watch
+     * copy follows at its next prefs sync.
      */
-    /**
-     * How long a connect-per-reading sensor still counts as ours after its
-     * last accepted reading. Sized for the one-minute cadence of AiDEX and
-     * Libre streams: a few missed minutes plus slack, so a single radio hiccup
-     * does not hand the sensor over.
-     */
-    private const val PER_READING_OWNERSHIP_FRESH_MS = 5L * 60_000L
-
-    /**
+    internal fun perReadingOwnershipFreshMs(): Long =
+        SettingsRegistry.OWNERSHIP_FRESH_MINUTES.readIntClamped(Applic.app) * 60_000L    /**
      * How long a connected sensor that has stopped delivering readings still
      * counts as ours. Long, because handing over is the bigger disruption: this
      * is for a link that is up and dead, not for a slow minute.
@@ -384,7 +380,7 @@ object SensorOwnershipRuntime {
         val previousSeenAt = localReadingSeenAt.put(id, LocalReadingReceipt(stamp, now))?.arrivalTimeMs
         // First reading since a release, or after the proof had gone stale,
         // changes what we would announce, so say so now rather than at the tick.
-        val wasStale = previousSeenAt == null || now - previousSeenAt > PER_READING_OWNERSHIP_FRESH_MS
+        val wasStale = previousSeenAt == null || now - previousSeenAt > perReadingOwnershipFreshMs()
         if (wasStale) executor.execute { runCatching { announceAndReconcile() } }
     }
 
@@ -1030,7 +1026,7 @@ object SensorOwnershipRuntime {
             connectsPerReading = matching.any { it.connectsPerReading() },
             lastLocalReadingSeenAtMs = localReadingSeenAt[key(serial)]?.arrivalTimeMs,
             nowMs = nowMs,
-            perReadingFreshMs = PER_READING_OWNERSHIP_FRESH_MS,
+            perReadingFreshMs = perReadingOwnershipFreshMs(),
             connectedStaleMs = CONNECTED_OWNERSHIP_STALE_MS,
         )
     }.getOrDefault(false)

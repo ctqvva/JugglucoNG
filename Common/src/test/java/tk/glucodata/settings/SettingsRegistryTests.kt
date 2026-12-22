@@ -50,6 +50,7 @@ class SettingsRegistryTests {
         assertEquals(
             setOf(
                 tk.glucodata.DisplayDeltaSource.INTERVAL,
+                KEY_OWNERSHIP_FRESH_MINUTES,
                 KEY_SMOOTHING_MINUTES,
                 KEY_SMOOTHING_GRAPH_ONLY,
                 KEY_SMOOTHING_COLLAPSE_CHUNKS,
@@ -145,6 +146,7 @@ class SettingsRegistryTests {
         assertEquals(KEY_SENSOR_SELECTION, SettingsRegistry.SENSOR_SELECTION.key)
         assertEquals(KEY_SENSOR_COLORS, SettingsRegistry.SENSOR_COLORS.key)
         assertEquals(KEY_SENSOR_DISPLAY_NAMES, SettingsRegistry.SENSOR_DISPLAY_NAMES.key)
+        assertEquals(KEY_OWNERSHIP_FRESH_MINUTES, SettingsRegistry.OWNERSHIP_FRESH_MINUTES.key)
     }
 
     @Test
