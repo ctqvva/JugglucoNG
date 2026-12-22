@@ -93,6 +93,33 @@ class CalibrationRecordReleaseTests {
         display.deleteAll()
     }
 
+    @Test
+    fun aLateIdenticalCopyDoesNotChangeTheWeightOfAnOldCalibration() = runBlocking {
+        CalibrationManager.setDisplaySealGraceHours(3)
+        CalibrationManager.setApplyToPast(true)
+        CalibrationManager.setLockPastHistory(false)
+        val oldMinute = now - 7 * HOUR
+        val dao = CalibrationDatabase.getInstance(Applic.app).calibrationDao()
+        val original = CalibrationEntity(
+            timestamp = now - 12 * HOUR, sensorId = OTTAI,
+            sensorValue = 100f, sensorValueRaw = 90f, userValue = 138f,
+        )
+        dao.insert(original)
+        dao.insert(original.copy(timestamp = now - 10 * HOUR, userValue = 106f))
+        // These are legacy points that already existed when the app started.
+        CalibrationManager.resetLoadedStateForTests()
+        CalibrationManager.loadCalibrations()
+        fun calibrator() = checkNotNull(CalibrationManager.seriesCalibrator(false, OTTAI, 3 * HOUR))
+        val before = calibrator().calibrateHistorical(100f, oldMinute)
+        val liveBefore = calibrator().calibrate(100f, oldMinute)
+        dao.insert(original)
+        CalibrationManager.loadCalibrations()
+        CalibrationManager.resetLoadedStateForTests()
+        CalibrationManager.loadCalibrations()
+        assertEquals(before, calibrator().calibrateHistorical(100f, oldMinute), 0f)
+        assertTrue(calibrator().calibrate(100f, oldMinute) != liveBefore)
+    }
+
     /** A later calibration must not add steps at the edges of a previously viewed range. */
     @Test
     fun newCalibrationKeepsSeenAndUnseenOldHistoryConsistent() = runBlocking {

@@ -55,6 +55,7 @@ object CalibrationManager {
     private const val KEY_WEIGHT_MODE = "calibration_weight_mode"
     private const val KEY_PROFILE_REVISION_PREFIX = "calibration_profile_revision_"
     private const val KEY_POINT_ADDED_AT_PREFIX = "calibration_point_added_at_"
+    private const val KEY_HISTORICAL_COPY_ARRIVALS_PREFIX = "historical_calibration_copy_arrivals_"
     private const val KEY_POINT_SWITCHES_PREFIX = "calibration_point_switches_"
     private val calibrationLoadOrder = CalibrationLoadOrder()
     private const val HOUR_MS = 3_600_000.0
@@ -904,6 +905,8 @@ object CalibrationManager {
 
         ensureCalibrationStateLoaded()
         val normalizedSensorId = normalizeSensorId(sensorId)
+        val copiesByEffect = HashMap<String, List<Long>>()
+        val copiesSeen = HashMap<String, Int>()
         return _calibrations.value
             .asSequence()
             .filter { (includeDisabled || it.isEnabled) && matchesMode(it, isRawMode) && sensorMatches(it.sensorId, normalizedSensorId) }
@@ -913,7 +916,15 @@ object CalibrationManager {
                     y = p.userValue.toDouble(),
                     timestamp = p.timestamp,
                     isEnabled = p.isEnabled,
-                    arrivedAtMs = if (includeArrival) prefs.getLong(pointAddedAtKey(p), 0L) else 0L,
+                    arrivedAtMs = if (includeArrival) {
+                        val key = historicalCopyArrivalsKey(p)
+                        val arrivals = copiesByEffect.getOrPut(key) {
+                            CalibrationPointSwitches.parse(prefs.getString(key, null))
+                        }
+                        val index = copiesSeen.getOrDefault(key, 0)
+                        copiesSeen[key] = index + 1
+                        arrivals.getOrNull(index) ?: prefs.getLong(pointAddedAtKey(p), 0L)
+                    } else 0L,
                 )
             }
             .filter { !includeDisabled || (it.x.isFinite() && it.x > 0.0 && it.y.isFinite() && it.y > 0.0) }
@@ -1643,6 +1654,41 @@ object CalibrationManager {
 
     private fun pointAddedAtKey(point: CalibrationEntity) = KEY_POINT_ADDED_AT_PREFIX + pointKey(point)
 
+    private fun historicalCopyArrivalsKey(point: CalibrationEntity) =
+        KEY_HISTORICAL_COPY_ARRIVALS_PREFIX + normalizeSensorId(point.sensorId) +
+            "_" + CalibrationPointChanges.historicalEffectKey(point)
+
+    /** Identical copies are interchangeable to the fit, but their weights
+     * only accrue when each copy arrives. Keep the existing shared arrival
+     * untouched for record cleanup. Track counts, not Room IDs, which can
+     * all change during a profile replacement. Legacy copies keep their
+     * existing arrival; a reduction drops the most recent copy first. */
+    private fun updateHistoricalCopyArrivals(
+        editor: android.content.SharedPreferences.Editor,
+        before: List<CalibrationEntity>,
+        after: List<CalibrationEntity>,
+        now: Long,
+    ) {
+        val oldGroups = before.groupBy(::historicalCopyArrivalsKey)
+        val newGroups = after.groupBy(::historicalCopyArrivalsKey)
+        for (key in oldGroups.keys + newGroups.keys) {
+            val old = oldGroups[key].orEmpty()
+            val newCount = newGroups[key]?.size ?: 0
+            if (old.size == newCount) continue
+            val stored = prefs.getString(key, null)
+            if (newCount == 0) {
+                if (stored != null) editor.remove(key)
+            } else if (stored != null || newCount > 1) {
+                val prior = CalibrationPointSwitches.parse(stored)
+                val legacyArrival = old.firstOrNull()?.let { prefs.getLong(pointAddedAtKey(it), 0L) } ?: 0L
+                val arrivals = List(newCount) { index ->
+                    if (index < old.size) prior.getOrNull(index) ?: legacyArrival else now
+                }
+                editor.putString(key, CalibrationPointSwitches.encode(arrivals))
+            }
+        }
+    }
+
     private fun pointSwitchesKey(point: CalibrationEntity) = KEY_POINT_SWITCHES_PREFIX + pointKey(point)
 
     private fun pointSwitches(point: CalibrationEntity) =
@@ -1667,6 +1713,7 @@ object CalibrationManager {
         val switches = changes.gone.associateWith { pointSwitches(it) }
         val now = System.currentTimeMillis()
         prefs.edit().apply {
+            updateHistoricalCopyArrivals(this, before, after, now)
             // A second point at the same moment still needs the entry.
             val stillHeld = after.mapTo(HashSet()) { pointAddedAtKey(it) }
             changes.gone.filterNot { pointAddedAtKey(it) in stillHeld }.forEach {
