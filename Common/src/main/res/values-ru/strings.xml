@@ -1498,6 +1498,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Калибровать по записям глюкозы</string>
     <string name="calibration_from_journal_subtitle">Глюкоза крови из журнала — с глюкометра или введённая вручную — тоже становится точкой калибровки.</string>
     <string name="calibration_from_journal_badge">Из журнала</string>
+    <string name="calibration_auto_meter_title">Автокалибровка с подключённого глюкометра</string>
+    <string name="calibration_auto_meter_subtitle">Показание подключённого глюкометра калибрует автоматически, но только при стабильной гликемии и близко к значению датчика. Иначе оно остаётся только в дневнике. Включение этого отключает «Калибровать по записям глюкозы».</string>
     <string name="calibration_apply_past_subtitle">Если выключено, калибровка начинается у первой точки и распространяется вперёд.</string>
     <string name="calibration_overwrite_values_title">Записывать калиброванные значения</string>
     <string name="calibration_overwrite_values_subtitle">Запись в БД для статистики, отчётов и экспорта.</string>
@@ -3886,4 +3888,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_section_import">Импорт</string>
     <string name="health_connect_manage_permissions_title">Управление разрешениями</string>
     <string name="health_connect_manage_permissions_with_count">Управление разрешениями (%1$d/%2$d)</string>
+    <string name="meal_response_before">До еды</string>
+    <string name="meal_response_after_2h">Через 2 часа</string>
+    <string name="meal_response_difference">Изменение</string>
+    <string name="meal_response_peak">Пик</string>
+    <string name="meal_response_missing">Нет измерения</string>
+    <string name="meal_response_not_enough">Пока недостаточно данных — значение через 2 часа появится, когда пройдут два часа.</string>
+    <string name="meal_response_collecting">Ещё собирается — пик может меняться до 3 часов после еды.</string>
+    <string name="meal_response_missing_note">Нет измерения в пределах 20 минут от еды или отметки 2 часов, поэтому изменение не показано.</string>
+    <string name="meal_response_chart_desc">График глюкозы за 3 часа после еды</string>
 </resources>
