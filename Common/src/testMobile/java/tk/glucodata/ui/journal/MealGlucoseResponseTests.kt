@@ -79,6 +79,62 @@ class MealGlucoseResponseTests {
     }
 
     @Test
+    fun `two hour result is withheld until two hours have passed`() {
+        // A reading at +100 minutes already sits inside the ±20-minute
+        // window, but the 2-hour value and change must not appear before
+        // the mark — and the state is still waiting, not missing.
+        val points = listOf(point(0, 5.6f), point(100, 7.1f))
+        for (nowMinutes in listOf(100L, 119L)) {
+            val response = MealGlucoseResponses.compute(points, meal, meal + nowMinutes * minute)
+            assertEquals(MealGlucoseResponse.State.NOT_ENOUGH_DATA, response.state)
+            assertNull(response.afterTwoHours)
+            assertNull(response.difference)
+        }
+
+        val atMark = MealGlucoseResponses.compute(points, meal, meal + 120 * minute)
+        assertEquals(MealGlucoseResponse.State.COLLECTING, atMark.state)
+        assertEquals(7.1f, atMark.afterTwoHours!!.value, 0.001f)
+        assertEquals(meal + 100 * minute, atMark.afterTwoHours!!.timestamp)
+        assertEquals(1.5f, atMark.difference!!, 0.001f)
+    }
+
+    @Test
+    fun `displayed points follow calibration recorded values and the raw lane`() {
+        val points = listOf(
+            GlucosePoint(
+                value = 5.6f, rawValue = 6.4f, time = "", timestamp = meal,
+                sensorSerial = "sensor-a",
+            ),
+            GlucosePoint(
+                value = 7.1f, rawValue = 7.9f, time = "",
+                timestamp = meal + 120 * minute, sensorSerial = "sensor-a",
+                sealedDisplayValue = 6.8f,
+            ),
+        )
+        // Auto lane with a live calibration on the first reading and a
+        // recorded display value on the second, as SealedGlucoseValue
+        // hands them over: the detail must use those, not point.value.
+        val displayed = MealGlucoseResponses.displayedPoints(points, viewMode = 0, unit = "mmol/L") { point, isRawMode ->
+            assertEquals(false, isRawMode)
+            if (point.timestamp == meal) 5.9f else point.sealedDisplayValue
+        }
+        val response = MealGlucoseResponses.compute(displayed, meal, meal + 4 * hour)
+        assertEquals(5.9f, response.before!!.value, 0.001f)
+        assertEquals(6.8f, response.afterTwoHours!!.value, 0.001f)
+        assertEquals(0.9f, response.difference!!, 0.001f)
+
+        // Raw lane selected and no calibration: the raw values the chart
+        // draws are the response values.
+        val rawDisplayed = MealGlucoseResponses.displayedPoints(points, viewMode = 1, unit = "mmol/L") { _, isRawMode ->
+            assertEquals(true, isRawMode)
+            null
+        }
+        val rawResponse = MealGlucoseResponses.compute(rawDisplayed, meal, meal + 4 * hour)
+        assertEquals(6.4f, rawResponse.before!!.value, 0.001f)
+        assertEquals(7.9f, rawResponse.afterTwoHours!!.value, 0.001f)
+    }
+
+    @Test
     fun `between two and three hours the response is still collecting`() {
         val response = MealGlucoseResponses.compute(completePoints(), meal, meal + 150 * minute)
 

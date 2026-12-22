@@ -500,9 +500,26 @@ private fun JournalRoute(
             LaunchedEffect(entryId) { mealDetailEntryId = null }
         } else {
             val window = remember(entry.timestamp) { MealGlucoseResponses.loadWindow(entry.timestamp) }
-            val mealPoints by remember(window) {
+            val mergedMealPoints by remember(window) {
                 dashboardViewModel.mergedWindowFlow(window.first, window.last)
             }.collectAsStateWithLifecycle(initialValue = null)
+            // The detail must show the values the main chart draws, not the
+            // stored auto lane alone: resolve recorded display values,
+            // calibration and the selected raw lane the same way, and redo
+            // it when calibration or the view mode changes under the sheet.
+            val calibrationRevision by tk.glucodata.data.calibration.CalibrationManager.revision
+                .collectAsStateWithLifecycle()
+            val mealPoints = remember(mergedMealPoints, viewMode, unit, calibrationRevision) {
+                mergedMealPoints?.let { points ->
+                    MealGlucoseResponses.displayedPoints(points, viewMode, unit) { point, isRawMode ->
+                        SealedGlucoseValue.calibratedFor(
+                            point,
+                            isRawMode,
+                            point.sensorSerial?.takeIf { it.isNotBlank() },
+                        )
+                    }
+                }
+            }
             MealDetailSheet(
                 entry = entry,
                 points = mealPoints,

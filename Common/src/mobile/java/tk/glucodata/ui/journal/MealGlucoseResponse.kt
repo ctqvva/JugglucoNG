@@ -1,7 +1,9 @@
 package tk.glucodata.ui.journal
 
+import tk.glucodata.ui.DisplayValueResolver
 import tk.glucodata.ui.GlucosePoint
 import tk.glucodata.ui.GlucosePointSegments
+import tk.glucodata.ui.util.GlucoseFormatter
 import tk.glucodata.ui.viewmodel.JournalGlucoseAnchors
 import kotlin.math.abs
 
@@ -12,7 +14,10 @@ import kotlin.math.abs
  * backfill or calibration moves these numbers exactly as it moves the chart.
  *
  * Values are in display units: the caller hands over points already converted
- * by the same merged-window flow the chart reads.
+ * by the same merged-window flow the chart reads and resolved through
+ * [MealGlucoseResponses.displayedPoints], so a recorded display value,
+ * calibration and the selected raw lane move these numbers exactly as they
+ * move the main chart's primary line.
  */
 internal data class MealGlucoseResponse(
     /** Nearest reading to the meal time within [MealGlucoseResponses.WINDOW_MS]. */
@@ -53,6 +58,40 @@ internal object MealGlucoseResponses {
         (mealTimestamp - WINDOW_MS)..(mealTimestamp + THREE_HOURS_MS + WINDOW_MS)
 
     /**
+     * The values the main chart's primary line draws for [points], in display
+     * units: [calibratedFor] supplies the recorded-or-computed calibrated
+     * value for a point in the selected lane (the app passes
+     * `SealedGlucoseValue.calibratedFor`), and [DisplayValueResolver] picks
+     * the primary number exactly as it does for the hero and reading rows —
+     * calibrated first, then the raw lane in raw modes, then auto. Without
+     * this the detail read `point.value` alone and disagreed with the chart
+     * for anyone using calibration, recorded display values or the raw lane.
+     * No smoothing: the response reports readings as displayed, not reshaped.
+     */
+    fun displayedPoints(
+        points: List<GlucosePoint>,
+        viewMode: Int,
+        unit: String,
+        calibratedFor: (point: GlucosePoint, isRawMode: Boolean) -> Float?,
+    ): List<GlucosePoint> {
+        val isRawMode = viewMode == 1 || viewMode == 3
+        val isMmol = GlucoseFormatter.isMmol(unit)
+        return points.map { point ->
+            val calibrated = calibratedFor(point, isRawMode)
+            val primary = DisplayValueResolver.resolve(
+                autoValue = point.value,
+                rawValue = point.rawValue,
+                viewMode = viewMode,
+                isMmol = isMmol,
+                unitLabel = unit,
+                calibratedValue = calibrated,
+                calibratedIsRecorded = calibrated != null && point.sealedDisplayValue == calibrated,
+            ).primaryValue
+            if (primary == point.value) point else point.copy(value = primary)
+        }
+    }
+
+    /**
      * [points] is the merged timeline around the meal, ascending, in display
      * units. [nowMs] decides which state the response is in; a meal logged in
      * the future is simply not enough data.
@@ -65,10 +104,15 @@ internal object MealGlucoseResponses {
             .sortedBy { it.timestamp }
         val before = nearestWithin(sorted, mealTimestamp)
         val twoHourMark = mealTimestamp + TWO_HOURS_MS
-        val after = if (nowMs >= twoHourMark - WINDOW_MS) {
-            // A reading up to the window before the mark can already be the
-            // +2 h value; one from the future of "now" cannot exist in the
-            // store, but a clock change must not let it count early either.
+        val after = if (nowMs >= twoHourMark) {
+            // The ±20-minute window chooses which reading counts as the +2 h
+            // value, but the result itself is withheld until two hours have
+            // actually passed, as the waiting message promises: at +100
+            // minutes a reading already sits in the window, yet showing it
+            // (and the change) then would present a 100-minute response as
+            // the 2-hour one. A reading from the future of "now" cannot
+            // exist in the store, but a clock change must not let it count
+            // early either.
             nearestWithin(sorted.filter { it.timestamp <= nowMs }, twoHourMark)
         } else {
             null
@@ -77,7 +121,7 @@ internal object MealGlucoseResponses {
         val chartPoints = sorted.filter { it.timestamp in mealTimestamp..chartEnd }
         val peak = chartPoints.maxByOrNull { it.value }
         val state = when {
-            nowMs < twoHourMark - WINDOW_MS -> MealGlucoseResponse.State.NOT_ENOUGH_DATA
+            nowMs < twoHourMark -> MealGlucoseResponse.State.NOT_ENOUGH_DATA
             before == null || after == null -> MealGlucoseResponse.State.MISSING_VALUE
             nowMs < mealTimestamp + THREE_HOURS_MS -> MealGlucoseResponse.State.COLLECTING
             else -> MealGlucoseResponse.State.COMPLETE
