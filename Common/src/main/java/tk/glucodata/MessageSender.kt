@@ -52,6 +52,11 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
         return WearReceipts.decode(messageClient.sendRequest(nodeId, WearReceipts.PATH, byteArrayOf()).await())
     }
 
+    internal suspend fun watchBuildInfo(nodeId: String): WearBuildInfo? {
+        if (isWearable || !outgoingAllowed()) return null
+        return WearBuildInfo.decode(messageClient.sendRequest(nodeId, WearReceipts.PATH, WearBuildInfo.request()).await())
+    }
+
     private val capabilityClient by lazy { Wearable.getCapabilityClient(activity) }
     private val nodeClient by lazy { Wearable.getNodeClient(activity) }
     public val localnodeall by lazy { Tasks.await(nodeClient.localNode) }

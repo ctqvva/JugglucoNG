@@ -4116,4 +4116,24 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_no_release">No matching watch app found for this build.</string>
     <string name="wear_pair_again">Open Pair new device on your watch and try again.</string>
     <string name="wear_last_received">Last received on this watch</string>
+    <string name="wear_check_watch_build">Check the watch app</string>
+    <string name="wear_checking_watch_build">Checking the watch app…</string>
+    <string name="wear_watch_build_matches">Watch app matches the phone</string>
+    <string name="wear_matching_watch_build_available">A matching watch build is available</string>
+    <string name="wear_watch_build_newer">The watch app is newer than the phone app</string>
+    <string name="wear_watch_build_unverified">Couldn’t verify the installed watch build</string>
+    <string name="wear_install_matching_build_action">Install matching build</string>
+    <string name="wear_watch_app_installed">Watch app installed</string>
+    <string name="wear_adb_manage">ADB pairing</string>
+    <string name="wear_adb_saved">Pairing remembered</string>
+    <string name="wear_adb_not_saved">Not remembered</string>
+    <string name="wear_adb_pair_action">Pair watch</string>
+    <string name="wear_adb_pair_again_action">Pair again</string>
+    <string name="wear_adb_forget">Forget pairing on this phone</string>
+    <string name="wear_adb_forget_on_watch">To revoke access on the watch, also remove this phone under Wireless debugging › Paired devices.</string>
+    <string name="wear_adb_management_description">Pairing grants debugger access, not just permission to update the app. A remembered pairing works only with the same watch identity and wireless debugging turned on.</string>
+    <string name="wear_adb_saved_unavailable">Couldn’t reconnect with the saved pairing. Check wireless debugging or pair again.</string>
+    <string name="wear_adb_completion_description">Keep the pairing for up to 7 days to update without a new code. This phone can reconnect when wireless debugging is on.</string>
+    <string name="wear_adb_keep_updates">Keep for future updates</string>
+    <string name="wear_adb_tear_down">Tear down</string>
 </resources>

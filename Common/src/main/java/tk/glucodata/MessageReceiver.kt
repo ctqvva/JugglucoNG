@@ -26,6 +26,7 @@ import com.google.android.gms.tasks.Task
 import com.google.android.gms.wearable.*
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import tk.glucodata.Applic.isWearable
 import tk.glucodata.Log.doLog
@@ -39,11 +40,32 @@ import tk.glucodata.data.prediction.WearForecast
 import tk.glucodata.data.prediction.WearForecastTransport
 
 class MessageReceiver: WearableListenerService() {
+    // The installed APK cannot change without restarting this process. Hash
+    // it once, on explicit update-check requests, never on a sync/receipt tick.
+    private val watchBuild by lazy {
+        MessageSender.scope.async {
+            val hash = java.io.File(applicationInfo.sourceDir).inputStream().use {
+                WearBuildInfo.sha256(it)
+            }
+            WearBuildInfo(BuildConfig.VERSION_CODE, hash).encode()
+        }
+    }
+
     override fun onRequest(nodeId: String, path: String, data: ByteArray): Task<ByteArray>? =
         if (!isWearable && path == WearForecast.PATH && MessageSender.outgoingAllowed()) {
             WearForecastTransport.respond(data)
         } else if (isWearable && path == WearReceipts.PATH && data.isEmpty()) {
             com.google.android.gms.tasks.Tasks.forResult(WearReceipts.reply(nodeId))
+        } else if (isWearable && path == WearReceipts.PATH && WearBuildInfo.isRequest(data)) {
+            val result = com.google.android.gms.tasks.TaskCompletionSource<ByteArray>()
+            MessageSender.scope.launch {
+                try {
+                    result.setResult(watchBuild.await())
+                } catch (e: Exception) {
+                    result.setException(e)
+                }
+            }
+            result.task
         } else {
             super.onRequest(nodeId, path, data)
         }

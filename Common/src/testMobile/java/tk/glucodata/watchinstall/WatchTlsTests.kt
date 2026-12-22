@@ -38,6 +38,15 @@ class WatchTlsTests {
             WatchSetupFailure("TLS PAIR", failure).diagnostic())
     }
 
+    @Test fun rememberedIdentityRestoresTheSameAdbKey() {
+        val original = WirelessInstall.newIdentity()
+        val restored = WirelessInstall.restoreIdentity(
+            original.getPrivateKey("").encoded, original.cert.publicKey.encoded,
+        )
+        assertEquals(original.cert.publicKey, restored.cert.publicKey)
+        assertArrayEquals(original.getPrivateKey("").encoded, restored.getPrivateKey("").encoded)
+    }
+
     @Test fun bothTls13ConnectionsAuthenticateWithOneTemporaryIdentity() {
         val client = WirelessInstall.newIdentity()
         val trust = KeyStore.getInstance("PKCS12").apply {

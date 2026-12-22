@@ -54,6 +54,7 @@ import tk.glucodata.WearToggleSync
 import tk.glucodata.ui.components.*
 import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.update.UpdateArtifacts
+import tk.glucodata.watchinstall.WatchAdbPairingStore
 
 // The switches express intent. Only a fresh claim can confirm a handoff.
 internal val WearNodeInfo.directChecked: Boolean
@@ -238,7 +239,7 @@ internal fun WearOsContent(
                             val direct = selected.directChecked
                             SettingsSwitchItem(
                                 title = stringResource(R.string.wear_direct_sensor_on_watch),
-                                subtitle = stringResource(selected.sensorStatus),
+                                subtitle = selected.sensorStatus.takeUnless { it == R.string.unknown }?.let { stringResource(it) },
                                 checked = direct,
                                 onCheckedChange = onDirect,
                                 enabled = canChange,
@@ -252,7 +253,7 @@ internal fun WearOsContent(
                                 SettingsItem(
                                     title = stringResource(R.string.wear_updates_title),
                                     subtitle = if (mismatch) stringResource(R.string.wear_updates_protocol_mismatch)
-                                        else peer?.release ?: stringResource(R.string.wear_install_steps_heading),
+                                        else peer?.release ?: stringResource(R.string.wear_check_watch_build),
                                     searchAnchor = SettingsSearchAnchors.forRow(R.string.wear_updates_title),
                                     icon = Symbols.SystemUpdateFilled,
                                     position = CardPosition.TOP,
@@ -298,7 +299,10 @@ internal fun WearOsContent(
                             AutomaticSwitch(automatic, !busy, onAutomatic)
                         }
                     }
-                    WatchPage.Setup -> WatchSetup(if (connected) peer?.release else null, applicationId, onRefresh) { back() }
+                    WatchPage.Setup -> WatchSetup(
+                        connected, selected?.id, peer?.release?.takeIf { connected },
+                        applicationId, onRefresh,
+                    ) { back() }
                     WatchPage.Advanced -> {
                         Text(
                             selected?.displayName ?: stringResource(if (nodes == null) R.string.scanning_devices else R.string.watch_none_found),
@@ -318,12 +322,16 @@ internal fun WearOsContent(
                                 position = CardPosition.BOTTOM,
                             )
                         }
-                        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (connected) WatchDelivery(selected.id, busy)
-                            WatchAction(R.string.watch_sync_now, Symbols.SyncFilled, canChange, onSync)
-                            WatchAction(R.string.refresh, Symbols.RefreshFilled, enabled && !busy, onRefresh)
-                            WatchAction(R.string.watch_restart_app, Symbols.RestartAltFilled, canChange, onRestart)
-                            WatchAction(R.string.wear_phone_activity, Symbols.InfoFilled, true) { activity = true }
+                        if (connected) WatchDelivery(selected.id, busy)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            SettingsItem(stringResource(R.string.watch_sync_now), icon = Symbols.SyncFilled,
+                                position = CardPosition.TOP, onClick = onSync.takeIf { canChange })
+                            SettingsItem(stringResource(R.string.watch_restart_app), icon = Symbols.RestartAltFilled,
+                                position = CardPosition.MIDDLE, onClick = onRestart.takeIf { canChange })
+                            SettingsItem(stringResource(R.string.refresh), icon = Symbols.RefreshFilled,
+                                position = CardPosition.MIDDLE, onClick = onRefresh.takeIf { enabled && !busy })
+                            SettingsItem(stringResource(R.string.wear_phone_activity), icon = Symbols.InfoFilled,
+                                position = CardPosition.BOTTOM, onClick = { activity = true })
                         }
                         if (selected != null) {
                             DeviceDetailTable(listOf(DeviceDetail(stringResource(R.string.wear_detail_node_id), selected.id)), Modifier.padding(horizontal = 16.dp))
@@ -382,21 +390,6 @@ private fun AutomaticSwitch(
 }
 
 private enum class WatchPage { Overview, Setup, Advanced }
-
-@Composable
-private fun WatchAction(label: Int, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        shapes = ButtonDefaults.shapes(),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-    ) {
-        Icon(icon, null, tint = if (enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-        Spacer(Modifier.width(16.dp))
-        Text(stringResource(label), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-    }
-}
 
 @Composable
 private fun WatchIdentity(
@@ -527,14 +520,82 @@ internal fun watchApkSuffix(applicationId: String): String? {
 }
 
 @Composable
-private fun WatchSetup(watchVersion: String?, applicationId: String, onRefresh: () -> Unit, onDone: () -> Unit) {
+private fun WatchSetup(
+    connected: Boolean, nodeId: String?, watchVersion: String?, applicationId: String,
+    onRefresh: () -> Unit, onDone: () -> Unit,
+) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val suffix = watchApkSuffix(applicationId)
     var manual by remember { mutableStateOf(false) }
+    var installing by remember { mutableStateOf(false) }
+    var managingPairing by remember { mutableStateOf(false) }
+    var reusePairing by remember { mutableStateOf(false) }
+    var pairingRevision by remember { mutableIntStateOf(0) }
+    val openedForInstalledWatch = remember { connected }
+    val scope = rememberCoroutineScope()
+    val canPair = android.os.Build.VERSION.SDK_INT >= 31
+    val currentStore = remember(nodeId, context) {
+        nodeId?.takeIf { canPair }?.let { WatchAdbPairingStore(context.applicationContext, it) }
+    }
+    // Hold the selected watch fixed for an explicit install, even if its app
+    // becomes temporarily unreachable while it is being replaced.
+    var selectedStore by remember { mutableStateOf(currentStore) }
+    val pairingSaved by produceState(false, currentStore, pairingRevision) {
+        value = withContext(Dispatchers.IO) { currentStore?.load() != null }
+    }
+    fun beginInstall(reuse: Boolean) {
+        selectedStore = currentStore
+        reusePairing = reuse
+        installing = true
+    }
+    if (openedForInstalledWatch && nodeId != null && !installing) {
+        if (managingPairing && canPair) {
+            BackHandler { managingPairing = false }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.wear_adb_manage), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    stringResource(R.string.wear_adb_management_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SettingsItem(
+                        title = stringResource(if (pairingSaved) R.string.wear_adb_pair_again_action else R.string.wear_adb_pair_action),
+                        icon = Symbols.LinkFilled,
+                        position = if (pairingSaved) CardPosition.TOP else CardPosition.SINGLE,
+                        onClick = { beginInstall(false) },
+                    )
+                    if (pairingSaved) SettingsItem(
+                        title = stringResource(R.string.wear_adb_forget),
+                        subtitle = stringResource(R.string.wear_adb_forget_on_watch),
+                        position = CardPosition.BOTTOM,
+                        onClick = {
+                            scope.launch {
+                                val done = withContext(Dispatchers.IO) { runCatching { currentStore?.forget() }.isSuccess }
+                                if (!done) Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show()
+                                pairingRevision++
+                            }
+                        },
+                    )
+                }
+                TextButton(onClick = { managingPairing = false }) { Text(stringResource(R.string.close)) }
+            }
+        } else {
+            InstalledWatchUpdates(
+                nodeId, watchVersion, pairingSaved,
+                onInstall = { beginInstall(pairingSaved) },
+                onManagePairing = { managingPairing = true }.takeIf { canPair },
+            )
+        }
+        return
+    }
     val bundled = BuildConfig.BUNDLED_WATCH && applicationId == BuildConfig.APPLICATION_ID
     if (!manual && (bundled || suffix != null) && android.os.Build.VERSION.SDK_INT >= 31) {
-        WatchInstaller(watchVersion, bundled, onRefresh, onDone, onManual = { manual = true })
+        WatchInstaller(
+            watchVersion, bundled, pairingStore = selectedStore, useRemembered = reusePairing,
+            onRefresh = onRefresh, onDone = onDone, onManual = { manual = true },
+        )
         return
     }
     Column(

@@ -3919,4 +3919,24 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_no_release">Для этой сборки нет подходящего приложения для часов.</string>
     <string name="wear_pair_again">На часах откройте «Подключить новое устройство» и повторите попытку.</string>
     <string name="wear_last_received">Последнее получение на этих часах</string>
+    <string name="wear_check_watch_build">Проверить версию на часах</string>
+    <string name="wear_checking_watch_build">Проверяем приложение на часах…</string>
+    <string name="wear_watch_build_matches">Версии на часах и телефоне совпадают</string>
+    <string name="wear_matching_watch_build_available">Доступна подходящая версия для часов</string>
+    <string name="wear_watch_build_newer">На часах версия новее, чем на телефоне</string>
+    <string name="wear_watch_build_unverified">Не удалось проверить версию на часах</string>
+    <string name="wear_install_matching_build_action">Установить подходящую версию</string>
+    <string name="wear_watch_app_installed">Приложение установлено на часы</string>
+    <string name="wear_adb_manage">Сопряжение ADB</string>
+    <string name="wear_adb_saved">Сопряжение сохранено</string>
+    <string name="wear_adb_not_saved">Сопряжение не сохранено</string>
+    <string name="wear_adb_pair_action">Подключить часы</string>
+    <string name="wear_adb_pair_again_action">Подключить заново</string>
+    <string name="wear_adb_forget">Удалить сопряжение на телефоне</string>
+    <string name="wear_adb_forget_on_watch">Чтобы отозвать доступ на часах, удалите телефон в списке устройств для беспроводной отладки.</string>
+    <string name="wear_adb_management_description">Сопряжение даёт доступ к отладке, а не только к обновлению приложения. Оно работает только с этими часами и при включённой беспроводной отладке.</string>
+    <string name="wear_adb_saved_unavailable">Не удалось подключиться снова. Проверьте беспроводную отладку или подключите часы заново.</string>
+    <string name="wear_adb_completion_description">Можно сохранить сопряжение на 7 дней, чтобы обновлять приложение без нового кода. Телефон сможет подключиться снова, пока включена беспроводная отладка.</string>
+    <string name="wear_adb_keep_updates">Сохранить для обновлений</string>
+    <string name="wear_adb_tear_down">Удалить сопряжение</string>
 </resources>

@@ -27,10 +27,88 @@ import tk.glucodata.BuildConfig
 import tk.glucodata.R
 import tk.glucodata.WatchInterop
 import tk.glucodata.WearReceipts
+import tk.glucodata.WearBuildInfo
 import tk.glucodata.ui.components.*
 import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.update.UpdateError
 import tk.glucodata.watchinstall.*
+
+internal enum class WatchBuildComparison { Matching, Different, Newer, Unknown, NoMatchingApk }
+
+internal fun compareWatchBuild(
+    installed: WearBuildInfo?,
+    expected: WearBuildInfo?,
+): WatchBuildComparison = when {
+    installed == null -> WatchBuildComparison.Unknown
+    expected == null -> WatchBuildComparison.NoMatchingApk
+    installed.versionCode > expected.versionCode -> WatchBuildComparison.Newer
+    installed == expected -> WatchBuildComparison.Matching
+    else -> WatchBuildComparison.Different
+}
+
+/** Installed watch: check first. Pairing is a separate, explicit install action. */
+@Composable
+internal fun InstalledWatchUpdates(
+    nodeId: String, watchVersion: String?, pairingSaved: Boolean,
+    onInstall: () -> Unit, onManagePairing: (() -> Unit)?,
+) {
+    val context = LocalContext.current.applicationContext
+    var attempt by remember(nodeId) { mutableIntStateOf(0) }
+    val result by produceState<WatchBuildComparison?>(null, nodeId, attempt) {
+        value = null
+        value = withContext(Dispatchers.IO) {
+            val installed = try {
+                withTimeoutOrNull(8_000) { WatchInterop.installedWatchBuild(nodeId) }
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                null
+            }
+            if (installed == null) return@withContext WatchBuildComparison.Unknown
+            val expected = try {
+                withTimeoutOrNull(15_000) { WatchRelease.expectedBuild(context) }
+            } catch (_: Exception) {
+                currentCoroutineContext().ensureActive()
+                return@withContext WatchBuildComparison.Unknown
+            }
+            compareWatchBuild(installed, expected)
+        }
+    }
+    val statusText = stringResource(when (result) {
+        null -> R.string.wear_checking_watch_build
+        WatchBuildComparison.Matching -> R.string.wear_watch_build_matches
+        WatchBuildComparison.Different -> R.string.wear_matching_watch_build_available
+        WatchBuildComparison.Newer -> R.string.wear_watch_build_newer
+        WatchBuildComparison.Unknown -> R.string.wear_watch_build_unverified
+        WatchBuildComparison.NoMatchingApk -> R.string.wear_no_release
+    })
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        WatchIllustration(true, if (result == WatchBuildComparison.Matching) Symbols.CheckCircleFilled else Symbols.SystemUpdateFilled,
+            progress = if (result == null) 0 else null)
+        Text(statusText, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        DeviceDetailTable(listOf(
+            DeviceDetail(stringResource(R.string.wear_sheet_phone_version), BuildConfig.BASE_VERSION_NAME),
+            DeviceDetail(stringResource(R.string.wear_sheet_watch_version), watchVersion ?: stringResource(R.string.unknown)),
+        ))
+        if (result == WatchBuildComparison.Different || result == WatchBuildComparison.Unknown) {
+            InstallButton(R.string.wear_install_matching_build_action, action = onInstall)
+        }
+        if (result != null) {
+            TextButton(onClick = { attempt++ }, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.app_updates_action_check))
+            }
+        }
+        if (onManagePairing != null) SettingsItem(
+            title = stringResource(R.string.wear_adb_manage),
+            subtitle = stringResource(if (pairingSaved) R.string.wear_adb_saved else R.string.wear_adb_not_saved),
+            icon = Symbols.TuneFilled,
+            onClick = onManagePairing,
+        )
+    }
+}
 
 // Each visible prompt owns exactly one response, even before its worker
 // starts awaiting it. A second tap cannot be consumed by the next attempt.
@@ -48,7 +126,7 @@ internal sealed interface InstallStep {
         val response = CompletableDeferred<String?>()
     }
     data object Install : InstallStep
-    class Done(val launched: Boolean) : InstallStep
+    class Done(val launched: Boolean, val pairing: WatchAdbPairingStore.Remembered?, val reused: Boolean) : InstallStep
     class Failed(val retry: Ready? = null, val detail: String? = null) : InstallStep
 }
 
@@ -63,19 +141,27 @@ private suspend fun selectWatch(discovery: WatchDiscovery, prompt: InstallStep.D
 
 @RequiresApi(31)
 @Composable
-internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () -> Unit, onDone: () -> Unit, onManual: () -> Unit) {
+internal fun WatchInstaller(
+    version: String?, bundled: Boolean, pairingStore: WatchAdbPairingStore? = null,
+    useRemembered: Boolean = false, onRefresh: () -> Unit, onDone: () -> Unit, onManual: () -> Unit,
+) {
     val context = LocalContext.current.applicationContext
     val refresh by rememberUpdatedState(onRefresh)
     var attempt by remember { mutableIntStateOf(0) }
     val initial = remember { InstallStep.Ready() }
-    var step by remember { mutableStateOf<InstallStep>(if (bundled) initial else InstallStep.Start) }
+    var step by remember { mutableStateOf<InstallStep>(when {
+        useRemembered -> InstallStep.Download
+        bundled -> initial
+        else -> InstallStep.Start
+    }) }
     var downloadError by remember { mutableStateOf<UpdateError?>(null) }
     var failure by remember { mutableIntStateOf(R.string.wear_no_release) }
     var progress by remember { mutableIntStateOf(0) }
     // Leaving setup cancels discovery, closes the transfer and removes this
-    // attempt's private staging directory. Neither code nor key is saved.
+    // attempt's private staging directory. Keep the newly paired identity only in RAM until the success screen asks.
     LaunchedEffect(attempt) {
-        if (attempt == 0) {
+        val reuse = useRemembered && attempt == 0
+        if (attempt == 0 && !reuse) {
             if (!bundled) return@LaunchedEffect
             initial.proceed.await()
         }
@@ -85,6 +171,7 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
         failure = R.string.wear_no_release
         try {
             var launched = false
+            var paired: WatchAdbPairingStore.Remembered? = null
             withContext(Dispatchers.IO) {
                 val dir = Files.createTempDirectory(context.cacheDir.toPath(), "wear-").toFile()
                 try {
@@ -92,7 +179,16 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
                         if (total > 0) progress = (100 * n / total).toInt()
                     } ?: throw IllegalStateException()
                     val discovery = WatchDiscovery(context.getSystemService(NsdManager::class.java)!!)
-                    var ready = if (bundled) null else InstallStep.Ready()
+                    if (reuse) {
+                        failure = R.string.wear_adb_saved_unavailable
+                        val saved = pairingStore?.load() ?: throw IllegalStateException()
+                        step = InstallStep.Install
+                        launched = WirelessInstall.installRemembered(discovery, saved, apk) { n ->
+                            progress = (100 * n / apk.length()).toInt()
+                        }
+                        return@withContext
+                    }
+                    var ready = if (!bundled || useRemembered) InstallStep.Ready() else null
                     ready?.let { step = it }
                     while (true) {
                         ready?.proceed?.await()
@@ -106,7 +202,11 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
                             val code = prompt.response.await() ?: continue
                             progress = 0
                             step = InstallStep.Install
-                            launched = WirelessInstall.install(discovery, endpoint, code, apk) { n ->
+                            launched = WirelessInstall.install(discovery, endpoint, code, apk,
+                                onPaired = { identity, guid, pin ->
+                                    paired = WatchAdbPairingStore.Remembered(identity, guid, pin)
+                                },
+                            ) { n ->
                                 failure = R.string.app_updates_error_install_failed
                                 progress = (100 * n / apk.length()).toInt()
                             }
@@ -127,7 +227,7 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
                     dir.deleteRecursively()
                 }
             }
-            step = InstallStep.Done(launched)
+            step = InstallStep.Done(launched, paired, reuse)
             refresh()
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
@@ -181,15 +281,15 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
                     Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 }
                 if (current.retry != null && failure == R.string.app_updates_error_install_failed) Text(stringResource(R.string.wear_disable_debug))
-                InstallButton(R.string.ottai_retry) {
+                InstallButton(if (failure == R.string.wear_adb_saved_unavailable) R.string.wear_adb_pair_again_action
+                    else R.string.ottai_retry) {
                     if (current.retry != null) step = current.retry else attempt++
                 }
             }
             is InstallStep.Done -> {
-                Text(stringResource(R.string.ican_calibration_installed), style = MaterialTheme.typography.headlineSmall)
-                SetupStep(Symbols.WifiFilled, stringResource(R.string.wear_disable_debug))
+                Text(stringResource(R.string.wear_watch_app_installed), style = MaterialTheme.typography.headlineSmall)
                 if (!current.launched) SetupStep(Symbols.WatchFilled, stringResource(R.string.wear_open_on_watch))
-                InstallButton(R.string.libre_setup_done, action = onDone)
+                PairingCompletion(current, pairingStore, onDone)
             }
         }
         if (step == InstallStep.Start || step is InstallStep.Failed || (bundled && step is InstallStep.Ready)) {
@@ -197,6 +297,47 @@ internal fun WatchInstaller(version: String?, bundled: Boolean, onRefresh: () ->
                 Text(stringResource(R.string.wear_use_installer))
             }
         }
+    }
+}
+
+@Composable
+private fun PairingCompletion(
+    result: InstallStep.Done, store: WatchAdbPairingStore?, onDone: () -> Unit,
+) {
+    var busy by remember(result) { mutableStateOf(false) }
+    var tornDown by remember(result) { mutableStateOf(false) }
+    var failed by remember(result) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val canKeep = store != null && (result.pairing != null || result.reused)
+    if (!canKeep || tornDown) {
+        SetupStep(Symbols.WifiFilled, stringResource(R.string.wear_disable_debug),
+            stringResource(R.string.wear_adb_forget_on_watch))
+        InstallButton(R.string.libre_setup_done, action = onDone)
+        return
+    }
+    Text(stringResource(R.string.wear_adb_completion_description),
+        style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    if (failed) Text(stringResource(R.string.wentwrong), color = MaterialTheme.colorScheme.error)
+    InstallButton(R.string.wear_adb_keep_updates, enabled = !busy) {
+        if (result.reused) onDone() else scope.launch {
+            busy = true
+            val saved = withContext(Dispatchers.IO) {
+                val pairing = result.pairing
+                runCatching { checkNotNull(store).save(checkNotNull(pairing).identity, pairing.guid, pairing.pin) }.isSuccess
+            }
+            busy = false
+            if (saved) onDone() else failed = true
+        }
+    }
+    TextButton(enabled = !busy, onClick = {
+        scope.launch {
+            busy = true
+            val forgotten = withContext(Dispatchers.IO) { runCatching { store?.forget() }.isSuccess }
+            busy = false
+            if (forgotten) tornDown = true else failed = true
+        }
+    }, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+        Text(stringResource(R.string.wear_adb_tear_down))
     }
 }
 

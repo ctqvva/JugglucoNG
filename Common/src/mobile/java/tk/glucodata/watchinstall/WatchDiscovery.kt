@@ -33,6 +33,12 @@ internal class WatchDiscovery(private val nsd: NsdManager) {
         checkNotNull(match.second)
     }
 
+    // A changed IP is allowed for a remembered watch. The service name only
+    // locates a candidate; the TLS peer must still match our saved pin.
+    suspend fun reconnect(guid: String): InetSocketAddress = withTimeout(12_000) {
+        checkNotNull(discover("_adb-tls-connect._tcp", guid).first { it.second != null }.second)
+    }
+
     private fun discover(type: String, guid: String? = null) = flow {
         // Queue announcements while resolving serially on older Android versions.
         val events = Channel<Pair<NsdServiceInfo, Boolean>>(Channel.BUFFERED)

@@ -113,6 +113,8 @@ object WatchInterop {
         )
     }
 
+    internal suspend fun installedWatchBuild(nodeId: String) = getWearMessageSender()?.watchBuildInfo(nodeId)
+
     internal suspend fun receipts(nodeId: String) = getWearMessageSender()?.watchReceipts(nodeId)
 
     @JvmStatic

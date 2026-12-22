@@ -6,6 +6,7 @@ import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONException
 import tk.glucodata.BuildConfig
+import tk.glucodata.WearBuildInfo
 import tk.glucodata.update.ApkVerifier
 import tk.glucodata.update.AvailableUpdate
 import tk.glucodata.update.UpdateError
@@ -15,7 +16,6 @@ import tk.glucodata.update.UpdateSourceClient
 import tk.glucodata.update.UpdateSourceClient.TextResponse
 import java.io.File
 import java.net.HttpURLConnection
-import java.security.MessageDigest
 
 internal class ReleaseFailure(val reason: UpdateError) : Exception()
 
@@ -82,19 +82,23 @@ internal object WatchRelease {
         return file
     }
 
-    private suspend fun download(context: Context, dir: File, progress: (Long, Long) -> Unit): File? {
-        val hash = MessageDigest.getInstance("SHA-256")
-        File(context.applicationInfo.sourceDir).inputStream().use { input ->
-            val buffer = ByteArray(65536)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val count = input.read(buffer)
-                if (count < 0) break
-                hash.update(buffer, 0, count)
-            }
+    /** Check the intended Wear APK without staging or installing it. */
+    suspend fun expectedBuild(context: Context): WearBuildInfo? {
+        if (BuildConfig.BUNDLED_WATCH) {
+            val hash = context.assets.open("wear-companion.apk").use { WearBuildInfo.sha256(it) }
+            return WearBuildInfo(BuildConfig.VERSION_CODE + 1_000_000, hash)
         }
-        val installed = hash.digest().joinToString("") { "%02x".format(it) }
-        val update = findRelease(installed, context.packageName) ?: return null
+        val release = findInstalledPhoneRelease(context) ?: return null
+        return WearBuildInfo(release.versionCode ?: return null, release.artifact.sha256 ?: return null)
+    }
+
+    private suspend fun findInstalledPhoneRelease(context: Context): AvailableUpdate? {
+        val installed = File(context.applicationInfo.sourceDir).inputStream().use { WearBuildInfo.sha256(it) }
+        return findRelease(installed, context.packageName)
+    }
+
+    private suspend fun download(context: Context, dir: File, progress: (Long, Long) -> Unit): File? {
+        val update = findInstalledPhoneRelease(context) ?: return null
         val result = UpdateDownloader.downloadTo(context, update, dir, progress)
         if (result is UpdateDownloader.Outcome.Failed) throw ReleaseFailure(result.error)
         return (result as UpdateDownloader.Outcome.Ok).file

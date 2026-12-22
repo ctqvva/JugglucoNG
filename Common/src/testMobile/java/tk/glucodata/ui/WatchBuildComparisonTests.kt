@@ -1,0 +1,33 @@
+package tk.glucodata.ui
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import tk.glucodata.WearBuildInfo
+
+class WatchBuildComparisonTests {
+    private val current = WearBuildInfo(1_001_035, "a".repeat(64))
+
+    @Test fun exactArtifactWinsEvenWhenNightlyVersionCodesAreEqual() {
+        assertEquals(WatchBuildComparison.Matching, compareWatchBuild(current, current))
+        assertEquals(WatchBuildComparison.Different,
+            compareWatchBuild(current.copy(sha256 = "b".repeat(64)), current))
+        assertEquals(WatchBuildComparison.Newer,
+            compareWatchBuild(current.copy(versionCode = current.versionCode + 1), current))
+    }
+
+    @Test fun olderPeerOrMissingArtifactDoesNotPretendToBeCurrent() {
+        assertEquals(WatchBuildComparison.Unknown, compareWatchBuild(null, current))
+        assertEquals(WatchBuildComparison.NoMatchingApk, compareWatchBuild(current, null))
+    }
+
+    @Test fun replyRequiresAValidVersionAndExactHashLength() = runBlocking {
+        assertTrue(WearBuildInfo.isRequest(WearBuildInfo.request()))
+        assertFalse(WearBuildInfo.isRequest(byteArrayOf()))
+        assertEquals(current, WearBuildInfo.decode(current.encode()))
+        assertNull(WearBuildInfo.decode(current.encode().copyOf(36)))
+        assertNull(WearBuildInfo.decode(current.encode().also { it[0] = 2 }))
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            WearBuildInfo.sha256("abc".byteInputStream()))
+    }
+}

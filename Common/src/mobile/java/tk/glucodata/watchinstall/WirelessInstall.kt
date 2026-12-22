@@ -10,12 +10,18 @@ import java.io.IOException
 import java.math.BigInteger
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.KeyFactory
+import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.MessageDigest
 import java.security.Principal
 import java.security.PrivateKey
+import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
 import java.util.Date
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLContext
@@ -65,6 +71,7 @@ internal object WirelessInstall {
         endpoint: InetSocketAddress,
         code: String,
         apk: File,
+        onPaired: ((Identity, String, String) -> Unit)? = null,
         progress: (Long) -> Unit,
     ): Boolean {
         require(code.matches(Regex("[0-9]{6}")))
@@ -88,20 +95,42 @@ internal object WirelessInstall {
             }
         }
         val address = setupStep("ADB DISCOVERY") { discovery.connect(guid, endpoint) }
-        return timedStep("ADB CONNECT", 300_000) {
-            connected(address) { socket ->
-                setupStep("ADB STLS") {
-                    WatchStream(socket.getInputStream(), socket.getOutputStream()).requestTls()
+        return installAt(address, identity, apk, null, onPaired?.let { save ->
+            { pin -> save(identity, guid, pin) }
+        }, progress)
+    }
+
+    suspend fun installRemembered(
+        discovery: WatchDiscovery,
+        pairing: WatchAdbPairingStore.Remembered,
+        apk: File,
+        progress: (Long) -> Unit,
+    ): Boolean {
+        val address = setupStep("ADB DISCOVERY") { discovery.reconnect(pairing.guid) }
+        return installAt(address, pairing.identity, apk, pairing.pin, null, progress)
+    }
+
+    private suspend fun installAt(
+        address: InetSocketAddress, identity: Identity, apk: File, expectedPin: String?,
+        onInstalled: ((String) -> Unit)?, progress: (Long) -> Unit,
+    ): Boolean = timedStep("ADB CONNECT", 300_000) {
+        connected(address) { socket ->
+            setupStep("ADB STLS") {
+                WatchStream(socket.getInputStream(), socket.getOutputStream()).requestTls()
+            }
+            setupStep("TLS INSTALL") { identity.tls(socket, expectedPin) }.use { tls ->
+                progress(0)
+                val stream = WatchStream(tls.inputStream, tls.outputStream)
+                val launched = try {
+                    apk.inputStream().use { input -> stream.install(input, apk.length(), progress) }
+                } catch (e: Exception) {
+                    throw WatchSetupFailure(stream.stage, e)
                 }
-                setupStep("TLS INSTALL") { identity.tls(socket) }.use { tls ->
-                    progress(0)
-                    val stream = WatchStream(tls.inputStream, tls.outputStream)
-                    try {
-                        apk.inputStream().use { input -> stream.install(input, apk.length(), progress) }
-                    } catch (e: Exception) {
-                        throw WatchSetupFailure(stream.stage, e)
-                    }
+                if (onInstalled != null) {
+                    val peer = tls.session.peerCertificates.single() as X509Certificate
+                    onInstalled(publicKeyPin(peer))
                 }
+                launched
             }
         }
     }
@@ -113,8 +142,17 @@ internal object WirelessInstall {
     // raw RSA operation for opaque keys, which a restricted AndroidKeyStore
     // key may refuse. Give the TLS provider an ordinary, in-memory key for
     // this attempt only. Both connections must present the very same key.
-    internal fun newIdentity(): Identity {
-        val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+    internal fun newIdentity(): Identity = identityFor(
+        KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair(),
+    )
+
+    internal fun restoreIdentity(privateBytes: ByteArray, publicBytes: ByteArray): Identity {
+        val factory = KeyFactory.getInstance("RSA")
+        return identityFor(KeyPair(factory.generatePublic(X509EncodedKeySpec(publicBytes)),
+            factory.generatePrivate(PKCS8EncodedKeySpec(privateBytes))))
+    }
+
+    private fun identityFor(pair: KeyPair): Identity {
         val name = X500Name("CN=JugglucoNG")
         val now = System.currentTimeMillis()
         val certificate = JcaX509v3CertificateBuilder(
@@ -151,9 +189,9 @@ internal object WirelessInstall {
         override fun chooseServerAlias(type: String?, issuers: Array<Principal>?, socket: Socket?) = null
         override fun getServerAliases(type: String?, issuers: Array<Principal>?) = null
 
-        fun tls(socket: Socket): SSLSocket {
+        fun tls(socket: Socket, expectedPin: String? = null): SSLSocket {
             val context = SSLContext.getInstance("TLSv1.3")
-            context.init(arrayOf(this), arrayOf(AdbCertificates), null)
+            context.init(arrayOf(this), arrayOf(AdbCertificates(expectedPin)), null)
             return (context.socketFactory.createSocket(socket, socket.inetAddress.hostAddress, socket.port, true) as SSLSocket).apply {
                 enabledProtocols = arrayOf("TLSv1.3")
                 startHandshake()
@@ -165,13 +203,20 @@ internal object WirelessInstall {
     // Neither identifies a watch. Pairing authenticates the TLS exporter, then
     // we restrict adbd to the paired address and authenticated service GUID.
     // This trust manager never participates in HTTPS or app data exchange.
-    private object AdbCertificates : X509TrustManager {
+    private fun publicKeyPin(certificate: X509Certificate): String =
+        MessageDigest.getInstance("SHA-256").digest(certificate.publicKey.encoded)
+            .joinToString("") { "%02x".format(it) }
+
+    private class AdbCertificates(private val expectedPin: String?) : X509TrustManager {
         override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
         override fun checkClientTrusted(chain: Array<X509Certificate>, type: String) = error("Client only")
         override fun checkServerTrusted(chain: Array<X509Certificate>, type: String) {
             val leaf = chain.single()
             leaf.verify(leaf.publicKey)
             checkWatchValidity(leaf)
+            if (expectedPin != null && publicKeyPin(leaf) != expectedPin) {
+                throw CertificateException("The saved watch TLS identity changed")
+            }
         }
     }
 }
