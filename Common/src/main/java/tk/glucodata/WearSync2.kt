@@ -77,7 +77,9 @@ object WearSync2 {
     private val lastServedMs = AtomicLong(0L)
     private val lastServedChunkCount = AtomicLong(0L)
     private val calibrationWireRevision = AtomicLong(0L)
-    private val lastDeepServeMs = AtomicLong(0L)
+    // Only the sync executor touches these.
+    private var lastDeepServeMs = 0L
+    private var lastDeepAttemptMs = 0L
     private val pendingSealSyncFromSec = AtomicLong(Long.MAX_VALUE)
     private val sealSyncScheduled = AtomicBoolean(false)
     private val liveTailPending = AtomicBoolean(false)
@@ -103,10 +105,9 @@ object WearSync2 {
     /** Called from the reading dispatch path; throttled tail push. */
     @JvmStatic
     fun pushTail() {
-        // Discovery owns peer reachability. With a known empty node set there is no one
-        // to send to, so avoid reading history and assembling calibration/chunk payloads.
-        val sender = MessageSender.getMessageSender() ?: return
-        if (sender.nodes?.isEmpty() == true) return
+        // Use the same routing test as chunk delivery: a verified requester
+        // can still receive live readings when capability discovery is empty.
+        if (MessageSender.getMessageSender() == null || MessageSender.historyPeerUnreachable()) return
         val now = System.currentTimeMillis()
         val last = lastPushMs.get()
         if (now - last < PUSH_THROTTLE_MS || !lastPushMs.compareAndSet(last, now)) return
@@ -205,8 +206,7 @@ object WearSync2 {
         executor.execute {
             runCatching {
                 if (!wearCompanionEnabled()) return@execute
-                allowDeepServe(force = true)
-                serveSince(sanitizeFrom(0L))
+                serveDeep(force = true, fromSec = sanitizeFrom(0L))
             }.onFailure { Log.stack(LOG_ID, "serveAll", it) }
         }
     }
@@ -220,8 +220,7 @@ object WearSync2 {
                 if (!wearCompanionEnabled()) return@execute
                 // Calibration changes every stored value, so the horizon does
                 // have to go again — but not once per keystroke of an edit.
-                if (allowDeepServe(force = false)) serveSince(sanitizeFrom(0L))
-                else serveSince(tailStartSec())
+                if (!serveDeep(force = false, fromSec = sanitizeFrom(0L))) serveSince(tailStartSec())
             }.onFailure { Log.stack(LOG_ID, "onCalibrationChanged", it) }
         }
     }
@@ -325,11 +324,9 @@ object WearSync2 {
                     return@runCatching
                 }
                 val requestedHorizon = fromSec <= System.currentTimeMillis() / 1000L - BACKFILL_HORIZON_SEC + 60L
-                if (!requestedHorizon || allowDeepServe(force = force)) {
-                    serveSince(sanitizeFrom(fromSec))
-                } else {
-                    serveSince(tailStartSec())
-                }
+                val from = sanitizeFrom(fromSec)
+                if (!requestedHorizon) serveSince(from)
+                else if (!serveDeep(force, from)) serveSince(tailStartSec())
             }.onFailure { Log.stack(LOG_ID, "onRequest", it) }
         }
         return false
@@ -342,17 +339,29 @@ object WearSync2 {
         return fromSec.coerceAtLeast(floor)
     }
 
-    /** True when a full-horizon serve is worth the traffic right now. */
-    private fun allowDeepServe(force: Boolean): Boolean {
-        val now = System.currentTimeMillis()
-        val last = lastDeepServeMs.get()
-        if (!force && now - last < DEEP_SERVE_MIN_INTERVAL_MS) {
-            if (doLog) Log.i(LOG_ID, "skipping deep serve, last one ${(now - last) / 1000}s ago")
-            return false
+    /** Returns true if a deep transfer was attempted, whether or not it completed. */
+    private fun serveDeep(force: Boolean, fromSec: Long): Boolean {
+        if (!allowDeepServe(force)) return false
+        lastDeepAttemptMs = System.currentTimeMillis()
+        if (serveSince(fromSec, allowTailInterleave = true)) {
+            lastDeepServeMs = System.currentTimeMillis()
         }
-        lastDeepServeMs.set(now)
         return true
     }
+
+    private fun allowDeepServe(force: Boolean): Boolean {
+        val allowed = deepServeAllowed(
+            System.currentTimeMillis(), lastDeepAttemptMs, lastDeepServeMs, force,
+        )
+        if (!allowed && doLog) Log.i(LOG_ID, "deep serve cooling down")
+        return allowed
+    }
+
+    internal fun deepServeAllowed(nowMs: Long, lastAttemptMs: Long, lastCompleteMs: Long, force: Boolean): Boolean =
+        force || (
+            (lastCompleteMs == 0L || nowMs - lastCompleteMs >= DEEP_SERVE_MIN_INTERVAL_MS) &&
+                (lastAttemptMs == 0L || nowMs - lastAttemptMs >= 60_000L)
+            )
 
     /**
      * Whether there is a companion to serve at all.

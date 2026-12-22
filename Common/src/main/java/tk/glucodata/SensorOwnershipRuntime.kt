@@ -17,10 +17,11 @@ internal fun resolveSensorHandoffUiState(
     releasedLocally: Boolean,
     peerOwns: Boolean,
     peerReportFresh: Boolean,
+    peerHasReading: Boolean,
 ): SensorHandoffUiState = when {
     !companionEnabled -> SensorHandoffUiState.NONE
     !releasedLocally -> SensorHandoffUiState.NONE
-    peerOwns && peerReportFresh -> SensorHandoffUiState.STREAMING_FROM_WATCH
+    peerOwns && peerReportFresh && peerHasReading -> SensorHandoffUiState.STREAMING_FROM_WATCH
     else -> SensorHandoffUiState.HANDING_TO_WATCH
 }
 
@@ -449,6 +450,7 @@ object SensorOwnershipRuntime {
             releasedLocally = releaseState.isReleased(target),
             peerOwns = peer?.owns == true,
             peerReportFresh = !peerGone && peer != null && now - peer.receivedAtMs <= silentAfter,
+            peerHasReading = peer != null && peer.lastReadingMs > 0L,
         )
     }
 
@@ -629,9 +631,12 @@ object SensorOwnershipRuntime {
             val id = key(serial)
             // The reading time changes every minute by nature, so it is not part
             // of what counts as a change; only ownership is.
+            // The first accepted reading after a GATT-only report changes
+            // what the peer can show, even when ownership itself is unchanged.
+            val announced = owns to (newest > 0L)
             val previous = lastAnnounced[id]
             val dueForHeartbeat = now - (lastAnnouncedAt[id] ?: 0L) >= heartbeat
-            if (previous == owns && !dueForHeartbeat) return@forEach
+            if (previous == announced && !dueForHeartbeat) return@forEach
             val payload = encode(serial, owns, newest)
             if (autoSwitch && !probed) {
                 probed = true
@@ -647,7 +652,7 @@ object SensorOwnershipRuntime {
             } else {
                 MessageSender.sendSyncMessage(WearMessagePath.SYNC2_OWN, payload)
             }
-            lastAnnounced[id] = owns
+            lastAnnounced[id] = announced
             lastAnnouncedAt[id] = now
         }
     }
@@ -716,7 +721,7 @@ object SensorOwnershipRuntime {
     }
 
     /** What was last put on the wire per sensor, so a repeat stays silent. */
-    private val lastAnnounced = ConcurrentHashMap<String, Boolean>()
+    private val lastAnnounced = ConcurrentHashMap<String, Pair<Boolean, Boolean>>()
     private val lastAnnouncedAt = ConcurrentHashMap<String, Long>()
 
     private fun reconcile() {
