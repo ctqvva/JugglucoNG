@@ -113,7 +113,7 @@ object WearSync2 {
         liveTailPending.set(true)
         executor.execute {
             if (!liveTailPending.compareAndSet(true, false)) return@execute
-            if (MessageSender.peerUnreachable()) return@execute
+            if (MessageSender.historyPeerUnreachable()) return@execute
             runCatching { serveSince(tailStartSec(), liveTail = true) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
         }
     }
@@ -301,13 +301,17 @@ object WearSync2 {
             val forced = buf.hasRemaining() && buf.get().toInt() != 0
             if (buf.hasRemaining()) {
                 val request = WearHistoryRepair.decode(buf) ?: return true
-                if (nodeId != null) executor.execute {
-                    runCatching { serveRepair(nodeId, request) }.onFailure { Log.stack(LOG_ID, "serveRepair", it) }
+                if (nodeId != null) {
+                    MessageSender.noteWearHistoryRequester(nodeId)
+                    executor.execute {
+                        runCatching { serveRepair(nodeId, request) }.onFailure { Log.stack(LOG_ID, "serveRepair", it) }
+                    }
                 }
                 return true
             }
             from to forced
         }.getOrNull() ?: return false
+        nodeId?.let(MessageSender::noteWearHistoryRequester)
         executor.execute {
             runCatching {
                 val pendingSeal = pendingSealSyncFromSec.getAndSet(Long.MAX_VALUE)
@@ -531,7 +535,7 @@ object WearSync2 {
             chunks++
             index += count
             if (allowTailInterleave && !final && liveTailPending.compareAndSet(true, false) &&
-                !MessageSender.peerUnreachable()
+                !MessageSender.historyPeerUnreachable()
             ) {
                 serveSince(tailStartSec(), liveTail = true)
             }
@@ -759,7 +763,7 @@ object WearSync2 {
             maxOf(System.currentTimeMillis(), previous + 1L)
         }
         val data = WearCalibrationPayload.encode(calibrationPayload(serial, revision))
-        return if (nodeId == null) MessageSender.sendSyncMessage(WearMessagePath.SYNC2_CAL, data)
+        return if (nodeId == null) MessageSender.sendHistoryCalibration(data)
         else MessageSender.sendHistoryRepairTo(nodeId, WearMessagePath.SYNC2_CAL, data)
     }
 

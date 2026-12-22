@@ -38,6 +38,7 @@ import tk.glucodata.Applic.isWearable
 import tk.glucodata.Log.doLog
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 //import tk.glucodata.Applic.messagesender
 
@@ -59,6 +60,19 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
         isGalaxy(localnodeall) }
 
     @Volatile var nodes: Set<Node>? = null
+    // A valid request arrived through Play Services from this app's Wear peer.
+    // The capability list may lag first install. This fallback is for history
+    // only: do not prime the ownership/hand-off cache from a sync request.
+    private val historyPeer = AtomicReference<String?>(null)
+
+    private fun historyTargets(): List<String> =
+        historyTargets(nodes.orEmpty().map { it.id }, historyPeer.get())
+
+    private fun sendHistoryTo(nodeId: String, path: WearMessagePath, data: ByteArray, timeoutSeconds: Long): Boolean {
+        val sent = nameSendMessageResult(nodeId, path, data, timeoutSeconds)
+        if (!sent) historyPeer.compareAndSet(nodeId, null)
+        return sent
+    }
     private var nexttimes:LongArray?=null
 
     private fun setnodes(ns:Set<Node>) {
@@ -618,6 +632,27 @@ companion object {
         return true
     }
 
+    internal fun noteWearHistoryRequester(nodeId: String) {
+        if (nodeId.isNotBlank() && outgoingAllowed()) messagesender?.historyPeer?.set(nodeId)
+    }
+
+    internal fun historyTargets(advertised: List<String>, requester: String?): List<String> =
+        if (advertised.isNotEmpty()) advertised else listOfNotNull(requester)
+
+    internal fun historyPeerUnreachable(): Boolean {
+        val sender = messagesender ?: return false
+        return sender.nodes != null && sender.historyTargets().isEmpty()
+    }
+
+    internal fun sendHistoryCalibration(data: ByteArray): Boolean {
+        val sender = messagesender ?: return false
+        if (!outgoingAllowed()) return false
+        val advertised = sender.nodes
+        if (!advertised.isNullOrEmpty()) return sendSyncMessage(WearMessagePath.SYNC2_CAL, data)
+        val requester = sender.historyPeer.get() ?: return false
+        return sender.sendHistoryTo(requester, WearMessagePath.SYNC2_CAL, data, timeoutSeconds = 5L)
+    }
+
     /**
      * Ordered history transport. Completion of sendMessage is awaited before
      * the next chunk is submitted, so a deep backfill cannot turn into dozens
@@ -627,6 +662,12 @@ companion object {
     public fun sendSyncMessageAwait(messagePath: WearMessagePath, data: ByteArray, timeoutSeconds: Long = 60L): Boolean {
         if (!outgoingAllowed()) return false
         val sender = messagesender ?: return false
+        if (messagePath == WearMessagePath.SYNC2_CHUNK) {
+            val targets = sender.historyTargets()
+            return targets.isNotEmpty() && targets.all {
+                sender.sendHistoryTo(it, messagePath, data, timeoutSeconds)
+            }
+        }
         val targets = sender.nodes?.takeIf { it.isNotEmpty() } ?: return false
         return targets.all { node -> sender.nameSendMessageResult(node.id, messagePath, data, timeoutSeconds = timeoutSeconds) }
     }
@@ -634,8 +675,8 @@ companion object {
     internal fun sendHistoryRepairTo(nodeId: String, path: WearMessagePath, data: ByteArray): Boolean {
         if (!outgoingAllowed()) return false
         val sender = messagesender ?: return false
-        if (sender.nodes?.any { it.id == nodeId } != true) return false
-        return sender.nameSendMessageResult(nodeId, path, data, timeoutSeconds = 5L)
+        if (sender.nodes?.any { it.id == nodeId } != true && sender.historyPeer.get() != nodeId) return false
+        return sender.sendHistoryTo(nodeId, path, data, timeoutSeconds = 5L)
     }
 
     @Keep

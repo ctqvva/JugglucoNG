@@ -8,6 +8,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WatchReachabilityTests {
+    @Test fun historyCanReplyToVerifiedRequesterWhileCapabilitiesAreEmpty() {
+        assertEquals(listOf("requester"), MessageSender.historyTargets(emptyList(), "requester"))
+        assertTrue(MessageSender.historyTargets(emptyList(), null).isEmpty())
+        assertEquals(listOf("advertised"), MessageSender.historyTargets(listOf("advertised"), "requester"))
+    }
+
     @Test fun aFreshReplyCanBridgeMissingCapabilityForOnlyTheSelectedWatch() = runBlocking {
         val both = setOf("first", "second")
         val found = WatchInterop.reachableApps(both, setOf("first"), "second") {
