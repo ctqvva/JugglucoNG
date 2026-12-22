@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="smart_notification">Smart Notification</string>
+    <string name="smart_notification_description">Stelt het alarm voor hoge of zeer hoge glucose uit kort na een in het dagboek vastgelegde bolus met snelwerkende insuline. Als de glucose na het uitstel nog boven de alarmdrempel ligt, kan het alarm afgaan. Alarmen voor lage glucose blijven actief.</string>
+    <string name="smart_notification_quiet_minutes">Alarmvertraging</string>
+    <string name="smart_notification_lookback_minutes">Periode voor een recente bolus</string>
+</resources>

@@ -272,6 +272,27 @@ object AlertRepository {
         runCatching { tk.glucodata.WearAlertConfigSync.push() }
     }
 
+    internal fun loadSmartNotification(): SmartNotificationSettings = SmartNotificationSettings(
+        enabled = prefs.getBoolean("smart_notification_enabled", true),
+        quietMinutes = prefs.getInt("smart_notification_quiet", 15)
+            .coerceIn(SmartNotificationSettings.durationRange),
+        lookbackMinutes = prefs.getInt("smart_notification_lookback", 5)
+            .coerceIn(SmartNotificationSettings.lookbackRange),
+    )
+
+    internal fun saveSmartNotification(settings: SmartNotificationSettings) {
+        applySmartNotification(settings)
+        tk.glucodata.WearAlertConfigSync.push()
+    }
+
+    internal fun applySmartNotification(settings: SmartNotificationSettings) {
+        prefs.edit {
+            putBoolean("smart_notification_enabled", settings.enabled)
+            putInt("smart_notification_quiet", settings.quietMinutes)
+            putInt("smart_notification_lookback", settings.lookbackMinutes)
+        }
+    }
+
     /**
      * Minutes during which, after one trend alert fires, another alert of the
      * same direction stays quiet (see SameDirectionAlertSuppression). 0 turns

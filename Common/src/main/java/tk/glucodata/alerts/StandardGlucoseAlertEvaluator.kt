@@ -7,6 +7,12 @@ internal data class StandardGlucoseAlertCondition(
 )
 
 internal object StandardGlucoseAlertEvaluator {
+    fun hasRecovered(type: AlertType, condition: StandardGlucoseAlertCondition): Boolean = when (type) {
+        AlertType.HIGH, AlertType.VERY_HIGH -> condition.glucoseValue < condition.threshold
+        AlertType.LOW, AlertType.VERY_LOW -> condition.glucoseValue > condition.threshold
+        else -> false
+    }
+
     fun resolveActive(
         glucoseValue: Float,
         rate: Float,

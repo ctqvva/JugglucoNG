@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -127,6 +128,33 @@ class JournalEntrySourceRecordIdTests {
     @Test
     fun anIdentityThatIsNotThereIsNotFound() = runBlocking {
         assertNull(dao.getEntryBySourceRecordId("wear:abcd1234:99"))
+    }
+
+    @Test
+    fun smartNotificationUsesOnlyPositiveRecordedRapidBoluses() = runBlocking {
+        val now = System.currentTimeMillis()
+        val rapid = entry(identity = "rapid").copy(
+            timestamp = now - 120_000L,
+            insulinCurveProfileId = JournalBuiltInCurveProfile.FIASP.storageValue,
+        )
+        val observed = dao.observeSmartNotificationBolus(SmartNotificationJournal.rapidProfiles)
+        assertNull(observed.first())
+        dao.upsertEntry(rapid)
+        dao.upsertEntry(rapid.copy(
+            sourceRecordId = "basal",
+            timestamp = now - 60_000L,
+            insulinCurveProfileId = JournalBuiltInCurveProfile.DEGLUDEC.storageValue,
+        ))
+        dao.upsertEntry(rapid.copy(sourceRecordId = "future", timestamp = now + 60_000L))
+        dao.upsertEntry(rapid.copy(sourceRecordId = "zero", timestamp = now - 10_000L, amount = 0f))
+        dao.upsertEntry(rapid.copy(
+            sourceRecordId = "mirror",
+            timestamp = now - 10_000L,
+            source = JournalEntrySource.NIGHTSCOUT.storageValue,
+        ))
+        assertEquals(rapid.timestamp, observed.first())
+        dao.upsertEntry(rapid.copy(amount = 0f))
+        assertNull(observed.first())
     }
 
     private fun totalRows(): Int = rowsWhere("1 = 1", emptyArray())

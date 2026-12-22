@@ -696,7 +696,7 @@ public class Floating extends View {
     public boolean onTouchEvent(MotionEvent event) {
         // Restricted mode may leave alarms snooze-only; touching the overlay must not stop one.
         if (Natives.turnoffalarm() && RestrictedMode.allowsAlarmStop())
-            Notify.stopalarm();
+            Notify.acknowledgeCurrentAlert();
         {
             if (doLog) {
                 Log.i(LOG_ID, event.toString());

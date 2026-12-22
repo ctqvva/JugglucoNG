@@ -885,6 +885,7 @@ public class Notify {
 
     static private final int glucosenotificationid = 81431;
     static private final int glucosealarmid = 81432;
+    static private final int wearGlucoseAlertId = 81434;
     /** Wear-only fallback slot when the ongoing activity cannot be recovered. */
     static private final int signalLossNotificationId = 81433;
     static boolean alertwatch = false;
@@ -1063,6 +1064,7 @@ public class Notify {
     private static long initialDeliveryEpoch = 0;
     private static volatile int presentedStandardAlertKind = -1;
     private static volatile boolean presentedCustomAlert = false;
+    private static volatile String presentedCustomAlertId;
     private static volatile boolean alarmUiVisible = false;
     private static final long ALARM_WINDOW_CONFIRM_MS = 2000L;
     private static final Handler alarmWindowCheckHandler = new Handler(Looper.getMainLooper());
@@ -2083,6 +2085,17 @@ public class Notify {
         }
     }
 
+    public static void resolveStandardAlert(int kind, String reason) {
+        cancelRetrySession(kind, reason);
+        runOnAlertThread(() -> {
+            if (!isCurrentStandardAlert(kind)) return;
+            cancelQueuedAlarmActivityLaunch(kind, null, reason);
+            stopalarmnotsend(false);
+            cancelAlertNotification();
+            tk.glucodata.ui.AlarmActivityAccess.INSTANCE.acknowledge(kind);
+        });
+    }
+
     public static void cancelCurrentRetrySession(String reason) {
         synchronized (retrySessionLock) {
             initialDeliveryEpoch++;
@@ -2093,9 +2106,10 @@ public class Notify {
     public static void cancelAlertNotification() {
         presentedStandardAlertKind = -1;
         presentedCustomAlert = false;
+        presentedCustomAlertId = null;
         supersedeAlarmWindowFallback();
         if (onenot != null && onenot.notificationManager != null) {
-            onenot.notificationManager.cancel(glucosealarmid);
+            onenot.notificationManager.cancel(isWearable ? wearGlucoseAlertId : glucosealarmid);
         }
     }
 
@@ -2104,7 +2118,9 @@ public class Notify {
     }
 
     public static void acknowledgeCurrentAlert(String customAlertId) {
-        tk.glucodata.alerts.AlertActions.handle(resolveAlertKind(-1), customAlertId);
+        final String id = customAlertId != null ? customAlertId : presentedCustomAlertId;
+        final int kind = presentedStandardAlertKind >= 0 ? presentedStandardAlertKind : resolveAlertKind(-1);
+        tk.glucodata.alerts.AlertActions.handle(kind, id);
     }
 
     public static boolean isPresentedStandardAlert(int kind) {
@@ -2728,10 +2744,7 @@ public class Notify {
     private static int lastalarm = -1;
 
     static void stoplossalarm() {
-        if (lastalarm == 4) {
-            lastalarm = -1;
-            stopalarm();
-        }
+        resolveStandardAlert(AlertType.LOSS.getId(), "signal-restored");
     }
 
     /** Whether the system is in any Do Not Disturb mode; false where it cannot be read. */
@@ -2863,9 +2876,8 @@ public class Notify {
                     + dndBlocksEffects + " kind=" + kind);
         }
 
-        // Stop the previous alarm before claiming focus for this one: its stop callback
-        // clears notifyfocus and releases the previous alarm's request.
-        stopalarm();
+        // Replacing a local sound is not a user's acknowledgement on the paired device.
+        stopalarmnotsend(false);
         notifyfocus = true;
         doTurnFocuson();
         // final int[] curfilter={-1};
@@ -3358,6 +3370,7 @@ public class Notify {
                 int kind = isHigh ? 1 : 0;
                 presentedStandardAlertKind = -1;
                 presentedCustomAlert = true;
+                presentedCustomAlertId = customAlertId;
                 supersedeAlarmWindowFallback();
 
                 final String defaultName = isTest
@@ -3622,7 +3635,8 @@ public class Notify {
             ;
             mksound(kind);
         }
-        placelargenotification(draw, message, type, !alarm);
+        if (isWearable && alarm) postWearAlert(message, type, kind);
+        else placelargenotification(draw, message, type, !alarm);
     }
 
     // private int wasdraw=-1;
@@ -3675,6 +3689,7 @@ public class Notify {
     private void deliverTriggeredAlert(int kind, float glvalue, String message, notGlucose strglucose, String type) {
         presentedStandardAlertKind = kind;
         presentedCustomAlert = false;
+        presentedCustomAlertId = null;
         supersedeAlarmWindowFallback();
         AlarmLaunchResult alarmLaunchResult = new AlarmLaunchResult(false, false);
         boolean skipBanner = false;
@@ -3731,6 +3746,7 @@ public class Notify {
             if (!manual && alertType != null) AlertStateTracker.INSTANCE.supersedeManualTest(alertType);
             presentedStandardAlertKind = kind;
             presentedCustomAlert = false;
+            presentedCustomAlertId = null;
             supersedeAlarmWindowFallback();
         }
         {
@@ -4001,6 +4017,10 @@ public class Notify {
 
     private void makeseparatenotification(float glvalue, String message, notGlucose glucose, String type,
             int alertTypeId, String deliveryModeOverride, String customAlertId) {
+        if (isWearable) {
+            postWearAlert(message, type, alertTypeId);
+            return;
+        }
         if (!isWearable) {
             if (alertseparate) {
                 String currentDeliveryMode = deliveryModeOverride != null
@@ -4293,6 +4313,36 @@ public class Notify {
                 PeriodicGlucoseUpdates.noteAlertNotificationPosted(glucose.time);
             }
         }
+    }
+
+    private void postWearAlert(String message, String channel, int kind) {
+        final var prefs = AlertRepository.INSTANCE;
+        final String dismiss = tk.glucodata.receivers.AlarmActionReceiver.ACTION_DISMISS;
+        final String snooze = tk.glucodata.receivers.AlarmActionReceiver.ACTION_SNOOZE;
+        final PendingIntent dismissIntent = wearAlertAction(kind, dismiss, 0);
+        final PendingIntent snoozeIntent = wearAlertAction(kind, snooze, 1);
+        final var builder = mkbuilderintent(channel, mkpending(), false)
+                .setLocalOnly(true)
+                .setSmallIcon(R.drawable.loss)
+                .setContentTitle(message)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setDeleteIntent(prefs.loadNotificationDismissAction() == AlertNotificationDismissAction.SNOOZE
+                        ? snoozeIntent : dismissIntent)
+                .addAction(new Notification.Action.Builder(null, Applic.app.getString(R.string.snooze),
+                        snoozeIntent).build());
+        if (RestrictedMode.allowsAlarmStop()) {
+            builder.addAction(new Notification.Action.Builder(null, Applic.app.getString(R.string.stop),
+                    dismissIntent).build());
+        }
+        notificationManager.notify(wearGlucoseAlertId, builder.build());
+    }
+
+    private static PendingIntent wearAlertAction(int kind, String action, int offset) {
+        final var intent = new Intent(Applic.app, tk.glucodata.receivers.AlarmActionReceiver.class)
+                .setAction(action)
+                .putExtra(tk.glucodata.receivers.AlarmActionReceiver.EXTRA_ALERT_TYPE_ID, kind);
+        return PendingIntent.getBroadcast(Applic.app, 1000 + kind * 2 + offset, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     private static boolean isLowFamilyAlert(int alertTypeId) {

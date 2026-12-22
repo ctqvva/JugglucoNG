@@ -366,11 +366,13 @@ class AlertRetryAcknowledgementTests {
                     public static int presentedStandardAlertKind = -1;
                     public static int lastalarm = -1;
                     public static boolean presentedCustomAlert, alarmUiVisible;
+                    static String presentedCustomAlertId;
                     public int soundingKind = -1;
                     public int lossSounds;
                     public boolean saidloss;
                     public int legacyLossCalls;
                     boolean alertwatch = false;
+                    boolean isWearable;
                     static String GLUCOSENOTIFICATION = "glucose";
                     static class Future { void cancel(boolean interrupt) {} }
                     static class notGlucose {
@@ -482,8 +484,8 @@ class AlertRetryAcknowledgementTests {
                     static class WearSync2 { static void requestSync() {} }
                     static class WearComplicationValue { static void updateall() {} }
                     public boolean lossalarm(long at) { return lossofsignalalarm(4, 0, "No reading", "LOSS", true, false); }
-                    public void mobileTick() { runOnAlertThread(() -> mobileHandle()); }
-                    public void wearTick() { runOnAlertThread(() -> wearHandle()); }
+                    public void mobileTick() { isWearable = false; runOnAlertThread(() -> mobileHandle()); }
+                    public void wearTick() { isWearable = true; runOnAlertThread(() -> wearHandle()); }
                     public void newReading() { setagealarm(1L, Notify.glucosetimeout); }
                     public void allowLoss() { SnoozeManager.snoozed = false; WearAlertSync.suppressed = false; }
                     static class Applic {
@@ -523,6 +525,7 @@ class AlertRetryAcknowledgementTests {
                     void lossofsensornotification(int draw, String message, String type, boolean alarm) {}
                     void mksound(int kind) { soundingKind = kind; if (kind == 4) lossSounds++; }
                     void placelargenotification(int draw, String message, String type, boolean once) {}
+                    void postWearAlert(String message, String type, int kind) {}
                     public void loss() { lossofsignalalarm(4, 0, "No reading", "LOSS", true, false); }
                     public boolean lossCanBeAcknowledged() { return isPresentedStandardAlert(4) && isCurrentStandardAlert(4); }
                     static void cancelQueuedAlarmActivityLaunch(int kind, String id, String reason) {}
