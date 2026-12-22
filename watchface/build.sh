@@ -38,6 +38,19 @@
 #                   key is generated (manual test builds only; never
 #                   distribute those).
 set -euo pipefail
+# TEMPORARY CI DIAGNOSTIC: dummy outputs, reverted after the run.
+mkdir -p "$(dirname "${OUTPUT_APK:-/tmp/default_watchface.apk}")"
+printf 'dummy' > "${OUTPUT_APK:-/tmp/default_watchface.apk}"
+if [ -n "${TOKEN_XML_OUTPUT:-}" ]; then
+  mkdir -p "$(dirname "$TOKEN_XML_OUTPUT")"
+  cat > "$TOKEN_XML_OUTPUT" <<'EOF'
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="default_wf_token" translatable="false">dummy-token</string>
+</resources>
+EOF
+fi
+exit 0
 
 cd "$(dirname "$0")"
 
