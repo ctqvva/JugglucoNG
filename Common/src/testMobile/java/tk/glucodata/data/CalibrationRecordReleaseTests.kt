@@ -120,6 +120,37 @@ class CalibrationRecordReleaseTests {
         assertTrue(calibrator().calibrate(100f, oldMinute) != liveBefore)
     }
 
+    @Test
+    fun aLateEnabledCopyDoesNotInheritAnOlderDisabledCopysArrival() = runBlocking {
+        CalibrationManager.setDisplaySealGraceHours(3)
+        CalibrationManager.setApplyToPast(true)
+        CalibrationManager.setLockPastHistory(false)
+        val oldMinute = now - 7 * HOUR
+        val dao = CalibrationDatabase.getInstance(Applic.app).calibrationDao()
+        val twin = CalibrationEntity(
+            timestamp = now - 12 * HOUR, sensorId = OTTAI,
+            sensorValue = 100f, sensorValueRaw = 90f, userValue = 138f,
+        )
+        dao.insert(twin.copy(isEnabled = false))
+        dao.insert(twin.copy(timestamp = now - 10 * HOUR, userValue = 106f))
+        CalibrationManager.resetLoadedStateForTests()
+        CalibrationManager.loadCalibrations()
+        fun calibrator() = checkNotNull(CalibrationManager.seriesCalibrator(false, OTTAI, 3 * HOUR))
+        val historicalBefore = calibrator().calibrateHistorical(100f, oldMinute)
+        val liveBefore = calibrator().calibrate(100f, oldMinute)
+
+        dao.insert(twin)
+        CalibrationManager.loadCalibrations()
+        assertTrue(calibrator().calibrate(100f, oldMinute) != liveBefore)
+        assertEquals(historicalBefore, calibrator().calibrateHistorical(100f, oldMinute), 0f)
+        repeat(2) {
+            CalibrationManager.resetLoadedStateForTests()
+            CalibrationManager.loadCalibrations()
+            assertEquals(historicalBefore, calibrator().calibrateHistorical(100f, oldMinute), 0f)
+            assertTrue(calibrator().calibrate(100f, oldMinute) != liveBefore)
+        }
+    }
+
     /** A later calibration must not add steps at the edges of a previously viewed range. */
     @Test
     fun newCalibrationKeepsSeenAndUnseenOldHistoryConsistent() = runBlocking {

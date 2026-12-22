@@ -907,24 +907,33 @@ object CalibrationManager {
         val normalizedSensorId = normalizeSensorId(sensorId)
         val copiesByEffect = HashMap<String, List<Long>>()
         val copiesSeen = HashMap<String, Int>()
-        return _calibrations.value
-            .asSequence()
-            .filter { (includeDisabled || it.isEnabled) && matchesMode(it, isRawMode) && sensorMatches(it.sensorId, normalizedSensorId) }
-            .map { p ->
+        val matchingPoints = _calibrations.value.asSequence()
+            .filter { matchesMode(it, isRawMode) && sensorMatches(it.sensorId, normalizedSensorId) }
+        // Identical effects share a timestamp. Visit the oldest inserted copy first;
+        // Room does not guarantee tie order when loading rows by timestamp alone.
+        val points = if (includeArrival) {
+            matchingPoints.sortedWith(compareByDescending<CalibrationEntity> { it.timestamp }.thenBy { it.id })
+        } else matchingPoints
+        return points
+            .mapNotNull { p ->
+                val arrivedAt = if (includeArrival) {
+                    val key = historicalCopyArrivalsKey(p)
+                    val arrivals = copiesByEffect.getOrPut(key) {
+                        CalibrationPointSwitches.parse(prefs.getString(key, null))
+                    }
+                    val index = copiesSeen.getOrDefault(key, 0)
+                    copiesSeen[key] = index + 1
+                    arrivals.getOrNull(index) ?: prefs.getLong(pointAddedAtKey(p), 0L)
+                } else 0L
+                // Disabled copies still own their occurrence slot, even when excluded
+                // from this fit. Skipping one earlier would backdate the next copy.
+                if (!includeDisabled && !p.isEnabled) return@mapNotNull null
                 CalPoint(
                     x = (if (isRawMode) p.sensorValueRaw else p.sensorValue).toDouble(),
                     y = p.userValue.toDouble(),
                     timestamp = p.timestamp,
                     isEnabled = p.isEnabled,
-                    arrivedAtMs = if (includeArrival) {
-                        val key = historicalCopyArrivalsKey(p)
-                        val arrivals = copiesByEffect.getOrPut(key) {
-                            CalibrationPointSwitches.parse(prefs.getString(key, null))
-                        }
-                        val index = copiesSeen.getOrDefault(key, 0)
-                        copiesSeen[key] = index + 1
-                        arrivals.getOrNull(index) ?: prefs.getLong(pointAddedAtKey(p), 0L)
-                    } else 0L,
+                    arrivedAtMs = arrivedAt,
                 )
             }
             .filter { !includeDisabled || (it.x.isFinite() && it.x > 0.0 && it.y.isFinite() && it.y > 0.0) }
