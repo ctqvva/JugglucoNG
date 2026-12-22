@@ -1,0 +1,481 @@
+"""Structural checks for the Watch Face Format package in watchface/.
+
+These run in the plain-Python CI job (no Android SDK), so they cannot
+replace the aapt2 build in the compile job or on-watch testing. What
+they pin down is the contract that broke in the first hand-built test
+package and would break silently again:
+
+- only complication types that exist in Watch Face Format (the chart
+  slot first used the legacy LARGE_IMAGE name, which WFF does not
+  have; the type is PHOTO_IMAGE there);
+- every supported type has a rendering, and the glucose slot renders
+  both the value text and the trend-arrow image (the provider sends
+  the arrow as an image, not as part of the text);
+- the preset default providers are real complication services in the
+  wear manifest, offering the preset type;
+- every shipped locale has the watch-face strings;
+- the build script agrees with the manifest on version and SDK
+  levels, and with Common/build.gradle on the target SDK;
+- the glucose slot renders the measured-at title and the chart slot
+  renders LONG_TEXT text (a text complication may have no image);
+- the complication data carries the reading's deadline, so an expired
+  value cannot stay on the face;
+- the face is delivered by Watch Face Push (bundled default face +
+  validation token + update receiver), not as a standalone sideload,
+  which locked the Xiaomi Watch 5 picker three times;
+- typography is the app's IBM Plex Sans as static Light/Bold files,
+  the clock lighter than the value, and ambient mode dims the value
+  and arrow as well as the clock;
+- the two bottom slots are standard customizable complication slots
+  defaulting to system battery/steps, set in from the bezel, while
+  the glucose and chart slots stay fixed.
+"""
+
+from pathlib import Path
+import re
+import unittest
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+WATCHFACE = ROOT / "watchface"
+ANDROID = "{http://schemas.android.com/apk/res/android}"
+
+# Complication types defined by Watch Face Format. LARGE_IMAGE is the
+# pre-AndroidX name for PHOTO_IMAGE and is not valid here.
+WFF_TYPES = {
+    "SHORT_TEXT",
+    "LONG_TEXT",
+    "MONOCHROMATIC_IMAGE",
+    "SMALL_IMAGE",
+    "PHOTO_IMAGE",
+    "RANGED_VALUE",
+    "EMPTY",
+}
+# How the wear manifest's SUPPORTED_TYPES names map to WFF types.
+LEGACY_TYPE_NAMES = {"LARGE_IMAGE": "PHOTO_IMAGE", "ICON": "MONOCHROMATIC_IMAGE"}
+
+
+def parse(path):
+    return ET.parse(path).getroot()
+
+
+def wear_providers():
+    """Component name -> set of WFF complication types it offers."""
+    manifest = parse(ROOT / "Common/src/wear/AndroidManifest.xml")
+    providers = {}
+    for service in manifest.iter("service"):
+        name = service.get(f"{ANDROID}name", "")
+        for meta in service.iter("meta-data"):
+            if meta.get(f"{ANDROID}name") == (
+                "android.support.wearable.complications.SUPPORTED_TYPES"
+            ):
+                types = {
+                    LEGACY_TYPE_NAMES.get(t.strip(), t.strip())
+                    for t in meta.get(f"{ANDROID}value", "").split(",")
+                    if t.strip()
+                }
+                providers[name] = types
+    return providers
+
+
+class WatchFacePackageTests(unittest.TestCase):
+    def test_manifest_is_resource_only_wff(self):
+        manifest = parse(WATCHFACE / "AndroidManifest.xml")
+        self.assertEqual(
+            manifest.get("package"), "tk.glucodata.ng.watchfacepush.glucose"
+        )
+        sdk = manifest.find("uses-sdk")
+        self.assertGreaterEqual(int(sdk.get(f"{ANDROID}minSdkVersion")), 36)
+        app = manifest.find("application")
+        self.assertEqual(app.get(f"{ANDROID}hasCode"), "false")
+        self.assertEqual(manifest.findall("uses-permission"), [])
+        self.assertEqual(app.findall("service"), [])
+        self.assertEqual(app.findall("activity"), [])
+        props = {
+            p.get(f"{ANDROID}name"): p.get(f"{ANDROID}value")
+            for p in app.findall("property")
+        }
+        self.assertEqual(
+            props.get("com.google.wear.watchface.format.version"), "4"
+        )
+
+    def test_watch_face_info(self):
+        info = parse(WATCHFACE / "res/xml/watch_face_info.xml")
+        preview = info.find("Preview").get("value")
+        self.assertTrue(preview.startswith("@drawable/"))
+        name = preview.removeprefix("@drawable/")
+        self.assertTrue(
+            (WATCHFACE / "res/drawable" / f"{name}.xml").exists(),
+            f"preview drawable {name} missing",
+        )
+        # No declared category: the standalone sideloaded package
+        # locked the Xiaomi Watch 5 picker after selection (verified
+        # on device, three times, editable and fixed alike), so the
+        # face is delivered by Watch Face Push and declares no
+        # category. It is editable so the two bottom slots can be
+        # changed; the glucose and chart slots stay fixed to the
+        # JugglucoNG providers.
+        self.assertEqual(info.find("Editable").get("value"), "true")
+        self.assertIsNone(info.find("Category"))
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        customizable = {
+            slot.get("slotId"): slot.get("isCustomizable")
+            for slot in face.iter("ComplicationSlot")
+        }
+        self.assertEqual(
+            customizable,
+            {"1": "FALSE", "2": "FALSE", "3": "TRUE", "4": "TRUE"},
+        )
+
+    def test_slots_use_only_wff_types_and_render_each(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slots = face.iter("ComplicationSlot")
+        seen = 0
+        for slot in slots:
+            seen += 1
+            supported = slot.get("supportedTypes").split()
+            self.assertLessEqual(
+                set(supported), WFF_TYPES, f"slot {slot.get('slotId')}"
+            )
+            rendered = {c.get("type") for c in slot.findall("Complication")}
+            self.assertEqual(
+                set(supported),
+                rendered,
+                f"slot {slot.get('slotId')} must render every supported type",
+            )
+        self.assertEqual(seen, 4)
+
+    def test_no_legacy_large_image_type(self):
+        text = (WATCHFACE / "res/raw/watchface.xml").read_text()
+        # The comment explaining the legacy name may mention it; the
+        # type attributes and expressions must not use it.
+        self.assertNotIn('type="LARGE_IMAGE"', text)
+        self.assertNotIn("LARGE_IMAGE ", text.split("-->", 1)[-1])
+        self.assertNotIn("[COMPLICATION.LARGE_IMAGE]", text)
+
+    def test_preset_providers_exist_in_wear_manifest(self):
+        providers = wear_providers()
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        for slot in face.iter("ComplicationSlot"):
+            policy = slot.find("DefaultProviderPolicy")
+            self.assertIsNotNone(policy, f"slot {slot.get('slotId')}")
+            component = policy.get("primaryProvider")
+            if component is None:
+                # Bottom slots default to a system provider instead.
+                self.assertIn(
+                    policy.get("defaultSystemProvider"),
+                    {"WATCH_BATTERY", "STEP_COUNT"},
+                    f"slot {slot.get('slotId')}",
+                )
+                self.assertIn(
+                    policy.get("defaultSystemProviderType"),
+                    slot.get("supportedTypes").split(),
+                )
+                continue
+            package, _, service = component.partition("/")
+            self.assertEqual(package, "tk.glucodata.ng")
+            # The wear manifest declares services relative to the app
+            # package (".glucosecomplication.…").
+            short = "." + service.removeprefix("tk.glucodata.")
+            self.assertIn(short, providers, f"provider {service} not in wear manifest")
+            provider_type = policy.get("primaryProviderType")
+            self.assertIn(provider_type, slot.get("supportedTypes").split())
+            self.assertIn(
+                provider_type,
+                providers[short],
+                f"{service} does not offer {provider_type}",
+            )
+
+    def test_glucose_slot_renders_value_and_arrow(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slot = next(
+            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
+        )
+        short = next(
+            c for c in slot.findall("Complication") if c.get("type") == "SHORT_TEXT"
+        )
+        xml = ET.tostring(short, encoding="unicode")
+        self.assertIn("[COMPLICATION.TEXT]", xml)
+        # The trend arrow arrives as an image, not in the text; a face
+        # rendering only the text shows a value with no arrow.
+        self.assertIn("[COMPLICATION.MONOCHROMATIC_IMAGE]", xml)
+
+    def test_glucose_slot_renders_measured_at_title(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slot = next(
+            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
+        )
+        for type_ in ("SHORT_TEXT", "LONG_TEXT"):
+            comp = next(c for c in slot.findall("Complication") if c.get("type") == type_)
+            # Without the title a several-minute-old reading looks like
+            # one that just arrived.
+            self.assertIn(
+                "[COMPLICATION.TITLE]",
+                ET.tostring(comp, encoding="unicode"),
+                type_,
+            )
+
+    def test_chart_slot_long_text_renders_text(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slot = next(
+            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "2"
+        )
+        long_text = next(
+            c for c in slot.findall("Complication") if c.get("type") == "LONG_TEXT"
+        )
+        # LONG_TEXT may carry no image; rendering only SMALL_IMAGE
+        # would leave a valid text complication blank in this slot.
+        self.assertIn(
+            "[COMPLICATION.TEXT]", ET.tostring(long_text, encoding="unicode")
+        )
+
+    def test_provider_data_expires_with_the_reading(self):
+        data = (
+            ROOT
+            / "Common/src/wear/java/tk/glucodata/glucosecomplication"
+            / "GlucoseComplicationData.kt"
+        ).read_text()
+        # Freshness is only checked when a provider is asked, so the
+        # data itself must carry the reading's deadline.
+        self.assertIn("setValidTimeRange", data)
+        self.assertIn("TimeRange.before", data)
+        self.assertIn("Notify.glucosetimeout", data)
+        arrow = (
+            ROOT
+            / "Common/src/wear/java/tk/glucodata/glucosecomplication"
+            / "ArrowValueDataSourceService.kt"
+        ).read_text()
+        # The preset provider supplies the measured-at title the face
+        # renders, and its image forms expire too.
+        self.assertIn("title = GlucoseComplicationData.readingTimeText", arrow)
+        self.assertIn("setValidTimeRange(validRange)", arrow)
+
+    def test_readme_describes_watch_face_push_delivery(self):
+        readme = (WATCHFACE / "README.md").read_text()
+        # The standalone sideload locked the Xiaomi picker three
+        # times; the README must not send anyone down that route.
+        self.assertIn("Watch Face Push", readme)
+        self.assertIn("assets/default_watchface.apk", readme)
+        self.assertNotIn("JugglucoNG-watchface.apk", readme)
+
+    def test_watch_face_push_wiring(self):
+        gradle = (ROOT / "Common/build.gradle").read_text()
+        # The face is built per wear variant from the variant's
+        # applicationId, validated, and bundled as the default face.
+        self.assertIn("watchfacepush.glucose", (WATCHFACE / "build.sh").read_text())
+        self.assertIn("validator-push-cli", gradle)
+        self.assertIn("default_watchface.apk", gradle)
+        self.assertIn("TOKEN_XML_OUTPUT", gradle)
+        self.assertIn(
+            "default_wf_token", (WATCHFACE / "build.sh").read_text()
+        )
+        self.assertIn("androidx.wear.watchfacepush:watchfacepush", gradle)
+        wear_manifest = (ROOT / "Common/src/wear/AndroidManifest.xml").read_text()
+        self.assertIn("com.google.wear.permission.PUSH_WATCH_FACES", wear_manifest)
+        self.assertIn(
+            "com.google.android.wearable.marketplace."
+            "DEFAULT_WATCHFACE_VALIDATION_TOKEN",
+            wear_manifest,
+        )
+        self.assertIn("@string/default_wf_token", wear_manifest)
+        self.assertIn("BundledWatchFaceReceiver", wear_manifest)
+        receiver = (
+            ROOT
+            / "Common/src/wear/java/tk/glucodata/watchfacepush"
+            / "BundledWatchFaceReceiver.kt"
+        ).read_text()
+        self.assertIn("ACTION_MY_PACKAGE_REPLACED", receiver)
+        self.assertIn(".watchfacepush.glucose", receiver)
+        # The receiver's bundled version must match the face package,
+        # or updates would never (or always) push.
+        manifest = parse(WATCHFACE / "AndroidManifest.xml")
+        match = re.search(r"BUNDLED_FACE_VERSION_CODE = (\d+)", receiver)
+        self.assertIsNotNone(match)
+        self.assertEqual(
+            match.group(1), manifest.get(f"{ANDROID}versionCode")
+        )
+
+    def test_chart_slot_renders_photo_image(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slot = next(
+            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "2"
+        )
+        photo = next(
+            c for c in slot.findall("Complication") if c.get("type") == "PHOTO_IMAGE"
+        )
+        self.assertIn(
+            "[COMPLICATION.PHOTO_IMAGE]", ET.tostring(photo, encoding="unicode")
+        )
+        # The chart is hidden in ambient mode; the value is not.
+        variant = slot.find("Variant")
+        self.assertIsNotNone(variant)
+        self.assertEqual(variant.get("mode"), "AMBIENT")
+        self.assertEqual(variant.get("value"), "0")
+
+    def test_geometry_stays_on_the_face(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        width, height = int(face.get("width")), int(face.get("height"))
+
+        def check(elem, origin_x=0, origin_y=0):
+            x, y = elem.get("x"), elem.get("y")
+            w, h = elem.get("width"), elem.get("height")
+            if None not in (x, y, w, h):
+                self.assertGreaterEqual(origin_x + int(x), 0, elem.tag)
+                self.assertGreaterEqual(origin_y + int(y), 0, elem.tag)
+                self.assertLessEqual(origin_x + int(x) + int(w), width, elem.tag)
+                self.assertLessEqual(origin_y + int(y) + int(h), height, elem.tag)
+                origin_x, origin_y = origin_x + int(x), origin_y + int(y)
+                if elem.tag == "DigitalClock":
+                    # Full-face container; its children use face coords.
+                    origin_x = origin_y = 0
+            for child in elem:
+                check(child, origin_x, origin_y)
+
+        check(face.find("Scene"))
+
+    def test_every_shipped_locale_has_the_strings(self):
+        locales = parse(ROOT / "Common/src/main/res/xml/locales_config.xml")
+        names = [loc.get(f"{ANDROID}name") for loc in locales]
+        self.assertIn("sk", names)
+        expected = None
+        for name in names:
+            if name == "en":
+                directory = "values"
+            elif name == "pt-BR":
+                directory = "values-pt-rBR"
+            else:
+                directory = f"values-{name}"
+            path = WATCHFACE / "res" / directory / "strings.xml"
+            self.assertTrue(path.exists(), f"missing {directory}/strings.xml")
+            strings = {
+                s.get("name"): (s.text or "").strip()
+                for s in parse(path).findall("string")
+            }
+            self.assertTrue(all(strings.values()), f"empty string in {directory}")
+            if expected is None:
+                expected = set(strings)
+            self.assertEqual(set(strings), expected, directory)
+
+    def test_bottom_slots_default_to_battery_and_steps_in_from_bezel(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slots = {s.get("slotId"): s for s in face.iter("ComplicationSlot")}
+        self.assertEqual(
+            slots["3"].find("DefaultProviderPolicy").get("defaultSystemProvider"),
+            "WATCH_BATTERY",
+        )
+        self.assertEqual(
+            slots["4"].find("DefaultProviderPolicy").get("defaultSystemProvider"),
+            "STEP_COUNT",
+        )
+        for slot_id in ("3", "4"):
+            slot = slots[slot_id]
+            x, y = int(slot.get("x")), int(slot.get("y"))
+            w, h = int(slot.get("width")), int(slot.get("height"))
+            # Inward and up from the round bezel curve, so longer
+            # strings and smaller screens do not clip.
+            self.assertGreaterEqual(x, 60, slot_id)
+            self.assertLessEqual(x + w, 390, slot_id)
+            self.assertLessEqual(y + h, 392, slot_id)
+
+    def test_typography_is_static_ibm_plex_sans(self):
+        for name in ("ibm_plex_sans_light", "ibm_plex_sans_bold"):
+            font = WATCHFACE / "res" / "font" / f"{name}.ttf"
+            self.assertTrue(font.exists(), f"missing {font}")
+            # Static instance, not the variable font: no fvar table.
+            self.assertNotIn(b"fvar", font.read_bytes()[:4096], name)
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        families = {f.get("family") for f in face.iter("Font")}
+        self.assertEqual(
+            families, {"ibm_plex_sans_light", "ibm_plex_sans_bold"}
+        )
+        # The clock is Light and smaller than the Bold glucose value,
+        # so the reading wins the glance.
+        clock = next(face.iter("TimeText")).find("Font")
+        self.assertEqual(clock.get("family"), "ibm_plex_sans_light")
+        slot = next(
+            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
+        )
+        short = next(
+            c for c in slot.findall("Complication") if c.get("type") == "SHORT_TEXT"
+        )
+        value_font = short.find("PartText/Text/Font")
+        self.assertEqual(value_font.get("family"), "ibm_plex_sans_bold")
+        self.assertGreater(
+            float(value_font.get("size")), float(clock.get("size"))
+        )
+        # A three-digit mg/dL value fits its box clear of the arrow:
+        # the arrow starts after the value box ends.
+        value_box = short.find("PartText")
+        arrow_box = short.find("PartImage")
+        self.assertLessEqual(
+            int(value_box.get("x")) + int(value_box.get("width")),
+            int(arrow_box.get("x")),
+        )
+        self.assertGreaterEqual(int(value_box.get("width")), 260)
+
+    def test_ambient_dims_value_and_arrow(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slot = next(
+            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
+        )
+        short = next(
+            c for c in slot.findall("Complication") if c.get("type") == "SHORT_TEXT"
+        )
+        for part in (short.find("PartText"), short.find("PartImage")):
+            variant = part.find("Variant")
+            self.assertIsNotNone(variant, part.tag)
+            self.assertEqual(variant.get("mode"), "AMBIENT")
+            self.assertLess(int(variant.get("value")), 255, part.tag)
+            self.assertGreater(int(variant.get("value")), 0, part.tag)
+        clock_variant = next(face.iter("TimeText")).find("Variant")
+        self.assertLess(int(clock_variant.get("value")), 255)
+
+    def test_cached_reading_caption_and_arrow_do_not_freeze_relative_age(self):
+        data = (
+            ROOT
+            / "Common/src/wear/java/tk/glucodata/glucosecomplication"
+            / "GlucoseComplicationData.kt"
+        ).read_text()
+        self.assertNotIn("reading_minutes_ago", data)
+        self.assertNotIn("readingAgeMillis", data)
+        self.assertIn("format(java.util.Date(at))", data)
+        self.assertIn("TimeRange.before(Instant.ofEpochMilli(reading.timeMillis + Notify.glucosetimeout))", data)
+        arrow = (
+            ROOT
+            / "Common/src/wear/java/tk/glucodata/glucosecomplication"
+            / "ArrowValueDataSourceService.kt"
+        ).read_text()
+        # Neither cached title nor cached arrow represents a moving age.
+        self.assertNotIn("readingAgeMillis", arrow)
+        self.assertIn("arrowBitmap(ICON_PX, reading.rate, ComplicationRenderer.ICON_TINT)", arrow)
+
+    def test_build_script_agrees_with_manifest_and_gradle(self):
+        manifest = parse(WATCHFACE / "AndroidManifest.xml")
+        script = (WATCHFACE / "build.sh").read_text()
+
+        def script_value(flag):
+            match = re.search(rf"--{flag} (\S+)", script)
+            self.assertIsNotNone(match, flag)
+            return match.group(1)
+
+        self.assertEqual(
+            script_value("version-code"), manifest.get(f"{ANDROID}versionCode")
+        )
+        self.assertEqual(
+            script_value("version-name"), manifest.get(f"{ANDROID}versionName")
+        )
+        sdk = manifest.find("uses-sdk")
+        self.assertEqual(
+            script_value("min-sdk-version"), sdk.get(f"{ANDROID}minSdkVersion")
+        )
+        self.assertEqual(
+            script_value("target-sdk-version"),
+            sdk.get(f"{ANDROID}targetSdkVersion"),
+        )
+        gradle = (ROOT / "Common/build.gradle").read_text()
+        target = re.search(r"TARGETSDK\s*=\s*(\d+)", gradle).group(1)
+        self.assertEqual(sdk.get(f"{ANDROID}targetSdkVersion"), target)
+
+
+if __name__ == "__main__":
+    unittest.main()

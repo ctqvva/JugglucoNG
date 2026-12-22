@@ -34,6 +34,7 @@ import androidx.wear.watchface.complications.data.SmallImage
 import androidx.wear.watchface.complications.data.PlainComplicationText
 import androidx.wear.watchface.complications.data.SmallImageComplicationData
 import androidx.wear.watchface.complications.data.SmallImageType
+import androidx.wear.watchface.complications.data.TimeRange
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
@@ -43,6 +44,7 @@ import tk.glucodata.Log
 import tk.glucodata.MainActivity
 import tk.glucodata.Notify
 import java.lang.Math.min
+import java.time.Instant
 
 class ArrowValueDataSourceService: SuspendingComplicationDataSourceService()  {
 private var glview: WearComplicationValue? =null
@@ -109,18 +111,23 @@ fun getview(type: ComplicationType):WearComplicationValue {
                 "Glucose+arrow",
                 tapAction,
                 arrowIcon(reading),
+                title = GlucoseComplicationData.readingTimeText(reading),
+                preview = true,
             )
             LONG_TEXT -> GlucoseComplicationData.longTextData(
                 reading,
                 "Glucose+arrow",
                 tapAction,
                 arrowIcon(reading),
+                title = GlucoseComplicationData.readingTimeText(reading),
+                preview = true,
             )
             RANGED_VALUE -> GlucoseComplicationData.rangedValueData(
                 reading,
                 "Glucose+arrow",
                 tapAction,
                 arrowIcon(reading),
+                preview = true,
             )
             SMALL_IMAGE ->
             //ComplicationType.SMALL_IMAGE -> 
@@ -158,6 +165,7 @@ fun getview(type: ComplicationType):WearComplicationValue {
               "Glucose Arrow+Value",
               complicationPendingIntent,
               glucose?.let { arrowIcon(it) },
+              title = GlucoseComplicationData.readingTimeText(glucose),
           )
       }
       if (type == LONG_TEXT) {
@@ -166,6 +174,7 @@ fun getview(type: ComplicationType):WearComplicationValue {
               "Glucose Arrow+Value",
               complicationPendingIntent,
               glucose?.let { arrowIcon(it) },
+              title = GlucoseComplicationData.readingTimeText(glucose),
           )
       }
       if (type == RANGED_VALUE) {
@@ -193,15 +202,19 @@ fun getview(type: ComplicationType):WearComplicationValue {
 	}
 
 	val image=Icon.createWithBitmap(bitmap)
+    // Same deadline as the text forms: the bitmap must not outlive the
+    // reading it was drawn from.
+    val validRange = if (glucose == null) TimeRange.ALWAYS else
+        TimeRange.before(Instant.ofEpochMilli(glucose.timeMillis + Notify.glucosetimeout))
     return when (type) {
          PHOTO_IMAGE -> {
          Log.i(LOG_ID,"PHOTO_IMAGE")
-                PhotoImageComplicationData.Builder( image , contentDescription = PlainComplicationText.Builder("Glucose Arrow+Value").build()).setTapAction(complicationPendingIntent).build()
+                PhotoImageComplicationData.Builder( image , contentDescription = PlainComplicationText.Builder("Glucose Arrow+Value").build()).setTapAction(complicationPendingIntent).setValidTimeRange(validRange).build()
 			    }
 
            else -> {
              Log.i(LOG_ID,"SMALL_IMAGE")
-                SmallImageComplicationData.Builder( SmallImage.Builder( image, SmallImageType.PHOTO).build(), contentDescription = PlainComplicationText.Builder("Glucose Arrow+Value").build()).setTapAction(complicationPendingIntent).build()
+                SmallImageComplicationData.Builder( SmallImage.Builder( image, SmallImageType.PHOTO).build(), contentDescription = PlainComplicationText.Builder("Glucose Arrow+Value").build()).setTapAction(complicationPendingIntent).setValidTimeRange(validRange).build()
 //		setAmbientImage(Icon ambientImage) ??
 			    }
             }
@@ -212,12 +225,14 @@ fun getview(type: ComplicationType):WearComplicationValue {
      * Just the arrow, drawn as a mask for the face to tint. The SHORT_TEXT and
      * RANGED_VALUE forms already carry the value in their text field, so the
      * time caption the ICON form uses would only shrink the arrow here.
+     *
+     * Keep the arrow tint independent of age: a complication can be
+     * cached until the reading expires without another provider callback.
+     * The measured-at caption and valid time range remain accurate.
      */
     private fun arrowIcon(reading: GlucoseComplicationData.Reading): Icon =
         Icon.createWithBitmap(
-            ComplicationRenderer.arrowBitmap(
-                ICON_PX, reading.rate, ComplicationRenderer.ICON_TINT,
-            )
+            ComplicationRenderer.arrowBitmap(ICON_PX, reading.rate, ComplicationRenderer.ICON_TINT)
         )
 
     companion object {

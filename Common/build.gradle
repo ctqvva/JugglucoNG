@@ -448,6 +448,149 @@ androidComponents {
     }
 }
 
+// Watch Face Push default watch face (watchface/ at the repo root).
+//
+// The WFF face is bundled into every wear variant as
+// assets/default_watchface.apk with its validation token in the
+// manifest (DEFAULT_WATCHFACE_VALIDATION_TOKEN), so the system
+// installs it alongside the app and it appears in the picker carousel
+// like a Play watch face. A standalone sideloaded WFF package is not
+// shipped: on a Xiaomi Watch 5 (Wear OS 6) it installs and can be
+// selected, but then no other face can be selected until it is
+// uninstalled (verified on device, three times).
+//
+// The face package and its preset complication providers are built
+// per variant from the variant's applicationId
+// ("<applicationId>.watchfacepush.glucose"), so .debug/.dub/.dub2
+// builds bundle a face that matches their own providers. The face is
+// signed with the app's signing config and validated with Google's
+// validator-push-cli at build time; the token is bound to the exact
+// APK and app package, so it is generated, never committed.
+configurations {
+    watchFaceValidator
+}
+
+// A real task type with declared inputs/outputs, not a doLast closure:
+// the project builds with the configuration cache on, and a closure
+// capturing the project, the variant or the signing config cannot be
+// serialized into it.
+abstract class BuildWatchFaceTask extends DefaultTask {
+    @org.gradle.api.tasks.OutputDirectory
+    abstract org.gradle.api.file.DirectoryProperty getAssetsDir()
+
+    @org.gradle.api.tasks.OutputDirectory
+    abstract org.gradle.api.file.DirectoryProperty getResDir()
+
+    @org.gradle.api.tasks.InputDirectory
+    abstract org.gradle.api.file.DirectoryProperty getWatchFaceResDir()
+
+    @org.gradle.api.tasks.InputFile
+    abstract org.gradle.api.file.RegularFileProperty getWatchFaceManifest()
+
+    @org.gradle.api.tasks.InputFile
+    abstract org.gradle.api.file.RegularFileProperty getBuildScript()
+
+    @org.gradle.api.tasks.InputFile
+    abstract org.gradle.api.file.RegularFileProperty getValidatorJar()
+
+    @org.gradle.api.tasks.Input
+    abstract org.gradle.api.provider.Property<String> getAppPackage()
+
+    @org.gradle.api.tasks.Input
+    abstract org.gradle.api.provider.Property<String> getAndroidHome()
+
+    @org.gradle.api.tasks.Optional
+    @org.gradle.api.tasks.InputFile
+    abstract org.gradle.api.file.RegularFileProperty getKeystoreFile()
+
+    @org.gradle.api.tasks.Optional
+    @org.gradle.api.tasks.Input
+    abstract org.gradle.api.provider.Property<String> getKeystorePassword()
+
+    @org.gradle.api.tasks.Optional
+    @org.gradle.api.tasks.Input
+    abstract org.gradle.api.provider.Property<String> getKeyAlias()
+
+    @org.gradle.api.tasks.Optional
+    @org.gradle.api.tasks.Input
+    abstract org.gradle.api.provider.Property<String> getKeyPassword()
+
+    @javax.inject.Inject
+    abstract org.gradle.process.ExecOperations getExecOperations()
+
+    @org.gradle.api.tasks.TaskAction
+    void buildFace() {
+        def assets = assetsDir.get().asFile
+        def res = resDir.get().asFile
+        assets.mkdirs()
+        res.mkdirs()
+        execOperations.exec { spec ->
+            spec.commandLine('bash', buildScript.get().asFile.absolutePath)
+            spec.environment('APP_PACKAGE', appPackage.get())
+            spec.environment('OUTPUT_APK',
+                    new File(assets, 'default_watchface.apk').absolutePath)
+            spec.environment('VALIDATOR_JAR',
+                    validatorJar.get().asFile.absolutePath)
+            spec.environment('TOKEN_XML_OUTPUT',
+                    new File(res, 'values/watchface_token.xml').absolutePath)
+            spec.environment('ANDROID_HOME', androidHome.get())
+            spec.environment('KEYSTORE_FILE', keystoreFile.present
+                    ? keystoreFile.get().asFile.absolutePath : '')
+            spec.environment('KEYSTORE_PASSWORD', keystorePassword.getOrElse(''))
+            spec.environment('KEY_ALIAS', keyAlias.getOrElse(''))
+            spec.environment('KEY_PASSWORD', keyPassword.getOrElse(''))
+        }
+    }
+}
+
+// AGP 9 removed android.sdkDirectory; the SDK path comes from
+// androidComponents.sdkComponents as a provider, used as a task input.
+def watchFaceSdkDirectory = androidComponents.sdkComponents.sdkDirectory
+
+androidComponents {
+    onVariants(selector().withFlavor('wearos', 'wear')) { variant ->
+        // Keep the provider: applicationId is only resolved at execution
+        // time, so calling get() here in onVariants is not allowed.
+        def appPackage = variant.applicationId
+        def variantName = variant.name.capitalize()
+        def signing = android.signingConfigs.alg
+        def faceTask = tasks.register(
+                "build${variantName}WatchFace", BuildWatchFaceTask) { task ->
+            task.description = "Builds and validates the bundled Watch Face Push face for ${variant.name}"
+            task.assetsDir.set(layout.buildDirectory.dir(
+                    "generated/watchface/${variant.name}/assets"))
+            task.resDir.set(layout.buildDirectory.dir(
+                    "generated/watchface/${variant.name}/res"))
+            task.watchFaceResDir.set(
+                    rootProject.layout.projectDirectory.dir('watchface/res'))
+            task.watchFaceManifest.set(rootProject.layout.projectDirectory.file(
+                    'watchface/AndroidManifest.xml'))
+            task.buildScript.set(rootProject.layout.projectDirectory.file(
+                    'watchface/build.sh'))
+            task.validatorJar.fileProvider(
+                    configurations.watchFaceValidator.elements.map { locations ->
+                        locations.first().asFile
+                    })
+            task.appPackage.set(appPackage)
+            task.androidHome.set(watchFaceSdkDirectory.map { dir ->
+                dir.asFile.absolutePath
+            })
+            if (signing.storeFile != null && signing.storeFile.exists()) {
+                task.keystoreFile.fileValue(signing.storeFile)
+            }
+            task.keystorePassword.set(signing.storePassword)
+            task.keyAlias.set(signing.keyAlias)
+            task.keyPassword.set(signing.keyPassword)
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(faceTask) { task ->
+            task.assetsDir
+        }
+        variant.sources.res.addGeneratedSourceDirectory(faceTask) { task ->
+            task.resDir
+        }
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.compilerArgs << "-Xlint:unchecked" << "-Xlint:deprecation"
 }
@@ -569,6 +712,10 @@ dependencies {
     wearImplementation 'androidx.wear.compose:compose-foundation:1.6.2'
     wearImplementation 'androidx.wear.compose:compose-navigation:1.6.2'
     wearImplementation 'androidx.wear:wear-ongoing:1.1.0'
+    // Watch Face Push: installs/updates the bundled WFF face
+    // (assets/default_watchface.apk) on Wear OS 6.
+    wearImplementation 'androidx.wear.watchfacepush:watchfacepush:1.0.0'
+    watchFaceValidator 'com.google.android.wearable.watchface.validator:validator-push-cli:1.1.0-alpha01'
 
     // Unit tests
     testImplementation 'junit:junit:4.13.2'
