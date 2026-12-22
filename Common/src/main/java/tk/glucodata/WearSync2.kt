@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 import tk.glucodata.drivers.aidex.AiDexManagedSensorIdentityAdapter
 import tk.glucodata.drivers.libre3.Libre3Persistence
+import tk.glucodata.drivers.icanhealth.ICanHealthDriver
 import tk.glucodata.Log.doLog
 import tk.glucodata.wear.WearHistoryRepair
 
@@ -386,7 +387,7 @@ object WearSync2 {
      * one happened to be the stale one, the watch sat on an hour-old reading
      * while the live sensor was never mentioned.
      */
-    private fun serveSerials(): List<String> {
+    private fun serveSerials(includeWarmupICan: Boolean = false): List<String> {
         val seen = HashSet<String>()
         val out = ArrayList<String>()
         fun add(candidate: String?) {
@@ -397,6 +398,11 @@ object WearSync2 {
         runCatching { SensorIdentity.resolveMainSensor() }.getOrNull()?.let(::add)
         runCatching { Natives.activeSensors() }.getOrNull()?.forEach(::add)
         runCatching { Natives.lastsensorname() }.getOrNull()?.let(::add)
+        if (includeWarmupICan && !Applic.isWearable) {
+            // An activated iCan may not have produced a native poll yet. It still
+            // has lifecycle metadata to share, without making up a reading.
+            SensorBluetooth.mygatts().filter { it is ICanHealthDriver }.forEach { add(it.SerialNumber) }
+        }
         return out.take(MAX_SERVED_SENSORS)
     }
 
@@ -437,7 +443,7 @@ object WearSync2 {
         fromSec: Long, allowTailInterleave: Boolean = false, liveTail: Boolean = false,
     ): Boolean {
         if (!wearCompanionEnabled()) return false
-        val serials = serveSerials()
+        val serials = serveSerials(includeWarmupICan = true)
         if (serials.isEmpty()) return true
         var allCompleted = true
         serials.forEach { serial ->
@@ -492,7 +498,15 @@ object WearSync2 {
                     .takeLast(1)
             }
         }
-        if (points.isEmpty()) return true
+        val iCanLifecycle = if (repair == null) runCatching { WearICanLifecycleStore.phoneSnapshot(serial) }.getOrNull() else null
+        if (points.isEmpty()) {
+            // Warm-up, or an active sensor with no samples in the bounded history
+            // window. The optional lifecycle trailer does not need a glucose row.
+            if (iCanLifecycle == null) return true
+            return MessageSender.sendSyncMessageAwait(
+                WearMessagePath.SYNC2_CHUNK, encodeICanLifecycleOnlyChunk(serial, iCanLifecycle), timeoutSeconds = 5L,
+            )
+        }
         // Preserve the source precision on the wire. The earlier display-unit
         // snap was not a measured fix: native storage still stores whole mg/dL,
         // so snapping to 1.80182 mg/dL steps changed the calibration input
@@ -520,7 +534,6 @@ object WearSync2 {
         }
         val libre3Grid = Applic.app?.let { runCatching { Libre3Persistence.historyGrid(it, serial) }.getOrDefault(0L) } ?: 0L
         val sourceOrigin = if (Applic.isWearable) 0L else Natives.getWearStreamOrigin(serial)
-        val iCanLifecycle = if (repair == null) runCatching { WearICanLifecycleStore.phoneSnapshot(serial) }.getOrNull() else null
         val total = points.size
         var index = 0
         var chunks = 0L
@@ -609,6 +622,13 @@ object WearSync2 {
             WearMessagePath.SYNC2_CHUNK, data, timeoutSeconds = 5L,
         ) else MessageSender.sendHistoryRepairTo(repair.nodeId, WearMessagePath.SYNC2_CHUNK, data)
     }
+
+    /** Version 1 peers already ignore ordinary zero-count chunks. */
+    internal fun encodeICanLifecycleOnlyChunk(serial: String, lifecycle: WearICanLifecycle): ByteArray = encodeChunk(
+        serial = serial, triples = LongArray(0), offset = 0, count = 0, final = true,
+        libre3Grid = 0L, includeSealedTrailer = false, freezeEnabled = false,
+        sealedMgdl10 = null, sealedViewModes = null, iCanLifecycle = lifecycle,
+    )
 
     internal fun encodeChunk(
         serial: String,
@@ -1078,7 +1098,7 @@ object WearSync2 {
             val serialLen = buf.get().toInt() and 0xFF
             val serialBytes = ByteArray(serialLen); buf.get(serialBytes)
             val wireSerial = String(serialBytes, Charsets.UTF_8)
-            if (wireSerial.isEmpty() || count <= 0) return
+            if (!SensorIdentity.isUsableSensorId(wireSerial)) return
             // One physical sensor is spelled several ways — the full serial
             // and a short native alias — and creating a store for whichever
             // spelling happened to arrive gave the watch a second, empty
@@ -1095,6 +1115,22 @@ object WearSync2 {
             val trailerAt = triplesStart + count * 16
             if (trailerAt > buf.limit()) return
             val trailers = decodeTrailers(buf, trailerAt, count)
+            if (count == 0) {
+                // Metadata-only ordinary chunks cannot create a native history shell,
+                // change current sensor selection, write samples, or start repair.
+                if (Applic.isWearable && final && !repair &&
+                    !(readsLocallyOverride ?: SensorOwnershipRuntime.readsLocally(serial))
+                ) {
+                    trailers.iCanLifecycle?.let { lifecycle ->
+                        val context = Applic.app
+                        if (WearICanLifecycleStore.lookup(context, serial) != lifecycle) {
+                            WearICanLifecycleStore.update(context, serial, lifecycle)
+                            UiRefreshBus.requestSyncedDataRefresh()
+                        }
+                    }
+                }
+                return
+            }
             if (repair) {
                 val pending = pendingRepair ?: return
                 if (nodeId != pending.first || trailers.repairTicket != pending.second.ticket || !canRepairWith(pending.first)) return

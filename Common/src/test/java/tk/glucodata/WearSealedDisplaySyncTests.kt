@@ -79,6 +79,29 @@ class WearSealedDisplaySyncTests {
     }
 
     @Test
+    fun metadataOnlyICanChunkNeedsNoGlucoseSampleAndIsIgnoredByLegacyReceivers() {
+        val start = 1_795_000_000_000L
+        val lifecycle = WearICanLifecycle(start, start + 28 * 86_400_000L)
+        val data = WearSync2.encodeICanLifecycleOnlyChunk(serial, lifecycle)
+        val buf = ByteBuffer.wrap(data)
+        assertEquals(1, buf.get().toInt()) // existing wire version
+        assertEquals(1, buf.get().toInt()) // ordinary final chunk, not repair or receipt
+        val count = buf.short.toInt() and 0xFFFF
+        assertEquals(0, count) // legacy receiver returns without ingesting any readings
+        val serialBytes = ByteArray(buf.get().toInt() and 0xff)
+        buf.get(serialBytes)
+        assertEquals(serial, String(serialBytes, Charsets.UTF_8))
+        val trailerAt = buf.position()
+        assertEquals(20, data.size - trailerAt)
+        val decoded = WearSync2.decodeTrailers(buf, trailerAt, count)
+        assertEquals(lifecycle, decoded.iCanLifecycle)
+        assertEquals(0L, decoded.sourceOrigin) // must not suggest a native shell origin
+        assertEquals(0L, decoded.repairTicket)
+        assertFalse(decoded.hasSealedTrailer)
+        assertNull(WearSync2.decodeTrailers(ByteBuffer.wrap(data.dropLast(1).toByteArray()), trailerAt, count).iCanLifecycle)
+    }
+
+    @Test
     fun chunkEncodesAndDecodesSealedTrailerAlongsideLibre3GridTrailer() {
         val baseSec = 1_795_000_020L
         val triples = longArrayOf(
