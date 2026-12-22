@@ -483,21 +483,25 @@ internal object ComplicationRenderer {
         if (points.size < 2) null else SparkSeries(
             points,
             if (index == 0) null else tk.glucodata.SensorVisuals.blendArgb(
-                colors[sensor] ?: neutral(), neutral(), 0.46f,
+                colors[sensor] ?: tk.glucodata.ui.WearSensorSelection.colorOf(sensor, colors) ?: neutral(),
+                neutral(), 0.46f,
             ),
         )
     }
 
-    private fun sparkSeries(isMmol: Boolean, includeSelectedSensors: Boolean): List<SparkSeries> {
-        if (includeSelectedSensors) {
-            val selected = tk.glucodata.ui.WearSensorSelection.selected()
-            if (selected.isNotEmpty()) {
-                val colors = tk.glucodata.SensorVisuals.distinctColorArgbMap(selected)
-                return selectedSparkSeries(selected, colors) { sparkPoints(isMmol, it) }
-            }
+    private fun sparkSeries(isMmol: Boolean, selectedSensors: List<String>?): List<SparkSeries> {
+        if (!selectedSensors.isNullOrEmpty()) {
+            val colors = tk.glucodata.SensorVisuals.distinctColorArgbMap(selectedSensors)
+            return selectedSparkSeries(selectedSensors, colors) { sparkPoints(isMmol, it) }
         }
-        return sparkPoints(isMmol).takeIf { it.size >= 2 }?.let { listOf(SparkSeries(it)) }.orEmpty()
+        val points = if (selectedSensors == null) sparkPoints(isMmol) else sparkPoints(isMmol, null)
+        return points.takeIf { it.size >= 2 }?.let { listOf(SparkSeries(it)) }.orEmpty()
     }
+
+    /** A peer-only curve is fine for a trace-only slot, never under a primary value. */
+    internal fun canRenderSparkSeries(series: List<SparkSeries>, requirePrimary: Boolean): Boolean =
+        series.isNotEmpty() && (!requirePrimary || series.any { it.peerColor == null })
+
 
     /**
      * Overlays sealed display values onto [GlucosePoint.value] after smoothing so
@@ -580,12 +584,14 @@ internal object ComplicationRenderer {
         showTime: Boolean = false,
         inset: Boolean = true,
         allowSynthetic: Boolean = false,
-        includeSelectedSensors: Boolean = false,
+        selectedSensors: List<String>? = null,
+        requirePrimarySeries: Boolean = false,
     ): Bitmap? {
-        val series = sparkSeries(isMmol, includeSelectedSensors).ifEmpty {
-            if (allowSynthetic) listOf(SparkSeries(syntheticPoints(isMmol))) else emptyList()
-        }
-        if (series.isEmpty() || width <= 0 || height <= 0) return null
+        val loaded = sparkSeries(isMmol, selectedSensors)
+        val series = if (canRenderSparkSeries(loaded, requirePrimarySeries)) loaded
+            else if (allowSynthetic) listOf(SparkSeries(syntheticPoints(isMmol)))
+            else return null
+        if (width <= 0 || height <= 0) return null
 
         val (bmp, canvas) = bitmap(width, height)
         val marginX = if (inset) width * PHOTO_INSET else 0f

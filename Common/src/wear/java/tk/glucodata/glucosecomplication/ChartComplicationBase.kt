@@ -54,12 +54,15 @@ abstract class ChartComplicationBase : SuspendingComplicationDataSourceService()
      * for preview data before a watch necessarily has history, and a provider
      * that answers null there is dropped from the list entirely.
      */
-    private fun chartIcon(width: Int, height: Int, fill: Boolean, preview: Boolean): Icon? {
-        val reading = if (preview) {
-            GlucoseComplicationData.previewReading()
-        } else {
-            GlucoseComplicationData.currentReading()
-        }
+    private fun chartIcon(
+        width: Int,
+        height: Int,
+        fill: Boolean,
+        preview: Boolean,
+        selected: List<String>,
+        reading: GlucoseComplicationData.Reading?,
+        requirePrimary: Boolean = showValue,
+    ): Icon? {
         val bitmap = ComplicationRenderer.chartBitmap(
             width = width,
             height = height,
@@ -73,7 +76,8 @@ abstract class ChartComplicationBase : SuspendingComplicationDataSourceService()
             // A background image is not cropped to a slot, so it fills.
             inset = !fill,
             allowSynthetic = preview,
-            includeSelectedSensors = true,
+            selectedSensors = selected,
+            requirePrimarySeries = requirePrimary,
         ) ?: return null
         return Icon.createWithBitmap(bitmap)
     }
@@ -85,21 +89,23 @@ abstract class ChartComplicationBase : SuspendingComplicationDataSourceService()
 
     private fun build(type: ComplicationType, preview: Boolean): ComplicationData? {
         val tapAction = GlucoseComplicationData.tapAction()
+        // The header, trace and text fallback all use the same selected primary.
+        val selected = tk.glucodata.ui.WearSensorSelection.selected()
         val reading = if (preview) {
             GlucoseComplicationData.previewReading()
         } else {
-            GlucoseComplicationData.currentReading()
+            GlucoseComplicationData.currentReading(selected.firstOrNull())
         }
         return when (type) {
             ComplicationType.PHOTO_IMAGE -> {
-                val icon = chartIcon(LARGE_PX, LARGE_PX, fill = true, preview = preview) ?: return null
+                val icon = chartIcon(LARGE_PX, LARGE_PX, fill = true, preview = preview, selected = selected, reading = reading) ?: return null
                 PhotoImageComplicationData.Builder(
                     photoImage = icon,
                     contentDescription = description(),
                 ).setTapAction(tapAction).build()
             }
             ComplicationType.SMALL_IMAGE -> {
-                val icon = chartIcon(SMALL_PX, SMALL_PX, fill = false, preview = preview) ?: return null
+                val icon = chartIcon(SMALL_PX, SMALL_PX, fill = false, preview = preview, selected = selected, reading = reading) ?: return null
                 SmallImageComplicationData.Builder(
                     smallImage = SmallImage.Builder(icon, SmallImageType.PHOTO).build(),
                     contentDescription = description(),
@@ -109,7 +115,7 @@ abstract class ChartComplicationBase : SuspendingComplicationDataSourceService()
                 reading,
                 "Glucose chart",
                 tapAction,
-                chartIcon(WIDE_W, WIDE_H, fill = false, preview = preview),
+                chartIcon(WIDE_W, WIDE_H, fill = false, preview = preview, selected = selected, reading = reading, requirePrimary = true),
                 title = GlucoseComplicationData.readingTimeText(reading).takeIf { showTime },
                 preview = preview,
             )

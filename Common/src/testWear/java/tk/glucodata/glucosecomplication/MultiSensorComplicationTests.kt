@@ -2,9 +2,11 @@ package tk.glucodata.glucosecomplication
 
 import org.junit.Assert.*
 import org.junit.Test
+import tk.glucodata.CurrentDisplaySource
 
 class MultiSensorComplicationTests {
     private val now = 1_000_000L
+    private val measured = CurrentDisplaySource.MEASURED
     private fun reading(sensor: String, time: Long = now, value: Float = 101f, rate: Float = 0f) =
         GlucoseComplicationData.Reading(value, value.toString(), false, time, rate, 0, sensor)
 
@@ -92,11 +94,11 @@ class MultiSensorComplicationTests {
         val cache = MultiSensorReadingCache()
         val ids = listOf("primary", "peer")
         val modes = ids.associateWith { 0 }
-        cache.values(ids, emptyMap(), now, 60_000L, false, modes, ids.associateWith { reading(it, now - 20_000L) })
+        cache.values(ids, emptyMap(), now, 60_000L, false, modes, ids.associateWith { reading(it, now - 20_000L) }, measured)
         val values = cache.values(ids, emptyMap(), now + 1, 60_000L, false, modes,
-            mapOf("primary" to reading("primary", now), "peer" to reading("primary", now)))
+            mapOf("primary" to reading("primary", now), "peer" to reading("primary", now)), measured)
         assertEquals(listOf(now, now - 20_000L), values.map { it.reading?.timeMillis })
-        val expired = cache.values(ids, emptyMap(), now + 40_000L, 60_000L, false, modes, emptyMap())
+        val expired = cache.values(ids, emptyMap(), now + 40_000L, 60_000L, false, modes, emptyMap(), measured)
         assertNotNull(expired.first().reading)
         assertNull(expired.last().reading)
     }
@@ -106,13 +108,46 @@ class MultiSensorComplicationTests {
         val ids = listOf("primary", "peer")
         val modes = ids.associateWith { 0 }
         fun refresh(selected: List<String>, viewModes: Map<String, Int>, mmol: Boolean = false) =
-            cache.values(selected, emptyMap(), now, 60_000L, mmol, viewModes, emptyMap())
-        cache.values(ids, emptyMap(), now, 60_000L, false, modes, ids.associateWith { reading(it) })
+            cache.values(selected, emptyMap(), now, 60_000L, mmol, viewModes, emptyMap(), measured)
+        cache.values(ids, emptyMap(), now, 60_000L, false, modes, ids.associateWith { reading(it) }, measured)
         assertNull(refresh(ids, modes + ("peer" to 1)).last().reading)
         assertNull(refresh(ids, modes, mmol = true).first().reading)
-        cache.values(ids, emptyMap(), now, 60_000L, false, modes, ids.associateWith { reading(it) })
+        cache.values(ids, emptyMap(), now, 60_000L, false, modes, ids.associateWith { reading(it) }, measured)
         refresh(listOf("primary"), modes)
         assertNull(refresh(ids, modes).last().reading)
+    }
+
+    @Test fun currentSmoothingAndFewerReadingsChangeReplacesNewerCachedValue() {
+        val cache = MultiSensorReadingCache()
+        val ids = listOf("primary", "peer")
+        val modes = ids.associateWith { 0 }
+        cache.values(ids, emptyMap(), now, 60_000L, false, modes,
+            ids.associateWith { reading(it) }, measured)
+        val collapsed = CurrentDisplaySource.SmoothingMode(true, 5, true)
+        val earlierBucket = reading("primary", now - 30_000L, value = 98f)
+        val after = cache.values(ids, emptyMap(), now + 1, 60_000L, false, modes,
+            mapOf("primary" to earlierBucket, "peer" to null), collapsed)
+        assertEquals(earlierBucket, after.first().reading)
+        // The old uncollapsed peer is not retained through a failed lookup.
+        assertNull(after.last().reading)
+        val repeated = cache.values(ids, emptyMap(), now + 2, 60_000L, false, modes,
+            emptyMap(), collapsed)
+        assertEquals(earlierBucket, repeated.first().reading)
+    }
+
+    @Test fun canonicalColorKeepsItsTintForNativeAlias() {
+        val alias = "TESTABC1234"
+        val canonical = "X-TESTABC1234"
+        val color = 0xffe57373.toInt()
+        val values = multiSensorValues(listOf("primary", alias), mapOf(canonical to color), now, 60_000L) {
+            reading(it)
+        }
+        assertEquals(color, values.last().colorArgb)
+        val points = listOf(tk.glucodata.GlucosePoint(now - 60_000L, 100f, 100f),
+            tk.glucodata.GlucosePoint(now, 102f, 102f))
+        val expected = ComplicationRenderer.selectedSparkSeries(listOf("primary", canonical), mapOf(canonical to color)) { points }
+        val actual = ComplicationRenderer.selectedSparkSeries(listOf("primary", alias), mapOf(canonical to color)) { points }
+        assertEquals(expected.last().peerColor, actual.last().peerColor)
     }
 
     @Test fun selectedSparkSeriesPreservesIndependentPointsAndOriginalPeerColor() {
@@ -132,5 +167,8 @@ class MultiSensorComplicationTests {
             if (it == "primary") emptyList() else peer
         }
         assertEquals(series.last(), peerOnly.single())
+        assertTrue(ComplicationRenderer.canRenderSparkSeries(series, requirePrimary = true))
+        assertTrue(ComplicationRenderer.canRenderSparkSeries(peerOnly, requirePrimary = false))
+        assertFalse(ComplicationRenderer.canRenderSparkSeries(peerOnly, requirePrimary = true))
     }
 }

@@ -63,16 +63,20 @@ internal fun multiSensorValues(
     resolve: (String) -> GlucoseComplicationData.Reading?,
 ): List<MultiSensorValue> = selected.map { sensor ->
     val reading = validMultiSensorReading(resolve(sensor), sensor, now, timeout)
-    MultiSensorValue(sensor, reading, colors[sensor] ?: 0xFFE3E2DE.toInt())
+    MultiSensorValue(sensor, reading, colors[sensor] ?: WearSensorSelection.colorOf(sensor, colors) ?: 0xFFE3E2DE.toInt())
 }
 
 /**
  * A sync callback for one lane can run while the other lane's live/history
  * resolver is being refreshed. Keep its last proven reading until its actual
- * deadline, never copy a peer's value or carry it across a view-mode/unit change.
+ * deadline, never copy a peer's value or carry it across a display-settings change.
  */
 internal class MultiSensorReadingCache {
-    private data class Entry(val reading: GlucoseComplicationData.Reading, val viewMode: Int)
+    private data class Entry(
+        val reading: GlucoseComplicationData.Reading,
+        val viewMode: Int,
+        val smoothing: CurrentDisplaySource.SmoothingMode,
+    )
     private val last = mutableMapOf<String, Entry>()
 
     @Synchronized
@@ -84,18 +88,19 @@ internal class MultiSensorReadingCache {
         isMmol: Boolean,
         viewModes: Map<String, Int>,
         resolved: Map<String, GlucoseComplicationData.Reading?>,
+        smoothing: CurrentDisplaySource.SmoothingMode,
     ): List<MultiSensorValue> {
         last.keys.retainAll(selected.toSet())
         return multiSensorValues(selected, colors, now, timeout) { sensor ->
             val mode = viewModes[sensor]
             val previous = last[sensor]?.takeIf {
-                it.viewMode == mode && it.reading.isMmol == isMmol
+                it.viewMode == mode && it.reading.isMmol == isMmol && it.smoothing == smoothing
             }?.reading
             val candidate = validMultiSensorReading(resolved[sensor], sensor, now, timeout)
                 ?.takeIf { it.isMmol == isMmol }
             val retained = validMultiSensorReading(previous, sensor, now, timeout)
             val newest = listOfNotNull(candidate, retained).maxByOrNull { it.timeMillis }
-            if (newest != null && mode != null) last[sensor] = Entry(newest, mode)
+            if (newest != null && mode != null) last[sensor] = Entry(newest, mode, smoothing)
             else last.remove(sensor)
             newest
         }
@@ -160,11 +165,12 @@ abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataS
         val selected = WearSensorSelection.selected()
         val colors = runCatching { SensorVisuals.distinctColorArgbMap(selected) }.getOrDefault(emptyMap())
         val mmol = ComplicationRenderer.isMmol()
+        val smoothing = CurrentDisplaySource.localSmoothingMode()
         val modes = selected.associateWith { CurrentDisplaySource.resolveViewModeForSensor(it) }
         val readings = selected.associateWith { runCatching { GlucoseComplicationData.currentReading(it) }.getOrNull() }
         // Capture the time *after* reading resolution, which can overlap an incoming
         // sample; a timestamp acquired mid-request must not be discarded.
-        return cache.values(selected, colors, System.currentTimeMillis(), Notify.glucosetimeout, mmol, modes, readings)
+        return cache.values(selected, colors, System.currentTimeMillis(), Notify.glucosetimeout, mmol, modes, readings, smoothing)
     }
 
     private fun build(
