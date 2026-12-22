@@ -28,5 +28,5 @@
     <string name="wear_upload_token_required">Введите токен доступа Nightscout для этого сервера.</string>
     <string name="wear_upload_pending_on_previous">Отправьте очередь на прежний сервер или остановите отправку и подтвердите очистку очереди перед сменой адреса.</string>
     <string name="wear_upload_bad_token">HTTP 401: проверьте токен доступа.</string>
-    <string name="wear_upload_forbidden">HTTP 403: у токена должно быть право записи показаний.</string>
+    <string name="wear_upload_forbidden">HTTP 403: у токена должны быть права чтения и записи показаний.</string>
 </resources>
