@@ -54,6 +54,7 @@ object WearSync2 {
     private const val SEALED_ENTRY_BYTES = 7 // u16 indexInChunk + i32 sealedMgdl10 + i8 viewMode
     private const val SOURCE_ORIGIN_TRAILER = 0x4F524731 // ORG1
     private const val REPAIR_TICKET_TRAILER = 0x48525431 // HRT1
+    private const val ICAN_LIFECYCLE_TRAILER = 0x49434C31 // ICL1
     private const val TAIL_TRIPLES = 8
     private const val PUSH_THROTTLE_MS = 45_000L
     // A sensor runs for weeks; a 24h horizon meant the watch could never show
@@ -181,6 +182,7 @@ object WearSync2 {
                 val removedWasCurrent = SensorIdentity.matches(SensorIdentity.resolveMainSensor(), serial)
                 removalTombstones[removalKey(serial)] = System.currentTimeMillis()
                 WearSealedDisplayStore.clearSensor(serial)
+                WearICanLifecycleStore.clear(Applic.app, serial)
                 tk.glucodata.drivers.ManagedSensorIdentityRegistry.removePersistedSensor(Applic.app, serial)
                 // removePersistedSensor finishes the managed driver's native
                 // mirror. Remove any live callback as well, then reconcile so
@@ -518,6 +520,7 @@ object WearSync2 {
         }
         val libre3Grid = Applic.app?.let { runCatching { Libre3Persistence.historyGrid(it, serial) }.getOrDefault(0L) } ?: 0L
         val sourceOrigin = if (Applic.isWearable) 0L else Natives.getWearStreamOrigin(serial)
+        val iCanLifecycle = if (repair == null) runCatching { WearICanLifecycleStore.phoneSnapshot(serial) }.getOrNull() else null
         val total = points.size
         var index = 0
         var chunks = 0L
@@ -531,6 +534,7 @@ object WearSync2 {
             if (!sendChunk(
                     serial, triples, index, count, final, libre3Grid, includeSealedTrailer,
                     freezeEnabled, sealedMgdl10, sealedViewModes, sourceOrigin, repair,
+                    iCanLifecycle = iCanLifecycle,
                     watchLiveEnd = Applic.isWearable && liveTail && final &&
                         SensorOwnershipRuntime.hasRecentLocalReadingAtWireTime(
                             serial, triples[(index + count - 1) * 3], 2 * PUSH_THROTTLE_MS,
@@ -575,6 +579,7 @@ object WearSync2 {
         val sealedEntries: List<SealedWireEntry>,
         val sourceOrigin: Long = 0L,
         val repairTicket: Long = 0L,
+        val iCanLifecycle: WearICanLifecycle? = null,
     )
 
     private fun sendChunk(
@@ -591,12 +596,14 @@ object WearSync2 {
         sourceOrigin: Long,
         repair: RepairReply?,
         watchLiveEnd: Boolean = false,
+        iCanLifecycle: WearICanLifecycle? = null,
     ): Boolean {
         val data = encodeChunk(
             serial, triples, offset, count, final, libre3Grid, includeSealedTrailer, freezeEnabled,
             sealedMgdl10, sealedViewModes, sourceOrigin, repair?.request?.ticket ?: 0L,
             advertiseRepair = !Applic.isWearable && repair == null,
             watchLiveEnd = watchLiveEnd,
+            iCanLifecycle = iCanLifecycle,
         )
         return if (repair == null) MessageSender.sendSyncMessageAwait(
             WearMessagePath.SYNC2_CHUNK, data, timeoutSeconds = 5L,
@@ -638,6 +645,7 @@ object WearSync2 {
         repairTicket: Long = 0L,
         advertiseRepair: Boolean = false,
         watchLiveEnd: Boolean = false,
+        iCanLifecycle: WearICanLifecycle? = null,
     ): ByteArray {
         val canonical = SensorIdentity.canonicalSensorId(serial) ?: serial
         val serialBytes = canonical.toByteArray(Charsets.UTF_8)
@@ -652,7 +660,8 @@ object WearSync2 {
         val sealedTrailerBytes = if (includeSealedTrailer) 4 + 1 + 2 + sealedCount * SEALED_ENTRY_BYTES else 0
         val originBytes = if (sourceOrigin > 0L) 12 else 0
         val ticketBytes = if (repairTicket != 0L) 12 else 0
-        val buf = ByteBuffer.allocate(5 + serialBytes.size + count * 16 + libre3TrailerBytes + sealedTrailerBytes + originBytes + ticketBytes)
+        val lifecycleBytes = if (iCanLifecycle != null) 20 else 0
+        val buf = ByteBuffer.allocate(5 + serialBytes.size + count * 16 + libre3TrailerBytes + sealedTrailerBytes + originBytes + ticketBytes + lifecycleBytes)
         buf.put(VERSION.toByte())
         val flags = (if (final) 1 else 0) or
             (if (repairTicket != 0L) WearHistoryRepair.FLAG_REPAIR else 0) or
@@ -695,6 +704,8 @@ object WearSync2 {
         }
         if (sourceOrigin > 0L) buf.putInt(SOURCE_ORIGIN_TRAILER).putLong(sourceOrigin)
         if (repairTicket != 0L) buf.putInt(REPAIR_TICKET_TRAILER).putLong(repairTicket)
+        // Last so existing peers still decode every earlier trailer.
+        if (iCanLifecycle != null) buf.putInt(ICAN_LIFECYCLE_TRAILER).putLong(iCanLifecycle.startMs).putLong(iCanLifecycle.expectedEndMs)
         return buf.array()
     }
 
@@ -706,6 +717,7 @@ object WearSync2 {
         var sealedEntries: List<SealedWireEntry> = emptyList()
         var sourceOrigin = 0L
         var repairTicket = 0L
+        var iCanLifecycle: WearICanLifecycle? = null
         while (pos + 4 <= buf.limit()) {
             when (buf.getInt(pos)) {
                 LIBRE3_GRID_TRAILER -> {
@@ -742,6 +754,11 @@ object WearSync2 {
                     else repairTicket = value
                     pos += 12
                 }
+                ICAN_LIFECYCLE_TRAILER -> {
+                    if (pos + 20 > buf.limit()) break
+                    iCanLifecycle = WearICanLifecycle.validated(buf.getLong(pos + 4), buf.getLong(pos + 12))
+                    pos += 20
+                }
                 else -> break
             }
         }
@@ -752,6 +769,7 @@ object WearSync2 {
             sealedEntries = sealedEntries,
             sourceOrigin = sourceOrigin,
             repairTicket = repairTicket,
+            iCanLifecycle = iCanLifecycle,
         )
     }
 
@@ -1203,6 +1221,10 @@ object WearSync2 {
                 if (nativeStored > 0) {
                     NightscoutUploadWake.afterLiveNativeWrite("wear-sync2", stamps[newest])
                 }
+            }
+            if (Applic.isWearable && written > 0 && !localOwner && !repair) {
+                // Store actual lifecycle independently of the bounded history shell origin.
+                trailers.iCanLifecycle?.let { WearICanLifecycleStore.update(context, serial, it) }
             }
             if (written > 0) {
                 // The receiver follows the mirrored selection, not the

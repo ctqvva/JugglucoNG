@@ -51,6 +51,34 @@ class WearSealedDisplaySyncTests {
     }
 
     @Test
+    fun iCanLifecycleTrailerPreservesLegacyHistoryAndCarriesActivationNotPollOrigin() {
+        val startMs = 1_795_000_000_000L
+        val expectedEndMs = startMs + 28 * 86_400_000L
+        val pollOrigin = startMs / 1000L + 6 * 86_400L
+        val triples = longArrayOf(pollOrigin + 30L, 1100L, 1080L)
+        val lifecycle = WearICanLifecycle(startMs, expectedEndMs)
+        fun encode(metadata: WearICanLifecycle?) = WearSync2.encodeChunk(
+            serial, triples, 0, 1, true, 0L, true, true, intArrayOf(1240), byteArrayOf(0),
+            sourceOrigin = pollOrigin, iCanLifecycle = metadata,
+        )
+        val legacy = encode(null)
+        val current = encode(lifecycle)
+        assertTrue(current.take(legacy.size) == legacy.toList())
+        fun decode(bytes: ByteArray): WearSync2.DecodedChunkTrailers =
+            ByteBuffer.wrap(bytes).let { buf ->
+                WearSync2.decodeTrailers(buf, 5 + (buf.get(4).toInt() and 0xff) + 16, 1)
+            }
+        assertNull(decode(legacy).iCanLifecycle)
+        assertEquals(lifecycle, decode(current).iCanLifecycle)
+        assertEquals(pollOrigin, decode(current).sourceOrigin)
+        assertEquals(decode(legacy).sealedEntries, decode(current).sealedEntries)
+        assertNull(decode(current.copyOf(current.size - 1)).iCanLifecycle)
+        val invalid = current.copyOf()
+        ByteBuffer.wrap(invalid).putLong(invalid.size - 8, startMs - 1)
+        assertNull(decode(invalid).iCanLifecycle)
+    }
+
+    @Test
     fun chunkEncodesAndDecodesSealedTrailerAlongsideLibre3GridTrailer() {
         val baseSec = 1_795_000_020L
         val triples = longArrayOf(
