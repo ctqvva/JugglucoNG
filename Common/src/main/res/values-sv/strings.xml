@@ -3716,6 +3716,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="android_auto_measured_at">Mätt kl. %1$s · %2$s</string>
     <string name="android_auto_just_now">just nu</string>
     <string name="android_auto_minutes_ago">för %1$d min sedan</string>
+    <string name="reading_minutes_ago">för %1$d min sedan</string>
     <string name="android_auto_refresh">Uppdatera</string>
     <string name="health_connect_open_settings">Inställningar för Health Connect</string>
     <string name="health_connect_unavailable_toast">Health Connect är inte tillgängligt på den här enheten</string>

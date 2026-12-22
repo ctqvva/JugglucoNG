@@ -3873,6 +3873,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="android_auto_measured_at">Namerané o %1$s · %2$s</string>
     <string name="android_auto_just_now">práve teraz</string>
     <string name="android_auto_minutes_ago">pred %1$d min</string>
+    <string name="reading_minutes_ago">pred %1$d min</string>
     <string name="android_auto_refresh">Obnoviť</string>
     <string name="health_connect_open_settings">Nastavenia Health Connect</string>
     <string name="health_connect_unavailable_toast">Health Connect nie je v tomto zariadení dostupný</string>
