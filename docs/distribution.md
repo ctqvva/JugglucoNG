@@ -211,6 +211,13 @@ if the tester already has a higher versionCode; update the PR's version normally
 if needed. A production-signed PR test build is installable but still needs the
 relevant device/sensor testing. It is not published as a release or updater entry.
 
+For Wear OS setup, a PR phone build includes the matching Wear APK from that
+same build, even for `/build-dist phone`. Local debug phone builds also carry
+their debug companion. This increases the phone APK size and builds the Wear
+variant during packaging. On Android 12 or later, open **Wear OS → Set up a
+watch** and use **Pair new device** on the watch. Published releases and
+nightlies still download the matching companion from their release.
+
 Download the ZIP from the run's **Artifacts** section (7-day retention), or use
 `gh run download <run-id>`. Agents acting through the owner's GitHub credentials
 can use the CLI command. Workflow dispatch requires repository write access,

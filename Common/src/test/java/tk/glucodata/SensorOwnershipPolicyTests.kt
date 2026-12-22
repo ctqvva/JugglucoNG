@@ -288,6 +288,7 @@ class SensorOwnershipPolicyTests {
                 releasedLocally = false,
                 peerOwns = true,
                 peerReportFresh = true,
+                peerHasReading = true,
             ),
         )
         assertEquals(
@@ -297,6 +298,7 @@ class SensorOwnershipPolicyTests {
                 releasedLocally = true,
                 peerOwns = false,
                 peerReportFresh = true,
+                peerHasReading = true,
             ),
         )
         assertEquals(
@@ -306,6 +308,17 @@ class SensorOwnershipPolicyTests {
                 releasedLocally = true,
                 peerOwns = true,
                 peerReportFresh = false,
+                peerHasReading = true,
+            ),
+        )
+        assertEquals(
+            SensorHandoffUiState.HANDING_TO_WATCH,
+            resolveSensorHandoffUiState(
+                companionEnabled = true,
+                releasedLocally = true,
+                peerOwns = true,
+                peerReportFresh = true,
+                peerHasReading = false,
             ),
         )
         assertEquals(
@@ -315,6 +328,7 @@ class SensorOwnershipPolicyTests {
                 releasedLocally = true,
                 peerOwns = true,
                 peerReportFresh = true,
+                peerHasReading = true,
             ),
         )
     }
@@ -328,6 +342,7 @@ class SensorOwnershipPolicyTests {
                 releasedLocally = true,
                 peerOwns = true,
                 peerReportFresh = true,
+                peerHasReading = true,
             ),
         )
         assertEquals(

@@ -34,6 +34,10 @@ internal object ICanHealthHistoryPolicy {
     private const val OLD_SLOT_BASE_MS = 30 * 60_000L
     private const val OLD_SLOT_MAX_MS = 24 * 60 * 60_000L
 
+    fun nativeSlotFits(originSec: Long, readingSec: Long, capacity: Int): Boolean =
+        originSec > 0L && readingSec >= originSec && capacity > 0 &&
+            (readingSec - originSec) / 60L < capacity
+
     /** Wait before rebuilding the native stream once more; doubles per failure in a row. */
     fun nativeRebuildRetryDelayMs(consecutiveFailures: Int): Long =
         (NATIVE_REBUILD_RETRY_BASE_MS shl (consecutiveFailures - 1).coerceIn(0, 5))

@@ -283,6 +283,23 @@ class WearAlertConfigSyncTests {
     }
 
     @Test
+    fun unsupportedAlarmTypePreventsReceiptButKnownTypesStillApply() {
+        val known = AlertDefaults.defaultConfig(AlertType.HIGH, isMmol = true)
+        val wire = WearAlertConfigSync.encode(WearAlertConfigSync.Snapshot(true, listOf(known)))
+        val mixed = wire + "a:999999:enabled=true\na:999999:threshold=12\n".toByteArray()
+        var receipts = 0
+        fun apply(payload: ByteArray) {
+            val decoded = checkNotNull(WearAlertConfigSync.decode(payload))
+            assertEquals(listOf(AlertType.HIGH), decoded.configs.map { it.type })
+            assertEquals(1, WearAlertConfigSync.apply(decoded, targetIsMmol = true) { receipts++ })
+        }
+        apply(mixed)
+        assertEquals(0, receipts)
+        apply(wire)
+        assertEquals(1, receipts)
+    }
+
+    @Test
     fun rejectsEmptyMalformedAndFutureProtocolPayloads() {
         assertNull(WearAlertConfigSync.decode(null))
         assertNull(WearAlertConfigSync.decode(ByteArray(0)))

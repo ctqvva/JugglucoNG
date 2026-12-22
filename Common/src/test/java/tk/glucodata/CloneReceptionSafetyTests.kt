@@ -354,7 +354,7 @@ class CloneReceptionSafetyTests {
         val calibrationGuard = wearSync.substringAfter("fun onCalibrationChanged()")
             .substringBefore("fun onRequest(")
         assertTrue(calibrationGuard.indexOf("if (!wearCompanionEnabled()) return@execute") in
-            0 until calibrationGuard.indexOf("allowDeepServe("))
+            0 until calibrationGuard.indexOf("serveDeep("))
     }
 
     @Test
