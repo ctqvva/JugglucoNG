@@ -139,7 +139,7 @@ if [ -n "${VALIDATOR_JAR:-}" ]; then
   # resources, so printing it here leaks nothing.
   TOKEN="$(printf '%s\n' "$VALIDATOR_OUTPUT" \
     | grep -i 'token' | tail -n 1 | awk '{print $NF}' \
-    | tr -d '\"\'\'' || true)"
+    | tr -d "\"'" || true)"
   if [ "${#TOKEN}" -lt 16 ]; then
     TOKEN="$(printf '%s' "$VALIDATOR_OUTPUT" \
       | grep -oE '[A-Za-z0-9_+/.=-]{16,}' \
