@@ -75,6 +75,7 @@ static void registerBridges() {
     GlucoseValueRefreshAccess.register(tk.glucodata.glucosecomplication.WearGlucoseValueRefresh.INSTANCE);
     OngoingNotificationAccess.register(WearOngoingActivity.INSTANCE);
     WearNightscoutUploadAccess.register(tk.glucodata.wearupload.WearNightscoutUploader.INSTANCE);
+    tk.glucodata.wearupload.WearDebugUploadInjection.register(Applic.app);
     if (!FloatingConfigScreenAccess.isRegistered())
         FloatingConfigScreenAccess.register(new WearFloatingConfig());
     if (!SetColorsScreenAccess.isRegistered())
