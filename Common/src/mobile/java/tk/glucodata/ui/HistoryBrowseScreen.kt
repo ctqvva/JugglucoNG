@@ -668,7 +668,7 @@ fun HistoryBrowseScreen(
                                                 System.currentTimeMillis(),
                                                 quickAddAlwaysNow
                                             ),
-                                            selectedJournalTypes.singleOrNull(),
+                                            selectedJournalTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes },
                                             viewportSnapshot?.selectedPoint?.value
                                                 ?.takeIf { !quickAddAlwaysNow }
                                         )
@@ -932,7 +932,7 @@ fun HistoryBrowseScreen(
                                     {
                                         onAddJournalEntry(
                                             readingPoint.timestamp,
-                                            selectedJournalTypes.singleOrNull(),
+                                            selectedJournalTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes },
                                             readingPoint.value
                                         )
                                     }
@@ -960,7 +960,7 @@ fun HistoryBrowseScreen(
                                     {
                                         onAddJournalEntry(
                                             item.timestamp,
-                                            selectedJournalTypes.singleOrNull(),
+                                            selectedJournalTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes },
                                             null
                                         )
                                     }
