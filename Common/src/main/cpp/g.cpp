@@ -1240,18 +1240,21 @@ fromjava(getSensorUiSnapshot)(JNIEnv *env, jclass cl, jstring jsensor) {
   const auto *info = sens->getinfo();
   // [5] is the managed driver family: the kind in [0] is Libre 2 by
   // elimination for every shell a Kotlin driver writes into.
-  const jlong values[6]{
+  // [6] is the persisted managed-driver wear duration in minutes, not
+  // the generic native end-time estimate or the size of the poll store.
+  const jlong values[7]{
       static_cast<jlong>(sensorKindForUi(sens)),
       static_cast<jlong>(info ? info->viewMode : 0),
       static_cast<jlong>(sens->getstarttime()) * 1000LL,
       static_cast<jlong>(sens->expectedEndTime()) * 1000LL,
       static_cast<jlong>(sens->officialendtime()) * 1000LL,
-      static_cast<jlong>(info ? info->managedFamilyCode() : 0)};
-  jlongArray result = env->NewLongArray(6);
+      static_cast<jlong>(info ? info->managedFamilyCode() : 0),
+      static_cast<jlong>(info && info->managedFamilyCode() ? info->wearduration2 : 0)};
+  jlongArray result = env->NewLongArray(7);
   if (!result) {
     return nullptr;
   }
-  env->SetLongArrayRegion(result, 0, 6, values);
+  env->SetLongArrayRegion(result, 0, 7, values);
   return result;
 }
 
