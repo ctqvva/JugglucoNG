@@ -98,8 +98,20 @@ class WatchFacePackageTests(unittest.TestCase):
             (WATCHFACE / "res/drawable" / f"{name}.xml").exists(),
             f"preview drawable {name} missing",
         )
-        # Editable so the Edit button shows: the slots are customizable.
-        self.assertEqual(info.find("Editable").get("value"), "true")
+        # Not editable and no declared category: on a Xiaomi Watch 5
+        # (Wear OS 6) the earlier editable face with the sample's
+        # literal CATEGORY_EMPTY left the picker showing only this
+        # face after selection, with no way back to the others
+        # (verified on device, twice). The slots are fixed to the
+        # JugglucoNG providers and there are no user settings, so
+        # there is nothing for an editor to edit anyway.
+        self.assertEqual(info.find("Editable").get("value"), "false")
+        self.assertIsNone(info.find("Category"))
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        for slot in face.iter("ComplicationSlot"):
+            self.assertEqual(
+                slot.get("isCustomizable"), "FALSE", slot.get("slotId")
+            )
 
     def test_slots_use_only_wff_types_and_render_each(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")

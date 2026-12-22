@@ -63,7 +63,7 @@
 
         <!-- Glucose value + trend arrow (JugglucoNG complication) -->
         <ComplicationSlot x="35" y="140" width="380" height="108"
-            slotId="1" displayName="glucose_slot_label"
+            slotId="1" isCustomizable="FALSE" displayName="glucose_slot_label"
             supportedTypes="SHORT_TEXT LONG_TEXT SMALL_IMAGE PHOTO_IMAGE EMPTY">
             <DefaultProviderPolicy
                 primaryProvider="tk.glucodata.ng/tk.glucodata.glucosecomplication.ArrowValueDataSourceService"
@@ -140,7 +140,7 @@
 
         <!-- Glucose chart (JugglucoNG complication) -->
         <ComplicationSlot x="55" y="254" width="340" height="92"
-            slotId="2" displayName="chart_slot_label"
+            slotId="2" isCustomizable="FALSE" displayName="chart_slot_label"
             supportedTypes="PHOTO_IMAGE SMALL_IMAGE LONG_TEXT EMPTY">
             <Variant mode="AMBIENT" target="alpha" value="0" />
             <DefaultProviderPolicy

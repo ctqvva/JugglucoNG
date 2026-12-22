@@ -38,8 +38,8 @@ rm -f build/compiled.zip build/unsigned.apk build/aligned.apk \
   --manifest AndroidManifest.xml \
   --min-sdk-version 34 \
   --target-sdk-version 36 \
-  --version-code 3 \
-  --version-name 1.0 \
+  --version-code 4 \
+  --version-name 1.1 \
   build/compiled.zip
 
 "$BUILD_TOOLS/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk

@@ -81,6 +81,13 @@ Notes from hardware testing (Xiaomi Watch 5, Wear OS 6):
 - Long-pressing the face shows only favourite faces. Other faces are
   not deleted; they are at the end of that list under
   `+ / Add new`, or in **Settings → Display → Watch face**.
+- The first packages declared the sample's literal `CATEGORY_EMPTY`
+  and `Editable=true` with customizable slots; after selecting the
+  face, the Xiaomi picker then showed only this face and switching
+  back was impossible until the package was uninstalled (verified
+  twice). The package therefore declares no category (the documented
+  default grouping), is not editable, and both slots are fixed to
+  the JugglucoNG providers.
 - Each test build is signed with a new throwaway key, so a new test
   build cannot install over an older one. Uninstall the old watch
   face package first (**Settings → Apps**, the small
@@ -99,6 +106,6 @@ Notes from hardware testing (Xiaomi Watch 5, Wear OS 6):
   carry one, and guessing mmol/L vs mg/dL would be wrong half the
   time.
 - The preset providers name the release app
-  (`tk.glucodata.ng`). With a debug (`.debug`) or DUB (`.dub`) wear
-  app the slots fall back to empty and the providers must be picked
-  manually in the face editor.
+  (`tk.glucodata.ng`) and the slots are fixed, so with a debug
+  (`.debug`) or DUB (`.dub`) wear app the slots stay empty; there is
+  no editor to pick providers manually.

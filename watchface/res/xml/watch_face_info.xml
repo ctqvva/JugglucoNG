@@ -1,7 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  No Category element: the documented default groups this face with the
+  other uncategorised faces at the bottom of the picker. Declaring the
+  sample's literal CATEGORY_EMPTY made the Xiaomi Watch 5 picker show
+  only this face after it was selected, with no way back to the others
+  (verified on device, twice), so the category is left unset.
+
+  Editable is false and both complication slots are fixed
+  (isCustomizable="FALSE" in watchface.xml): the glucose value and chart
+  are the point of this face, preset to the JugglucoNG providers, and
+  there are no user settings. An editable face with nothing to edit
+  also puts an Edit entry in the favorites carousel on the Xiaomi
+  picker, which is where switching faces got stuck.
+-->
 <WatchFaceInfo>
     <Preview value="@drawable/preview" />
-    <Category value="CATEGORY_EMPTY" />
-    <Editable value="true" />
+    <Editable value="false" />
     <MultipleInstancesAllowed value="false" />
 </WatchFaceInfo>
