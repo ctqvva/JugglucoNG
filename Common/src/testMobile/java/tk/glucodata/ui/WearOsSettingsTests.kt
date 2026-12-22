@@ -134,7 +134,12 @@ class WearOsSettingsTests {
     fun anInstalledWatchDoesNotGoStraightToWirelessPairing() {
         show(watch, mode = ThemeMode.DARK)
         compose.onNodeWithText("Watch app & updates").performScrollTo().performClick()
-        compose.onNodeWithText("Watch app").assertIsDisplayed()
+        compose.onNodeWithText("Phone app").assertIsDisplayed()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Install matching build").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Pair and reinstall").assertDoesNotExist()
+        compose.onNodeWithText("Unknown").assertDoesNotExist()
         compose.onNodeWithText("On the watch, tap Pair new device").assertDoesNotExist()
         compose.onNodeWithText("Enable wireless debugging").assertDoesNotExist()
         capture("installed-updates")

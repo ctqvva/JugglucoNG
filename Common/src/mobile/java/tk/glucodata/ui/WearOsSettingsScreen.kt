@@ -529,7 +529,6 @@ private fun WatchSetup(
     val suffix = watchApkSuffix(applicationId)
     var manual by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf(false) }
-    var managingPairing by remember { mutableStateOf(false) }
     var reusePairing by remember { mutableStateOf(false) }
     var pairingRevision by remember { mutableIntStateOf(0) }
     val openedForInstalledWatch = remember { connected }
@@ -550,43 +549,32 @@ private fun WatchSetup(
         installing = true
     }
     if (openedForInstalledWatch && nodeId != null && !installing) {
-        if (managingPairing && canPair) {
-            BackHandler { managingPairing = false }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.wear_adb_manage), style = MaterialTheme.typography.titleLarge)
-                Text(
-                    stringResource(R.string.wear_adb_management_description),
-                    style = MaterialTheme.typography.bodyMedium,
+        InstalledWatchUpdates(nodeId, watchVersion, onInstall = { beginInstall(pairingSaved) }) { installOffered ->
+            if (canPair && (pairingSaved || !installOffered)) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.wear_adb_manage),
+                    style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+                SettingsItem(
+                    title = stringResource(if (pairingSaved) R.string.wear_adb_pair_again_action else R.string.wear_adb_pair_action),
+                    subtitle = stringResource(if (pairingSaved) R.string.wear_adb_saved else R.string.wear_adb_management_description),
+                    icon = Symbols.LinkFilled,
+                    position = if (pairingSaved) CardPosition.TOP else CardPosition.SINGLE,
+                    onClick = { beginInstall(false) },
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SettingsItem(
-                        title = stringResource(if (pairingSaved) R.string.wear_adb_pair_again_action else R.string.wear_adb_pair_action),
-                        icon = Symbols.LinkFilled,
-                        position = if (pairingSaved) CardPosition.TOP else CardPosition.SINGLE,
-                        onClick = { beginInstall(false) },
-                    )
-                    if (pairingSaved) SettingsItem(
-                        title = stringResource(R.string.wear_adb_forget),
-                        subtitle = stringResource(R.string.wear_adb_forget_on_watch),
-                        position = CardPosition.BOTTOM,
-                        onClick = {
-                            scope.launch {
-                                val done = withContext(Dispatchers.IO) { runCatching { currentStore?.forget() }.isSuccess }
-                                if (!done) Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show()
-                                pairingRevision++
-                            }
-                        },
-                    )
-                }
-                TextButton(onClick = { managingPairing = false }) { Text(stringResource(R.string.close)) }
+                if (pairingSaved) SettingsItem(
+                    title = stringResource(R.string.wear_adb_forget),
+                    subtitle = stringResource(R.string.wear_adb_forget_on_watch),
+                    position = CardPosition.BOTTOM,
+                    onClick = {
+                        scope.launch {
+                            val done = withContext(Dispatchers.IO) { runCatching { currentStore?.forget() }.isSuccess }
+                            if (!done) Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show()
+                            pairingRevision++
+                        }
+                    },
+                )
             }
-        } else {
-            InstalledWatchUpdates(
-                nodeId, watchVersion, pairingSaved,
-                onInstall = { beginInstall(pairingSaved) },
-                onManagePairing = { managingPairing = true }.takeIf { canPair },
-            )
         }
         return
     }

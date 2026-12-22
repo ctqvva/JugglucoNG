@@ -49,8 +49,8 @@ internal fun compareWatchBuild(
 /** Installed watch: check first. Pairing is a separate, explicit install action. */
 @Composable
 internal fun InstalledWatchUpdates(
-    nodeId: String, watchVersion: String?, pairingSaved: Boolean,
-    onInstall: () -> Unit, onManagePairing: (() -> Unit)?,
+    nodeId: String, watchVersion: String?,
+    onInstall: () -> Unit, pairingControls: @Composable (Boolean) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     var attempt by remember(nodeId) { mutableIntStateOf(0) }
@@ -89,11 +89,15 @@ internal fun InstalledWatchUpdates(
         WatchIllustration(true, if (result == WatchBuildComparison.Matching) Symbols.CheckCircleFilled else Symbols.SystemUpdateFilled,
             progress = if (result == null) 0 else null)
         Text(statusText, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        DeviceDetailTable(listOf(
-            DeviceDetail(stringResource(R.string.wear_sheet_phone_version), BuildConfig.BASE_VERSION_NAME),
-            DeviceDetail(stringResource(R.string.wear_sheet_watch_version), watchVersion ?: stringResource(R.string.unknown)),
-        ))
-        if (result == WatchBuildComparison.Different || result == WatchBuildComparison.Unknown) {
+        val displayedWatchVersion = if (result == WatchBuildComparison.Matching) BuildConfig.BASE_VERSION_NAME else watchVersion
+        DeviceDetailTable(buildList {
+            add(DeviceDetail(stringResource(R.string.wear_sheet_phone_version), BuildConfig.BASE_VERSION_NAME))
+            if (displayedWatchVersion != null) {
+                add(DeviceDetail(stringResource(R.string.wear_sheet_watch_version), displayedWatchVersion))
+            }
+        })
+        val installOffered = result == WatchBuildComparison.Different || result == WatchBuildComparison.Unknown
+        if (installOffered) {
             InstallButton(R.string.wear_install_matching_build_action, action = onInstall)
         }
         if (result != null) {
@@ -101,12 +105,7 @@ internal fun InstalledWatchUpdates(
                 Text(stringResource(R.string.app_updates_action_check))
             }
         }
-        if (onManagePairing != null) SettingsItem(
-            title = stringResource(R.string.wear_adb_manage),
-            subtitle = stringResource(if (pairingSaved) R.string.wear_adb_saved else R.string.wear_adb_not_saved),
-            icon = Symbols.TuneFilled,
-            onClick = onManagePairing,
-        )
+        if (result != null) pairingControls(installOffered)
     }
 }
 
@@ -315,29 +314,41 @@ private fun PairingCompletion(
         InstallButton(R.string.libre_setup_done, action = onDone)
         return
     }
-    Text(stringResource(R.string.wear_adb_completion_description),
-        style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
     if (failed) Text(stringResource(R.string.wentwrong), color = MaterialTheme.colorScheme.error)
-    InstallButton(R.string.wear_adb_keep_updates, enabled = !busy) {
-        if (result.reused) onDone() else scope.launch {
-            busy = true
-            val saved = withContext(Dispatchers.IO) {
-                val pairing = result.pairing
-                runCatching { checkNotNull(store).save(checkNotNull(pairing).identity, pairing.guid, pairing.pin) }.isSuccess
-            }
-            busy = false
-            if (saved) onDone() else failed = true
-        }
-    }
-    TextButton(enabled = !busy, onClick = {
-        scope.launch {
-            busy = true
-            val forgotten = withContext(Dispatchers.IO) { runCatching { store?.forget() }.isSuccess }
-            busy = false
-            if (forgotten) tornDown = true else failed = true
-        }
-    }, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
-        Text(stringResource(R.string.wear_adb_tear_down))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SettingsItem(
+            title = stringResource(R.string.wear_adb_keep_updates),
+            subtitle = stringResource(R.string.wear_adb_completion_description),
+            icon = Symbols.SystemUpdateFilled,
+            position = CardPosition.TOP,
+            onClick = ({
+                if (result.reused) onDone() else scope.launch {
+                    busy = true
+                    val saved = withContext(Dispatchers.IO) {
+                        val pairing = checkNotNull(result.pairing)
+                        runCatching { store.save(pairing.identity, pairing.guid, pairing.pin) }.isSuccess
+                    }
+                    busy = false
+                    if (saved) onDone() else failed = true
+                }
+                Unit
+            }).takeUnless { busy },
+        )
+        SettingsItem(
+            title = stringResource(R.string.wear_adb_tear_down),
+            subtitle = stringResource(R.string.wear_adb_teardown_description),
+            icon = Symbols.LinkFilled,
+            position = CardPosition.BOTTOM,
+            onClick = ({
+                scope.launch {
+                    busy = true
+                    val forgotten = withContext(Dispatchers.IO) { runCatching { store.forget() }.isSuccess }
+                    busy = false
+                    if (forgotten) tornDown = true else failed = true
+                }
+                Unit
+            }).takeUnless { busy },
+        )
     }
 }
 
