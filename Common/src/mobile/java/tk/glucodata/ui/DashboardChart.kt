@@ -3085,18 +3085,21 @@ fun InteractiveGlucoseChart(
                                             }
                                             val rTop = restingBounds?.start ?: 0f
                                             val rHeight = restingBounds?.let { it.endInclusive - it.start } ?: chartHeight
-                                            val downEnd = downCenterTime + downDuration / 2
+                                            val renderedDuration = animatedVisibleDurationState.value.coerceAtLeast(minDuration.toFloat())
+                                            val renderedDurationMillis = renderedDuration.toLong()
+                                            val renderedStart = downCenterTime - renderedDurationMillis / 2
+                                            val renderedEnd = downCenterTime + renderedDurationMillis / 2
                                             findTappedRestingHeartRate(
                                                 samples = currentRestingHeartRateSamples,
                                                 tapX = down.position.x,
                                                 tapY = down.position.y,
                                                 top = rTop,
                                                 height = rHeight,
-                                                viewportStart = viewportStart,
-                                                viewportEnd = downEnd,
+                                                viewportStart = renderedStart,
+                                                viewportEnd = renderedEnd,
                                                 hitRadiusPx = 24.dp.toPx(),
                                                 timeToX = { ts ->
-                                                    ((ts - viewportStart).toDouble() / downDuration * usefulWidth).toFloat()
+                                                    ((ts - renderedStart).toDouble() / renderedDuration * usefulWidth).toFloat()
                                                 },
                                             )
                                         } else {
