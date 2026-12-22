@@ -506,6 +506,10 @@ abstract class BuildWatchFaceTask extends DefaultTask {
     }
 }
 
+// AGP 9 removed android.sdkDirectory; the SDK path comes from
+// androidComponents.sdkComponents as a provider, used as a task input.
+def watchFaceSdkDirectory = androidComponents.sdkComponents.sdkDirectory
+
 androidComponents {
     onVariants(selector().withFlavor('wearos', 'wear')) { variant ->
         def appPackage = variant.applicationId.get()
@@ -529,7 +533,9 @@ androidComponents {
                         locations.first().asFile
                     })
             task.appPackage.set(appPackage)
-            task.androidHome.set(android.sdkDirectory.absolutePath)
+            task.androidHome.set(watchFaceSdkDirectory.map { dir ->
+                dir.asFile.absolutePath
+            })
             if (signing.storeFile != null) {
                 task.keystoreFile.fileValue(signing.storeFile)
             }
