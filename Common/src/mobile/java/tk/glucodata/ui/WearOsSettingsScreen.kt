@@ -228,9 +228,9 @@ internal fun WearOsContent(
             Column(
                 modifier = Modifier.fillMaxSize().padding(padding)
                     .verticalScroll(rememberScrollState().scrollsUnderTopBar())
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 when (page) {
                     WatchPage.Overview -> {
@@ -322,16 +322,16 @@ internal fun WearOsContent(
                                 position = CardPosition.BOTTOM,
                             )
                         }
-                        if (connected) WatchDelivery(selected.id, busy)
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            SettingsItem(stringResource(R.string.watch_sync_now), icon = Symbols.SyncFilled,
-                                position = CardPosition.TOP, onClick = onSync.takeIf { canChange })
-                            SettingsItem(stringResource(R.string.watch_restart_app), icon = Symbols.RestartAltFilled,
-                                position = CardPosition.MIDDLE, onClick = onRestart.takeIf { canChange })
-                            SettingsItem(stringResource(R.string.refresh), icon = Symbols.RefreshFilled,
-                                position = CardPosition.MIDDLE, onClick = onRefresh.takeIf { enabled && !busy })
-                            SettingsItem(stringResource(R.string.wear_phone_activity), icon = Symbols.InfoFilled,
-                                position = CardPosition.BOTTOM, onClick = { activity = true })
+                        WearStatusCard {
+                            if (connected) WatchDelivery(selected.id, busy)
+                            AdaptiveButtonRow {
+                                WearActionButton(R.string.watch_sync_now, onSync, enabled = canChange)
+                                WearActionButton(R.string.refresh, onRefresh, enabled = enabled && !busy, outlined = true)
+                            }
+                        }
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            WearActionButton(R.string.watch_restart_app, onRestart, enabled = canChange, outlined = true)
+                            WearActionButton(R.string.wear_phone_activity, { activity = true }, outlined = true)
                         }
                         if (selected != null) {
                             DeviceDetailTable(listOf(DeviceDetail(stringResource(R.string.wear_detail_node_id), selected.id)), Modifier.padding(horizontal = 16.dp))
@@ -339,7 +339,7 @@ internal fun WearOsContent(
                                 onClick = { reset = true },
                                 enabled = canChange,
                                 shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             ) { Text(stringResource(R.string.watch_send_defaults)) }
                         }
@@ -550,26 +550,21 @@ private fun WatchSetup(
     }
     if (openedForInstalledWatch && nodeId != null && !installing) {
         InstalledWatchUpdates(nodeId, watchVersion, onInstall = { beginInstall(pairingSaved) }) { installOffered ->
-            if (canPair && (pairingSaved || !installOffered)) Column(
-                Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    stringResource(R.string.wear_adb_manage),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (canPair && (pairingSaved || !installOffered)) WearStatusCard {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.wear_adb_manage), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(if (pairingSaved) R.string.wear_adb_saved else R.string.wear_adb_management_description),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                WearActionButton(
+                    if (pairingSaved) R.string.wear_adb_pair_again_action else R.string.wear_adb_pair_action,
+                    onClick = { beginInstall(false) }, outlined = true,
                 )
-                Text(
-                    stringResource(if (pairingSaved) R.string.wear_adb_saved else R.string.wear_adb_management_description),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedButton(
-                    onClick = { beginInstall(false) },
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) { Text(stringResource(if (pairingSaved) R.string.wear_adb_pair_again_action else R.string.wear_adb_pair_action)) }
-                if (pairingSaved) TextButton(
+                if (pairingSaved) WearActionButton(
+                    R.string.wear_adb_forget,
                     onClick = {
                         scope.launch {
                             val done = withContext(Dispatchers.IO) { runCatching { currentStore?.forget() }.isSuccess }
@@ -577,9 +572,8 @@ private fun WatchSetup(
                             pairingRevision++
                         }
                     },
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.wear_adb_forget)) }
+                    outlined = true,
+                )
             }
         }
         return

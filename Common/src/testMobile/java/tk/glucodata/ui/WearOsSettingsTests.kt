@@ -121,7 +121,7 @@ class WearOsSettingsTests {
         compose.onNodeWithText("Direct sensor on watch").assertIsDisplayed().assertIsOff()
         capture("connected")
         compose.onNodeWithText("Advanced").performClick()
-        compose.onNodeWithText("Sync now").performScrollTo().performClick()
+        compose.onNodeWithText("Sync now").performScrollTo().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).performClick()
         assertEquals(1, syncs)
         capture("advanced")
         compose.onNodeWithText("Send defaults").performScrollTo().performClick()
@@ -143,6 +143,23 @@ class WearOsSettingsTests {
         compose.onNodeWithText("On the watch, tap Pair new device").assertDoesNotExist()
         compose.onNodeWithText("Enable wireless debugging").assertDoesNotExist()
         capture("installed-updates")
+    }
+
+    @Test
+    fun matchingWatchUsesOneStatusPanelWithARealCheckButton() {
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) {
+                Surface {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        WatchUpdateContent(WatchBuildComparison.Matching, null, {}, {}) {}
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Watch app matches the phone").assertIsDisplayed()
+        compose.onNodeWithText("Check now").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        compose.onNodeWithText("Unknown").assertDoesNotExist()
+        capture("matching-updates")
     }
 
     @Test
