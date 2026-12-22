@@ -41,6 +41,18 @@ object WatchInterop {
             get() = directRequested && claimState != WearSensorClaimState.CONNECTED
     }
 
+    // A view-only, short-lived snapshot for navigation continuity. A screen
+    // using it must still read reachability before enabling transport actions.
+    internal data class WearNodesPreview(val nodes: List<WearNodeInfo>, val observedAtMs: Long) {
+        fun recent(nowMs: Long): List<WearNodeInfo>? =
+            nodes.takeIf { nowMs - observedAtMs in 0L..15_000L }
+    }
+
+    @Volatile private var wearNodesPreview: WearNodesPreview? = null
+
+    internal fun recentWearNodes(): List<WearNodeInfo>? =
+        wearNodesPreview?.recent(android.os.SystemClock.elapsedRealtime())
+
     data class GarminSnapshot(
         val sdkReady: Boolean,
         val registered: Boolean,
@@ -59,6 +71,7 @@ object WatchInterop {
 
     @JvmStatic
     fun setWearOsEnabled(enabled: Boolean): Boolean {
+        wearNodesPreview = null
         val app = Applic.app ?: return false
         return try {
             val pm = app.packageManager
@@ -139,7 +152,7 @@ object WatchInterop {
         appNodes.forEach { node -> nodesById[node.id] = node }
         val appNodeIds = reachableApps(nodesById.keys, appNodes.mapTo(HashSet()) { it.id }, selectedId, ::receipts)
 
-        return nodesById.values.map { node ->
+        val nodes = nodesById.values.map { node ->
             val id = node.id
             val appReachable = id in appNodeIds
             WearNodeInfo(
@@ -154,6 +167,9 @@ object WatchInterop {
                 enterRequested = WearRoutingRequest.enterRequested(id)
             )
         }
+        currentCoroutineContext().ensureActive()
+        wearNodesPreview = WearNodesPreview(nodes, android.os.SystemClock.elapsedRealtime())
+        return nodes
     }
 
     // Play Services can take time to publish a new app's capability. Only

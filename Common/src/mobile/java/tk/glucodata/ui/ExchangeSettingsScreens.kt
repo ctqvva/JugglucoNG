@@ -125,7 +125,12 @@ fun WatchSettingsScreen(navController: NavController) {
     val gmsAvailable = remember { GoogleServices.isPlayServicesAvailable(Applic.app) }
     val wearConfigEnabled = wearOsEnabled && gmsAvailable
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var wearNames by remember { mutableStateOf(emptyList<String>()) }
+    var wearNames by remember {
+        mutableStateOf(
+            if (wearConfigEnabled) WatchInterop.recentWearNodes().orEmpty()
+                .filter { it.appReachable }.map { it.displayName } else emptyList()
+        )
+    }
     var garminName by remember { mutableStateOf<String?>(null) }
 
     // Only read live connection state while the overview is visible. Enabled
@@ -186,7 +191,7 @@ fun WatchSettingsScreen(navController: NavController) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item("watch_transport_section") {

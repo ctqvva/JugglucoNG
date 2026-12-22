@@ -9,6 +9,19 @@ import tk.glucodata.BuildConfig
 class WatchBuildComparisonTests {
     private val current = WearBuildInfo(1_001_035, "a".repeat(64))
 
+    @Test fun previewIsShortLivedAndScopedToTheSelectedNode() {
+        val check = WatchBuildCheck(WatchBuildComparison.Matching, current.versionCode)
+        val preview = WatchBuildPreview("one", check, 1000)
+        assertTrue(preview.isRecent("one", 16_000))
+        assertFalse(preview.isRecent("one", 16_001))
+        assertFalse(preview.isRecent("other", 1001))
+        assertFalse(preview.isRecent("one", 999))
+        val nodes = tk.glucodata.WatchInterop.WearNodesPreview(emptyList(), 1000)
+        assertNotNull(nodes.recent(16_000))
+        assertNull(nodes.recent(16_001))
+        assertNull(nodes.recent(999))
+    }
+
     @Test fun exactArtifactWinsEvenWhenNightlyVersionCodesAreEqual() {
         assertEquals(WatchBuildComparison.Matching, compareWatchBuild(current, current))
         assertEquals(WatchBuildComparison.Different,

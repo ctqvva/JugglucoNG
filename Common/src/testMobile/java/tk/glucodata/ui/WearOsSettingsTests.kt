@@ -137,6 +137,32 @@ class WearOsSettingsTests {
     }
 
     @Test
+    fun watchIllustrationStaysAtTheSamePositionWhenOpeningUpdates() {
+        show(watch)
+        val before = compose.onNodeWithTag("watch-illustration").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("Watch app & updates").performScrollTo().performClick()
+        val after = compose.onNodeWithTag("watch-illustration").fetchSemanticsNode().boundsInRoot
+        assertEquals(before, after)
+    }
+
+    @Test
+    fun changingRingAndFaceDoesNotMoveOrResizeTheIllustration() {
+        val progress = androidx.compose.runtime.mutableStateOf<Int?>(0)
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    WatchIllustration(false, Symbols.SystemUpdateFilled, progress.value)
+                }
+            }
+        }
+        val before = compose.onNodeWithTag("watch-illustration").fetchSemanticsNode().boundsInRoot
+        for (next in listOf(1, 50, 100, null)) {
+            compose.runOnIdle { progress.value = next }
+            assertEquals(before, compose.onNodeWithTag("watch-illustration").fetchSemanticsNode().boundsInRoot)
+        }
+    }
+
+    @Test
     fun anInstalledWatchDoesNotGoStraightToWirelessPairing() {
         show(watch, mode = ThemeMode.DARK)
         compose.onNodeWithText("Watch app & updates").performScrollTo().performClick()
@@ -166,6 +192,24 @@ class WearOsSettingsTests {
         compose.onNodeWithText("Check now").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
         compose.onNodeWithText("Unknown").assertDoesNotExist()
         capture("matching-updates")
+    }
+
+    @Test
+    fun refreshingKeepsThePreviousBuildResultAndDisablesActions() {
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) {
+                Surface {
+                    WatchUpdateContent(WatchBuildComparison.Different, null, {}, {},
+                        installedVersionCode = BuildConfig.VERSION_CODE + 1_000_000,
+                        checking = true,
+                    ) {}
+                }
+            }
+        }
+        compose.onNodeWithText("A matching watch build is available").assertIsDisplayed()
+        compose.onNodeWithText("Check now").assertIsNotEnabled()
+        compose.onNodeWithText("Install matching build").assertIsNotEnabled()
+        compose.onNodeWithText("Checking the watch app…").assertDoesNotExist()
     }
 
     @Test

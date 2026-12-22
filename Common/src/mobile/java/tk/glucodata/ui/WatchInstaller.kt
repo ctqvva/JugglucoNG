@@ -65,35 +65,59 @@ internal fun displayedWatchRelease(
     else -> null
 }
 
+internal data class WatchBuildPreview(val nodeId: String, val check: WatchBuildCheck, val observedAtMs: Long) {
+    fun isRecent(node: String, nowMs: Long): Boolean =
+        nodeId == node && nowMs - observedAtMs in 0L..15_000L
+}
+
 /** Installed watch: check first. Pairing is a separate, explicit install action. */
 @Composable
 internal fun InstalledWatchUpdates(
     nodeId: String, watchVersion: String?,
-    onInstall: () -> Unit, pairingControls: @Composable (Boolean) -> Unit,
+    preview: WatchBuildPreview?, onChecked: (WatchBuildPreview) -> Unit,
+    pairingReady: Boolean,
+    onInstall: () -> Unit, pairingControls: @Composable (Boolean, Boolean) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
+    val recent = remember(nodeId) {
+        preview?.takeIf { it.isRecent(nodeId, android.os.SystemClock.elapsedRealtime()) }
+    }
     var attempt by remember(nodeId) { mutableIntStateOf(0) }
-    val result by produceState<WatchBuildCheck?>(null, nodeId, attempt) {
-        value = null
-        value = withContext(Dispatchers.IO) {
-            val installed = try {
-                withTimeoutOrNull(8_000) { WatchInterop.installedWatchBuild(nodeId) }
-            } catch (_: Exception) {
-                currentCoroutineContext().ensureActive()
-                null
+    var result by remember(nodeId) { mutableStateOf(preview?.takeIf { it.nodeId == nodeId }?.check) }
+    var checking by remember(nodeId) { mutableStateOf(recent == null) }
+    val reportChecked by rememberUpdatedState(onChecked)
+    LaunchedEffect(nodeId, attempt) {
+        // A quick return from the same overview need not flash the entire
+        // checking state again. User's Check now always performs a fresh read.
+        if (attempt == 0 && recent != null) return@LaunchedEffect
+        checking = true
+        try {
+            val next = withContext(Dispatchers.IO) {
+                val installed = try {
+                    withTimeoutOrNull(8_000) { WatchInterop.installedWatchBuild(nodeId) }
+                } catch (_: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    null
+                }
+                if (installed == null) return@withContext WatchBuildCheck(WatchBuildComparison.Unknown)
+                val expected = try {
+                    withTimeoutOrNull(15_000) { WatchRelease.expectedBuild(context) }
+                } catch (_: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    return@withContext WatchBuildCheck(WatchBuildComparison.Unknown, installed.versionCode)
+                }
+                WatchBuildCheck(compareWatchBuild(installed, expected), installed.versionCode)
             }
-            if (installed == null) return@withContext WatchBuildCheck(WatchBuildComparison.Unknown)
-            val expected = try {
-                withTimeoutOrNull(15_000) { WatchRelease.expectedBuild(context) }
-            } catch (_: Exception) {
-                currentCoroutineContext().ensureActive()
-                return@withContext WatchBuildCheck(WatchBuildComparison.Unknown, installed.versionCode)
-            }
-            WatchBuildCheck(compareWatchBuild(installed, expected), installed.versionCode)
+            result = next
+            reportChecked(WatchBuildPreview(nodeId, next, android.os.SystemClock.elapsedRealtime()))
+        } finally {
+            checking = false
         }
     }
     WatchUpdateContent(result?.comparison, watchVersion, onInstall, { attempt++ },
-        installedVersionCode = result?.installedVersionCode, pairingControls = pairingControls)
+        installedVersionCode = result?.installedVersionCode, checking = checking, installEnabled = pairingReady) { offered ->
+        pairingControls(offered, checking)
+    }
 }
 
 @Composable
@@ -101,6 +125,8 @@ internal fun WatchUpdateContent(
     result: WatchBuildComparison?, watchVersion: String?,
     onInstall: () -> Unit, onCheck: () -> Unit,
     installedVersionCode: Int? = null,
+    checking: Boolean = result == null,
+    installEnabled: Boolean = true,
     pairingControls: @Composable (Boolean) -> Unit,
 ) {
     val statusText = stringResource(when (result) {
@@ -117,7 +143,7 @@ internal fun WatchUpdateContent(
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         WatchIllustration(true, if (result == WatchBuildComparison.Matching) Symbols.CheckCircleFilled else Symbols.SystemUpdateFilled,
-            progress = if (result == null) 0 else null)
+            progress = if (checking) 0 else null)
         val installOffered = result == WatchBuildComparison.Different || result == WatchBuildComparison.Unknown
         Text(statusText, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -132,6 +158,7 @@ internal fun WatchUpdateContent(
         if (result != null) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (installOffered) Button(
+                    enabled = !checking && installEnabled,
                     onClick = onInstall, shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     contentPadding = ButtonDefaults.ContentPadding,
@@ -140,7 +167,8 @@ internal fun WatchUpdateContent(
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(stringResource(R.string.wear_install_matching_build_action))
                 }
-                TextButton(onClick = onCheck, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) {
+                TextButton(onClick = onCheck, enabled = !checking,
+                    shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) {
                     Icon(Symbols.RefreshFilled, null, Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(stringResource(R.string.app_updates_action_check))
