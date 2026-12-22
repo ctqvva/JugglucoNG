@@ -271,11 +271,18 @@ object SensorOwnershipRuntime {
     private const val YIELD_RETRY_INTERVAL_MS = 15L * 60L * 1000L
 
     /**
-     * How long a connect-per-reading sensor (Dexcom G7/ONE+, one reading per five
-     * minutes) still counts as ours after its last accepted reading: two missed
-     * readings and a minute of slack.
+     * How long a connect-per-reading sensor still counts as ours after its
+     * last accepted reading. Sized for the one-minute cadence of AiDEX and
+     * Libre streams: a few missed minutes plus slack, so a single radio hiccup
+     * does not hand the sensor over.
      */
-    private const val PER_READING_OWNERSHIP_FRESH_MS = 11L * 60_000L
+    /**
+     * How long a connect-per-reading sensor still counts as ours after its
+     * last accepted reading. Sized for the one-minute cadence of AiDEX and
+     * Libre streams: a few missed minutes plus slack, so a single radio hiccup
+     * does not hand the sensor over.
+     */
+    private const val PER_READING_OWNERSHIP_FRESH_MS = 5L * 60_000L
 
     /**
      * How long a connected sensor that has stopped delivering readings still
