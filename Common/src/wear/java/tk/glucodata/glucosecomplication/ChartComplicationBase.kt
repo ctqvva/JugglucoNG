@@ -73,6 +73,7 @@ abstract class ChartComplicationBase : SuspendingComplicationDataSourceService()
             // A background image is not cropped to a slot, so it fills.
             inset = !fill,
             allowSynthetic = preview,
+            includeSelectedSensors = true,
         ) ?: return null
         return Icon.createWithBitmap(bitmap)
     }
@@ -146,6 +147,7 @@ class ChartDataSourceService : ChartComplicationBase() {
 
         @JvmStatic
         fun update() {
+            ComplicationRenderer.invalidateSparkCache()
             runCatching { updateRequester.requestUpdateAll() }
             ChartValueDataSourceService.update()
             ChartValueArrowDataSourceService.update()

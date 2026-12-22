@@ -30,7 +30,7 @@ class MultiSensorComplicationTests {
 
     @Test fun rejectsFutureInvalidAndWrongSensorReadings() {
         val supplied = mapOf(
-            "future" to reading("future", now + 1),
+            "future" to reading("future", now + MULTI_SENSOR_CLOCK_SKEW_MS + 1),
             "invalid" to reading("invalid", value = Float.NaN),
             "wrong" to reading("another"),
             "zero" to reading("zero", value = 0f),
@@ -65,5 +65,72 @@ class MultiSensorComplicationTests {
     @Test fun mmolTextIsNotConvertedAgain() {
         val mmol = GlucoseComplicationData.Reading(5.6f, "5,6", true, now, 0f, 0, "first")
         assertEquals("5,6", multiSensorText(listOf(MultiSensorValue("first", mmol, 0)), false))
+    }
+    @Test fun smallPhoneClockSkewDoesNotBlankJustArrivedValue() {
+        val values = multiSensorValues(listOf("primary", "peer"), emptyMap(), now, 60_000L) {
+            reading(it, if (it == "primary") now + 2_000L else now - 20_000L)
+        }
+        assertTrue(values.all { it.reading != null })
+        // The small future allowance must not extend maximum display age.
+        assertEquals(listOf(now + 40_000L, now + 60_000L), multiSensorDeadlines(values, now, 60_000L))
+    }
+
+    @Test fun eachLaneExpiresIndependentlyAndNeverMovesSlots() {
+        val values = multiSensorValues(listOf("primary", "peer"), emptyMap(), now, 60_000L) {
+            reading(it, if (it == "primary") now - 40_000L else now - 5_000L)
+        }
+        val deadlines = multiSensorDeadlines(values, now, 60_000L)
+        assertEquals(listOf(now + 20_000L, now + 55_000L), deadlines)
+        val afterPrimary = multiSensorAt(values, deadlines.first(), now, 60_000L)
+        assertNull(afterPrimary.first().reading)
+        assertNotNull(afterPrimary.last().reading)
+        assertEquals(listOf("primary", "peer"), afterPrimary.map { it.sensorId })
+        assertTrue(multiSensorAt(values, deadlines.last(), now, 60_000L).all { it.reading == null })
+    }
+
+    @Test fun transientPeerLookupDoesNotDropFreshPreviousReading() {
+        val cache = MultiSensorReadingCache()
+        val ids = listOf("primary", "peer")
+        val modes = ids.associateWith { 0 }
+        cache.values(ids, emptyMap(), now, 60_000L, false, modes, ids.associateWith { reading(it, now - 20_000L) })
+        val values = cache.values(ids, emptyMap(), now + 1, 60_000L, false, modes,
+            mapOf("primary" to reading("primary", now), "peer" to reading("primary", now)))
+        assertEquals(listOf(now, now - 20_000L), values.map { it.reading?.timeMillis })
+        val expired = cache.values(ids, emptyMap(), now + 40_000L, 60_000L, false, modes, emptyMap())
+        assertNotNull(expired.first().reading)
+        assertNull(expired.last().reading)
+    }
+
+    @Test fun cachedValuesNeverCrossSelectionModeOrUnitChanges() {
+        val cache = MultiSensorReadingCache()
+        val ids = listOf("primary", "peer")
+        val modes = ids.associateWith { 0 }
+        fun refresh(selected: List<String>, viewModes: Map<String, Int>, mmol: Boolean = false) =
+            cache.values(selected, emptyMap(), now, 60_000L, mmol, viewModes, emptyMap())
+        cache.values(ids, emptyMap(), now, 60_000L, false, modes, ids.associateWith { reading(it) })
+        assertNull(refresh(ids, modes + ("peer" to 1)).last().reading)
+        assertNull(refresh(ids, modes, mmol = true).first().reading)
+        cache.values(ids, emptyMap(), now, 60_000L, false, modes, ids.associateWith { reading(it) })
+        refresh(listOf("primary"), modes)
+        assertNull(refresh(ids, modes).last().reading)
+    }
+
+    @Test fun selectedSparkSeriesPreservesIndependentPointsAndOriginalPeerColor() {
+        val primary = listOf(tk.glucodata.GlucosePoint(now - 60_000L, 100f, 100f), tk.glucodata.GlucosePoint(now, 102f, 102f))
+        val peer = listOf(tk.glucodata.GlucosePoint(now - 60_000L, 140f, 140f), tk.glucodata.GlucosePoint(now, 145f, 145f))
+        val ids = listOf("primary", "peer")
+        val calls = mutableListOf<String>()
+        val series = ComplicationRenderer.selectedSparkSeries(ids, mapOf("peer" to 0xffe57373.toInt())) {
+            calls.add(it)
+            if (it == "primary") primary else peer
+        }
+        assertEquals(ids, calls)
+        assertEquals(listOf(primary, peer), series.map { it.points })
+        assertNull(series.first().peerColor)
+        assertNotNull(series.last().peerColor)
+        val peerOnly = ComplicationRenderer.selectedSparkSeries(ids, mapOf("peer" to 0xffe57373.toInt())) {
+            if (it == "primary") emptyList() else peer
+        }
+        assertEquals(series.last(), peerOnly.single())
     }
 }

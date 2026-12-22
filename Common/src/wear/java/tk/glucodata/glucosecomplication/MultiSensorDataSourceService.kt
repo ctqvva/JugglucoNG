@@ -17,11 +17,16 @@ import androidx.wear.watchface.complications.data.SmallImageType
 import androidx.wear.watchface.complications.data.TimeRange
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
-import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
+import androidx.wear.watchface.complications.datasource.ComplicationDataTimeline
+import androidx.wear.watchface.complications.datasource.SuspendingTimelineComplicationDataSourceService
+import androidx.wear.watchface.complications.datasource.TimeInterval
+import androidx.wear.watchface.complications.datasource.TimelineEntry
 import tk.glucodata.Applic
 import tk.glucodata.Notify
 import tk.glucodata.R
+import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.SensorIdentity
+import tk.glucodata.SensorVisuals
 import tk.glucodata.TrendArrowAngle
 import tk.glucodata.ui.WearSensorSelection
 import java.time.Instant
@@ -34,6 +39,21 @@ internal data class MultiSensorValue(
     val text: String get() = reading?.text ?: "—"
 }
 
+// A phone and its watch need not have identical clocks. A received reading a few
+// seconds ahead of the watch is still the measured reading, not a future forecast.
+internal const val MULTI_SENSOR_CLOCK_SKEW_MS = 5_000L
+
+private fun validMultiSensorReading(
+    reading: GlucoseComplicationData.Reading?,
+    sensor: String,
+    now: Long,
+    timeout: Long,
+): GlucoseComplicationData.Reading? = reading?.takeIf {
+    it.timeMillis > 0L && now - it.timeMillis in -MULTI_SENSOR_CLOCK_SKEW_MS until timeout &&
+        it.value.isFinite() && it.value > 0f && it.text.isNotBlank() &&
+        SensorIdentity.matches(it.sensorId, sensor)
+}
+
 /** Keep every selected slot, even when stale, so a peer never impersonates the primary. */
 internal fun multiSensorValues(
     selected: List<String>,
@@ -42,13 +62,54 @@ internal fun multiSensorValues(
     timeout: Long,
     resolve: (String) -> GlucoseComplicationData.Reading?,
 ): List<MultiSensorValue> = selected.map { sensor ->
-    val reading = resolve(sensor)?.takeIf {
-        it.timeMillis in 1..now && now - it.timeMillis < timeout &&
-            it.value.isFinite() && it.value > 0f && it.text.isNotBlank() &&
-            SensorIdentity.matches(it.sensorId, sensor)
-    }
+    val reading = validMultiSensorReading(resolve(sensor), sensor, now, timeout)
     MultiSensorValue(sensor, reading, colors[sensor] ?: 0xFFE3E2DE.toInt())
 }
+
+/**
+ * A sync callback for one lane can run while the other lane's live/history
+ * resolver is being refreshed. Keep its last proven reading until its actual
+ * deadline, never copy a peer's value or carry it across a view-mode/unit change.
+ */
+internal class MultiSensorReadingCache {
+    private data class Entry(val reading: GlucoseComplicationData.Reading, val viewMode: Int)
+    private val last = mutableMapOf<String, Entry>()
+
+    @Synchronized
+    fun values(
+        selected: List<String>,
+        colors: Map<String, Int>,
+        now: Long,
+        timeout: Long,
+        isMmol: Boolean,
+        viewModes: Map<String, Int>,
+        resolved: Map<String, GlucoseComplicationData.Reading?>,
+    ): List<MultiSensorValue> {
+        last.keys.retainAll(selected.toSet())
+        return multiSensorValues(selected, colors, now, timeout) { sensor ->
+            val mode = viewModes[sensor]
+            val previous = last[sensor]?.takeIf {
+                it.viewMode == mode && it.reading.isMmol == isMmol
+            }?.reading
+            val candidate = validMultiSensorReading(resolved[sensor], sensor, now, timeout)
+                ?.takeIf { it.isMmol == isMmol }
+            val retained = validMultiSensorReading(previous, sensor, now, timeout)
+            val newest = listOfNotNull(candidate, retained).maxByOrNull { it.timeMillis }
+            if (newest != null && mode != null) last[sensor] = Entry(newest, mode)
+            else last.remove(sensor)
+            newest
+        }
+    }
+}
+
+internal fun multiSensorDeadlines(values: List<MultiSensorValue>, now: Long, timeout: Long): List<Long> =
+    values.mapNotNull { it.reading?.timeMillis?.coerceAtMost(now)?.plus(timeout) }.distinct().sorted()
+
+internal fun multiSensorAt(values: List<MultiSensorValue>, at: Long, now: Long, timeout: Long): List<MultiSensorValue> =
+    values.map { value ->
+        if (value.reading != null && value.reading.timeMillis.coerceAtMost(now) + timeout <= at)
+            value.copy(reading = null) else value
+    }
 
 internal fun multiSensorText(values: List<MultiSensorValue>, arrows: Boolean): String =
     values.joinToString(" · ") { value ->
@@ -66,33 +127,60 @@ internal fun multiSensorText(values: List<MultiSensorValue>, arrows: Boolean): S
         value.text + arrow
     }
 
-abstract class MultiSensorComplicationBase : SuspendingComplicationDataSourceService() {
+abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataSourceService() {
     protected abstract val showArrows: Boolean
 
-    override fun getPreviewData(type: ComplicationType): ComplicationData? = build(type, preview = true)
-
-    override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? =
-        build(request.complicationType, preview = false)
-
-    private fun build(type: ComplicationType, preview: Boolean): ComplicationData? {
+    override fun getPreviewData(type: ComplicationType): ComplicationData? {
         val now = System.currentTimeMillis()
-        val selected = WearSensorSelection.selected()
-        val live = multiSensorValues(selected, WearSensorSelection.colors(), now, Notify.glucosetimeout) {
-            GlucoseComplicationData.currentReading(it)
+        val values = liveValues().takeIf { it.size >= 2 } ?: previewValues(now)
+        return build(type, values, TimeRange.ALWAYS, preview = true)
+    }
+
+    override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationDataTimeline? {
+        val values = liveValues()
+        val now = System.currentTimeMillis()
+        val timeout = Notify.glucosetimeout
+        val deadlines = multiSensorDeadlines(values, now, timeout)
+        // The default remains safe on faces without timeline support. Timeline-capable
+        // faces can drop only the expired lane and keep the remaining one until its
+        // own deadline even when all callbacks stop.
+        val current = multiSensorAt(values, now, now, timeout)
+        val range = deadlines.firstOrNull()?.let { TimeRange.before(Instant.ofEpochMilli(it)) } ?: TimeRange.ALWAYS
+        val default = build(request.complicationType, current, range, preview = false) ?: return null
+        val entries = deadlines.zipWithNext().mapNotNull { (start, end) ->
+            val after = multiSensorAt(values, start, now, timeout)
+            val data = build(request.complicationType, after, TimeRange.before(Instant.ofEpochMilli(end)), preview = false)
+                ?: return@mapNotNull null
+            TimelineEntry(TimeInterval(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end)), data)
         }
-        // A useful two-sensor picker example even before selection/history arrives.
-        val syntheticPreview = preview && live.size < 2
-        val values = if (syntheticPreview) previewValues(now) else live
+        return ComplicationDataTimeline(default, entries)
+    }
+
+    private fun liveValues(): List<MultiSensorValue> {
+        val selected = WearSensorSelection.selected()
+        val colors = runCatching { SensorVisuals.distinctColorArgbMap(selected) }.getOrDefault(emptyMap())
+        val mmol = ComplicationRenderer.isMmol()
+        val modes = selected.associateWith { CurrentDisplaySource.resolveViewModeForSensor(it) }
+        val readings = selected.associateWith { runCatching { GlucoseComplicationData.currentReading(it) }.getOrNull() }
+        // Capture the time *after* reading resolution, which can overlap an incoming
+        // sample; a timestamp acquired mid-request must not be discarded.
+        return cache.values(selected, colors, System.currentTimeMillis(), Notify.glucosetimeout, mmol, modes, readings)
+    }
+
+    private fun build(
+        type: ComplicationType,
+        values: List<MultiSensorValue>,
+        range: TimeRange,
+        preview: Boolean,
+    ): ComplicationData? {
         val text = multiSensorText(values, showArrows).ifBlank { Applic.app.getString(R.string.novalue) }
         val description = PlainComplicationText.Builder(
             values.joinToString("; ") {
-                val label = if (syntheticPreview) it.sensorId else tk.glucodata.SensorDisplayName.resolve(it.sensorId)
+                val label = if (preview) it.sensorId else tk.glucodata.SensorDisplayName.resolve(it.sensorId)
                 "$label: ${it.text}"
             }.ifBlank { text },
         ).build()
         val tap = GlucoseComplicationData.tapAction()
-        val expires = values.mapNotNull { it.reading?.timeMillis }.minOrNull()?.plus(Notify.glucosetimeout)
-        val range = if (preview || expires == null) TimeRange.ALWAYS else TimeRange.before(Instant.ofEpochMilli(expires))
         return when (type) {
             ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(
                 PlainComplicationText.Builder(text).build(), description,
@@ -108,6 +196,10 @@ abstract class MultiSensorComplicationBase : SuspendingComplicationDataSourceSer
         }
     }
 
+    private companion object {
+        val cache = MultiSensorReadingCache()
+    }
+
     private fun previewValues(now: Long): List<MultiSensorValue> {
         val mmol = ComplicationRenderer.isMmol()
         return listOf(101f to 0.4f, 126f to -1.2f).mapIndexed { index, (mgdl, rate) ->
@@ -121,42 +213,38 @@ abstract class MultiSensorComplicationBase : SuspendingComplicationDataSourceSer
     }
 }
 
-/** One inline row, with the same light sensor tints as the phone's reading values. */
+/** Stack the reading/arrow groups, not the arrows themselves, in a round slot. */
 internal fun multiSensorBitmap(values: List<MultiSensorValue>, arrows: Boolean): Bitmap {
-    val size = 320
+    // The slot on a small watch is roughly 120 px. 256 px remains sharp
+    // and avoids shipping oversized bitmaps for each expiry transition.
+    val size = 256
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.BOLD) }
-    val inset = size * 0.16f
-    val width = size - 2 * inset
     val rows = values.ifEmpty { listOf(MultiSensorValue("", null, 0xFFE3E2DE.toInt())) }
-    val gap = size * 0.025f
-    val arrowWidth = if (arrows) size * 0.09f else 0f
-    paint.textSize = size * 0.2f
-    val textWidth = rows.sumOf { paint.measureText(it.text).toDouble() }.toFloat()
-    val available = width - gap * (rows.size - 1) - (arrowWidth + if (arrows) gap else 0f) * rows.size
-    if (textWidth > available) paint.textSize *= available.coerceAtLeast(1f) / textWidth
-    val totalWidth = rows.sumOf { paint.measureText(it.text).toDouble() }.toFloat() +
-        gap * (rows.size - 1) + (arrowWidth + if (arrows) gap else 0f) * rows.size
-    var x = (size - totalWidth) / 2f
-    val centerY = size / 2f
-    val baseline = centerY - (paint.ascent() + paint.descent()) / 2f
+    val contentHeight = size * 0.68f
+    val rowHeight = contentHeight / rows.size
+    val arrowWidth = if (arrows) (rowHeight * 0.42f).coerceAtMost(size * 0.14f) else 0f
+    val gap = if (arrows) arrowWidth * 0.18f else 0f
+    paint.textSize = (rowHeight * 0.83f).coerceAtMost(size * 0.33f)
+    val maxWidth = size * 0.72f - arrowWidth - gap
+    val widest = rows.maxOf { paint.measureText(it.text) }
+    if (widest > maxWidth) paint.textSize *= maxWidth / widest
+    // Align arrows and the trailing edge of the numeric values between rows.
+    val textWidth = rows.maxOf { paint.measureText(it.text) }
+    val left = (size - textWidth - arrowWidth - gap) / 2f
     rows.forEachIndexed { index, value ->
-        paint.color = tk.glucodata.SensorVisuals.blendArgb(
+        val centerY = (size - contentHeight) / 2f + rowHeight * (index + 0.5f)
+        val baseline = centerY - (paint.ascent() + paint.descent()) / 2f
+        paint.color = SensorVisuals.blendArgb(
             0xFFE3E2DE.toInt(), value.colorArgb,
-            if (index == 0) tk.glucodata.SensorVisuals.PRIMARY_TEXT_BLEND else tk.glucodata.SensorVisuals.PEER_TEXT_BLEND,
+            if (index == 0) SensorVisuals.PRIMARY_TEXT_BLEND else SensorVisuals.PEER_TEXT_BLEND,
         )
-        canvas.drawText(value.text, x, baseline, paint)
-        x += paint.measureText(value.text)
-        if (arrows) {
-            x += gap
-            value.reading?.rate?.takeIf { it.isFinite() }?.let { rate ->
-                ComplicationRenderer.drawArrow(canvas, arrowWidth, arrowWidth, rate, paint.color,
-                    x, centerY - arrowWidth / 2f)
-            }
-            x += arrowWidth
+        canvas.drawText(value.text, left + textWidth - paint.measureText(value.text), baseline, paint)
+        if (arrows) value.reading?.rate?.takeIf { it.isFinite() }?.let { rate ->
+            ComplicationRenderer.drawArrow(canvas, arrowWidth, arrowWidth, rate, paint.color,
+                left + textWidth + gap, centerY - arrowWidth / 2f)
         }
-        x += gap
     }
     return bitmap
 }

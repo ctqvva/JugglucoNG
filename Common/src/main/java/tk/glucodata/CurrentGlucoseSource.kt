@@ -119,7 +119,10 @@ object CurrentGlucoseSource {
         val callback = if (stoodDown) null else getFromCallback(now, maxAgeMillis)
         val managed = if (stoodDown) null else getFromManaged(now, maxAgeMillis, targetSensor)
         val native = if (targetSensor == null || SensorIdentity.hasNativeSensorBacking(targetSensor)) {
-            getFromNative(now, maxAgeMillis)
+            // The global native slot on a follower changes as sync chunks arrive.
+            // A request for an explicit watch lane must read that lane, not the
+            // last sensor that happened to update.
+            getFromNative(now, maxAgeMillis, targetSensor.takeIf { Applic.isWearable && !preferredSensorId.isNullOrBlank() })
         } else {
             null
         }

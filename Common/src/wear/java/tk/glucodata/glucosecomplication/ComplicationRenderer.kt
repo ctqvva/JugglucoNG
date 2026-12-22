@@ -392,8 +392,18 @@ internal object ComplicationRenderer {
     // hours of history for itself. They are all drawing the same window at the
     // same instant, so the read is shared for a few seconds.
     private const val SPARK_CACHE_MS = 5_000L
-    @Volatile private var sparkCache: List<GlucosePoint> = emptyList()
-    @Volatile private var sparkCacheAt = 0L
+    private data class SparkCacheKey(val sensor: String?, val isMmol: Boolean, val raw: Boolean)
+    private data class SparkCacheEntry(val at: Long, val points: List<GlucosePoint>)
+    private val sparkCache = mutableMapOf<SparkCacheKey, SparkCacheEntry>()
+    private val sparkCacheLock = Any()
+    private var sparkGeneration = 0L
+
+    internal data class SparkSeries(val points: List<GlucosePoint>, val peerColor: Int? = null)
+
+    fun invalidateSparkCache() = synchronized(sparkCacheLock) {
+        sparkCache.clear()
+        sparkGeneration++
+    }
 
     /**
      * A plausible curve for the complication picker, which asks for preview
@@ -420,16 +430,24 @@ internal object ComplicationRenderer {
      * smoothing, so the complications and the watch face were drawing the raw
      * trace beside a smoothed one in the app.
      */
-    fun sparkPoints(isMmol: Boolean): List<GlucosePoint> {
+    fun sparkPoints(isMmol: Boolean): List<GlucosePoint> =
+        sparkPoints(isMmol, tk.glucodata.ui.WearSensorSelection.resolve())
+
+    private fun sparkPoints(isMmol: Boolean, sensor: String?): List<GlucosePoint> {
         val now = System.currentTimeMillis()
-        val cached = sparkCache
-        if (cached.isNotEmpty() && now - sparkCacheAt < SPARK_CACHE_MS) return cached
+        val lane = primaryLane(sensor)
+        val key = SparkCacheKey(sensor, isMmol, lane)
+        val generation = synchronized(sparkCacheLock) {
+            sparkCache.entries.removeAll { now - it.value.at !in 0 until SPARK_CACHE_MS }
+            sparkCache[key]?.let { return it.points }
+            sparkGeneration
+        }
         val from = now - SPARK_WINDOW_MS
         val points = runCatching {
-            val sensor = tk.glucodata.ui.WearSensorSelection.resolve()
-            val lane = primaryLane(sensor)
-            NotificationHistorySource.getDisplayHistory(from, isMmol, sensor)
+            val history = NotificationHistorySource.getDisplayHistory(from, isMmol, sensor)
                 .filter { it.timestamp in from..now }
+            // Use each selected sensor's own calibration, just as the Wear chart does.
+            tk.glucodata.ui.WearGlucoseStore.calibrate(history, sensor, lane, isMmol)
                 .mapNotNull { point ->
                     val laneValue = if (lane) {
                         point.rawValue.takeIf { it.isFinite() && it > 0f } ?: point.value
@@ -449,9 +467,36 @@ internal object ComplicationRenderer {
                 }
         }.getOrDefault(emptyList())
         val smoothed = applySealedSparkValues(smooth(points))
-        sparkCache = smoothed
-        sparkCacheAt = now
+        synchronized(sparkCacheLock) {
+            if (generation == sparkGeneration) sparkCache[key] = SparkCacheEntry(now, smoothed)
+        }
         return smoothed
+    }
+
+    /** One independently loaded lane per selected sensor; never merge their points. */
+    internal fun selectedSparkSeries(
+        selected: List<String>,
+        colors: Map<String, Int>,
+        load: (String) -> List<GlucosePoint>,
+    ): List<SparkSeries> = selected.mapIndexedNotNull { index, sensor ->
+        val points = load(sensor)
+        if (points.size < 2) null else SparkSeries(
+            points,
+            if (index == 0) null else tk.glucodata.SensorVisuals.blendArgb(
+                colors[sensor] ?: neutral(), neutral(), 0.46f,
+            ),
+        )
+    }
+
+    private fun sparkSeries(isMmol: Boolean, includeSelectedSensors: Boolean): List<SparkSeries> {
+        if (includeSelectedSensors) {
+            val selected = tk.glucodata.ui.WearSensorSelection.selected()
+            if (selected.isNotEmpty()) {
+                val colors = tk.glucodata.SensorVisuals.distinctColorArgbMap(selected)
+                return selectedSparkSeries(selected, colors) { sparkPoints(isMmol, it) }
+            }
+        }
+        return sparkPoints(isMmol).takeIf { it.size >= 2 }?.let { listOf(SparkSeries(it)) }.orEmpty()
     }
 
     /**
@@ -535,10 +580,12 @@ internal object ComplicationRenderer {
         showTime: Boolean = false,
         inset: Boolean = true,
         allowSynthetic: Boolean = false,
+        includeSelectedSensors: Boolean = false,
     ): Bitmap? {
-        val points = sparkPoints(isMmol).takeIf { it.size >= 2 }
-            ?: if (allowSynthetic) syntheticPoints(isMmol) else emptyList()
-        if (points.size < 2 || width <= 0 || height <= 0) return null
+        val series = sparkSeries(isMmol, includeSelectedSensors).ifEmpty {
+            if (allowSynthetic) listOf(SparkSeries(syntheticPoints(isMmol))) else emptyList()
+        }
+        if (series.isEmpty() || width <= 0 || height <= 0) return null
 
         val (bmp, canvas) = bitmap(width, height)
         val marginX = if (inset) width * PHOTO_INSET else 0f
@@ -561,8 +608,8 @@ internal object ComplicationRenderer {
         canvas.save()
         canvas.translate(marginX, chartTop)
         val now = System.currentTimeMillis()
-        drawSparkline(
-            canvas, contentW, chartH, points, isMmol, now - SPARK_WINDOW_MS, now,
+        drawSparkSeries(
+            canvas, contentW, chartH, series, isMmol, now - SPARK_WINDOW_MS, now,
             // Let the band reach the bitmap's own edges.
             floatArrayOf(marginX, chartTop, marginX, height - chartTop - chartH),
         )
@@ -660,6 +707,20 @@ internal object ComplicationRenderer {
         to: Long,
         bandBleed: FloatArray = FloatArray(4),
     ) {
+        drawSparkSeries(canvas, width, height, listOf(SparkSeries(points)), isMmol, from, to, bandBleed)
+    }
+
+    private fun drawSparkSeries(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        series: List<SparkSeries>,
+        isMmol: Boolean,
+        from: Long,
+        to: Long,
+        bandBleed: FloatArray = FloatArray(4),
+    ) {
+        val points = series.flatMap { it.points }
         if (points.size < 2 || width <= 0f || height <= 0f) return
         val low = threshold(Natives::targetlow, GlucoseRangeColors.defaultLow(isMmol))
         val high = threshold(Natives::targethigh, GlucoseRangeColors.defaultHigh(isMmol))
@@ -749,7 +810,7 @@ internal object ComplicationRenderer {
             val last = ascending.lastOrNull()?.first
             if (last == null || position > last) ascending += position to color.toArgb()
         }
-        paint.shader = if (ascending.size >= 2) {
+        val gradient = if (ascending.size >= 2) {
             runCatching {
                 android.graphics.LinearGradient(
                     0f, 0f, 0f, height,
@@ -762,19 +823,26 @@ internal object ComplicationRenderer {
             null
         }
 
-        val trace = Path()
-        points.forEachIndexed { index, point ->
-            val px = x(point.timestamp)
-            val py = y(point.value)
-            if (index == 0) trace.moveTo(px, py) else trace.lineTo(px, py)
+        val primaryStroke = paint.strokeWidth
+        // Peers first, on the same axis; their stable sensor tints distinguish
+        // their traces even when the primary passes through an alarm band.
+        series.asReversed().forEach { lane ->
+            if (lane.points.size < 2) return@forEach
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = if (lane.peerColor == null) primaryStroke else primaryStroke * 0.78f
+            paint.color = lane.peerColor ?: neutral()
+            paint.shader = if (lane.peerColor == null) gradient else null
+            val trace = Path()
+            lane.points.forEachIndexed { index, point ->
+                val px = x(point.timestamp)
+                val py = y(point.value)
+                if (index == 0) trace.moveTo(px, py) else trace.lineTo(px, py)
+            }
+            canvas.drawPath(trace, paint)
+            val newest = lane.points.last()
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(x(newest.timestamp), y(newest.value), paint.strokeWidth * 1.35f, paint)
         }
-        canvas.drawPath(trace, paint)
-
-        // The newest reading gets a dot, as the app's charts do. It keeps the
-        // gradient, so it agrees with the line it sits on.
-        val newest = points.last()
-        paint.style = Paint.Style.FILL
-        canvas.drawCircle(x(newest.timestamp), y(newest.value), paint.strokeWidth * 1.35f, paint)
         paint.shader = null
     }
 
