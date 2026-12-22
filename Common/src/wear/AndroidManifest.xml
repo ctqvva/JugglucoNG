@@ -11,6 +11,12 @@
     <uses-permission android:name="com.google.android.wearable.permission.RECEIVE_COMPLICATION_DATA" />
     <uses-permission android:name="com.google.android.wearable.permission.RECEIVE_COMPLICATION_DATA_PRIVILEGED" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Watch Face Push: install/update the bundled WFF face
+         (assets/default_watchface.apk) on Wear OS 6. The library
+         declares minSdk 33; the app still supports older watches, and
+         BundledWatchFaceReceiver only touches the API on API 36+. -->
+    <uses-sdk tools:overrideLibrary="androidx.wear.watchfacepush" />
+    <uses-permission android:name="com.google.wear.permission.PUSH_WATCH_FACES" />
 <!--    <uses-feature android:name="android.hardware.type.watch" android:required="false" /> -->
     <uses-feature android:name="android.hardware.type.watch" android:required="${requireWatch}" />
     <uses-feature android:name="com.google.android.wearable" android:required="false" />
@@ -36,6 +42,20 @@
             android:theme="@style/Theme.AppCompat.NoActionBar" />
 
         <meta-data android:name="com.google.android.wearable.standalone" android:value="true" />
+        <!-- Default Watch Face Push face: the system installs
+             assets/default_watchface.apk alongside the app and makes
+             it available in the picker carousel. The token is
+             generated at build time (see Common/build.gradle). -->
+        <meta-data
+            android:name="com.google.android.wearable.marketplace.DEFAULT_WATCHFACE_VALIDATION_TOKEN"
+            android:value="@string/default_wf_token" />
+        <receiver
+            android:name="tk.glucodata.watchfacepush.BundledWatchFaceReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <uses-library android:name="com.google.android.wearable" android:required="false" />
 

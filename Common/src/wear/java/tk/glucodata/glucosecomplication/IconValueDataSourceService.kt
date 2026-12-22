@@ -96,11 +96,13 @@ fun getview(type: ComplicationType):WearComplicationValue {
                 reading,
                 "Glucose Value",
                 tapAction,
+                preview = true,
             )
             RANGED_VALUE -> GlucoseComplicationData.rangedValueData(
                 reading,
                 "Glucose Value",
                 tapAction,
+                preview = true,
             )
             else -> GlucoseComplicationData.shortValueData(null, "Glucose Value", tapAction)
         }

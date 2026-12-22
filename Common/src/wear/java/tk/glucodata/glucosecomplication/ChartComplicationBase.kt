@@ -110,6 +110,7 @@ abstract class ChartComplicationBase : SuspendingComplicationDataSourceService()
                 tapAction,
                 chartIcon(WIDE_W, WIDE_H, fill = false, preview = preview),
                 title = GlucoseComplicationData.readingTimeText(reading).takeIf { showTime },
+                preview = preview,
             )
             else -> {
                 if (!preview) Log.w(logId, "Unexpected complication type $type")

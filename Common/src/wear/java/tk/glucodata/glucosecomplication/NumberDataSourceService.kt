@@ -83,18 +83,21 @@ private val glview= WearComplicationValue(100,100)
                 reading,
                 "Glucose Value",
                 tapAction,
+                preview = true,
             )
             ComplicationType.SHORT_TEXT -> GlucoseComplicationData.shortValueData(
                 reading,
                 "Glucose Value",
                 tapAction,
                 timeIcon(reading),
+                preview = true,
             )
             ComplicationType.RANGED_VALUE -> GlucoseComplicationData.rangedValueData(
                 reading,
                 "Glucose Value",
                 tapAction,
                 timeIcon(reading),
+                preview = true,
             )
             else -> GlucoseComplicationData.shortValueData(null, "Glucose Value", tapAction)
         }
