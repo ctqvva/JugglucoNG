@@ -1478,6 +1478,19 @@ class ICanHealthBleManager(
         }
     }
 
+    @Synchronized
+    override fun disconnect() {
+        // Ownership release pauses the driver before disconnecting. A
+        // paused callback ignores Android's disconnect completion, so waiting
+        // for it would leave the old GATT and STREAMING phase behind.
+        if (stop) {
+            close()
+            setUiStatus(UiStatusKind.NONE)
+        } else {
+            super.disconnect()
+        }
+    }
+
     protected override fun connectionAttemptTimeoutMillis(): Long = CONNECTION_ATTEMPT_TIMEOUT_MS
 
     protected override fun onConnectionAttemptTimeout() {

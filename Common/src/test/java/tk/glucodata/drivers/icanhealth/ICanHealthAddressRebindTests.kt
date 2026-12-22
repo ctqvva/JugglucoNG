@@ -369,6 +369,27 @@ class ICanHealthAddressRebindTests {
         assertEquals(oldAddress, manager.mActiveDeviceAddress)
     }
 
+    @Test fun ownershipRoundTripDoesNotReuseAPausedGattWhenAndroidDisconnectsLate() {
+        set("phase", ICanHealthBleManager.Phase.STREAMING)
+        val releasedGatt = gatt
+        val releasedRadio = radio
+
+        // This is the same sequence SensorOwnershipRuntime uses to yield
+        // and later resume the sensor, without any platform callback in between.
+        manager.setPause(true)
+        manager.disconnect()
+        assertTrue(releasedRadio.closed)
+        assertNull(currentGatt())
+        assertFalse(manager.connectDevice(500))
+        assertEquals(ICanHealthBleManager.Phase.IDLE, manager.phase)
+
+        manager.setPause(false)
+        newGatt(manager.mActiveBluetoothDevice)
+        manager.onConnectionStateChange(releasedGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_DISCONNECTED)
+        assertSame(gatt, currentGatt())
+        assertFalse(radio.closed)
+    }
+
     @Test fun waitingOldAddressGattYieldsToStaleMatchingAdvertisement() {
         restoreWaitingOldAddress()
         SuperGattCallback::class.java.getDeclaredField("foundtime").apply { isAccessible = true }
