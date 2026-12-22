@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
-import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
@@ -70,72 +69,97 @@ object HealthConnectRestingHeartRate {
 }
 
 internal data class RestingPulseCandidate(
+    val recordId: String,
     val timeMillis: Long,
     val bpm: Int,
     val originPackage: String?,
 )
 
 /**
- * Pairs a [RestingHeartRateRecord] pulse with a [BloodPressureRecord] only when both share
- * the same originating app and fall within [maxDeltaMillis] (e.g. Beurer / Omron cuff pulse).
+ * One-to-one cuff pulse pairing across nearby blood pressure and resting heart rate records
+ * from the same originating app within [maxDeltaMillis] (e.g. Beurer / Omron cuff pulse).
+ *
+ * Candidate pairs are assigned greedily by smallest timestamp delta first so an exact match
+ * (delta = 0) takes priority, one resting pulse can never be attributed to two blood pressure
+ * measurements, and any unmatched measurement stays without a pulse (`pulseBpm = null`).
  */
-internal fun matchRestingPulseForBloodPressure(
-    bpTimeMillis: Long,
-    bpOriginPackage: String?,
-    candidates: List<RestingPulseCandidate>,
+internal fun pairRestingPulsesToBloodPressure(
+    bloodPressure: List<HealthConnectBloodPressureSample>,
+    restingCandidates: List<RestingPulseCandidate>,
     maxDeltaMillis: Long = 60_000L,
-): Int? {
-    val origin = bpOriginPackage?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    return candidates
-        .asSequence()
-        .filter { it.bpm in 25..250 }
-        .filter { it.originPackage?.trim() == origin }
-        .map { it to abs(it.timeMillis - bpTimeMillis) }
-        .filter { (_, delta) -> delta <= maxDeltaMillis }
-        .minByOrNull { (_, delta) -> delta }
-        ?.first
-        ?.bpm
-}
-
-internal suspend fun findMatchingRestingPulse(
-    client: HealthConnectClient,
-    record: BloodPressureRecord,
-    maxDeltaMillis: Long = 60_000L,
-): Int? {
-    val origin = record.metadata.dataOrigin.packageName.trim().takeIf { it.isNotEmpty() } ?: return null
-    val start = record.time.minusMillis(maxDeltaMillis)
-    val end = record.time.plusMillis(maxDeltaMillis)
-    val candidates = mutableListOf<RestingPulseCandidate>()
-    var pageToken: String? = null
-    do {
-        val page = client.readRecords(
-            ReadRecordsRequest(
-                RestingHeartRateRecord::class,
-                TimeRangeFilter.between(start, end),
-                pageToken = pageToken,
-            )
-        )
-        for (rhr in page.records) {
-            candidates += RestingPulseCandidate(
-                timeMillis = rhr.time.toEpochMilli(),
-                bpm = rhr.beatsPerMinute.toInt(),
-                originPackage = rhr.metadata.dataOrigin.packageName,
-            )
+): List<HealthConnectBloodPressureSample> {
+    if (bloodPressure.isEmpty()) return emptyList()
+    if (restingCandidates.isEmpty()) {
+        return if (bloodPressure.any { it.pulseBpm != null }) {
+            bloodPressure.map { it.copy(pulseBpm = null) }
+        } else {
+            bloodPressure
         }
-        val nextPage = page.pageToken?.takeIf(String::isNotEmpty)
-        if (nextPage == pageToken) break
-        pageToken = nextPage
-    } while (pageToken != null)
-    return matchRestingPulseForBloodPressure(record.time.toEpochMilli(), origin, candidates, maxDeltaMillis)
+    }
+
+    data class PairCandidate(val bpIndex: Int, val rhrIndex: Int, val delta: Long)
+
+    val validCandidates = restingCandidates.withIndex().filter { (_, rhr) ->
+        rhr.bpm in 25..250 && !rhr.originPackage.isNullOrBlank()
+    }
+    if (validCandidates.isEmpty()) {
+        return if (bloodPressure.any { it.pulseBpm != null }) {
+            bloodPressure.map { it.copy(pulseBpm = null) }
+        } else {
+            bloodPressure
+        }
+    }
+
+    val pairs = mutableListOf<PairCandidate>()
+    for ((bpIndex, bp) in bloodPressure.withIndex()) {
+        val bpOrigin = bp.originPackage?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+        for ((rhrIndex, rhr) in validCandidates) {
+            if (rhr.originPackage?.trim() != bpOrigin) continue
+            val delta = abs(rhr.timeMillis - bp.timeMillis)
+            if (delta <= maxDeltaMillis) {
+                pairs += PairCandidate(bpIndex, rhrIndex, delta)
+            }
+        }
+    }
+    if (pairs.isEmpty()) {
+        return if (bloodPressure.any { it.pulseBpm != null }) {
+            bloodPressure.map { it.copy(pulseBpm = null) }
+        } else {
+            bloodPressure
+        }
+    }
+
+    pairs.sortWith(
+        compareBy<PairCandidate>(
+            { it.delta },
+            { bloodPressure[it.bpIndex].timeMillis },
+            { restingCandidates[it.rhrIndex].timeMillis },
+            { bloodPressure[it.bpIndex].recordId },
+            { restingCandidates[it.rhrIndex].recordId },
+        )
+    )
+
+    val matchedPulseByBpIndex = IntArray(bloodPressure.size) { -1 }
+    val usedRhr = BooleanArray(restingCandidates.size)
+    for (pair in pairs) {
+        if (matchedPulseByBpIndex[pair.bpIndex] >= 0 || usedRhr[pair.rhrIndex]) continue
+        matchedPulseByBpIndex[pair.bpIndex] = restingCandidates[pair.rhrIndex].bpm
+        usedRhr[pair.rhrIndex] = true
+    }
+
+    return bloodPressure.mapIndexed { index, bp ->
+        val paired = matchedPulseByBpIndex[index].takeIf { it >= 0 }
+        if (bp.pulseBpm == paired) bp else bp.copy(pulseBpm = paired)
+    }
 }
 
-internal suspend fun readRestingHeartRateSamples(
+internal suspend fun readRestingHeartRateCandidates(
     client: HealthConnectClient,
     start: Long,
     end: Long,
-): List<HeartRateSample> {
+): List<RestingPulseCandidate> {
     if (end <= start) return emptyList()
-    val samples = mutableListOf<HeartRateSample>()
+    val byId = linkedMapOf<String, RestingPulseCandidate>()
     var pageToken: String? = null
     do {
         val page = client.readRecords(
@@ -147,16 +171,26 @@ internal suspend fun readRestingHeartRateSamples(
         )
         for (record in page.records) {
             val bpm = record.beatsPerMinute.toInt()
-            if (bpm in 25..250) {
-                samples += HeartRateSample(record.time.toEpochMilli(), bpm)
-            }
+            if (bpm !in 25..250) continue
+            val timeMillis = record.time.toEpochMilli()
+            if (timeMillis <= 0L) continue
+            val origin = record.metadata.dataOrigin.packageName.trim().takeIf { it.isNotEmpty() }
+            val recordId = record.metadata.id.trim().ifBlank { "$timeMillis:$bpm:${origin.orEmpty()}" }
+            byId[recordId] = RestingPulseCandidate(recordId, timeMillis, bpm, origin)
         }
         val nextPage = page.pageToken?.takeIf(String::isNotEmpty)
         if (nextPage == pageToken) break
         pageToken = nextPage
     } while (pageToken != null)
-    return samples.sortedBy { it.time }
+    return byId.values.sortedBy { it.timeMillis }
 }
+
+internal suspend fun readRestingHeartRateSamples(
+    client: HealthConnectClient,
+    start: Long,
+    end: Long,
+): List<HeartRateSample> =
+    readRestingHeartRateCandidates(client, start, end).map { HeartRateSample(it.timeMillis, it.bpm) }
 
 /** Whether Health Connect is there at all, and whether heart rate may be read from it. */
 data class HeartRateAccess(val sdkAvailable: Boolean, val granted: Boolean) {

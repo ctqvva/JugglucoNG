@@ -2423,12 +2423,26 @@ class DashboardViewModel(
     }
 
     fun setJournalHealthConnectBloodPressureEnabled(enabled: Boolean) {
+        val context = tk.glucodata.Applic.app
         mutateDashboardSetting {
-            tk.glucodata.HealthConnectActivitySync.setBloodPressureEnabled(
-                tk.glucodata.Applic.app, tk.glucodata.MainActivity.thisone, enabled
-            )
+            tk.glucodata.HealthConnectActivitySync.setBloodPressureEnabled(context, enabled)
             _journalHealthConnectBloodPressureEnabled.value = enabled
         }
+        if (!enabled) return
+        viewModelScope.launch {
+            val access = withContext(Dispatchers.IO) { bloodPressureAccess(context) }
+            if (access.permissionNeeded && _journalHealthConnectBloodPressureEnabled.value) {
+                tk.glucodata.HealthConnectBloodPressure.request(tk.glucodata.MainActivity.thisone)
+            }
+        }
+    }
+
+    private suspend fun bloodPressureAccess(context: android.content.Context): tk.glucodata.BloodPressureAccess = try {
+        tk.glucodata.HealthConnectBloodPressure.access(context)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        tk.glucodata.BloodPressureAccess(sdkAvailable = false, granted = false)
     }
 
     fun setJournalHealthConnectRestingHeartRateEnabled(enabled: Boolean) {
@@ -2440,16 +2454,8 @@ class DashboardViewModel(
         if (!enabled) return
         viewModelScope.launch {
             val access = withContext(Dispatchers.IO) { restingHeartRateAccess(context) }
-            if (!_journalHealthConnectRestingHeartRateEnabled.value) return@launch
-            if (access.permissionNeeded) {
+            if (access.permissionNeeded && _journalHealthConnectRestingHeartRateEnabled.value) {
                 tk.glucodata.HealthConnectRestingHeartRate.request(tk.glucodata.MainActivity.thisone)
-            } else if (access.granted && tk.glucodata.HealthConnectActivitySync.isBloodPressureEnabled(context)) {
-                tk.glucodata.MainActivity.thisone?.let { activity ->
-                    tk.glucodata.HealthConnectActivitySync.refresh(
-                        activity,
-                        tk.glucodata.HealthConnectActivitySync.Trigger.ENABLED,
-                    )
-                }
             }
         }
     }

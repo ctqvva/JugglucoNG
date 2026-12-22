@@ -187,9 +187,6 @@ data class JournalEntryDraft(
     val foodId: Long? = null,
     val proteinText: String = "",
     val fatText: String = "",
-    val systolicText: String = "",
-    val diastolicText: String = "",
-    val pulseText: String = "",
     val chartAnchorGlucoseMgDl: Float? = null,
     val doseGlucoseMgDl: Float? = null,
     val pairWithDose: Boolean = false,
@@ -903,56 +900,6 @@ fun JournalEntrySheet(
                     }
                 }
 
-                JournalEntryType.BLOOD_PRESSURE -> {
-                    journalSheetItem(formFocus, key = "bp_values") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            JournalTextField(
-                                value = draft.systolicText,
-                                onValueChange = { updated ->
-                                    draft = draft.copy(systolicText = updated.filter(Char::isDigit).take(3))
-                                },
-                                modifier = Modifier.weight(1f),
-                                label = stringResource(R.string.journal_bp_systolic),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true
-                            )
-                            JournalTextField(
-                                value = draft.diastolicText,
-                                onValueChange = { updated ->
-                                    draft = draft.copy(diastolicText = updated.filter(Char::isDigit).take(3))
-                                },
-                                modifier = Modifier.weight(1f),
-                                label = stringResource(R.string.journal_bp_diastolic),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true
-                            )
-                        }
-                    }
-                    journalSheetItem(formFocus, key = "bp_pulse") {
-                        val trimmedPulse = draft.pulseText.trim()
-                        val pulseInvalid = trimmedPulse.isNotEmpty() &&
-                            trimmedPulse.parseIntOrNull()?.let { it !in 25..250 } != false
-                        JournalTextField(
-                            value = draft.pulseText,
-                            onValueChange = { updated ->
-                                draft = draft.copy(pulseText = updated.filter(Char::isDigit).take(3))
-                            },
-                            label = stringResource(R.string.journal_bp_pulse),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            isError = pulseInvalid,
-                            supportingText = if (pulseInvalid) {
-                                stringResource(R.string.journal_bp_pulse_range, 25, 250)
-                            } else {
-                                null
-                            }
-                        )
-                    }
-                }
-
                 JournalEntryType.NOTE -> {
                     journalSheetItem(formFocus, key = "note_title") {
                         JournalTextField(
@@ -964,7 +911,8 @@ fun JournalEntrySheet(
                     }
                 }
 
-                // Imported from AAPS; no editor fields.
+                // Read-only imported types; never entered or edited in the journal sheet.
+                JournalEntryType.BLOOD_PRESSURE,
                 JournalEntryType.TEMP_BASAL -> Unit
             }
 
@@ -1309,9 +1257,6 @@ internal fun buildDraft(
         foodId = existingEntry.foodId,
         proteinText = existingEntry.proteinGrams?.let(::formatFloatForEditor).orEmpty(),
         fatText = existingEntry.fatGrams?.let(::formatFloatForEditor).orEmpty(),
-        systolicText = existingEntry.systolicMmHg?.toString().orEmpty(),
-        diastolicText = existingEntry.diastolicMmHg?.toString().orEmpty(),
-        pulseText = existingEntry.pulseBpm?.toString().orEmpty(),
         chartAnchorGlucoseMgDl = existingEntry.glucoseValueMgDl,
         doseGlucoseMgDl = existingEntry.glucoseValueMgDl
     )
@@ -1541,31 +1486,6 @@ internal fun JournalEntryDraft.toInput(
             )
         }
 
-        JournalEntryType.BLOOD_PRESSURE -> {
-            val systolic = systolicText.parseIntOrNull()?.takeIf { it in 40..300 } ?: return null
-            val diastolic = diastolicText.parseIntOrNull()?.takeIf { it in 20..200 && it < systolic } ?: return null
-            val trimmedPulse = pulseText.trim()
-            val pulse = if (trimmedPulse.isEmpty()) {
-                null
-            } else {
-                trimmedPulse.parseIntOrNull()?.takeIf { it in 25..250 } ?: return null
-            }
-            val titleValue = title.trim().takeIf { it.isNotBlank() }
-                ?: Applic.app.getString(R.string.journal_type_blood_pressure)
-            JournalEntryInput(
-                id = entryId,
-                timestamp = timestamp,
-                sensorSerial = sensorSerial,
-                type = type,
-                title = titleValue,
-                note = noteValue,
-                systolicMmHg = systolic,
-                diastolicMmHg = diastolic,
-                pulseBpm = pulse,
-                glucoseValueMgDl = chartAnchorGlucoseMgDl
-            )
-        }
-
         JournalEntryType.NOTE -> {
             val titleValue = title.trim().takeIf { it.isNotBlank() }
                 ?: noteValue?.take(30)
@@ -1581,7 +1501,8 @@ internal fun JournalEntryDraft.toInput(
             )
         }
 
-        // Imported from AAPS; never entered or edited in the journal sheet.
+        // Read-only imported types; never entered or edited in the journal sheet.
+        JournalEntryType.BLOOD_PRESSURE,
         JournalEntryType.TEMP_BASAL -> null
     }
 }
@@ -2077,8 +1998,6 @@ private fun JournalTextField(
     singleLine: Boolean = false,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    isError: Boolean = false,
-    supportingText: String? = null,
 ) {
     TextField(
         value = value,
@@ -2088,8 +2007,6 @@ private fun JournalTextField(
         keyboardOptions = keyboardOptions,
         singleLine = singleLine,
         maxLines = maxLines,
-        isError = isError,
-        supportingText = supportingText?.let { text -> { Text(text) } },
         textStyle = MaterialTheme.typography.bodyLarge,
         shape = RoundedCornerShape(20.dp),
         colors = TextFieldDefaults.colors(
@@ -2441,11 +2358,13 @@ private fun journalInlineChipContent(
         JournalEntryType.BLOOD_PRESSURE -> {
             val reading = formatBloodPressureValue(entry.systolicMmHg, entry.diastolicMmHg, context)
             val pulse = entry.pulseBpm?.let { context.getString(R.string.journal_bp_pulse_value, it) }
+            val sourceApp = entry.title.cleanJournalChipText()
+                ?.takeUnless { it == context.getString(R.string.journal_type_blood_pressure) }
             JournalInlineChipContent(
                 label = reading ?: entry.title.cleanJournalChipText()
                     ?: context.getString(R.string.journal_type_blood_pressure),
                 value = pulse,
-                detail = entry.note.cleanJournalChipText()
+                detail = sourceApp ?: entry.note.cleanJournalChipText()
             )
         }
 

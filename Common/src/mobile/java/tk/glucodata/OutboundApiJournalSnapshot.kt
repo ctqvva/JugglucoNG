@@ -434,12 +434,7 @@ object OutboundApiJournalSnapshot : JournalSnapshotBridge {
         val startMillis = (atMillis - CLONE_JOURNAL_WINDOW_MS).coerceAtLeast(0L)
         val events = JSONArray()
         dao.getEntriesBetween(startMillis, atMillis)
-            .filter {
-                isCloneJournalExportSource(it.source) &&
-                    // Blood pressure entries are not part of tk.glucodata.clone.journal.v1 yet;
-                    // exclude them rather than sending fallback payloads peers cannot reconstruct.
-                    it.entryType != JournalEntryType.BLOOD_PRESSURE.storageValue
-            }
+            .filter { isCloneJournalExportSource(it.source) }
             .takeLast(CLONE_JOURNAL_MAX_EVENTS)
             .forEach { entry ->
                 events.put(entry.toTransferJson(presetsById, foodsById, includeRecoveryId = true))
@@ -724,9 +719,6 @@ object OutboundApiJournalSnapshot : JournalSnapshotBridge {
             .put("insulinCurveEvidence", insulinCurveEvidence)
             .put("insulinBodyWeightKg", finiteOrNull(insulinBodyWeightKg))
             .put("insulinCurveWasApproximated", insulinCurveWasApproximated)
-            .put("systolicMmHg", systolicMmHg)
-            .put("diastolicMmHg", diastolicMmHg)
-            .put("pulseBpm", pulseBpm)
         if (includeRecoveryId) {
             result.put("recoveryId", recoveryId ?: JSONObject.NULL)
         }

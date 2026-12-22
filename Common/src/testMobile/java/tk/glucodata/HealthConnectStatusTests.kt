@@ -108,9 +108,9 @@ class HealthConnectStatusTests {
             state.permissionsToRequest(glucoseExport = true, activityImport = false, weightImport = true, bloodPressureImport = false, heartRateImport = false),
         )
 
-        // Only blood pressure is enabled and missing; requests BP + optional background, not steps/exercise/weight.
+        // Only blood pressure is enabled and missing; read-only live chart/journal data requests only BP, not background.
         assertEquals(
-            setOf(readBloodPressure, readBackground),
+            setOf(readBloodPressure),
             state.permissionsToRequest(glucoseExport = true, activityImport = false, weightImport = false, bloodPressureImport = true, heartRateImport = false),
         )
 
