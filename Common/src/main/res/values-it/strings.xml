@@ -1447,6 +1447,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Calibra dalle voci di glicemia</string>
     <string name="calibration_from_journal_subtitle">La glicemia registrata nel diario, da un misuratore o inserita a mano, conta anche come punto di calibrazione.</string>
     <string name="calibration_from_journal_badge">Dal diario</string>
+    <string name="calibration_auto_meter_title">Calibrazione automatica dal misuratore collegato</string>
+    <string name="calibration_auto_meter_subtitle">Una lettura di un misuratore collegato calibra automaticamente, ma solo con glicemia stabile e vicina al valore del sensore. Altrimenti resta solo nel diario. Attivandola si disattiva «Calibra dalle voci di glicemia».</string>
     <string name="sibionics_ble_probe_title">Sibionics BLE nelle vicinanze (FF30)</string>
     <string name="sibionics_ble_probe_desc">Se il sensore appare qui, il Bluetooth funziona. Per la configurazione completa è comunque consigliata la scansione QR.</string>
     <string name="sibionics_ble_probe_empty">Nessun dispositivo Sibionics FF30 trovato per ora.</string>
@@ -3746,4 +3748,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_section_import">Importa</string>
     <string name="health_connect_manage_permissions_title">Gestisci autorizzazioni</string>
     <string name="health_connect_manage_permissions_with_count">Gestisci autorizzazioni (%1$d/%2$d)</string>
+    <string name="meal_response_before">Prima del pasto</string>
+    <string name="meal_response_after_2h">2 ore dopo</string>
+    <string name="meal_response_difference">Variazione</string>
+    <string name="meal_response_peak">Picco</string>
+    <string name="meal_response_missing">Nessuna lettura</string>
+    <string name="meal_response_not_enough">Dati non ancora sufficienti: il valore a 2 ore appare trascorse due ore.</string>
+    <string name="meal_response_collecting">Raccolta in corso: il picco può ancora cambiare fino a 3 ore dopo il pasto.</string>
+    <string name="meal_response_missing_note">Nessuna lettura entro 20 minuti dal pasto o dal segno delle 2 ore, quindi la variazione non viene mostrata.</string>
+    <string name="meal_response_chart_desc">Grafico della glicemia nelle 3 ore dopo il pasto</string>
 </resources>

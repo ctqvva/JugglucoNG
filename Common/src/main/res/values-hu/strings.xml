@@ -1770,6 +1770,8 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="calibration_from_journal_title">Kalibráció vércukorbejegyzésekből</string>
     <string name="calibration_from_journal_subtitle">A naplóban rögzített, mérőből származó vagy kézzel megadott vércukorérték szintén kalibrációs pontnak számít.</string>
     <string name="calibration_from_journal_badge">Naplóból</string>
+    <string name="calibration_auto_meter_title">Automatikus kalibrálás csatlakoztatott mérőről</string>
+    <string name="calibration_auto_meter_subtitle">A csatlakoztatott mérő értéke automatikusan kalibrál, de csak stabil vércukor és az érzékelő értékéhez közeli eredmény esetén. Egyébként csak a naplóban marad. Bekapcsolása kikapcsolja a „Kalibráció vércukorbejegyzésekből” lehetőséget.</string>
     <string name="scan_with_follower">A QR-kód szkennelése a követő eszközön</string>
     <string name="sibionics_ble_probe_title">Közeli Sibionics BLE-eszközök (FF30)</string>
     <string name="sibionics_ble_probe_desc">Ha a szenzor itt megjelenik, a Bluetooth működik. A teljes beállításhoz továbbra is a QR-kód szkennelése javasolt.</string>
@@ -3824,4 +3826,13 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="health_connect_section_import">Importálás</string>
     <string name="health_connect_manage_permissions_title">Engedélyek kezelése</string>
     <string name="health_connect_manage_permissions_with_count">Engedélyek kezelése (%1$d/%2$d)</string>
+    <string name="meal_response_before">Étkezés előtt</string>
+    <string name="meal_response_after_2h">2 órával később</string>
+    <string name="meal_response_difference">Változás</string>
+    <string name="meal_response_peak">Csúcs</string>
+    <string name="meal_response_missing">Nincs mérés</string>
+    <string name="meal_response_not_enough">Még nincs elég adat — a 2 órás érték két óra elteltével jelenik meg.</string>
+    <string name="meal_response_collecting">Még gyűlik — a csúcs az étkezés utáni 3 óráig változhat.</string>
+    <string name="meal_response_missing_note">Nincs mérés az étkezés vagy a 2 órás jel körüli 20 percben, ezért a változás nem látható.</string>
+    <string name="meal_response_chart_desc">Glükózdiagram az étkezés utáni 3 óráról</string>
 </resources>

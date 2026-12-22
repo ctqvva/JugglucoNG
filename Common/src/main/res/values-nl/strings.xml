@@ -1499,6 +1499,8 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="calibration_from_journal_title">Kalibreren met bloedglucosemetingen</string>
     <string name="calibration_from_journal_subtitle">Bloedglucose in het dagboek, van een meter of handmatig ingevoerd, telt ook als kalibratiepunt.</string>
     <string name="calibration_from_journal_badge">Uit dagboek</string>
+    <string name="calibration_auto_meter_title">Automatisch kalibreren vanaf verbonden meter</string>
+    <string name="calibration_auto_meter_subtitle">Een meting van een verbonden meter kalibreert automatisch, maar alleen bij stabiele glucose en dicht bij de sensorwaarde. Anders blijft deze alleen in het dagboek. Dit inschakelen schakelt “Kalibreren met bloedglucosemetingen” uit.</string>
     <string name="sibionics_ble_probe_title">Sibionics BLE in de buurt (FF30)</string>
     <string name="sibionics_ble_probe_desc">Als je sensor hier verschijnt, werkt Bluetooth. Voor volledige installatie heeft QR-scannen nog steeds de voorkeur.</string>
     <string name="sibionics_ble_probe_empty">Nog geen Sibionics-FF30-apparaten gevonden.</string>
@@ -3797,4 +3799,13 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="health_connect_section_import">Importeren</string>
     <string name="health_connect_manage_permissions_title">Machtigingen beheren</string>
     <string name="health_connect_manage_permissions_with_count">Machtigingen beheren (%1$d/%2$d)</string>
+    <string name="meal_response_before">Voor de maaltijd</string>
+    <string name="meal_response_after_2h">2 uur later</string>
+    <string name="meal_response_difference">Verandering</string>
+    <string name="meal_response_peak">Piek</string>
+    <string name="meal_response_missing">Geen meting</string>
+    <string name="meal_response_not_enough">Nog niet genoeg gegevens — de 2-uurs waarde verschijnt zodra twee uur voorbij zijn.</string>
+    <string name="meal_response_collecting">Nog aan het verzamelen — de piek kan tot 3 uur na de maaltijd veranderen.</string>
+    <string name="meal_response_missing_note">Geen meting binnen 20 minuten rond de maaltijd of het 2-uurs punt, dus de verandering wordt niet getoond.</string>
+    <string name="meal_response_chart_desc">Glucosegrafiek van de 3 uur na de maaltijd</string>
 </resources>

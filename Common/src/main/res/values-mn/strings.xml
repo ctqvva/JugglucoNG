@@ -1491,6 +1491,8 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="calibration_from_journal_title">Цусны сахарын бичлэгээр калибрлах</string>
     <string name="calibration_from_journal_subtitle">Журналд бүртгэсэн цусны сахар — хэмжигчээс ирсэн ч, гараар оруулсан ч — мөн калибрлах цэг болно.</string>
     <string name="calibration_from_journal_badge">Журналаас</string>
+    <string name="calibration_auto_meter_title">Холбогдсон хэмжигчээс автоматаар тохируулах</string>
+    <string name="calibration_auto_meter_subtitle">Холбогдсон хэмжигчийн заалт автоматаар тохируулна, гэхдээ зөвхөн глюкоз тогтвортой бөгөөд мэдрэгчийн утгад ойр үед. Эс бөгөөс зөвхөн тэмдэглэлд үлдэнэ. Үүнийг асаахад «Цусны сахарын бичлэгээр калибрлах» унтарна.</string>
     <string name="calibration_apply_past_subtitle">When off, calibration starts near the first calibration point and extends forward.</string>
     <string name="calibration_overwrite_values_title">Write calibrated values</string>
     <string name="calibration_overwrite_values_subtitle">Write in DB for statistics, reports, and export.</string>
@@ -3856,4 +3858,13 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="health_connect_section_import">Импорт</string>
     <string name="health_connect_manage_permissions_title">Зөвшөөрөл удирдах</string>
     <string name="health_connect_manage_permissions_with_count">Зөвшөөрөл удирдах (%1$d/%2$d)</string>
+    <string name="meal_response_before">Хоолны өмнө</string>
+    <string name="meal_response_after_2h">2 цагийн дараа</string>
+    <string name="meal_response_difference">Өөрчлөлт</string>
+    <string name="meal_response_peak">Дээд утга</string>
+    <string name="meal_response_missing">Хэмжилт алга</string>
+    <string name="meal_response_not_enough">Одоогоор хангалттай өгөгдөл алга — 2 цагийн утга хоёр цаг өнгөрсний дараа гарна.</string>
+    <string name="meal_response_collecting">Хуримтлагдаж байна — дээд утга хоолноос хойш 3 цаг хүртэл өөрчлөгдөж болно.</string>
+    <string name="meal_response_missing_note">Хоол эсвэл 2 цагийн тэмдэглэгээнээс 20 минутын дотор хэмжилт алга тул өөрчлөлтийг харуулахгүй.</string>
+    <string name="meal_response_chart_desc">Хоолноос хойших 3 цагийн глюкозын график</string>
 </resources>
