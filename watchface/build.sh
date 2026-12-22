@@ -58,7 +58,9 @@ echo "platform:    $PLATFORM"
 echo "app package: $APP_PACKAGE"
 echo "face package: $FACE_PACKAGE"
 
-mkdir -p build "$(dirname "$OUTPUT_APK")"
+mkdir -p "$(dirname "$OUTPUT_APK")"
+# Per-invocation work dir: Gradle builds several wear variants in
+# parallel, and they must not share compiled/unsigned/aligned files.
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 cp -r res "$STAGE/res"
@@ -69,23 +71,22 @@ sed -i "s|primaryProvider=\"tk.glucodata.ng/|primaryProvider=\"$APP_PACKAGE/|g" 
 sed "s|package=\"tk.glucodata.ng.watchfacepush.glucose\"|package=\"$FACE_PACKAGE\"|" \
   AndroidManifest.xml > "$STAGE/AndroidManifest.xml"
 
-rm -f build/compiled.zip build/unsigned.apk build/aligned.apk
 
-"$BUILD_TOOLS/aapt2" compile --dir "$STAGE/res" -o build/compiled.zip
+"$BUILD_TOOLS/aapt2" compile --dir "$STAGE/res" -o "$STAGE/compiled.zip"
 
 # Keep versionCode/versionName and the SDK levels in sync with
 # AndroidManifest.xml; scripts/tests/test_watchface.py checks that.
 "$BUILD_TOOLS/aapt2" link \
-  -o build/unsigned.apk \
+  -o "$STAGE/unsigned.apk" \
   -I "$PLATFORM/android.jar" \
   --manifest "$STAGE/AndroidManifest.xml" \
   --min-sdk-version 34 \
   --target-sdk-version 36 \
   --version-code 5 \
   --version-name 1.2 \
-  build/compiled.zip
+  "$STAGE/compiled.zip"
 
-"$BUILD_TOOLS/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
+"$BUILD_TOOLS/zipalign" -f -p 4 "$STAGE/unsigned.apk" "$STAGE/aligned.apk"
 
 if [ -n "${KEYSTORE_FILE:-}" ]; then
   "$BUILD_TOOLS/apksigner" sign \
@@ -94,21 +95,21 @@ if [ -n "${KEYSTORE_FILE:-}" ]; then
     --ks-key-alias "${KEY_ALIAS:-}" \
     --key-pass "pass:${KEY_PASSWORD:-}" \
     --out "$OUTPUT_APK" \
-    build/aligned.apk
+    "$STAGE/aligned.apk"
 else
-  rm -f build/debug.keystore
+  rm -f "$STAGE/debug.keystore"
   keytool -genkeypair -v \
-    -keystore build/debug.keystore \
+    -keystore "$STAGE/debug.keystore" \
     -storepass android -keypass android \
     -alias androiddebugkey \
     -keyalg RSA -keysize 2048 -validity 10000 \
     -dname "CN=JugglucoNG Watch Face,O=JugglucoNG,C=SK" >/dev/null
   "$BUILD_TOOLS/apksigner" sign \
-    --ks build/debug.keystore \
+    --ks "$STAGE/debug.keystore" \
     --ks-pass pass:android \
     --key-pass pass:android \
     --out "$OUTPUT_APK" \
-    build/aligned.apk
+    "$STAGE/aligned.apk"
 fi
 
 "$BUILD_TOOLS/apksigner" verify --verbose "$OUTPUT_APK"
