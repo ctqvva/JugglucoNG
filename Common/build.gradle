@@ -615,7 +615,7 @@ dependencies {
     // Watch Face Push: installs/updates the bundled WFF face
     // (assets/default_watchface.apk) on Wear OS 6.
     wearImplementation 'androidx.wear.watchfacepush:watchfacepush:1.0.0'
-    watchFaceValidator 'com.google.android.wearable.watchface.validator:validator-push-cli:1.0.0-alpha10'
+    watchFaceValidator 'com.google.android.wearable.watchface.validator:validator-push-cli:1.1.0-alpha01'
 
     // Unit tests
     testImplementation 'junit:junit:4.13.2'
