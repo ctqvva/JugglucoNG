@@ -927,6 +927,16 @@ public class Applic extends Application implements androidx.work.Configuration.P
      */
     static boolean initproccalled = false;
     static boolean initStarted = false;
+
+    /**
+     * True once initproc() finished, so numio.setlibrary() has built the native
+     * settings. Every Natives settings accessor dereferences the settings
+     * pointer and crashes the process when called before that — background
+     * threads started during onCreate must wait for this.
+     */
+    public static boolean nativesReady() {
+        return initproccalled;
+    }
     /*
      * public static void initwearos(Context app) {
      * {if(doLog) {Log.i(LOG_ID,"before new MessageSender");};};

@@ -287,6 +287,17 @@ private fun nodeSendmessage(node:Node,messagePath: WearMessagePath,data:ByteArra
     public fun requestToggles() {
         sendmessage(WearMessagePath.TOGGLES_REQ, byteArrayOf(1))
      }
+    /** Phone: sends the Nightscout address and secret to the watch ([WearNightscoutCredentialSync]). */
+    public fun sendNightscoutCredentials(data:ByteArray) {
+        sendmessage(WearMessagePath.NS_CREDS,data)
+     }
+    public fun sendNightscoutCredentials(nodeName:String,data:ByteArray) {
+        nameSendMessage(nodeName,WearMessagePath.NS_CREDS,data)
+     }
+    /** Watch: asks the phone for its Nightscout address and secret. */
+    public fun requestNightscoutCredentials() {
+        sendmessage(WearMessagePath.NS_CREDS_REQ, byteArrayOf(1))
+     }
     /** Watch: asks the phone to change its sensor selection (primary, or shown/hidden). */
     public fun sendMainSensorCommand(data:ByteArray) {
         sendmessage(WearMessagePath.DISPLAY_PREFS_MAINSENSOR,data)

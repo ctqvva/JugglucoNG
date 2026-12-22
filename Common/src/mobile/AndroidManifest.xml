@@ -272,6 +272,7 @@
                             <data android:host="*" android:pathPrefix="/bluetooth" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/defaults" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/glucosecolors" android:scheme="wear" />
+                <data android:host="*" android:pathPrefix="/nscreds" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/sensorclaimstatus" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/sensorhandoff" android:scheme="wear" />
                 <data android:host="*" android:pathPrefix="/start" android:scheme="wear" />

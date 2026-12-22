@@ -257,7 +257,10 @@ class MessageReceiver: WearableListenerService() {
                     Applic.initStarted=Natives.ontbytesettings(data)
                     Notify.mkunitstr(context,Natives.getunit())
                     sendnetinfo(sourceId)
-                    if (isWearable) WearToggleSync.requestState()
+                    if (isWearable) {
+                        WearToggleSync.requestState()
+                        WearNightscoutCredentialSync.request()
+                    }
                 }
             }
              WearMessagePath.TOGGLES_REQ -> {
@@ -275,6 +278,13 @@ class MessageReceiver: WearableListenerService() {
              WearMessagePath.TOGGLES -> {
                  if (isWearable) WearToggleSync.onState(data)
                 }
+             WearMessagePath.NS_CREDS_REQ -> {
+                 // A watch with no keyboard asks for the credentials it cannot type.
+                 if (!isWearable) WearNightscoutCredentialSync.onRequest(messageEvent.sourceNodeId)
+                }
+             WearMessagePath.NS_CREDS -> {
+                 if (isWearable) WearNightscoutCredentialSync.onCredentials(data)
+                }
              WearMessagePath.DISPLAY_PREFS_REQ -> {
                  // Pull, not push. Relying on the phone to push at the right
                  // moment meant a watch whose app opened outside that window
@@ -285,6 +295,7 @@ class MessageReceiver: WearableListenerService() {
                      GlucoseColorSync.pushTo(messageEvent.sourceNodeId)
                      WearToggleSync.pushTo(messageEvent.sourceNodeId)
                      WearAlertConfigSync.pushTo(messageEvent.sourceNodeId)
+                     WearNightscoutCredentialSync.pushTo(messageEvent.sourceNodeId)
                      MessageSender.sendProtocol(messageEvent.sourceNodeId)
                  }
                 }

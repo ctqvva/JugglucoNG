@@ -21,10 +21,11 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import tk.glucodata.Applic
+import tk.glucodata.Log
 import tk.glucodata.Natives
 import tk.glucodata.WearNightscoutUploadAccess
 
-internal object WearNightscoutUploader : WearNightscoutUploadAccess.Output {
+internal object WearNightscoutUploader : WearNightscoutUploadAccess.Output, WearNightscoutUploadAccess.CredentialsApplier {
     private const val MAX_QUEUE = 4320
     private const val MAX_BATCH_SIZE = 100
     private const val MAX_BATCH_TIME_MS = 45_000L
@@ -139,6 +140,21 @@ internal object WearNightscoutUploader : WearNightscoutUploadAccess.Output {
         if (count(database(context), cfg.session) == 0L) return@synchronized false
         schedule(context, ExistingWorkPolicy.REPLACE).result.get(5, TimeUnit.SECONDS)
         true
+    }
+
+    /**
+     * Applies credentials the phone pushed. The applier is a no-op on the
+     * phone: its own uploader settings are already the authority it pushed.
+     */
+    override fun apply(url: String, token: String): Boolean {
+        val context = Applic.app ?: return false
+        return try {
+            saveSettings(context, url, token)
+            true
+        } catch (error: Exception) {
+            Log.stack("WearNightscoutUploader", "phone credentials rejected", error)
+            false
+        }
     }
 
     fun stop(context: Context) {

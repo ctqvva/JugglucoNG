@@ -1,5 +1,6 @@
 package tk.glucodata.ui
 
+import tk.glucodata.WearNightscoutCredentialSync
 import tk.glucodata.ui.components.RevealSettingsSearchAnchor
 import androidx.compose.foundation.lazy.rememberLazyListState
 import tk.glucodata.ui.components.IconButtonTooltip
@@ -205,6 +206,7 @@ internal fun setNightscoutActive(context: android.content.Context, active: Boole
     val followActive = active && mode == NightscoutModePreference.Mode.FOLLOW
 
     Natives.setNightUploader(url.trim(), secret.trim(), uploadActive, Natives.getnightscoutV3())
+    WearNightscoutCredentialSync.push()
     // The stored failure describes the old settings; keep it off the screen until the next
     // attempt has run under the new ones.
     NightPost.clearDeviceStatusOutcome()
@@ -280,6 +282,7 @@ fun NightscoutSettingsScreen(navController: NavController) {
         val normalizedUrl = NightscoutFollowerRegistry.normalizeUrl(url)
 
         Natives.setNightUploader(url.trim(), secret.trim(), uploadActive, isV3)
+        WearNightscoutCredentialSync.push()
         // The old device-status failure describes the old settings; keep it off the screen
         // until the next attempt has run under the new ones.
         NightPost.clearDeviceStatusOutcome()
