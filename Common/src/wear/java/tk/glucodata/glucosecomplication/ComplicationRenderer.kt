@@ -692,7 +692,9 @@ internal object ComplicationRenderer {
         // its side rather than being skipped.
         paint.style = Paint.Style.FILL
         // The app draws this at 6% alpha; at 19% it read as a green slab.
-        paint.color = (GlucoseRangeColors.targetBackground(DARK) and 0x00FFFFFF) or (0x10 shl 24)
+        // A complication-sized chart needs a little more than the app's
+        // full-screen chart to read at a glance, so about 10% here.
+        paint.color = (GlucoseRangeColors.targetBackground(DARK) and 0x00FFFFFF) or (0x1A shl 24)
         // A limit outside the fitted range bleeds to the bitmap edge rather
         // than stopping at the plot's, so the band reads as shading behind the
         // trace and never as a box drawn in the middle of the slot.

@@ -77,7 +77,9 @@ object WearSync2 {
     private val lastServedMs = AtomicLong(0L)
     private val lastServedChunkCount = AtomicLong(0L)
     private val calibrationWireRevision = AtomicLong(0L)
-    private val lastDeepServeMs = AtomicLong(0L)
+    // Only the sync executor touches these.
+    private var lastDeepServeMs = 0L
+    private var lastDeepAttemptMs = 0L
     private val pendingSealSyncFromSec = AtomicLong(Long.MAX_VALUE)
     private val sealSyncScheduled = AtomicBoolean(false)
     private val liveTailPending = AtomicBoolean(false)
@@ -103,17 +105,16 @@ object WearSync2 {
     /** Called from the reading dispatch path; throttled tail push. */
     @JvmStatic
     fun pushTail() {
-        // Discovery owns peer reachability. With a known empty node set there is no one
-        // to send to, so avoid reading history and assembling calibration/chunk payloads.
-        val sender = MessageSender.getMessageSender() ?: return
-        if (sender.nodes?.isEmpty() == true) return
+        // Use the same routing test as chunk delivery: a verified requester
+        // can still receive live readings when capability discovery is empty.
+        if (MessageSender.getMessageSender() == null || MessageSender.historyPeerUnreachable()) return
         val now = System.currentTimeMillis()
         val last = lastPushMs.get()
         if (now - last < PUSH_THROTTLE_MS || !lastPushMs.compareAndSet(last, now)) return
         liveTailPending.set(true)
         executor.execute {
             if (!liveTailPending.compareAndSet(true, false)) return@execute
-            if (MessageSender.peerUnreachable()) return@execute
+            if (MessageSender.historyPeerUnreachable()) return@execute
             runCatching { serveSince(tailStartSec(), liveTail = true) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
         }
     }
@@ -205,8 +206,7 @@ object WearSync2 {
         executor.execute {
             runCatching {
                 if (!wearCompanionEnabled()) return@execute
-                allowDeepServe(force = true)
-                serveSince(sanitizeFrom(0L))
+                serveDeep(force = true, fromSec = sanitizeFrom(0L))
             }.onFailure { Log.stack(LOG_ID, "serveAll", it) }
         }
     }
@@ -220,8 +220,7 @@ object WearSync2 {
                 if (!wearCompanionEnabled()) return@execute
                 // Calibration changes every stored value, so the horizon does
                 // have to go again — but not once per keystroke of an edit.
-                if (allowDeepServe(force = false)) serveSince(sanitizeFrom(0L))
-                else serveSince(tailStartSec())
+                if (!serveDeep(force = false, fromSec = sanitizeFrom(0L))) serveSince(tailStartSec())
             }.onFailure { Log.stack(LOG_ID, "onCalibrationChanged", it) }
         }
     }
@@ -301,13 +300,17 @@ object WearSync2 {
             val forced = buf.hasRemaining() && buf.get().toInt() != 0
             if (buf.hasRemaining()) {
                 val request = WearHistoryRepair.decode(buf) ?: return true
-                if (nodeId != null) executor.execute {
-                    runCatching { serveRepair(nodeId, request) }.onFailure { Log.stack(LOG_ID, "serveRepair", it) }
+                if (nodeId != null) {
+                    MessageSender.noteWearHistoryRequester(nodeId)
+                    executor.execute {
+                        runCatching { serveRepair(nodeId, request) }.onFailure { Log.stack(LOG_ID, "serveRepair", it) }
+                    }
                 }
                 return true
             }
             from to forced
         }.getOrNull() ?: return false
+        nodeId?.let(MessageSender::noteWearHistoryRequester)
         executor.execute {
             runCatching {
                 val pendingSeal = pendingSealSyncFromSec.getAndSet(Long.MAX_VALUE)
@@ -321,11 +324,9 @@ object WearSync2 {
                     return@runCatching
                 }
                 val requestedHorizon = fromSec <= System.currentTimeMillis() / 1000L - BACKFILL_HORIZON_SEC + 60L
-                if (!requestedHorizon || allowDeepServe(force = force)) {
-                    serveSince(sanitizeFrom(fromSec))
-                } else {
-                    serveSince(tailStartSec())
-                }
+                val from = sanitizeFrom(fromSec)
+                if (!requestedHorizon) serveSince(from)
+                else if (!serveDeep(force, from)) serveSince(tailStartSec())
             }.onFailure { Log.stack(LOG_ID, "onRequest", it) }
         }
         return false
@@ -338,17 +339,29 @@ object WearSync2 {
         return fromSec.coerceAtLeast(floor)
     }
 
-    /** True when a full-horizon serve is worth the traffic right now. */
-    private fun allowDeepServe(force: Boolean): Boolean {
-        val now = System.currentTimeMillis()
-        val last = lastDeepServeMs.get()
-        if (!force && now - last < DEEP_SERVE_MIN_INTERVAL_MS) {
-            if (doLog) Log.i(LOG_ID, "skipping deep serve, last one ${(now - last) / 1000}s ago")
-            return false
+    /** Returns true if a deep transfer was attempted, whether or not it completed. */
+    private fun serveDeep(force: Boolean, fromSec: Long): Boolean {
+        if (!allowDeepServe(force)) return false
+        lastDeepAttemptMs = System.currentTimeMillis()
+        if (serveSince(fromSec, allowTailInterleave = true)) {
+            lastDeepServeMs = System.currentTimeMillis()
         }
-        lastDeepServeMs.set(now)
         return true
     }
+
+    private fun allowDeepServe(force: Boolean): Boolean {
+        val allowed = deepServeAllowed(
+            System.currentTimeMillis(), lastDeepAttemptMs, lastDeepServeMs, force,
+        )
+        if (!allowed && doLog) Log.i(LOG_ID, "deep serve cooling down")
+        return allowed
+    }
+
+    internal fun deepServeAllowed(nowMs: Long, lastAttemptMs: Long, lastCompleteMs: Long, force: Boolean): Boolean =
+        force || (
+            (lastCompleteMs == 0L || nowMs - lastCompleteMs >= DEEP_SERVE_MIN_INTERVAL_MS) &&
+                (lastAttemptMs == 0L || nowMs - lastAttemptMs >= 60_000L)
+            )
 
     /**
      * Whether there is a companion to serve at all.
@@ -531,7 +544,7 @@ object WearSync2 {
             chunks++
             index += count
             if (allowTailInterleave && !final && liveTailPending.compareAndSet(true, false) &&
-                !MessageSender.peerUnreachable()
+                !MessageSender.historyPeerUnreachable()
             ) {
                 serveSince(tailStartSec(), liveTail = true)
             }
@@ -759,7 +772,7 @@ object WearSync2 {
             maxOf(System.currentTimeMillis(), previous + 1L)
         }
         val data = WearCalibrationPayload.encode(calibrationPayload(serial, revision))
-        return if (nodeId == null) MessageSender.sendSyncMessage(WearMessagePath.SYNC2_CAL, data)
+        return if (nodeId == null) MessageSender.sendHistoryCalibration(data)
         else MessageSender.sendHistoryRepairTo(nodeId, WearMessagePath.SYNC2_CAL, data)
     }
 
@@ -1155,6 +1168,9 @@ object WearSync2 {
             // The phone reads its history from Room and never looks at native,
             // so readings taken over by the watch landed somewhere the phone
             // does not display. Put them where the phone actually looks.
+            if (Applic.isWearable && nativeStored > 0 && nodeId != null) {
+                WearReceipts.history(nodeId, System.currentTimeMillis())
+            }
             if (written > 0 && !Applic.isWearable) {
                 val newest = written - 1
                 // Only the annotated final wire row is live. In particular,

@@ -118,10 +118,13 @@ fun JournalScreen(
     previewWindowMode: Int,
     calibrations: List<tk.glucodata.data.calibration.CalibrationEntity>,
     journalEntries: List<JournalEntry>,
+    journalTempBasals: List<JournalEntry>,
     journalInsulinPresets: List<JournalInsulinPreset>,
     journalFoods: List<JournalFood>,
     healthConnectActivityEnabled: Boolean = false,
+    bloodPressureEnabled: Boolean = false,
     heartRateView: tk.glucodata.ui.HeartRateChartView = tk.glucodata.ui.HeartRateChartView.OFF,
+    restingHeartRateEnabled: Boolean = false,
     sensorId: String?,
     onPointClick: ((GlucosePoint) -> Unit)?,
     onJournalEntryClick: ((JournalEntry) -> Unit)?,
@@ -153,7 +156,7 @@ fun JournalScreen(
     var selectedChartRange by rememberSaveable { mutableStateOf(TimeRange.H3) }
     var viewportSnapshot by remember { mutableStateOf<ChartViewportSnapshot?>(null) }
     var selectedTypeFilters by rememberSaveable {
-        mutableStateOf(JournalEntryType.journalRowTypes.map { it.name })
+        mutableStateOf(JournalEntryType.displayRowTypes.map { it.name })
     }
     var chartActionTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
     // Where the chart draws the tapped time's dot, for the journal menu to grow from.
@@ -163,12 +166,19 @@ fun JournalScreen(
     // Not saveable: leaving the screen by any route closes the menu, as it did the popup.
     var fabExpanded by remember { mutableStateOf(false) }
 
-    val selectedTypes = remember(selectedTypeFilters) {
+    val rawSelectedTypes = remember(selectedTypeFilters) {
         selectedTypeFilters.mapNotNull { name ->
             runCatching { JournalEntryType.valueOf(name) }.getOrNull()
         }
     }
+    val visibleRowTypes = remember(bloodPressureEnabled) {
+        if (bloodPressureEnabled) JournalEntryType.displayRowTypes else JournalEntryType.journalRowTypes
+    }
+    val selectedTypes = remember(rawSelectedTypes, visibleRowTypes) {
+        rawSelectedTypes.filter { it in visibleRowTypes }
+    }
     val displayEntries = remember(journalEntries) { journalEntries.filterNot { it.isRawHealthConnectStepBatch() } }
+    val hasInsulinHistory = remember(displayEntries) { displayEntries.any { it.type == JournalEntryType.INSULIN } }
     val filteredEntries = remember(displayEntries, selectedTypes) {
         displayEntries.filter { it.type in selectedTypes }
     }
@@ -232,6 +242,7 @@ fun JournalScreen(
             item(key = "journal-metrics") {
                 JournalMetricsPanel(
                     entries = displayEntries,
+                    tempBasals = journalTempBasals,
                     presetsById = presetsById,
                     showEiob = showEiob
                 )
@@ -255,6 +266,7 @@ fun JournalScreen(
                             journalMarkers = markers,
                             healthConnectActivity = healthConnectActivityEnabled && JournalEntryType.ACTIVITY in selectedTypes,
                             heartRateView = heartRateView,
+                            restingHeartRateEnabled = restingHeartRateEnabled,
                             healthConnectExerciseEntries = healthConnectExerciseEntries,
                             graphSmoothingMinutes = graphSmoothingMinutes,
                             graphCollapseMinutes = graphCollapseMinutes,
@@ -322,12 +334,14 @@ fun JournalScreen(
             item(key = "journal-filter") {
                 Spacer(modifier = Modifier.height(12.dp))
                 JournalTypeFilter(
+                    includeInsulin = LocalJournalInsulinUi.current.enabled || hasInsulinHistory,
+                    includeBloodPressure = bloodPressureEnabled,
                     selectedTypes = selectedTypes,
                     onToggle = { type ->
-                        selectedTypeFilters = if (type in selectedTypes) {
-                            selectedTypes.filterNot { it == type }.map { it.name }
+                        selectedTypeFilters = if (type in rawSelectedTypes) {
+                            rawSelectedTypes.filterNot { it == type }.map { it.name }
                         } else {
-                            (selectedTypes + type).map { it.name }
+                            (rawSelectedTypes + type).map { it.name }
                         }
                         clearChartAction()
                     }
@@ -386,13 +400,13 @@ fun JournalScreen(
                                 highlightLeadRow = false,
                                 showLeadingAction = false,
                                 onLeadingActionClick = {
-                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull(), point.value, null)
+                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes }, point.value, null)
                                 },
                                 isGroupStart = index == 0,
                                 isGroupEnd = index == section.items.lastIndex,
                                 dividerHorizontalInset = 0.dp,
                                 onValueClick = {
-                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull(), point.value, null)
+                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes }, point.value, null)
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -405,7 +419,7 @@ fun JournalScreen(
                                 journalFoodsById = foodsById,
                                 onJournalEntryClick = onJournalEntryClick,
                                 onAddJournalEntry = {
-                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull(), null, null)
+                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes }, null, null)
                                 },
                                 index = index,
                                 totalCount = section.items.size,
@@ -495,13 +509,15 @@ private fun JournalHeader(
                     )
                 }
             }
-            IconButtonTooltip(stringResource(R.string.journal_insulin_library)) {
-                IconButton(onClick = onOpenInsulinLibrary, modifier = Modifier.size(40.dp), shapes = IconButtonDefaults.shapes()) {
-                    Icon(
-                        imageVector = Symbols.VaccinesFilled,
-                        contentDescription = stringResource(R.string.journal_insulin_library),
-                        tint = journalTypeColor(JournalEntryType.INSULIN)
-                    )
+            if (LocalJournalInsulinUi.current.enabled) {
+                IconButtonTooltip(stringResource(R.string.journal_insulin_library)) {
+                    IconButton(onClick = onOpenInsulinLibrary, modifier = Modifier.size(40.dp), shapes = IconButtonDefaults.shapes()) {
+                        Icon(
+                            imageVector = Symbols.VaccinesFilled,
+                            contentDescription = stringResource(R.string.journal_insulin_library),
+                            tint = journalTypeColor(JournalEntryType.INSULIN)
+                        )
+                    }
                 }
             }
         }
@@ -510,6 +526,7 @@ private fun JournalHeader(
 
 @Composable
 private fun JournalMetricsPanel(
+    tempBasals: List<JournalEntry>,
     entries: List<JournalEntry>,
     presetsById: Map<Long, JournalInsulinPreset>,
     showEiob: Boolean
@@ -584,22 +601,43 @@ private fun JournalMetricsPanel(
         .filter { it.type == JournalEntryType.ACTIVITY }
         .sumOf { (it.durationMinutes ?: 0).toInt() }
 
+    val showInsulin = LocalJournalInsulinUi.current.showMetrics(
+        hasInsulinToday = todaysEntries.any { it.type == JournalEntryType.INSULIN },
+        tempBasals = tempBasals,
+        today = startOfDayMillis..nowMillis,
+        localIob = localActiveInsulin?.iobUnits ?: 0f,
+        remoteIob = remoteInsulin?.iobUnits ?: 0f
+    )
+    @Composable
+    fun androidx.compose.foundation.layout.RowScope.ActivityCard() {
+        JournalMetricCard(
+            title = stringResource(R.string.journal_metric_activity_today),
+            value = stringResource(R.string.minutes_short_format, activityMinutesToday),
+            detail = stringResource(R.string.journal_type_activity),
+            icon = Symbols.DirectionsRunFilled,
+            type = JournalEntryType.ACTIVITY,
+            modifier = Modifier.weight(1f)
+        )
+    }
+
     var iobDetailsExpanded by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            JournalMetricCard(
-                title = stringResource(R.string.journal_metric_iob),
-                value = stringResource(R.string.unit_insulin_value, formatJournalIob(iobUnits, quantityLocale)),
-                detail = activeInsulinDetail,
-                icon = Symbols.VaccinesFilled,
-                type = JournalEntryType.INSULIN,
-                modifier = Modifier.weight(1f),
-                onClick = if (activeInsulin != null) {
-                    { iobDetailsExpanded = !iobDetailsExpanded }
-                } else {
-                    null
-                }
-            )
+            if (showInsulin) {
+                JournalMetricCard(
+                    title = stringResource(R.string.journal_metric_iob),
+                    value = stringResource(R.string.unit_insulin_value, formatJournalIob(iobUnits, quantityLocale)),
+                    detail = activeInsulinDetail,
+                    icon = Symbols.VaccinesFilled,
+                    type = JournalEntryType.INSULIN,
+                    modifier = Modifier.weight(1f),
+                    onClick = if (activeInsulin != null) {
+                        { iobDetailsExpanded = !iobDetailsExpanded }
+                    } else {
+                        null
+                    }
+                )
+            }
             JournalMetricCard(
                 title = stringResource(R.string.journal_type_food),
                 value = stringResource(
@@ -622,8 +660,9 @@ private fun JournalMetricsPanel(
                 type = JournalEntryType.CARBS,
                 modifier = Modifier.weight(1f)
             )
+            if (!showInsulin) ActivityCard()
         }
-        AnimatedVisibility(visible = iobDetailsExpanded && activeInsulin != null) {
+        AnimatedVisibility(visible = showInsulin && iobDetailsExpanded && activeInsulin != null) {
             activeInsulin?.let { summary ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -687,23 +726,18 @@ private fun JournalMetricsPanel(
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            JournalMetricCard(
-                title = stringResource(R.string.journal_metric_insulin_today),
-                value = stringResource(R.string.unit_insulin_value, formatJournalDose(insulinToday, quantityLocale)),
-                detail = stringResource(R.string.journal_type_insulin),
-                icon = Symbols.VaccinesFilled,
-                type = JournalEntryType.INSULIN,
-                modifier = Modifier.weight(1f)
-            )
-            JournalMetricCard(
-                title = stringResource(R.string.journal_metric_activity_today),
-                value = stringResource(R.string.minutes_short_format, activityMinutesToday),
-                detail = stringResource(R.string.journal_type_activity),
-                icon = Symbols.DirectionsRunFilled,
-                type = JournalEntryType.ACTIVITY,
-                modifier = Modifier.weight(1f)
-            )
+        if (showInsulin) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                JournalMetricCard(
+                    title = stringResource(R.string.journal_metric_insulin_today),
+                    value = stringResource(R.string.unit_insulin_value, formatJournalDose(insulinToday, quantityLocale)),
+                    detail = stringResource(R.string.journal_type_insulin),
+                    icon = Symbols.VaccinesFilled,
+                    type = JournalEntryType.INSULIN,
+                    modifier = Modifier.weight(1f)
+                )
+                ActivityCard()
+            }
         }
     }
 }
@@ -778,6 +812,8 @@ private fun JournalMetricCard(
 
 @Composable
 private fun JournalTypeFilter(
+    includeInsulin: Boolean,
+    includeBloodPressure: Boolean,
     selectedTypes: List<JournalEntryType>,
     onToggle: (JournalEntryType) -> Unit
 ) {
@@ -785,8 +821,13 @@ private fun JournalTypeFilter(
     val selectedContentColor = MaterialTheme.colorScheme.onSurface
     val unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
     val unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val baseTypes = if (includeBloodPressure) {
+        JournalEntryType.displayRowTypes
+    } else {
+        JournalEntryType.journalRowTypes
+    }
     ConnectedButtonGroup(
-        options = JournalEntryType.journalRowTypes,
+        options = if (includeInsulin) baseTypes else baseTypes - JournalEntryType.INSULIN,
         selectedOptions = selectedTypes,
         multiSelect = true,
         onOptionSelected = onToggle,

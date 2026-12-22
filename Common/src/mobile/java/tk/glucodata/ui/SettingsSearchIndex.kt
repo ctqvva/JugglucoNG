@@ -54,6 +54,7 @@ internal object SettingsSearchAnchors {
     const val GLUCODATA = "phone-apps/glucodata"
     const val HEALTH_CONNECT_GLUCOSE_EXPORT = "health-connect/glucose-export"
     const val HEALTH_CONNECT_HEART_RATE = "health-connect/heart-rate"
+    const val HEALTH_CONNECT_RESTING_HEART_RATE = "health-connect/resting-heart-rate"
     const val LIBRE2_IDENTITY = "phone-apps/libre2-identity"
     const val APP_TREND = "phone-apps/app-trend"
     const val HANDOVER = "connection/handover"
@@ -68,6 +69,7 @@ internal object SettingsSearchAnchors {
     const val JOURNAL_DOSE_CALCULATOR = "journal/dose-calculator"
     const val JOURNAL_HEALTH_ACTIVITY = "journal/health-activity"
     const val JOURNAL_HEALTH_WEIGHT = "journal/health-weight"
+    const val JOURNAL_HEALTH_BLOOD_PRESSURE = "journal/health-blood-pressure"
     const val JOURNAL_HEART_RATE = "journal/heart-rate"
     const val JOURNAL_AAPS_IMPORT = "journal/aaps-import"
     const val PREDICTION_MOMENTUM = "prediction/momentum"
@@ -153,6 +155,12 @@ internal enum class SettingsSearchCondition {
 
     /** The update options; a store or debug build has none. */
     APP_UPDATES_SUPPORTED,
+
+    /**
+     * Auto-calibrate from a connected meter: once a meter is set up, and
+     * while the mode stays enabled after the last meter is removed.
+     */
+    CONNECTED_METER,
 }
 
 /**
@@ -388,6 +396,9 @@ internal object SettingsSearchIndex {
         // The calibration switches are toggle rows in one card that a result cannot scroll to.
         SettingsSearchEntry(R.string.calibration_from_journal_title, CALIBRATION, Symbols.WaterDropFilled, P,
             route("settings/calibrations"), terms = listOf("fingerstick"), inner = true),
+        SettingsSearchEntry(R.string.calibration_auto_meter_title, CALIBRATION, Symbols.WaterDropFilled, P,
+            route("settings/calibrations"), terms = listOf("fingerstick", "meter"),
+            condition = SettingsSearchCondition.CONNECTED_METER, inner = true),
         SettingsSearchEntry(R.string.calibratepast, CALIBRATION, Symbols.WaterDropFilled, P,
             route("settings/calibrations"), inner = true),
         SettingsSearchEntry(R.string.calibrate_a, CALIBRATION, Symbols.WaterDropFilled, P,
@@ -625,10 +636,18 @@ internal object SettingsSearchIndex {
             route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
             keywords = listOf(R.string.journal_import_health_weight_desc), terms = listOf("Health Connect", "weight", "scale", "kg"),
             anchor = SettingsSearchAnchors.JOURNAL_HEALTH_WEIGHT),
+        SettingsSearchEntry(R.string.health_connect_import_blood_pressure_title, HEALTH_CONNECT, Symbols.SpeedFilled, T,
+            route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
+            keywords = listOf(R.string.health_connect_import_blood_pressure_desc), terms = listOf("Health Connect", "blood pressure", "mmHg", "BP"),
+            anchor = SettingsSearchAnchors.JOURNAL_HEALTH_BLOOD_PRESSURE),
         SettingsSearchEntry(R.string.health_connect_import_heart_rate_title, HEALTH_CONNECT, Symbols.FavoriteFilled, T,
             route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
             keywords = listOf(R.string.heart_rate_chart_desc), terms = listOf("Health Connect", "bpm", "heart rate"),
             anchor = SettingsSearchAnchors.HEALTH_CONNECT_HEART_RATE),
+        SettingsSearchEntry(R.string.health_connect_import_resting_heart_rate_title, HEALTH_CONNECT, Symbols.FavoriteFilled, T,
+            route("settings/health-connect"), condition = SettingsSearchCondition.HEALTH_CONNECT,
+            keywords = listOf(R.string.health_connect_import_resting_heart_rate_desc), terms = listOf("Health Connect", "bpm", "pulse", "resting"),
+            anchor = SettingsSearchAnchors.HEALTH_CONNECT_RESTING_HEART_RATE),
         SettingsSearchEntry(R.string.nightscout_settings_title, SHARING, Symbols.CloudUploadFilled, T, route("settings/nightscout"),
             keywords = listOf(R.string.nightscout_desc)),
         SettingsSearchEntry(R.string.nightscout_send_treatments, NIGHTSCOUT, Symbols.MedicationFilled, T,
@@ -739,13 +758,19 @@ internal object SettingsSearchIndex {
         SettingsSearchEntry(R.string.watch_forwarding_interval_title, WATCH, Symbols.TimerFilled, P,
             route("settings/watch"), condition = SettingsSearchCondition.WATCH_FORWARDING_INTERVAL,
             anchor = row(R.string.watch_forwarding_interval_title), otherwise = row(R.string.watch_forwarding_title)),
-        SettingsSearchEntry(R.string.wearos_config_title, WATCH, Symbols.WatchFilled, P,
-            route("settings/watch/wearos-config"), terms = listOf("Wear OS")),
-        SettingsSearchEntry(R.string.wear_auto_sensor_switch, WATCH + R.string.wearos_config_title, Symbols.SwapHorizFilled, P,
+        SettingsSearchEntry(R.string.wear_os_title, WATCH, Symbols.WatchFilled, P,
+            route("settings/watch"), terms = listOf("WearOS"), anchor = row(R.string.wear_os_title)),
+        SettingsSearchEntry(R.string.wear_open_status_title, WATCH + R.string.wear_os_title, Symbols.WatchFilled, P,
+            route("settings/watch/wearos-config"), keywords = listOf(R.string.wearos_config_title)),
+        SettingsSearchEntry(R.string.wear_updates_title, WATCH + R.string.wear_os_title, Symbols.DownloadFilled, P,
+            route("settings/watch/wearos-config"), keywords = listOf(R.string.wear_setup_watch), terms = listOf("APK", "Wear OS", "ADB"), anchor = row(R.string.wear_updates_title)),
+        SettingsSearchEntry(R.string.wear_alarms_title, WATCH + R.string.wear_os_title, Symbols.NotificationsFilled, P,
+            route("settings/alerts")),
+        SettingsSearchEntry(R.string.wear_auto_sensor_switch, WATCH + R.string.wear_os_title, Symbols.SwapHorizFilled, P,
             route("settings/watch/wearos-config"), anchor = row(R.string.wear_auto_sensor_switch)),
-        SettingsSearchEntry(R.string.wear_direct_sensor_on_watch, WATCH + R.string.wearos_config_title, Symbols.WatchFilled, P,
+        SettingsSearchEntry(R.string.wear_direct_sensor_on_watch, WATCH + R.string.wear_os_title, Symbols.WatchFilled, P,
             route("settings/watch/wearos-config"), anchor = row(R.string.wear_direct_sensor_on_watch)),
-        SettingsSearchEntry(R.string.watch_enter_amounts, WATCH + R.string.wearos_config_title, Symbols.EditFilled, P,
+        SettingsSearchEntry(R.string.watch_enter_amounts, WATCH + R.string.wear_os_title, Symbols.EditFilled, P,
             route("settings/watch/wearos-config"), anchor = row(R.string.watch_enter_amounts)),
         SettingsSearchEntry(R.string.garmin_status_title, WATCH, Symbols.WatchFilled, P,
             route("settings/watch/garmin-status"), terms = listOf("Kerfstok", "Connect IQ")),

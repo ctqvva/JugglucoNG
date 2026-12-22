@@ -85,6 +85,15 @@ class Libre3CalibrationTakeoverTests {
         }
     }
 
+    @Test fun calibrationGroupIncludesTheSuccessorRecordThatOwnsNoPointsYet() {
+        // Reconciliation must visit the managed record's later readings even
+        // when every point still names the legacy record.
+        assertEquals(listOf(full, serial), SensorIdentity.calibrationGroupSensorIds(full))
+        assertEquals(listOf(short, serial), SensorIdentity.calibrationGroupSensorIds(short))
+        assertEquals(listOf(serial), SensorIdentity.calibrationGroupSensorIds(serial))
+        assertEquals(emptyList<String>(), SensorIdentity.calibrationGroupSensorIds("  "))
+    }
+
     @Test fun bothLegacySpellingsApplyToTheManagedSensorAndStayOnTheLegacyRecord() {
         takeOver()
         assertEquals(2, anchors(serial))

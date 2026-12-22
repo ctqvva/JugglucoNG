@@ -208,3 +208,52 @@ Use numeric 20 only for explicit Global releases. Temporary material cleanup
 and other regions retain their previous behavior. Never probe additional types
 on rejection. The synthetic encrypted PUT test checks serialization. Current
 server acceptance still needs confirmation on an intended account release.
+
+## Ottai Global 1.53.5 transport, `cipherIdentity`, and coordinate decoding
+
+A December 2026 Global trace (`juggluco-trace-20261221-171432.log`) showed
+`/user/apiToken`, `/user/login/thirdLoginByPassword`, `/deviceBind/list`, and
+`/deviceBind/getBindDevice` succeeding while `/device/validateDeviceByMacV2` and
+`/device/validateDeviceByMacV3` both returned HTTP 200 business errors on every
+attempt, alongside an intermittent `ota_exchange_crypto` failure during key
+exchange.
+
+Static reference: `Ottai_1.53.5.apks` (`com.ottai.seas` 1.53.5, `versionCode`
+264626), `split_config.arm64_v8a.apk` -> `lib/arm64-v8a/libapp.so` (SHA-256
+`40dc156760fd379b73972a084af12015cbd916bd6f5af418d86ba687ffaf6e92`, Dart 3.10.9
+snapshot `1ce86630892e2dca9a8543fdb8ed8e22`):
+
+- **Common phone headers** (`0xadc200`, prod config `0xad883c`): sends
+  `packageName=com.ottai.seas`, `versionName=1.53.5`, `versionCode=264626`,
+  `ua=Android`, `deviceModel`, `country`/`region` (fallback `GB`), `unit=mmol_L`,
+  and `cipherUserId` (not `webDeviceId`) as the cipher owner header.
+  `/device/validateDeviceByMacV3` (`0xb4df74`/`0xb4e074`, caller `0x1c2275c`)
+  keeps the same `{mac, signature}` POST body and MD5 formula and adds
+  `productModel=M8` in the request headers (`0x1c2287c`). The official APK also
+  uses `appName=ottai-seas` (`0xad8848` -> `0xadc3a0`); JugglucoNG currently
+  retains `appName=ottai` on `GLOBAL_PHONE` so existing signed-in tokens remain
+  valid without forcing re-login, and now logs sanitized bounded business codes
+  (`biz=...`) on cloud failures to confirm whether signed-in `validateDeviceByMacV3`
+  also requires migrating `appName`.
+- **`cipherIdentity` header** (`EncryptInterceptor` at `0x1c02dc8` -> builder
+  `0x1c03a40`, header list at snapshot offset `0x66fb7a`): every encrypted
+  request carries `cipherIdentity` formatted as
+  `Base64(nonce).Base64(ciphertext).Base64(tag)`. The plaintext is the UTF-8
+  JSON array `["1", deviceId, webDeviceId, fingerId, devicefingerprinting,
+  versionName, ua, deviceModel, packageName]` (case-insensitive header lookup,
+  missing values serialized as `""`). The 32-byte key is derived with
+  `HKDF-SHA256(ikm = sessionAesKey, salt = UTF8(secretId), info = UTF8("identity:v1"))`,
+  and AES-256-GCM uses a fresh 12-byte nonce with AAD `UTF8(secretId)`.
+- **Unpadded server ECDH coordinates** (`0x1bff91c`–`0x1bff97c`): the official
+  client decodes `serverPubKeyX`/`serverPubKeyY` as unsigned big-endian integers
+  (`BigInt.parse(bytesToHex(base64Decode(...)), radix: 16)`) without requiring
+  32-byte left padding. `OttaiNetSecurity` previously required `size == 32`,
+  failing with `ota_exchange_crypto` whenever the server omitted a leading
+  `0x00` byte. Coordinate decoding now accepts 1..33 unsigned big-endian bytes
+  (with a 33-byte input requiring a leading `0x00` sign byte) while keeping full
+  signature, curve-point, and exchange GCM verification.
+
+Anonymous probes against `seas.ottai.com` confirmed key exchange, `apiToken`,
+and negative `thirdLoginByPassword` reach ordinary `User_InvalidParams` with the
+1.53.5 headers and `cipherIdentity`. Signed-in `validateDeviceByMacV3` and
+sensor setup remain to be confirmed on-device.

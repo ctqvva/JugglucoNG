@@ -272,6 +272,26 @@ class SerialCryptoTests {
     }
 
     @Test
+    fun testRxcUsesAdvertisedSerialForNewAndMacFallbackSensors() {
+        val name = "RXC-22222ABC9P"
+        val canonical = AiDexSerialIdentity.canonicalFromAdvertisement(name)
+        assertEquals("X-22222ABC9P", canonical)
+        val recovered = AiDexSerialIdentity.advertisedProtocolSerialForMacFallback(
+            storedSensorId = "X-020000000001",
+            address = "02:00:00:00:00:01",
+            advertisedName = name,
+        )
+        for (serial in listOf(name, requireNotNull(canonical), requireNotNull(recovered))) {
+            val exchange = AiDexKeyExchange(serial)
+            assertEquals("22222ABC9P", exchange.bareSerial)
+            assertArrayEquals(SerialCrypto.deriveSecret("22222ABC9P"), exchange.getChallenge())
+        }
+        for (invalid in listOf("RXCX-22222ABC9P", "RXC-1234567", "RXC-22222ABC9P-extra")) {
+            assertNull(invalid, AiDexSerialIdentity.canonicalFromAdvertisement(invalid))
+        }
+    }
+
+    @Test
     fun testIndiaSerialUsesBareSerialChallengeAndIvForNewAndStoredSensors() {
         val name = "IndiaX-22222E7T6K"
         val canonical = requireNotNull(AiDexSerialIdentity.canonicalFromAdvertisement(name))
@@ -867,6 +887,7 @@ class AdvertisementTests {
         assertTrue(AiDexOpcodes.isAiDexDevice("AiDEX X-22222689WH"))
         assertTrue(AiDexOpcodes.isAiDexDevice("Smart-22222BZTJ3"))
         assertTrue(AiDexOpcodes.isAiDexDevice("IndiaX-22222E7T6K"))
+        assertTrue(AiDexOpcodes.isAiDexDevice("RXC-22222ABC9P"))
         assertTrue(AiDexOpcodes.isAiDexDevice("VitaTok-22222DA48D"))
     }
 

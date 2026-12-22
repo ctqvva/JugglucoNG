@@ -1,5 +1,9 @@
 package tk.glucodata
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
 /**
  * The phone↔watch protocol version (direction.md §6 Q2).
  *
@@ -21,8 +25,15 @@ object WearProtocol {
 
     fun versionLine(): String = "$VERSION_PREFIX$VERSION"
 
+    // Optional display metadata. The first line and the repair capability stay
+    // intact for older peers. The release name excludes phone/watch suffixes.
+    internal data class Peer(val protocol: Int, val release: String?)
+    private val reports = MutableStateFlow<Map<String, Peer>>(emptyMap())
+    internal val peerReports = reports.asStateFlow()
+    private val releasePattern = Regex("[A-Za-z0-9._+-]{1,64}")
+
     fun handshake(): ByteArray =
-        "${versionLine()}\n${tk.glucodata.wear.WearHistoryRepair.CAPABILITY}".toByteArray(Charsets.UTF_8)
+        "${versionLine()}\n${tk.glucodata.wear.WearHistoryRepair.CAPABILITY}\napp:${BuildConfig.BASE_VERSION_NAME}".toByteArray(Charsets.UTF_8)
 
     internal fun supportsHistoryRepair(data: ByteArray?): Boolean {
         val text = data?.toString(Charsets.UTF_8) ?: return false
@@ -81,9 +92,14 @@ object WearProtocol {
      * carries none. A version that differs from [VERSION] is logged once so the mismatch is
      * visible instead of the peers silently disagreeing about message shapes.
      */
-    fun onPeerVersionReport(data: ByteArray?): Int? {
+    fun onPeerVersionReport(data: ByteArray?, nodeId: String? = null): Int? {
         val text = data?.toString(Charsets.UTF_8) ?: return null
         val version = declaredVersion(text) ?: return null
+        if (!nodeId.isNullOrBlank()) {
+            val release = text.lineSequence().firstOrNull { it.startsWith("app:") }
+                ?.removePrefix("app:")?.takeIf(releasePattern::matches)
+            reports.update { it + (nodeId to Peer(version, release)) }
+        }
         peerVersion = version
         if (version != VERSION) {
             Log.w("WearProtocol", "peer speaks protocol v$version, this build speaks v$VERSION")
@@ -93,6 +109,7 @@ object WearProtocol {
 
     /** Test seam: forget the peer so a case starts from "unknown". */
     internal fun resetForTest() {
+        reports.value = emptyMap()
         peerVersion = null
     }
 }

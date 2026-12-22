@@ -66,6 +66,12 @@ internal object CalibrationPointChanges {
     fun identity(point: CalibrationEntity): String =
         "${point.timestamp}_${if (point.isRawMode) "raw" else "auto"}_${point.tenths(point.userValue)}"
 
+    /** Stable across profile replacement and unit conversion. Unlike the
+     * cleanup key, this includes every input that can change the fit. */
+    fun historicalEffectKey(point: CalibrationEntity): String = with(point.effect()) {
+        "${timestamp}_${isRawMode}_${isJournalDerived}_${sensorValue}_${sensorValueRaw}_${sensorValueStock}_${userValue}"
+    }
+
     fun between(before: List<CalibrationEntity>, after: List<CalibrationEntity>): Changes {
         return Changes(
             gone = missingFrom(after, before),

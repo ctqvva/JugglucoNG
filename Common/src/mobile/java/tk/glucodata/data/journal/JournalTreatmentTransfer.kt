@@ -148,6 +148,7 @@ object JournalTreatmentTransfer {
                     .put("intensity", entry.intensity.orEmpty())
                     .put("notes", mergedNotes(entry.title, entry.note))
             }
+            JournalEntryType.BLOOD_PRESSURE -> return null
             JournalEntryType.NOTE -> {
                 val note = mergedNotes(entry.title, entry.note) ?: return null
                 json.put("eventType", "Note")

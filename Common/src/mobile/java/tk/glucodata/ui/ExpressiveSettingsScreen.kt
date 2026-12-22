@@ -77,6 +77,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tk.glucodata.BuildConfig
 import tk.glucodata.DataSmoothing
+import tk.glucodata.GlucoseMeterManager
 import tk.glucodata.Natives
 import tk.glucodata.R
 import tk.glucodata.SensorBluetooth
@@ -251,16 +252,26 @@ fun ExpressiveSettingsScreen(
     val notificationChartEnabled by viewModel.notificationChartEnabled.collectAsStateWithLifecycle()
     val notificationRows = remember(context) { SettingsSearchIndex.notificationRows(context) }
     val hiddenRows = remember(context) { SettingsSearchIndex.hiddenRows(context) }
+    val autoMeterCalibration by CalibrationManager.autoMeterCalibration.collectAsStateWithLifecycle()
+    val hasConfiguredMeter by produceState(false, context) {
+        value = withContext(Dispatchers.IO) {
+            CalibrationManager.init(context.applicationContext)
+            GlucoseMeterManager.configuredMeters().isNotEmpty()
+        }
+    }
+    val showAutoMeterCalibration = hasConfiguredMeter || autoMeterCalibration
     val doseHints by viewModel.stateDoseHintEnabled.collectAsStateWithLifecycle()
     val healthConnectActivity by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val healthConnectWeight by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
+    val healthConnectBloodPressure by viewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
+    val healthConnectRestingHeartRate by viewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
     val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
     val chartDotsEnabled = GlucoseChartDots.enabled
     val searchCandidates = remember(
         context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
         showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex, showSyai,
-        notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity, heartRateEnabled
+        notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity, heartRateEnabled, showAutoMeterCalibration
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
             when (condition) {
@@ -299,6 +310,7 @@ fun ExpressiveSettingsScreen(
                 SettingsSearchCondition.CLONE_CUSTOM_SERVER -> hiddenRows.customCloneServer
                 SettingsSearchCondition.CLONE_CUSTOM_RENDEZVOUS -> hiddenRows.customRendezvous
                 SettingsSearchCondition.APP_UPDATES_SUPPORTED -> hiddenRows.appUpdatesSupported
+                SettingsSearchCondition.CONNECTED_METER -> showAutoMeterCalibration
             }
         }
     }
@@ -364,7 +376,9 @@ fun ExpressiveSettingsScreen(
         if (healthConnectEnabled) add(stringResource(R.string.health_connect_export_glucose_title))
         if (healthConnectActivity) add(stringResource(R.string.health_connect_import_activity_title))
         if (healthConnectWeight) add(stringResource(R.string.health_connect_import_weight_title))
+        if (healthConnectBloodPressure) add(stringResource(R.string.health_connect_import_blood_pressure_title))
         if (heartRateEnabled) add(stringResource(R.string.health_connect_import_heart_rate_title))
+        if (healthConnectRestingHeartRate) add(stringResource(R.string.health_connect_import_resting_heart_rate_title))
     }.joinToString(" · ").ifEmpty { stringResource(R.string.settings_health_connect_desc) }
 
     val importLauncher = rememberLauncherForActivityResult(

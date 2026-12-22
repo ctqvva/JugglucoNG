@@ -187,3 +187,87 @@ internal fun currentHeartRate(sample: HeartRateSample?, now: Long): HeartRateSam
 
 /** A value older than fifteen minutes shows its age, so a late sync never looks current. */
 internal fun heartRateShowsAge(sample: HeartRateSample, now: Long): Boolean = now - sample.time > HEART_RATE_FRESH_MS
+
+/** Nearest resting heart rate sample within [reachMs] of [time], or null when none is near. */
+internal fun restingHeartRateAt(
+    samples: List<HeartRateSample>,
+    time: Long,
+    reachMs: Long = 15 * 60_000L,
+): HeartRateSample? = samples
+    .asSequence()
+    .map { it to abs(it.time - time) }
+    .filter { (_, delta) -> delta <= reachMs }
+    .minByOrNull { (_, delta) -> delta }
+    ?.first
+
+/** Nearest visible resting heart rate marker within [hitRadiusPx] of a chart tap, or null. */
+internal fun findTappedRestingHeartRate(
+    samples: List<HeartRateSample>,
+    tapX: Float,
+    tapY: Float,
+    top: Float,
+    height: Float,
+    viewportStart: Long,
+    viewportEnd: Long,
+    hitRadiusPx: Float,
+    timeToX: (Long) -> Float,
+): HeartRateSample? {
+    if (height <= 0f || samples.isEmpty() || hitRadiusPx <= 0f) return null
+    var best: HeartRateSample? = null
+    var bestDistSq = hitRadiusPx * hitRadiusPx
+    for (sample in samples) {
+        if (sample.time < viewportStart || sample.time > viewportEnd) continue
+        val dx = timeToX(sample.time) - tapX
+        val dy = heartRateY(sample.bpm, top, height) - tapY
+        val distSq = dx * dx + dy * dy
+        if (distSq <= bestDistSq) {
+            bestDistSq = distSq
+            best = sample
+        }
+    }
+    return best
+}
+
+/**
+ * Draws standalone [RestingHeartRateRecord] points as isolated hollow diamonds on the fixed
+ * 40-200 bpm scale. Never connects consecutive points into a continuous trace.
+ */
+internal fun DrawScope.drawRestingHeartRateMarkers(
+    samples: List<HeartRateSample>,
+    top: Float,
+    height: Float,
+    viewportStart: Long,
+    viewportEnd: Long,
+    dataWidth: Float,
+    color: Color,
+    timeToX: (Long) -> Float,
+    reusableDiamondPath: Path = Path(),
+    selectedSample: HeartRateSample? = null,
+) {
+    if (height <= 0f || samples.isEmpty()) return
+    val baseRadius = 4.dp.toPx()
+    val selectedRadius = 6.dp.toPx()
+    val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val selectedStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val dotRadius = 1.5.dp.toPx()
+    clipRect(right = dataWidth, top = top, bottom = top + height) {
+        for (sample in samples) {
+            if (sample.time < viewportStart || sample.time > viewportEnd) continue
+            val isSelected = sample == selectedSample
+            val radius = if (isSelected) selectedRadius else baseRadius
+            val x = timeToX(sample.time)
+            val y = heartRateY(sample.bpm, top, height)
+            reusableDiamondPath.rewind()
+            reusableDiamondPath.moveTo(x, y - radius)
+            reusableDiamondPath.lineTo(x + radius, y)
+            reusableDiamondPath.lineTo(x, y + radius)
+            reusableDiamondPath.lineTo(x - radius, y)
+            reusableDiamondPath.close()
+            if (isSelected) {
+                drawPath(reusableDiamondPath, color.copy(alpha = 0.22f))
+            }
+            drawPath(reusableDiamondPath, color.copy(alpha = if (isSelected) 1f else 0.85f), style = if (isSelected) selectedStroke else stroke)
+            drawCircle(color.copy(alpha = if (isSelected) 1f else 0.85f), radius = dotRadius, center = Offset(x, y))
+        }
+    }
+}

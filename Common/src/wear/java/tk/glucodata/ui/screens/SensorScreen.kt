@@ -244,7 +244,12 @@ fun SensorScreen(onCalibrate: () -> Unit, onOpenSettings: (() -> Unit)? = null) 
                         if (row.isConnected) stringResource(R.string.status_connected) else ""
                     }
                     if (connection.isNotEmpty()) {
-                        SensorDetailRow(stringResource(R.string.connection_label), connection)
+                        Text(
+                            text = connection,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        )
                     }
                     details.detailedStatus
                         .takeIf { it.isNotEmpty() && !it.equals(connection, ignoreCase = true) }

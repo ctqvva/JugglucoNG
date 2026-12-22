@@ -11,6 +11,7 @@ fun journalTypeColor(type: JournalEntryType): Color = when (type) {
     JournalEntryType.CARBS -> Color(0xFF5F8B5D)
     JournalEntryType.FINGERSTICK -> Color(0xFF9D5A54)
     JournalEntryType.ACTIVITY -> Color(0xFFA66D39)
+    JournalEntryType.BLOOD_PRESSURE -> Color(0xFF3E7A7C)
     JournalEntryType.NOTE -> Color(0xFF79639A)
     JournalEntryType.TEMP_BASAL -> Color(0xD33172DE)
 }

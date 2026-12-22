@@ -75,6 +75,8 @@ object WearAlertConfigSync {
         val sameDirectionSuppressionMinutes: Int = AlertDefaults.SAME_DIRECTION_SUPPRESSION_MINUTES,
         val acknowledgedHighCoverageEnabled: Boolean = AlertDefaults.ACKNOWLEDGED_HIGH_COVERAGE_ENABLED,
         val notificationDismissAction: AlertNotificationDismissAction = AlertNotificationDismissAction.DISMISS,
+        // Older watches can still apply the known types, but must not acknowledge the whole payload.
+        val hasUnsupportedTypes: Boolean = false,
     )
 
     @JvmStatic
@@ -260,6 +262,7 @@ object WearAlertConfigSync {
             sameDirectionSuppressionMinutes = sameDirSupp,
             acknowledgedHighCoverageEnabled = ackHighCov,
             notificationDismissAction = dismissAction,
+            hasUnsupportedTypes = perAlert.size != configs.size,
         )
     }
 
@@ -279,6 +282,26 @@ object WearAlertConfigSync {
     }
 
     /**
+     * Resolves the rearm margin for the target unit without re-deriving an
+     * unchanged value from its rounded display form: when the incoming value
+     * equals the stored value expressed in the transfer unit, the existing
+     * display value wins, so the canonical whole-mg/dL store survives sync.
+     */
+    internal fun resolveRearmMargin(
+        incoming: Float?,
+        existingDisplay: Float?,
+        sourceIsMmol: Boolean,
+        targetIsMmol: Boolean,
+    ): Float? {
+        if (incoming == null) return null
+        // Compare in the transfer unit, before any conversion: the existing
+        // display value lies in the target unit, so convert it target -> source.
+        val existingInSource = convertDisplayUnit(existingDisplay, targetIsMmol, sourceIsMmol)
+        if (existingInSource != null && incoming == existingInSource) return existingDisplay
+        return convertDisplayUnit(incoming, sourceIsMmol, targetIsMmol)?.coerceAtLeast(0f)
+    }
+
+    /**
      * Adapts one phone-authored [AlertConfig] for the watch: converts display-unit fields if
      * needed and preserves device-local ringtone URI, flash, volume, and haptic profile.
      */
@@ -289,7 +312,7 @@ object WearAlertConfigSync {
         targetIsMmol: Boolean,
     ): AlertConfig = incoming.copy(
         threshold = convertDisplayUnit(incoming.threshold, sourceIsMmol, targetIsMmol)?.takeIf { it > 0f },
-        rearmMargin = convertDisplayUnit(incoming.rearmMargin, sourceIsMmol, targetIsMmol)?.coerceAtLeast(0f),
+        rearmMargin = resolveRearmMargin(incoming.rearmMargin, existingLocal.rearmMargin, sourceIsMmol, targetIsMmol),
         deltaThreshold = convertDisplayUnit(incoming.deltaThreshold, sourceIsMmol, targetIsMmol)?.takeIf { it > 0f },
         deltaBorder = convertDisplayUnit(incoming.deltaBorder, sourceIsMmol, targetIsMmol)?.takeIf { it > 0f },
         customSoundUri = existingLocal.customSoundUri,
@@ -298,8 +321,8 @@ object WearAlertConfigSync {
         hapticProfile = existingLocal.hapticProfile,
     )
 
-    internal fun apply(snapshot: Snapshot, targetIsMmol: Boolean): Int {
-        runCatching {
+    internal fun apply(snapshot: Snapshot, targetIsMmol: Boolean, onComplete: () -> Unit = {}): Int {
+        val globals = runCatching {
             AlertRepository.applySyncedGlobalsFromPhone(
                 sameDirectionSuppressionMinutes = snapshot.sameDirectionSuppressionMinutes,
                 acknowledgedHighCoverageEnabled = snapshot.acknowledgedHighCoverageEnabled,
@@ -312,22 +335,30 @@ object WearAlertConfigSync {
             runCatching {
                 val existingLocal = AlertRepository.loadConfig(incoming.type)
                 val resolved = resolveForTarget(incoming, existingLocal, snapshot.sourceIsMmol, targetIsMmol)
-                AlertRepository.applySyncedConfigFromPhone(resolved)
+                // A phone sending mg/dL already supplied the exact margin. The
+                // watch's rounded display value can represent two different edits.
+                AlertRepository.applySyncedConfigFromPhone(
+                    resolved,
+                    phoneMarginMgdl = if (snapshot.sourceIsMmol) null else incoming.rearmMargin,
+                )
                 applied++
             }.onFailure { Log.stack(LOG_ID, "apply ${incoming.type}", it) }
         }
         if (applied > 0) UiRefreshBus.requestStatusRefresh()
+        if (globals.isSuccess && !snapshot.hasUnsupportedTypes && applied > 0 && applied == snapshot.configs.size) onComplete()
         return applied
     }
 
     // ------------------------------------------------------------- watch side
 
     @JvmStatic
-    fun onState(data: ByteArray?) {
-        if (!Applic.isWearable) return
-        val snapshot = decode(data) ?: return
+    fun onState(data: ByteArray?): Boolean {
+        if (!Applic.isWearable) return false
+        val snapshot = decode(data) ?: return false
         val targetIsMmol = runCatching { Applic.unit == 1 }.getOrDefault(snapshot.sourceIsMmol)
-        apply(snapshot, targetIsMmol)
+        var complete = false
+        apply(snapshot, targetIsMmol) { complete = true }
+        return complete
     }
 
     // ------------------------------------------------------------- phone side

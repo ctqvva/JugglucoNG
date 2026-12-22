@@ -113,4 +113,55 @@ class HeartRateChartTests {
         assertEquals(108f, bounds.start, 0.001f)
         assertEquals(136f, bounds.endInclusive, 0.001f)
     }
+
+    @Test
+    fun restingHeartRateLookupMatchesNearestWithinReachAndHandlesEmpty() {
+        assertNull(restingHeartRateAt(emptyList(), 30 * minute))
+        val samples = listOf(
+            HeartRateSample(10 * minute, 62),
+            HeartRateSample(50 * minute, 70),
+        )
+        assertEquals(HeartRateSample(10 * minute, 62), restingHeartRateAt(samples, 20 * minute))
+        assertEquals(HeartRateSample(50 * minute, 70), restingHeartRateAt(samples, 42 * minute))
+        assertNull(restingHeartRateAt(samples, 30 * minute))
+    }
+
+    @Test
+    fun findTappedRestingHeartRateSelectsDiamondIndependentlyOfGlucoseSamples() {
+        val samples = listOf(
+            HeartRateSample(30 * minute, 60),
+            HeartRateSample(90 * minute, 120),
+        )
+        val viewportStart = 0L
+        val viewportEnd = 120 * minute
+        val timeToX: (Long) -> Float = { ts -> ((ts - viewportStart).toFloat() / (viewportEnd - viewportStart)) * 400f }
+        val top = 0f
+        val height = 160f
+
+        // Direct tap near the 30-min diamond (x=100, y=heartRateY(60, 0, 160)=140).
+        assertEquals(
+            samples[0],
+            findTappedRestingHeartRate(
+                samples, tapX = 105f, tapY = heartRateY(60, top, height) - 4f,
+                top = top, height = height, viewportStart = viewportStart, viewportEnd = viewportEnd,
+                hitRadiusPx = 24f, timeToX = timeToX,
+            ),
+        )
+        // Far away tap returns null.
+        assertNull(
+            findTappedRestingHeartRate(
+                samples, tapX = 200f, tapY = 20f,
+                top = top, height = height, viewportStart = viewportStart, viewportEnd = viewportEnd,
+                hitRadiusPx = 24f, timeToX = timeToX,
+            ),
+        )
+        // Out-of-viewport sample is ignored even if timeToX would project near tap.
+        assertNull(
+            findTappedRestingHeartRate(
+                samples, tapX = 100f, tapY = heartRateY(60, top, height),
+                top = top, height = height, viewportStart = 60 * minute, viewportEnd = viewportEnd,
+                hitRadiusPx = 24f, timeToX = timeToX,
+            ),
+        )
+    }
 }

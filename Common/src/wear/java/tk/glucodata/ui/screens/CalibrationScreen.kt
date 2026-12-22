@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -90,6 +92,7 @@ fun CalibrationEntryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState())
                 .onRotaryScrollEvent { event ->
                     rotaryAccum += event.verticalScrollPixels
                     if (abs(rotaryAccum) > 20f) {
@@ -105,11 +108,9 @@ fun CalibrationEntryScreen(
         ) {
             if (!editing && !hasLocalDriver && !canRelay) {
                 // No locally connected calibratable sensor and no phone link.
-                Text(
+                tk.glucodata.ui.WearSectionTitle(
                     text = stringResource(R.string.no_sensor_title),
-                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
                 )
                 return@Column
             }
@@ -128,13 +129,14 @@ fun CalibrationEntryScreen(
             val sensorDisplay = sensorValueMgdl.takeIf { it.isFinite() && it > 0f }
                 ?.let { if (isMmol) it / MGDL_PER_MMOLL else it }
                 ?: currentDisplay
-            Text(
+            tk.glucodata.ui.WearSectionTitle(
                 text = if (changed && sensorDisplay != null) format(sensorDisplay)
                     else stringResource(R.string.calibrate_action),
                 style = if (changed && sensorDisplay != null) MaterialTheme.typography.titleLarge
                     else MaterialTheme.typography.titleMedium,
                 color = if (changed && sensorDisplay != null) MaterialTheme.colorScheme.onSurfaceVariant
                     else MaterialTheme.colorScheme.onSurface,
+                backEnabled = !sending,
             )
             if (changed && sensorDisplay != null) {
                 Text(
