@@ -2011,6 +2011,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Calibrate from BG entries</string>
     <string name="calibration_from_journal_subtitle">Blood glucose logged in the journal, from a meter or typed in, also counts as a calibration point.</string>
     <string name="calibration_from_journal_badge">From journal</string>
+    <string name="calibration_auto_meter_title">Auto-calibrate from connected meter</string>
+    <string name="calibration_auto_meter_subtitle">A reading from a connected meter calibrates automatically, but only while glucose is stable and close to the sensor value. Otherwise it stays in the journal only. Turning this on turns off “Calibrate from BG entries”.</string>
     <string name="scan_with_follower">Scan this QR Code on the Follower device</string>
     <string name="sibionics_ble_probe_title">Nearby Sibionics BLE (FF30)</string>
     <string name="sibionics_ble_probe_desc">If your sensor appears here, Bluetooth is alive. QR scan is still preferred for full setup.</string>
@@ -4081,4 +4083,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_section_import">Import</string>
     <string name="health_connect_manage_permissions_title">Manage permissions</string>
     <string name="health_connect_manage_permissions_with_count">Manage permissions (%1$d/%2$d)</string>
+    <string name="meal_response_before">Before meal</string>
+    <string name="meal_response_after_2h">2 hours after</string>
+    <string name="meal_response_difference">Change</string>
+    <string name="meal_response_peak">Peak</string>
+    <string name="meal_response_missing">No reading</string>
+    <string name="meal_response_not_enough">Not enough data yet — the 2-hour value appears once two hours have passed.</string>
+    <string name="meal_response_collecting">Still collecting — the peak can still change until 3 hours after the meal.</string>
+    <string name="meal_response_missing_note">No reading within 20 minutes of the meal or the 2-hour mark, so the change is not shown.</string>
+    <string name="meal_response_chart_desc">Glucose chart for the 3 hours after the meal</string>
 </resources>
