@@ -34,7 +34,7 @@ internal class WatchDiscovery(private val nsd: NsdManager) {
         findConnect(guid, paired.address, avoid, 25_000)
 
     // Remembered pairing permits IP changes. installAt checks the saved TLS pin
-    // or the authorized-client-key signal for an adbd process restart.
+    // or a new pin verified via the saved Wear Data Layer peer.
     suspend fun reconnect(guid: String, avoid: Set<InetSocketAddress> = emptySet()): InetSocketAddress =
         findConnect(guid, null, avoid, 12_000)
 

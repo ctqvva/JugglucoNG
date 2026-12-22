@@ -66,6 +66,13 @@ class MessageReceiver: WearableListenerService() {
                 }
             }
             result.task
+        } else if (isWearable && path == WearReceipts.PATH && WearAdbPeerProof.isRequest(data)) {
+            val result = com.google.android.gms.tasks.TaskCompletionSource<ByteArray>()
+            MessageSender.scope.launch(Dispatchers.IO) {
+                val pin = WearAdbPeerProof.respond(this@MessageReceiver, data)
+                result.trySetResult(pin ?: byteArrayOf())
+            }
+            result.task
         } else {
             super.onRequest(nodeId, path, data)
         }

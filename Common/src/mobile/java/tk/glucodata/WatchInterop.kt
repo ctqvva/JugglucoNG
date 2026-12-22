@@ -128,6 +128,9 @@ object WatchInterop {
 
     internal suspend fun installedWatchBuild(nodeId: String) = getWearMessageSender()?.watchBuildInfo(nodeId)
 
+    internal suspend fun verifiedAdbPin(nodeId: String, endpoint: java.net.InetSocketAddress): String? =
+        getWearMessageSender()?.watchAdbPin(nodeId, endpoint)
+
     internal suspend fun receipts(nodeId: String) = getWearMessageSender()?.watchReceipts(nodeId)
 
     @JvmStatic

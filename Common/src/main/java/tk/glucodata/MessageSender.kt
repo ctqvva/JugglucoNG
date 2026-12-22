@@ -57,6 +57,17 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
         return WearBuildInfo.decode(messageClient.sendRequest(nodeId, WearReceipts.PATH, WearBuildInfo.request()).await())
     }
 
+    internal suspend fun watchAdbPin(nodeId: String, endpoint: java.net.InetSocketAddress): String? {
+        if (isWearable || !outgoingAllowed()) return null
+        val request = WearAdbPeerProof.request(endpoint) ?: return null
+        return try {
+            WearAdbPeerProof.decodePin(messageClient.sendRequest(nodeId, WearReceipts.PATH, request).await())
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
+    }
+
     private val capabilityClient by lazy { Wearable.getCapabilityClient(activity) }
     private val nodeClient by lazy { Wearable.getNodeClient(activity) }
     public val localnodeall by lazy { Tasks.await(nodeClient.localNode) }

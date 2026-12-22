@@ -15,7 +15,7 @@ import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
 /** App-only, opt-in credentials. No restored backups, network-wide trust or pairing codes. */
-internal class WatchAdbPairingStore(context: Context, private val nodeId: String) {
+internal class WatchAdbPairingStore(context: Context, internal val nodeId: String) {
     private val id = MessageDigest.getInstance("SHA-256").digest(nodeId.toByteArray())
         .joinToString("") { "%02x".format(it) }
     private val alias = "wear-adb-pairing-$id"

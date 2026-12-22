@@ -5,6 +5,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import tk.glucodata.requestAdbTls
 
 /** One TLS-only ADB transport. No shell, user-supplied command or legacy auth fallback. */
 internal class WatchStream(input: InputStream, private val output: OutputStream) {
@@ -53,12 +54,7 @@ internal class WatchStream(input: InputStream, private val output: OutputStream)
         output.flush()
     }
 
-    fun requestTls() {
-        send("CNXN", 0x01000001, maxPacket, "host::\u0000".toByteArray())
-        val response = read()
-        check(response.command == "STLS" && response.remote == 0x01000000 && response.body.isEmpty())
-        send("STLS", 0x01000000, 0)
-    }
+    fun requestTls() = requestAdbTls(source, output)
 
     /** Returns whether the watch confirmed first launch. Installation failures throw. */
     fun install(input: InputStream, length: Long, onSent: (Long) -> Unit): Boolean {

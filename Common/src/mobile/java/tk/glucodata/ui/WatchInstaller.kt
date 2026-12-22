@@ -255,6 +255,11 @@ internal fun WatchInstaller(
                         progress = 0
                         step = InstallStep.Install
                         launched = WirelessInstall.installRemembered(discovery, saved, apk,
+                            verifiedPin = { endpoint ->
+                                withTimeoutOrNull(5_000) {
+                                    WatchInterop.verifiedAdbPin(checkNotNull(pairingStore).nodeId, endpoint)
+                                }
+                            },
                             onRotatedPin = { pin -> paired = saved.copy(pin = pin) },
                         ) { n ->
                             if (n > 0) failure = R.string.app_updates_error_install_failed
