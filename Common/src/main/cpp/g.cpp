@@ -2280,9 +2280,12 @@ extern "C" JNIEXPORT jint JNICALL fromjava(getSensorStreamCapacity)(
   if (!sensors || !sensorId) return 0;
   const char *str = env->GetStringUTFChars(sensorId, nullptr);
   if (!str) return 0;
-  const int index = sensors->sensorindex(str);
+  // Use the writer's lookup order. Managed callbacks can pass the native
+  // short name returned by activeSensors(), not just the full directory name.
+  auto *hist = sensors->getSensorData(str);
+  if (!hist)
+    hist = sensors->gethistshort(str);
   env->ReleaseStringUTFChars(sensorId, str);
-  auto *hist = index >= 0 ? sensors->getSensorData(index) : nullptr;
   return hist && !hist->error() ? static_cast<jint>(hist->pollStorageCapacity()) : 0;
 }
 

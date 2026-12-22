@@ -5382,11 +5382,14 @@ class ICanHealthBleManager(
             // The phone's short native mirror can be rebuilt from Room. On
             // Wear this is the history store itself, and an iCan shell can
             // have substantially more capacity than the phone mirror window.
-            if (Applic.isWearable && ICanHealthHistoryPolicy.nativeSlotFits(
-                    currentNativeStartSec, anchorTimestampSec, Natives.getSensorStreamCapacity(nativeName),
-                )
-            ) {
-                return currentNativeStartSec
+            if (Applic.isWearable) {
+                val capacity = Natives.getSensorStreamCapacity(nativeName)
+                // A failed lookup isn't evidence that the store is full.
+                if (capacity <= 0 ||
+                    ICanHealthHistoryPolicy.nativeSlotFits(currentNativeStartSec, anchorTimestampSec, capacity)
+                ) {
+                    return currentNativeStartSec
+                }
             }
             Log.i(TAG, "Rebasing iCan native mirror window from $currentNativeStartSec to $windowStartSec for $nativeName")
             Natives.rebaseDirectStreamWindow(nativeName, windowStartSec)
