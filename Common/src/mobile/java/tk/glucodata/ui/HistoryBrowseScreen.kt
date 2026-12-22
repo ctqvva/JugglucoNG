@@ -301,7 +301,7 @@ internal fun journalRowsAfterReadings(
 ): List<JournalOnlyRow> {
     val onReadingRows = readingEntries.values.flatten().mapTo(HashSet()) { it.id }
     return entries.asSequence()
-        .filter { it.type in JournalEntryType.journalRowTypes && it.id !in onReadingRows }
+        .filter { it.type in JournalEntryType.displayRowTypes && it.id !in onReadingRows }
         .filter { newestReadingMillis == null || it.timestamp > newestReadingMillis }
         .groupBy { it.timestamp / 60_000L }
         .map { (_, minuteEntries) ->
@@ -414,6 +414,7 @@ private fun JournalEntryType.historyFilterIcon(): ImageVector = when (this) {
     JournalEntryType.CARBS -> Symbols.RestaurantFilled
     JournalEntryType.FINGERSTICK -> Symbols.BloodtypeFilled
     JournalEntryType.ACTIVITY -> Symbols.DirectionsRunFilled
+    JournalEntryType.BLOOD_PRESSURE -> Symbols.SpeedFilled
     JournalEntryType.NOTE -> Symbols.LabelFilled
     JournalEntryType.TEMP_BASAL -> Symbols.VaccinesFilled
 }
@@ -500,7 +501,7 @@ fun HistoryBrowseScreen(
     var viewportSnapshot by remember { mutableStateOf<ChartViewportSnapshot?>(null) }
     var showReadingRows by rememberSaveable { mutableStateOf(true) }
     var selectedJournalTypeFilters by rememberSaveable {
-        mutableStateOf(JournalEntryType.journalRowTypes.map { it.name })
+        mutableStateOf(JournalEntryType.displayRowTypes.map { it.name })
     }
     val selectedJournalTypes = remember(selectedJournalTypeFilters) {
         selectedJournalTypeFilters.mapNotNull { name ->
@@ -801,7 +802,7 @@ fun HistoryBrowseScreen(
                 item(key = "history-journal-filter") {
                     val filterOptions = remember {
                         listOf(HistoryFilterOption.Readings) +
-                            JournalEntryType.journalRowTypes.map { HistoryFilterOption.Journal(it) }
+                            JournalEntryType.displayRowTypes.map { HistoryFilterOption.Journal(it) }
                     }
                     val selectedFilterOptions = remember(showReadingRows, selectedJournalTypes) {
                         buildList {

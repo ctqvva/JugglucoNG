@@ -123,6 +123,7 @@ fun JournalScreen(
     journalFoods: List<JournalFood>,
     healthConnectActivityEnabled: Boolean = false,
     heartRateView: tk.glucodata.ui.HeartRateChartView = tk.glucodata.ui.HeartRateChartView.OFF,
+    restingHeartRateEnabled: Boolean = false,
     sensorId: String?,
     onPointClick: ((GlucosePoint) -> Unit)?,
     onJournalEntryClick: ((JournalEntry) -> Unit)?,
@@ -154,7 +155,7 @@ fun JournalScreen(
     var selectedChartRange by rememberSaveable { mutableStateOf(TimeRange.H3) }
     var viewportSnapshot by remember { mutableStateOf<ChartViewportSnapshot?>(null) }
     var selectedTypeFilters by rememberSaveable {
-        mutableStateOf(JournalEntryType.journalRowTypes.map { it.name })
+        mutableStateOf(JournalEntryType.displayRowTypes.map { it.name })
     }
     var chartActionTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
     // Where the chart draws the tapped time's dot, for the journal menu to grow from.
@@ -258,6 +259,7 @@ fun JournalScreen(
                             journalMarkers = markers,
                             healthConnectActivity = healthConnectActivityEnabled && JournalEntryType.ACTIVITY in selectedTypes,
                             heartRateView = heartRateView,
+                            restingHeartRateEnabled = restingHeartRateEnabled,
                             healthConnectExerciseEntries = healthConnectExerciseEntries,
                             graphSmoothingMinutes = graphSmoothingMinutes,
                             graphCollapseMinutes = graphCollapseMinutes,
@@ -811,7 +813,7 @@ private fun JournalTypeFilter(
     val unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
     val unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
     ConnectedButtonGroup(
-        options = if (includeInsulin) JournalEntryType.journalRowTypes else JournalEntryType.journalRowTypes - JournalEntryType.INSULIN,
+        options = if (includeInsulin) JournalEntryType.displayRowTypes else JournalEntryType.displayRowTypes - JournalEntryType.INSULIN,
         selectedOptions = selectedTypes,
         multiSelect = true,
         onOptionSelected = onToggle,

@@ -178,6 +178,8 @@ fun JournalSettingsScreen(
     val journalDashboardQuickAddButton by viewModel.journalDashboardQuickAddButton.collectAsStateWithLifecycle()
     val journalHealthConnectActivityEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val journalHealthConnectWeightEnabled by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
+    val journalHealthConnectBloodPressureEnabled by viewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
+    val journalHealthConnectRestingHeartRateEnabled by viewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
     val aapsJournalImportEnabled by viewModel.aapsJournalImportEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
     val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
@@ -393,8 +395,14 @@ fun JournalSettingsScreen(
                     if (journalHealthConnectWeightEnabled) {
                         add(stringResource(R.string.health_connect_import_weight_title))
                     }
+                    if (journalHealthConnectBloodPressureEnabled) {
+                        add(stringResource(R.string.health_connect_import_blood_pressure_title))
+                    }
                     if (heartRateEnabled) {
                         add(stringResource(R.string.health_connect_import_heart_rate_title))
+                    }
+                    if (journalHealthConnectRestingHeartRateEnabled) {
+                        add(stringResource(R.string.health_connect_import_resting_heart_rate_title))
                     }
                 }.joinToString(" · ").ifEmpty { stringResource(R.string.journal_health_connect_manage_desc) }
                 Column {
@@ -432,7 +440,8 @@ fun JournalSettingsScreen(
 @Composable
 private fun journalEntryTypesSummary(hiddenTypes: Set<JournalEntryType>): String {
     val actionOrder by JournalActionOrderStore.order.collectAsStateWithLifecycle()
-    val hidden = (actionOrder + JournalEntryType.TEMP_BASAL).filter { it in hiddenTypes }
+    val hidden = (actionOrder + JournalEntryType.BLOOD_PRESSURE + JournalEntryType.TEMP_BASAL)
+        .filter { it in hiddenTypes }
     return when (hidden.size) {
         0 -> stringResource(R.string.journal_entry_types_all_shown)
         JournalEntryType.entries.size -> stringResource(R.string.journal_entry_types_all_hidden)
@@ -532,16 +541,31 @@ internal fun JournalEntryTypesContent(
                         }
                     }
                 }
-                SettingsSwitchItem(
-                    title = JournalEntryType.TEMP_BASAL.journalActionLabel(),
-                    subtitle = stringResource(R.string.journal_dashboard_temp_basal_desc),
-                    checked = JournalEntryType.TEMP_BASAL !in hiddenTypes,
-                    onCheckedChange = { onShownChange(JournalEntryType.TEMP_BASAL, it) },
-                    icon = JournalEntryType.TEMP_BASAL.journalActionIcon(),
-                    iconTint = journalTypeColor(JournalEntryType.TEMP_BASAL),
-                    enabled = journalEnabled,
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.padding(top = 12.dp)
-                )
+                ) {
+                    SettingsSwitchItem(
+                        title = JournalEntryType.BLOOD_PRESSURE.journalActionLabel(),
+                        subtitle = stringResource(R.string.journal_dashboard_blood_pressure_desc),
+                        checked = JournalEntryType.BLOOD_PRESSURE !in hiddenTypes,
+                        onCheckedChange = { onShownChange(JournalEntryType.BLOOD_PRESSURE, it) },
+                        icon = JournalEntryType.BLOOD_PRESSURE.journalActionIcon(),
+                        iconTint = journalTypeColor(JournalEntryType.BLOOD_PRESSURE),
+                        position = CardPosition.TOP,
+                        enabled = journalEnabled,
+                    )
+                    SettingsSwitchItem(
+                        title = JournalEntryType.TEMP_BASAL.journalActionLabel(),
+                        subtitle = stringResource(R.string.journal_dashboard_temp_basal_desc),
+                        checked = JournalEntryType.TEMP_BASAL !in hiddenTypes,
+                        onCheckedChange = { onShownChange(JournalEntryType.TEMP_BASAL, it) },
+                        icon = JournalEntryType.TEMP_BASAL.journalActionIcon(),
+                        iconTint = journalTypeColor(JournalEntryType.TEMP_BASAL),
+                        position = CardPosition.BOTTOM,
+                        enabled = journalEnabled,
+                    )
+                }
                 Text(
                     text = stringResource(R.string.journal_dashboard_types_desc),
                     style = MaterialTheme.typography.bodySmall,

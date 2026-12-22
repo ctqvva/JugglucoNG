@@ -2,8 +2,10 @@ package tk.glucodata
 
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,5 +31,49 @@ class HealthConnectHeartRateTests {
         assertTrue(denied.shouldRequest(tk.glucodata.ui.HeartRateChartView.LINE))
         assertFalse(denied.shouldRequest(tk.glucodata.ui.HeartRateChartView.OFF))
         assertFalse(HeartRateAccess(sdkAvailable = true, granted = true).shouldRequest(tk.glucodata.ui.HeartRateChartView.STRIP))
+    }
+
+    @Test
+    fun restingHeartRatePermissionIsIsolatedFromActivityAndBloodPressure() {
+        val missing = healthConnectActivityPermissions(
+            emptySet(), supportsBackground = true, activityEnabled = true, weightEnabled = true, bloodPressureEnabled = true,
+        ).missing
+        assertFalse(HealthConnectRestingHeartRate.readPermission in missing)
+        assertEquals(
+            HealthPermission.getReadPermission(RestingHeartRateRecord::class),
+            HealthConnectRestingHeartRate.readPermission,
+        )
+    }
+
+    @Test
+    fun matchingRestingPulsePairsOnlySameOriginWithinWindow() {
+        val bpTime = 1_700_000_000_000L
+        val beurer = "com.beurer.healthmanagerpro"
+        val watch = "com.sec.android.app.shealth"
+
+        // Empty case returns null.
+        assertNull(matchRestingPulseForBloodPressure(bpTime, beurer, emptyList()))
+
+        val candidates = listOf(
+            RestingPulseCandidate(bpTime + 5_000L, bpm = 60, originPackage = watch),
+            RestingPulseCandidate(bpTime + 120_000L, bpm = 75, originPackage = beurer),
+            RestingPulseCandidate(bpTime + 10_000L, bpm = 72, originPackage = beurer),
+            RestingPulseCandidate(bpTime - 25_000L, bpm = 70, originPackage = beurer),
+            RestingPulseCandidate(bpTime + 1_000L, bpm = 999, originPackage = beurer),
+        )
+        // Picks closest plausible same-origin reading within ±60s (ignores watch, >60s, and 999 bpm).
+        assertEquals(72, matchRestingPulseForBloodPressure(bpTime, beurer, candidates))
+
+        // Different origin or outside window does not match.
+        assertNull(
+            matchRestingPulseForBloodPressure(
+                bpTime,
+                beurer,
+                listOf(
+                    RestingPulseCandidate(bpTime, bpm = 58, originPackage = watch),
+                    RestingPulseCandidate(bpTime + 61_000L, bpm = 72, originPackage = beurer),
+                ),
+            )
+        )
     }
 }

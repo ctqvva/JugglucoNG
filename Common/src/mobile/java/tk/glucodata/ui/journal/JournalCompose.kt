@@ -187,6 +187,9 @@ data class JournalEntryDraft(
     val foodId: Long? = null,
     val proteinText: String = "",
     val fatText: String = "",
+    val systolicText: String = "",
+    val diastolicText: String = "",
+    val pulseText: String = "",
     val chartAnchorGlucoseMgDl: Float? = null,
     val doseGlucoseMgDl: Float? = null,
     val pairWithDose: Boolean = false,
@@ -251,6 +254,7 @@ fun buildJournalChartMarkers(
                     JournalIntensity.MODERATE -> 0.52f
                     JournalIntensity.LIGHT, null -> 0.42f
                 }
+                JournalEntryType.BLOOD_PRESSURE -> 0.26f
                 JournalEntryType.NOTE -> 0.32f
                 else -> null
             }
@@ -899,6 +903,56 @@ fun JournalEntrySheet(
                     }
                 }
 
+                JournalEntryType.BLOOD_PRESSURE -> {
+                    journalSheetItem(formFocus, key = "bp_values") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            JournalTextField(
+                                value = draft.systolicText,
+                                onValueChange = { updated ->
+                                    draft = draft.copy(systolicText = updated.filter(Char::isDigit).take(3))
+                                },
+                                modifier = Modifier.weight(1f),
+                                label = stringResource(R.string.journal_bp_systolic),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true
+                            )
+                            JournalTextField(
+                                value = draft.diastolicText,
+                                onValueChange = { updated ->
+                                    draft = draft.copy(diastolicText = updated.filter(Char::isDigit).take(3))
+                                },
+                                modifier = Modifier.weight(1f),
+                                label = stringResource(R.string.journal_bp_diastolic),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true
+                            )
+                        }
+                    }
+                    journalSheetItem(formFocus, key = "bp_pulse") {
+                        val trimmedPulse = draft.pulseText.trim()
+                        val pulseInvalid = trimmedPulse.isNotEmpty() &&
+                            trimmedPulse.parseIntOrNull()?.let { it !in 25..250 } != false
+                        JournalTextField(
+                            value = draft.pulseText,
+                            onValueChange = { updated ->
+                                draft = draft.copy(pulseText = updated.filter(Char::isDigit).take(3))
+                            },
+                            label = stringResource(R.string.journal_bp_pulse),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            isError = pulseInvalid,
+                            supportingText = if (pulseInvalid) {
+                                stringResource(R.string.journal_bp_pulse_range, 25, 250)
+                            } else {
+                                null
+                            }
+                        )
+                    }
+                }
+
                 JournalEntryType.NOTE -> {
                     journalSheetItem(formFocus, key = "note_title") {
                         JournalTextField(
@@ -1255,6 +1309,9 @@ internal fun buildDraft(
         foodId = existingEntry.foodId,
         proteinText = existingEntry.proteinGrams?.let(::formatFloatForEditor).orEmpty(),
         fatText = existingEntry.fatGrams?.let(::formatFloatForEditor).orEmpty(),
+        systolicText = existingEntry.systolicMmHg?.toString().orEmpty(),
+        diastolicText = existingEntry.diastolicMmHg?.toString().orEmpty(),
+        pulseText = existingEntry.pulseBpm?.toString().orEmpty(),
         chartAnchorGlucoseMgDl = existingEntry.glucoseValueMgDl,
         doseGlucoseMgDl = existingEntry.glucoseValueMgDl
     )
@@ -1386,6 +1443,7 @@ private fun JournalEntryDraft.normalizedForType(
             pairedAmountText = ""
         )
 
+        JournalEntryType.BLOOD_PRESSURE,
         JournalEntryType.NOTE,
         JournalEntryType.TEMP_BASAL -> copy(
             amountText = "",
@@ -1479,6 +1537,31 @@ internal fun JournalEntryDraft.toInput(
                 note = noteValue,
                 durationMinutes = duration,
                 intensity = intensity ?: unselectedImportedWorkoutIntensity,
+                glucoseValueMgDl = chartAnchorGlucoseMgDl
+            )
+        }
+
+        JournalEntryType.BLOOD_PRESSURE -> {
+            val systolic = systolicText.parseIntOrNull()?.takeIf { it in 40..300 } ?: return null
+            val diastolic = diastolicText.parseIntOrNull()?.takeIf { it in 20..200 && it < systolic } ?: return null
+            val trimmedPulse = pulseText.trim()
+            val pulse = if (trimmedPulse.isEmpty()) {
+                null
+            } else {
+                trimmedPulse.parseIntOrNull()?.takeIf { it in 25..250 } ?: return null
+            }
+            val titleValue = title.trim().takeIf { it.isNotBlank() }
+                ?: Applic.app.getString(R.string.journal_type_blood_pressure)
+            JournalEntryInput(
+                id = entryId,
+                timestamp = timestamp,
+                sensorSerial = sensorSerial,
+                type = type,
+                title = titleValue,
+                note = noteValue,
+                systolicMmHg = systolic,
+                diastolicMmHg = diastolic,
+                pulseBpm = pulse,
                 glucoseValueMgDl = chartAnchorGlucoseMgDl
             )
         }
@@ -1992,15 +2075,21 @@ private fun JournalTextField(
     label: String,
     modifier: Modifier = Modifier,
     singleLine: Boolean = false,
-    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    isError: Boolean = false,
+    supportingText: String? = null,
 ) {
     TextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
         modifier = modifier.fillMaxWidth(),
+        keyboardOptions = keyboardOptions,
         singleLine = singleLine,
         maxLines = maxLines,
+        isError = isError,
+        supportingText = supportingText?.let { text -> { Text(text) } },
         textStyle = MaterialTheme.typography.bodyLarge,
         shape = RoundedCornerShape(20.dp),
         colors = TextFieldDefaults.colors(
@@ -2346,6 +2435,17 @@ private fun journalInlineChipContent(
                 label = label,
                 value = duration?.takeUnless { it == label },
                 detail = intensity.takeIf { it != null && it != label }
+            )
+        }
+
+        JournalEntryType.BLOOD_PRESSURE -> {
+            val reading = formatBloodPressureValue(entry.systolicMmHg, entry.diastolicMmHg, context)
+            val pulse = entry.pulseBpm?.let { context.getString(R.string.journal_bp_pulse_value, it) }
+            JournalInlineChipContent(
+                label = reading ?: entry.title.cleanJournalChipText()
+                    ?: context.getString(R.string.journal_type_blood_pressure),
+                value = pulse,
+                detail = entry.note.cleanJournalChipText()
             )
         }
 
@@ -3204,6 +3304,14 @@ private fun describeJournalEntry(
             ).joinToString(" · ")
         }
 
+        JournalEntryType.BLOOD_PRESSURE -> {
+            listOfNotNull(
+                formatBloodPressureValue(entry.systolicMmHg, entry.diastolicMmHg, context),
+                entry.pulseBpm?.let { context.getString(R.string.journal_bp_pulse_value, it) },
+                entry.note
+            ).joinToString(" · ")
+        }
+
         JournalEntryType.NOTE -> {
             entry.note ?: entry.title
         }
@@ -3223,6 +3331,7 @@ private fun journalMarkerBadge(type: JournalEntryType): String {
         JournalEntryType.CARBS -> "C"
         JournalEntryType.FINGERSTICK -> "B"
         JournalEntryType.ACTIVITY -> "A"
+        JournalEntryType.BLOOD_PRESSURE -> "P"
         JournalEntryType.NOTE -> "N"
         JournalEntryType.TEMP_BASAL -> "T"
     }
@@ -3245,6 +3354,17 @@ private fun journalMarkerDetail(
 
         JournalEntryType.ACTIVITY -> {
             entry.durationMinutes?.let { (context ?: Applic.app).getString(R.string.minutes_short_format, it) } ?: insulinPreset?.displayName.orEmpty()
+        }
+
+        JournalEntryType.BLOOD_PRESSURE -> {
+            val systolic = entry.systolicMmHg
+            val diastolic = entry.diastolicMmHg
+            if (systolic != null && diastolic != null) {
+                val base = "$systolic/$diastolic"
+                entry.pulseBpm?.let { "$base · $it" } ?: base
+            } else {
+                entry.title.take(10)
+            }
         }
 
         JournalEntryType.NOTE -> {
@@ -3338,12 +3458,22 @@ private fun String.trimTrailingLabel(): String {
     return trim().trimEnd(':').trim()
 }
 
+private fun formatBloodPressureValue(
+    systolicMmHg: Int?,
+    diastolicMmHg: Int?,
+    context: android.content.Context,
+): String? {
+    if (systolicMmHg == null || diastolicMmHg == null) return null
+    return context.getString(R.string.journal_bp_value_mmhg, systolicMmHg, diastolicMmHg)
+}
+
 private fun journalTypeIcon(type: JournalEntryType): ImageVector {
     return when (type) {
         JournalEntryType.INSULIN -> Symbols.VaccinesFilled
         JournalEntryType.CARBS -> Symbols.RestaurantFilled
         JournalEntryType.FINGERSTICK -> Symbols.BloodtypeFilled
         JournalEntryType.ACTIVITY -> Symbols.DirectionsRunFilled
+        JournalEntryType.BLOOD_PRESSURE -> Symbols.SpeedFilled
         JournalEntryType.NOTE -> Symbols.LabelFilled
         JournalEntryType.TEMP_BASAL -> Symbols.VaccinesFilled
     }
@@ -3355,6 +3485,7 @@ private fun JournalEntryType.labelRes(): Int {
         JournalEntryType.CARBS -> R.string.journal_type_food
         JournalEntryType.FINGERSTICK -> R.string.journal_type_fingerstick
         JournalEntryType.ACTIVITY -> R.string.journal_type_activity
+        JournalEntryType.BLOOD_PRESSURE -> R.string.journal_type_blood_pressure
         JournalEntryType.NOTE -> R.string.journal_type_note
         JournalEntryType.TEMP_BASAL -> R.string.journal_type_temp_basal
     }

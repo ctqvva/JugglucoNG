@@ -114,9 +114,83 @@ class JournalRepository {
         return upsertEntryRow(input, activityBackfill = backfill).second
     }
 
+    internal suspend fun upsertHealthConnectBloodPressure(
+        input: JournalEntryInput,
+        updateOnly: Boolean = false,
+        preserveExistingPulse: Boolean = false,
+    ): ActivityWrite {
+        require(input.source == JournalEntrySource.HEALTH_CONNECT &&
+            input.type == JournalEntryType.BLOOD_PRESSURE && !input.sourceRecordId.isNullOrBlank())
+        return upsertEntryRow(
+            input,
+            activityBackfill = false,
+            updateOnlyIfExists = updateOnly,
+            preserveExistingPulse = preserveExistingPulse,
+        ).second
+    }
+
+    internal suspend fun untouchedHealthConnectBloodPressureRecords(
+        startMillis: Long,
+        endMillis: Long,
+    ): Map<String, Long> =
+        dao.getEntriesBySourceBetween(
+            JournalEntrySource.HEALTH_CONNECT.storageValue,
+            startMillis,
+            endMillis,
+        ).mapNotNull { row ->
+            if (row.entryType != JournalEntryType.BLOOD_PRESSURE.storageValue) return@mapNotNull null
+            if (row.originSource == JournalEntrySource.MANUAL.storageValue) return@mapNotNull null
+            val key = row.sourceRecordId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            key to row.timestamp
+        }.toMap()
+
+    internal suspend fun reconcileUntouchedHealthConnectBloodPressure(
+        startMillis: Long,
+        endMillis: Long,
+        presentSourceRecordIds: Set<String>,
+    ): Int {
+        var deleted = 0
+        database.withTransaction {
+            val rows = dao.getEntriesBySourceBetween(
+                JournalEntrySource.HEALTH_CONNECT.storageValue,
+                startMillis,
+                endMillis,
+            )
+            for (existing in rows) {
+                if (existing.entryType != JournalEntryType.BLOOD_PRESSURE.storageValue) continue
+                if (existing.originSource == JournalEntrySource.MANUAL.storageValue) continue
+                val key = existing.sourceRecordId ?: continue
+                if (key in presentSourceRecordIds) continue
+                dao.recordEntryDeletion(existing, System.currentTimeMillis())
+                dao.deleteEntryById(existing.id)
+                deleted++
+            }
+        }
+        if (deleted > 0) tk.glucodata.Natives.wakebackup()
+        return deleted
+    }
+
+    internal suspend fun deleteUntouchedHealthConnectBloodPressure(sourceRecordId: String): Boolean {
+        val key = sourceRecordId.trim().takeIf { it.isNotBlank() } ?: return false
+        var deleted = false
+        database.withTransaction {
+            val existing = dao.getEntryBySourceRecordId(key) ?: return@withTransaction
+            if (existing.entryType != JournalEntryType.BLOOD_PRESSURE.storageValue) return@withTransaction
+            if (existing.source != JournalEntrySource.HEALTH_CONNECT.storageValue) return@withTransaction
+            if (existing.originSource == JournalEntrySource.MANUAL.storageValue) return@withTransaction
+            dao.recordEntryDeletion(existing, System.currentTimeMillis())
+            dao.deleteEntryById(existing.id)
+            deleted = true
+        }
+        if (deleted) tk.glucodata.Natives.wakebackup()
+        return deleted
+    }
+
     private suspend fun upsertEntryRow(
         input: JournalEntryInput,
         activityBackfill: Boolean? = null,
+        updateOnlyIfExists: Boolean = false,
+        preserveExistingPulse: Boolean = false,
     ): Pair<Long, ActivityWrite> {
         val (id, entity, existing) = database.withTransaction {
             val sourceRecordId = input.sourceRecordId?.takeIf { it.isNotBlank() }
@@ -146,6 +220,9 @@ class JournalRepository {
                 sourceMatch = sourceMatch,
                 remoteMatch = remoteMatch,
             )
+            if (updateOnlyIfExists && existing == null) {
+                return@withTransaction Triple(0L, null, null)
+            }
             if (activityBackfill != null && existing != null &&
                 (activityBackfill || (existing.source == JournalEntrySource.HEALTH_CONNECT.storageValue &&
                     existing.originSource == JournalEntrySource.MANUAL.storageValue))
@@ -157,7 +234,8 @@ class JournalRepository {
             val editedHealthConnectRow = idMatch?.takeIf {
                 input.source == JournalEntrySource.MANUAL &&
                     it.source == JournalEntrySource.HEALTH_CONNECT.storageValue &&
-                    it.entryType == JournalEntryType.ACTIVITY.storageValue &&
+                    (it.entryType == JournalEntryType.ACTIVITY.storageValue ||
+                        it.entryType == JournalEntryType.BLOOD_PRESSURE.storageValue) &&
                     !it.sourceRecordId.isNullOrBlank()
             }
             val writeIdentity = if (editedHealthConnectRow != null) {
@@ -246,6 +324,9 @@ class JournalRepository {
                 foodId = input.foodId,
                 proteinGrams = input.proteinGrams?.coerceAtLeast(0f),
                 fatGrams = input.fatGrams?.coerceAtLeast(0f),
+                systolicMmHg = input.systolicMmHg,
+                diastolicMmHg = input.diastolicMmHg,
+                pulseBpm = if (preserveExistingPulse && existing != null) existing.pulseBpm else input.pulseBpm,
                 nsUploadedAt = existing?.nsUploadedAt,
                 nsRemoteId = nsRemoteId ?: existing?.nsRemoteId,
                 insulinCurveJsonSnapshot = when {
@@ -1042,6 +1123,9 @@ private fun JournalEntryEntity.toModel(): JournalEntry {
         foodId = foodId,
         proteinGrams = proteinGrams,
         fatGrams = fatGrams,
+        systolicMmHg = systolicMmHg,
+        diastolicMmHg = diastolicMmHg,
+        pulseBpm = pulseBpm,
         source = JournalEntrySource.fromStorage(source),
         sourceRecordId = sourceRecordId,
         createdAt = createdAt,

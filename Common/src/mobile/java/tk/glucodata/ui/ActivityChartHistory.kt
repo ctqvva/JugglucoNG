@@ -39,6 +39,8 @@ internal class ActivityChartHistory {
     val heartRate = HeartRateCache()
     val heartRateReadable = MutableStateFlow(false)
     val latestHeartRate = MutableStateFlow<HeartRateSample?>(null)
+    val restingHeartRate = MutableStateFlow<List<HeartRateSample>>(emptyList())
+    val restingHeartRateReadable = MutableStateFlow(false)
     private val heartRateDays = MutableStateFlow<List<ActivityStepDay>>(emptyList())
     private val heartRateViewportChanged = Channel<Unit>(Channel.CONFLATED)
 

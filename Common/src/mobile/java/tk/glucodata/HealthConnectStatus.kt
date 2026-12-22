@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.WeightRecord
@@ -37,23 +38,30 @@ data class HealthConnectPauseSnapshot(
     val glucoseExport: Boolean = false,
     val activityImport: Boolean = false,
     val weightImport: Boolean = false,
+    val bloodPressureImport: Boolean = false,
     val heartRateImport: Boolean = false,
+    val restingHeartRateImport: Boolean = false,
 ) {
     val isEmpty: Boolean
-        get() = !glucoseExport && !activityImport && !weightImport && !heartRateImport
+        get() = !glucoseExport && !activityImport && !weightImport &&
+            !bloodPressureImport && !heartRateImport && !restingHeartRateImport
 
     fun encode(): String = buildList {
         if (glucoseExport) add(KEY_GLUCOSE)
         if (activityImport) add(KEY_ACTIVITY)
         if (weightImport) add(KEY_WEIGHT)
+        if (bloodPressureImport) add(KEY_BLOOD_PRESSURE)
         if (heartRateImport) add(KEY_HEART_RATE)
+        if (restingHeartRateImport) add(KEY_RESTING_HEART_RATE)
     }.joinToString(",")
 
     companion object {
         private const val KEY_GLUCOSE = "glucose"
         private const val KEY_ACTIVITY = "activity"
         private const val KEY_WEIGHT = "weight"
+        private const val KEY_BLOOD_PRESSURE = "blood_pressure"
         private const val KEY_HEART_RATE = "heart_rate"
+        private const val KEY_RESTING_HEART_RATE = "resting_heart_rate"
 
         fun decode(raw: String?): HealthConnectPauseSnapshot? {
             if (raw.isNullOrBlank()) return null
@@ -62,7 +70,9 @@ data class HealthConnectPauseSnapshot(
                 glucoseExport = KEY_GLUCOSE in tokens,
                 activityImport = KEY_ACTIVITY in tokens,
                 weightImport = KEY_WEIGHT in tokens,
+                bloodPressureImport = KEY_BLOOD_PRESSURE in tokens,
                 heartRateImport = KEY_HEART_RATE in tokens,
+                restingHeartRateImport = KEY_RESTING_HEART_RATE in tokens,
             )
             return snapshot.takeUnless { it.isEmpty }
         }
@@ -75,7 +85,9 @@ data class HealthConnectPermissionState(
     val readStepsGranted: Boolean = false,
     val readExerciseGranted: Boolean = false,
     val readWeightGranted: Boolean = false,
+    val readBloodPressureGranted: Boolean = false,
     val readHeartRateGranted: Boolean = false,
+    val readRestingHeartRateGranted: Boolean = false,
     val readBackgroundGranted: Boolean = false,
     val supportsBackgroundRead: Boolean = false,
 ) {
@@ -91,12 +103,14 @@ data class HealthConnectPermissionState(
             readStepsGranted,
             readExerciseGranted,
             readWeightGranted,
+            readBloodPressureGranted,
             readHeartRateGranted,
+            readRestingHeartRateGranted,
             supportsBackgroundRead && readBackgroundGranted,
         ).count { it }
 
     val totalKnownPermissions: Int
-        get() = if (supportsBackgroundRead) 6 else 5
+        get() = if (supportsBackgroundRead) 8 else 7
 
     /**
      * Core permissions missing for currently enabled integrations. Optional background read
@@ -107,7 +121,9 @@ data class HealthConnectPermissionState(
         glucoseExport: Boolean,
         activityImport: Boolean,
         weightImport: Boolean = false,
+        bloodPressureImport: Boolean = false,
         heartRateImport: Boolean = false,
+        restingHeartRateImport: Boolean = false,
     ): Set<String> {
         if (!isAvailable) return emptySet()
         return buildSet {
@@ -117,24 +133,36 @@ data class HealthConnectPermissionState(
                 add(HealthConnectStatus.READ_EXERCISE)
             }
             if (weightImport && !readWeightGranted) add(HealthConnectStatus.READ_WEIGHT)
+            if (bloodPressureImport && !readBloodPressureGranted) add(HealthConnectStatus.READ_BLOOD_PRESSURE)
             if (heartRateImport && !readHeartRateGranted) add(HealthConnectHeartRate.readPermission)
+            if (restingHeartRateImport && !readRestingHeartRateGranted) {
+                add(HealthConnectRestingHeartRate.readPermission)
+            }
         }
     }
 
     /**
      * Permissions to request when the user taps the recovery CTA: every missing required
      * permission for enabled integrations, plus background read when a background-synced
-     * import (activity or weight) is missing its core permission and the device supports it.
+     * import (activity, weight, or blood pressure) is missing its core permission and the
+     * device supports it.
      */
     fun permissionsToRequest(
         glucoseExport: Boolean,
         activityImport: Boolean,
         weightImport: Boolean = false,
+        bloodPressureImport: Boolean = false,
         heartRateImport: Boolean = false,
+        restingHeartRateImport: Boolean = false,
     ): Set<String> {
-        val missing = missingRequiredPermissions(glucoseExport, activityImport, weightImport, heartRateImport)
+        val missing = missingRequiredPermissions(
+            glucoseExport, activityImport, weightImport, bloodPressureImport,
+            heartRateImport, restingHeartRateImport,
+        )
         if (missing.isEmpty()) return emptySet()
-        val needsSyncBackground = (activityImport && !activityGranted) || (weightImport && !readWeightGranted)
+        val needsSyncBackground = (activityImport && !activityGranted) ||
+            (weightImport && !readWeightGranted) ||
+            (bloodPressureImport && !readBloodPressureGranted)
         return buildSet {
             addAll(missing)
             if (needsSyncBackground && supportsBackgroundRead && !readBackgroundGranted) {
@@ -147,14 +175,18 @@ data class HealthConnectPermissionState(
         glucoseExport: Boolean,
         activityImport: Boolean,
         weightImport: Boolean = false,
+        bloodPressureImport: Boolean = false,
         heartRateImport: Boolean = false,
+        restingHeartRateImport: Boolean = false,
     ): HealthConnectConnectionStatus = when {
         sdkState == HealthConnectSdkState.UPDATE_REQUIRED -> HealthConnectConnectionStatus.UPDATE_REQUIRED
         sdkState != HealthConnectSdkState.AVAILABLE -> HealthConnectConnectionStatus.UNAVAILABLE
-        missingRequiredPermissions(glucoseExport, activityImport, weightImport, heartRateImport).isNotEmpty() ->
-            HealthConnectConnectionStatus.PERMISSIONS_NEEDED
-        glucoseExport || activityImport || weightImport || heartRateImport ->
-            HealthConnectConnectionStatus.CONNECTED
+        missingRequiredPermissions(
+            glucoseExport, activityImport, weightImport, bloodPressureImport,
+            heartRateImport, restingHeartRateImport,
+        ).isNotEmpty() -> HealthConnectConnectionStatus.PERMISSIONS_NEEDED
+        glucoseExport || activityImport || weightImport || bloodPressureImport ||
+            heartRateImport || restingHeartRateImport -> HealthConnectConnectionStatus.CONNECTED
         else -> HealthConnectConnectionStatus.NOT_CONNECTED
     }
 
@@ -173,7 +205,9 @@ data class HealthConnectPermissionState(
                 readStepsGranted = HealthConnectStatus.READ_STEPS in granted,
                 readExerciseGranted = HealthConnectStatus.READ_EXERCISE in granted,
                 readWeightGranted = HealthConnectStatus.READ_WEIGHT in granted,
+                readBloodPressureGranted = HealthConnectStatus.READ_BLOOD_PRESSURE in granted,
                 readHeartRateGranted = HealthConnectHeartRate.readPermission in granted,
+                readRestingHeartRateGranted = HealthConnectRestingHeartRate.readPermission in granted,
                 readBackgroundGranted = supportsBackgroundRead &&
                     HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in granted,
                 supportsBackgroundRead = supportsBackgroundRead,
@@ -189,6 +223,7 @@ object HealthConnectStatus {
     internal val READ_STEPS: String by lazy { HealthPermission.getReadPermission(StepsRecord::class) }
     internal val READ_EXERCISE: String by lazy { HealthPermission.getReadPermission(ExerciseSessionRecord::class) }
     internal val READ_WEIGHT: String by lazy { HealthPermission.getReadPermission(WeightRecord::class) }
+    internal val READ_BLOOD_PRESSURE: String by lazy { HealthPermission.getReadPermission(BloodPressureRecord::class) }
 
     val isSupported: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P

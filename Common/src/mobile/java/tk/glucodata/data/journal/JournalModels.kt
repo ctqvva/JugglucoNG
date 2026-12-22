@@ -13,6 +13,7 @@ enum class JournalEntryType(val storageValue: String) {
     CARBS("carbs"),
     FINGERSTICK("fingerstick"),
     ACTIVITY("activity"),
+    BLOOD_PRESSURE("blood_pressure"),
     NOTE("note"),
 
     /**
@@ -24,8 +25,12 @@ enum class JournalEntryType(val storageValue: String) {
     TEMP_BASAL("temp_basal");
 
     companion object {
-        /** The types a person adds, edits and filters by; temp basal is imported chart data. */
-        val journalRowTypes: List<JournalEntryType> = entries.filterNot { it == TEMP_BASAL }
+        /** The types a person adds and orders in the quick-add menus. */
+        val journalRowTypes: List<JournalEntryType> =
+            entries.filterNot { it == TEMP_BASAL || it == BLOOD_PRESSURE }
+
+        /** The types shown and filterable as journal rows (including imported blood pressure). */
+        val displayRowTypes: List<JournalEntryType> = entries.filterNot { it == TEMP_BASAL }
 
         fun fromStorage(value: String?): JournalEntryType {
             return entries.firstOrNull { it.storageValue == value } ?: NOTE
@@ -97,6 +102,9 @@ data class JournalEntry(
     val insulinCurveWasApproximated: Boolean = false,
     /** Where the content originated before it arrived through [source]. */
     val originSource: JournalEntrySource? = null,
+    val systolicMmHg: Int? = null,
+    val diastolicMmHg: Int? = null,
+    val pulseBpm: Int? = null,
 )
 
 data class JournalEntryInput(
@@ -124,6 +132,9 @@ data class JournalEntryInput(
     val foodUses: List<JournalFoodUse> = emptyList(),
     /** All meal items, including snapshots/unfinished items excluded from usage recording. */
     val foodItemCount: Int = foodUses.size,
+    val systolicMmHg: Int? = null,
+    val diastolicMmHg: Int? = null,
+    val pulseBpm: Int? = null,
 )
 
 /**

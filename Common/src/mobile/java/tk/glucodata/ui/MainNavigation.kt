@@ -391,6 +391,7 @@ private fun JournalRoute(
     val journalEntries by dashboardViewModel.journalEntries.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val journalHeartRateView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
+    val journalRestingHeartRateEnabled by dashboardViewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
     val journalInsulinPresets by dashboardViewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val journalFoods by dashboardViewModel.journalFoods.collectAsStateWithLifecycle()
     val journalEiobDisplayEnabled by dashboardViewModel.journalEiobDisplayEnabled.collectAsStateWithLifecycle()
@@ -448,6 +449,7 @@ private fun JournalRoute(
         journalTempBasals = journalTempBasals,
         healthConnectActivityEnabled = journalEnabled && healthConnectActivityEnabled,
         heartRateView = journalHeartRateView,
+        restingHeartRateEnabled = journalRestingHeartRateEnabled,
         journalInsulinPresets = journalInsulinPresets,
         journalFoods = journalFoods,
         sensorId = sensorName,
@@ -843,10 +845,12 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
     val journalEnabled by dashboardViewModel.journalEnabled.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
+    val restingHeartRateEnabled by dashboardViewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
     val activityChartHistory = rememberActivityChartHistory(
         enabled = journalEnabled && healthConnectActivityEnabled,
         chartVisible = activityChartRouteVisible(currentRoute),
         heartRate = heartRateChartView != HeartRateChartView.OFF,
+        restingHeartRate = restingHeartRateEnabled,
     )
     val journalNavigationTabEnabled by dashboardViewModel.journalNavigationTabEnabled.collectAsStateWithLifecycle()
     val showJournalNav = journalEnabled && journalNavigationTabEnabled &&

@@ -572,6 +572,12 @@ class DashboardViewModel(
     private val _journalHealthConnectWeightEnabled = MutableStateFlow(false)
     val journalHealthConnectWeightEnabled = _journalHealthConnectWeightEnabled.asStateFlow()
 
+    private val _journalHealthConnectBloodPressureEnabled = MutableStateFlow(false)
+    val journalHealthConnectBloodPressureEnabled = _journalHealthConnectBloodPressureEnabled.asStateFlow()
+
+    private val _journalHealthConnectRestingHeartRateEnabled = MutableStateFlow(false)
+    val journalHealthConnectRestingHeartRateEnabled = _journalHealthConnectRestingHeartRateEnabled.asStateFlow()
+
     private val _heartRateChartView = MutableStateFlow(tk.glucodata.ui.HeartRateChartView.OFF)
     val heartRateChartView = _heartRateChartView.asStateFlow()
 
@@ -970,6 +976,8 @@ class DashboardViewModel(
         val deltaIntervalMinutes: Int,
         val journalHealthConnectActivityEnabled: Boolean,
         val journalHealthConnectWeightEnabled: Boolean,
+        val journalHealthConnectBloodPressureEnabled: Boolean,
+        val journalHealthConnectRestingHeartRateEnabled: Boolean,
         val heartRateChartView: tk.glucodata.ui.HeartRateChartView,
         val aapsJournalImportEnabled: Boolean,
         val predictiveSimulationEnabled: Boolean,
@@ -1104,6 +1112,8 @@ class DashboardViewModel(
             ),
             journalHealthConnectActivityEnabled = tk.glucodata.HealthConnectActivitySync.isEnabled(context),
             journalHealthConnectWeightEnabled = tk.glucodata.HealthConnectActivitySync.isWeightEnabled(context),
+            journalHealthConnectBloodPressureEnabled = tk.glucodata.HealthConnectActivitySync.isBloodPressureEnabled(context),
+            journalHealthConnectRestingHeartRateEnabled = tk.glucodata.HealthConnectActivitySync.isRestingHeartRateEnabled(context),
             heartRateChartView = tk.glucodata.ui.HeartRateChartView.fromStorage(
                 prefs.getString(HEART_RATE_CHART_VIEW_KEY, null)
             ),
@@ -1185,6 +1195,8 @@ class DashboardViewModel(
         _deltaIntervalMinutes.value = snapshot.deltaIntervalMinutes
         _journalHealthConnectActivityEnabled.value = snapshot.journalHealthConnectActivityEnabled
         _journalHealthConnectWeightEnabled.value = snapshot.journalHealthConnectWeightEnabled
+        _journalHealthConnectBloodPressureEnabled.value = snapshot.journalHealthConnectBloodPressureEnabled
+        _journalHealthConnectRestingHeartRateEnabled.value = snapshot.journalHealthConnectRestingHeartRateEnabled
         _heartRateChartView.value = snapshot.heartRateChartView
         _aapsJournalImportEnabled.value = snapshot.aapsJournalImportEnabled
         _predictiveSimulationEnabled.value = snapshot.predictiveSimulationEnabled
@@ -2408,6 +2420,46 @@ class DashboardViewModel(
             )
             _journalHealthConnectWeightEnabled.value = enabled
         }
+    }
+
+    fun setJournalHealthConnectBloodPressureEnabled(enabled: Boolean) {
+        mutateDashboardSetting {
+            tk.glucodata.HealthConnectActivitySync.setBloodPressureEnabled(
+                tk.glucodata.Applic.app, tk.glucodata.MainActivity.thisone, enabled
+            )
+            _journalHealthConnectBloodPressureEnabled.value = enabled
+        }
+    }
+
+    fun setJournalHealthConnectRestingHeartRateEnabled(enabled: Boolean) {
+        val context = tk.glucodata.Applic.app
+        mutateDashboardSetting {
+            tk.glucodata.HealthConnectActivitySync.setRestingHeartRateEnabled(context, enabled)
+            _journalHealthConnectRestingHeartRateEnabled.value = enabled
+        }
+        if (!enabled) return
+        viewModelScope.launch {
+            val access = withContext(Dispatchers.IO) { restingHeartRateAccess(context) }
+            if (!_journalHealthConnectRestingHeartRateEnabled.value) return@launch
+            if (access.permissionNeeded) {
+                tk.glucodata.HealthConnectRestingHeartRate.request(tk.glucodata.MainActivity.thisone)
+            } else if (access.granted && tk.glucodata.HealthConnectActivitySync.isBloodPressureEnabled(context)) {
+                tk.glucodata.MainActivity.thisone?.let { activity ->
+                    tk.glucodata.HealthConnectActivitySync.refresh(
+                        activity,
+                        tk.glucodata.HealthConnectActivitySync.Trigger.ENABLED,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun restingHeartRateAccess(context: android.content.Context): tk.glucodata.HeartRateAccess = try {
+        tk.glucodata.HealthConnectRestingHeartRate.access(context)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        tk.glucodata.HeartRateAccess(sdkAvailable = false, granted = false)
     }
 
     fun setHeartRateEnabled(enabled: Boolean) {

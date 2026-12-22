@@ -51,7 +51,10 @@ object WearJournalBridge : JournalBridge {
                     val repository = JournalRepository()
                     val entries = repository
                         .getEntriesBetweenSnapshot(fromMs, System.currentTimeMillis())
-                        .filterNot { it.type == JournalEntryType.TEMP_BASAL }
+                        .filterNot {
+                            it.type == JournalEntryType.TEMP_BASAL ||
+                                it.type == JournalEntryType.BLOOD_PRESSURE
+                        }
                         .sortedByDescending { it.timestamp }
                         .take(MAX_ENTRIES)
                     val presets = repository.getInsulinPresetsSnapshot()
@@ -131,7 +134,9 @@ object WearJournalBridge : JournalBridge {
         JournalEntryType.FINGERSTICK -> WearJournalSync.TYPE_FINGERSTICK
         JournalEntryType.ACTIVITY -> WearJournalSync.TYPE_ACTIVITY
         // Not shown on the watch; filtered out before encoding anyway.
-        JournalEntryType.TEMP_BASAL, JournalEntryType.NOTE -> WearJournalSync.TYPE_NOTE
+        JournalEntryType.BLOOD_PRESSURE,
+        JournalEntryType.TEMP_BASAL,
+        JournalEntryType.NOTE -> WearJournalSync.TYPE_NOTE
     }
 
     private fun titleFor(type: JournalEntryType, amount: Float): String {
