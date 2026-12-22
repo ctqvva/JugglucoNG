@@ -3847,7 +3847,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="android_auto_measured_at">Измерено в %1$s · %2$s</string>
     <string name="android_auto_just_now">только что</string>
     <string name="android_auto_minutes_ago">%1$d мин назад</string>
-    <string name="reading_minutes_ago">%1$d мин назад</string>
     <string name="android_auto_refresh">Обновить</string>
     <string name="health_connect_open_settings">Настройки Health Connect</string>
     <string name="health_connect_unavailable_toast">Health Connect недоступен на этом устройстве</string>

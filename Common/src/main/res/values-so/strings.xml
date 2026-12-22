@@ -3901,7 +3901,6 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="android_auto_measured_at">Waxaa la cabbiray %1$s · %2$s</string>
     <string name="android_auto_just_now">hadda</string>
     <string name="android_auto_minutes_ago">%1$d daqiiqo ka hor</string>
-    <string name="reading_minutes_ago">%1$d daqiiqo ka hor</string>
     <string name="android_auto_refresh">Cusboonaysii</string>
     <string name="health_connect_open_settings">Dejinta Health Connect</string>
     <string name="health_connect_unavailable_toast">Health Connect kama jirto qalabkan</string>

@@ -3777,7 +3777,6 @@
     <string name="android_auto_measured_at">Zmierzono o %1$s · %2$s</string>
     <string name="android_auto_just_now">przed chwilą</string>
     <string name="android_auto_minutes_ago">%1$d min temu</string>
-    <string name="reading_minutes_ago">%1$d min temu</string>
     <string name="android_auto_refresh">Odśwież</string>
     <string name="health_connect_open_settings">Ustawienia Health Connect</string>
     <string name="health_connect_unavailable_toast">Health Connect jest niedostępny na tym urządzeniu</string>

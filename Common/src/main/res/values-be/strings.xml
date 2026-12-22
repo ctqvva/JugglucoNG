@@ -3808,7 +3808,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="android_auto_measured_at">Вымярана ў %1$s · %2$s</string>
     <string name="android_auto_just_now">толькі што</string>
     <string name="android_auto_minutes_ago">%1$d хв таму</string>
-    <string name="reading_minutes_ago">%1$d хв таму</string>
     <string name="android_auto_refresh">Абнавіць</string>
     <string name="health_connect_open_settings">Налады Health Connect</string>
     <string name="health_connect_unavailable_toast">Health Connect недаступны на гэтай прыладзе</string>

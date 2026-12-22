@@ -3878,7 +3878,6 @@
     <string name="android_auto_measured_at">测量时间 %1$s · %2$s</string>
     <string name="android_auto_just_now">刚刚</string>
     <string name="android_auto_minutes_ago">%1$d 分钟前</string>
-    <string name="reading_minutes_ago">%1$d 分钟前</string>
     <string name="android_auto_refresh">刷新</string>
     <string name="health_connect_open_settings">Health Connect 设置</string>
     <string name="health_connect_unavailable_toast">此设备不支持 Health Connect</string>

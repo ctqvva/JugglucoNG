@@ -3829,7 +3829,6 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="android_auto_measured_at">Gemessen um %1$s · %2$s</string>
     <string name="android_auto_just_now">gerade eben</string>
     <string name="android_auto_minutes_ago">vor %1$d Min.</string>
-    <string name="reading_minutes_ago">vor %1$d Min.</string>
     <string name="android_auto_refresh">Aktualisieren</string>
     <string name="health_connect_open_settings">Health Connect-Einstellungen</string>
     <string name="health_connect_unavailable_toast">Health Connect ist auf diesem Gerät nicht verfügbar</string>

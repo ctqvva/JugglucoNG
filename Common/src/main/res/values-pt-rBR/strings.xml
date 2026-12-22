@@ -3771,7 +3771,6 @@
     <string name="android_auto_measured_at">Medido às %1$s · %2$s</string>
     <string name="android_auto_just_now">agora mesmo</string>
     <string name="android_auto_minutes_ago">há %1$d min</string>
-    <string name="reading_minutes_ago">há %1$d min</string>
     <string name="android_auto_refresh">Atualizar</string>
     <string name="health_connect_open_settings">Configurações do Conexão Saúde</string>
     <string name="health_connect_unavailable_toast">O Conexão Saúde não está disponível neste dispositivo</string>

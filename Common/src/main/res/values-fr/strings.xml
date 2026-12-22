@@ -3723,7 +3723,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="android_auto_measured_at">Mesuré à %1$s · %2$s</string>
     <string name="android_auto_just_now">à l’instant</string>
     <string name="android_auto_minutes_ago">il y a %1$d min</string>
-    <string name="reading_minutes_ago">il y a %1$d min</string>
     <string name="android_auto_refresh">Actualiser</string>
     <string name="health_connect_open_settings">Paramètres de Santé Connect</string>
     <string name="health_connect_unavailable_toast">Santé Connect n\'est pas disponible sur cet appareil</string>

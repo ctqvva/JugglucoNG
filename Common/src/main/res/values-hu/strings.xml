@@ -3785,7 +3785,6 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="android_auto_measured_at">Mérve: %1$s · %2$s</string>
     <string name="android_auto_just_now">éppen most</string>
     <string name="android_auto_minutes_ago">%1$d perce</string>
-    <string name="reading_minutes_ago">%1$d perce</string>
     <string name="android_auto_refresh">Frissítés</string>
     <string name="health_connect_open_settings">Health Connect beállítások</string>
     <string name="health_connect_unavailable_toast">A Health Connect nem érhető el ezen az eszközön</string>

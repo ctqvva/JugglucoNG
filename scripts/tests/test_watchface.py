@@ -247,7 +247,7 @@ class WatchFacePackageTests(unittest.TestCase):
         ).read_text()
         # The preset provider supplies the measured-at title the face
         # renders, and its image forms expire too.
-        self.assertIn("title = GlucoseComplicationData.readingTitle", arrow)
+        self.assertIn("title = GlucoseComplicationData.readingTimeText", arrow)
         self.assertIn("setValidTimeRange(validRange)", arrow)
 
     def test_readme_describes_watch_face_push_delivery(self):
@@ -430,21 +430,24 @@ class WatchFacePackageTests(unittest.TestCase):
         clock_variant = next(face.iter("TimeText")).find("Variant")
         self.assertLess(int(clock_variant.get("value")), 255)
 
-    def test_stale_reading_is_flagged_with_age(self):
+    def test_cached_reading_caption_and_arrow_do_not_freeze_relative_age(self):
         data = (
             ROOT
             / "Common/src/wear/java/tk/glucodata/glucosecomplication"
             / "GlucoseComplicationData.kt"
         ).read_text()
-        self.assertIn("reading_minutes_ago", data)
-        self.assertIn("STALE_TITLE_AFTER_MS", data)
+        self.assertNotIn("reading_minutes_ago", data)
+        self.assertNotIn("readingAgeMillis", data)
+        self.assertIn("format(java.util.Date(at))", data)
+        self.assertIn("TimeRange.before(Instant.ofEpochMilli(reading.timeMillis + Notify.glucosetimeout))", data)
         arrow = (
             ROOT
             / "Common/src/wear/java/tk/glucodata/glucosecomplication"
             / "ArrowValueDataSourceService.kt"
         ).read_text()
-        # The arrow mask dims with age; the value text cannot.
-        self.assertIn("readingAgeMillis", arrow)
+        # Neither cached title nor cached arrow represents a moving age.
+        self.assertNotIn("readingAgeMillis", arrow)
+        self.assertIn("arrowBitmap(ICON_PX, reading.rate, ComplicationRenderer.ICON_TINT)", arrow)
 
     def test_build_script_agrees_with_manifest_and_gradle(self):
         manifest = parse(WATCHFACE / "AndroidManifest.xml")

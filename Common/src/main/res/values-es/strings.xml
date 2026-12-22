@@ -3983,7 +3983,6 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
     <string name="android_auto_measured_at">Medido a las %1$s · %2$s</string>
     <string name="android_auto_just_now">ahora mismo</string>
     <string name="android_auto_minutes_ago">hace %1$d min</string>
-    <string name="reading_minutes_ago">hace %1$d min</string>
     <string name="android_auto_refresh">Actualizar</string>
     <string name="health_connect_open_settings">Ajustes de Health Connect</string>
     <string name="health_connect_unavailable_toast">Health Connect no está disponible en este dispositivo</string>

@@ -128,38 +128,6 @@ internal object GlucoseComplicationData {
     }
 
     /**
-     * How old the reading is, 0 while it is fresh. A value a few
-     * minutes old is still shown until [Notify.glucosetimeout], and
-     * faces render its text at full strength whatever its age, so the
-     * age has to travel with the data: in the title, and in the arrow
-     * image's alpha.
-     */
-    fun readingAgeMillis(reading: Reading?, now: Long = System.currentTimeMillis()): Long {
-        val at = reading?.timeMillis?.takeIf { it > 0L } ?: return 0L
-        return (now - at).coerceAtLeast(0L)
-    }
-
-    /**
-     * The measured-at title, with the age appended once the reading is
-     * minutes old ("10:08 · 4 min ago"), so a stale value cannot pass
-     * for a live one next to a full-bright number. Fresh readings keep
-     * the plain time; the caption stays quiet while data flows.
-     */
-    fun readingTitle(reading: Reading?, now: Long = System.currentTimeMillis()): String? {
-        val time = readingTimeText(reading) ?: return null
-        val ageMillis = readingAgeMillis(reading, now)
-        if (ageMillis < STALE_TITLE_AFTER_MS) return time
-        val minutes = (ageMillis / 60_000L).toInt().coerceAtLeast(1)
-        val age = runCatching {
-            Applic.app.getString(R.string.reading_minutes_ago, minutes)
-        }.getOrNull() ?: return time
-        return "$time · $age"
-    }
-
-    /** From here on a reading is flagged with its age in the title. */
-    private const val STALE_TITLE_AFTER_MS = 150_000L
-
-    /**
      * When this reading stops being current. Freshness is otherwise only
      * checked when a provider is asked, and periodic requests are off, so
      * without a deadline a face can keep showing the last value past

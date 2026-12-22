@@ -4042,7 +4042,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="android_auto_measured_at">Measured at %1$s · %2$s</string>
     <string name="android_auto_just_now">just now</string>
     <string name="android_auto_minutes_ago">%1$d min ago</string>
-    <string name="reading_minutes_ago">%1$d min ago</string>
     <string name="android_auto_refresh">Refresh</string>
     <string name="health_connect_open_settings">Health Connect settings</string>
     <string name="health_connect_unavailable_toast">Health Connect is not available on this device</string>
