@@ -33,6 +33,13 @@ class SettingsSearchResolveTests {
     }
 
     @Test
+    fun watchAlarmsOpensTheSharedSettingsEvenWithoutAConnectedWatch() {
+        val result = checkNotNull(resolve(shown = false).of(R.string.wear_alarms_title))
+        assertEquals(SettingsSearchTarget.Route("settings/alerts"), result.entry.target)
+        assertNull(result.anchor)
+    }
+
+    @Test
     fun aHiddenRowLeadsToWhatBringsItBackOrIsNotFound() {
         val results = resolve(shown = false)
         assertEquals(SettingsSearchAnchors.forRow(R.string.dashboard_glucose_chart_dots),

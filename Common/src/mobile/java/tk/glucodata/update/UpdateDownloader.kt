@@ -51,13 +51,21 @@ object UpdateDownloader {
         context: Context,
         update: AvailableUpdate,
         onProgress: (Long, Long) -> Unit
+    ): Outcome = downloadTo(context, update, null, onProgress)
+
+    // Watch setup owns a private temporary directory. Never clear a pending phone update.
+    internal suspend fun downloadTo(
+        context: Context,
+        update: AvailableUpdate,
+        staging: File?,
+        onProgress: (Long, Long) -> Unit
     ): Outcome = withContext(Dispatchers.IO) {
         if (!UpdateSourceClient.isDownloadableUrl(update.artifact.downloadUrl)) {
             return@withContext Outcome.Failed(UpdateError.NO_ARTIFACT)
         }
 
-        val dir = downloadDir(context)
-        clearStaged(context)
+        val dir = staging ?: downloadDir(context)
+        if (staging == null) clearStaged(context)
         val target = File(dir, update.artifact.fileName)
 
         val expectedSize = update.artifact.sizeBytes

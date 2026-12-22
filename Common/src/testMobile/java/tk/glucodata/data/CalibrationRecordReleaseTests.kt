@@ -94,6 +94,110 @@ class CalibrationRecordReleaseTests {
     }
 
     @Test
+    fun aLateIdenticalCopyDoesNotChangeTheWeightOfAnOldCalibration() = runBlocking {
+        CalibrationManager.setDisplaySealGraceHours(3)
+        CalibrationManager.setApplyToPast(true)
+        CalibrationManager.setLockPastHistory(false)
+        val oldMinute = now - 7 * HOUR
+        val dao = CalibrationDatabase.getInstance(Applic.app).calibrationDao()
+        val original = CalibrationEntity(
+            timestamp = now - 12 * HOUR, sensorId = OTTAI,
+            sensorValue = 100f, sensorValueRaw = 90f, userValue = 138f,
+        )
+        dao.insert(original)
+        dao.insert(original.copy(timestamp = now - 10 * HOUR, userValue = 106f))
+        // These are legacy points that already existed when the app started.
+        CalibrationManager.resetLoadedStateForTests()
+        CalibrationManager.loadCalibrations()
+        fun calibrator() = checkNotNull(CalibrationManager.seriesCalibrator(false, OTTAI, 3 * HOUR))
+        val before = calibrator().calibrateHistorical(100f, oldMinute)
+        val liveBefore = calibrator().calibrate(100f, oldMinute)
+        dao.insert(original)
+        CalibrationManager.loadCalibrations()
+        CalibrationManager.resetLoadedStateForTests()
+        CalibrationManager.loadCalibrations()
+        assertEquals(before, calibrator().calibrateHistorical(100f, oldMinute), 0f)
+        assertTrue(calibrator().calibrate(100f, oldMinute) != liveBefore)
+    }
+
+    @Test
+    fun aLateEnabledCopyDoesNotInheritAnOlderDisabledCopysArrival() = runBlocking {
+        CalibrationManager.setDisplaySealGraceHours(3)
+        CalibrationManager.setApplyToPast(true)
+        CalibrationManager.setLockPastHistory(false)
+        val oldMinute = now - 7 * HOUR
+        val dao = CalibrationDatabase.getInstance(Applic.app).calibrationDao()
+        val twin = CalibrationEntity(
+            timestamp = now - 12 * HOUR, sensorId = OTTAI,
+            sensorValue = 100f, sensorValueRaw = 90f, userValue = 138f,
+        )
+        dao.insert(twin.copy(isEnabled = false))
+        dao.insert(twin.copy(timestamp = now - 10 * HOUR, userValue = 106f))
+        CalibrationManager.resetLoadedStateForTests()
+        CalibrationManager.loadCalibrations()
+        fun calibrator() = checkNotNull(CalibrationManager.seriesCalibrator(false, OTTAI, 3 * HOUR))
+        val historicalBefore = calibrator().calibrateHistorical(100f, oldMinute)
+        val liveBefore = calibrator().calibrate(100f, oldMinute)
+
+        dao.insert(twin)
+        CalibrationManager.loadCalibrations()
+        assertTrue(calibrator().calibrate(100f, oldMinute) != liveBefore)
+        assertEquals(historicalBefore, calibrator().calibrateHistorical(100f, oldMinute), 0f)
+        repeat(2) {
+            CalibrationManager.resetLoadedStateForTests()
+            CalibrationManager.loadCalibrations()
+            assertEquals(historicalBefore, calibrator().calibrateHistorical(100f, oldMinute), 0f)
+            assertTrue(calibrator().calibrate(100f, oldMinute) != liveBefore)
+        }
+    }
+
+    /** A later calibration must not add steps at the edges of a previously viewed range. */
+    @Test
+    fun newCalibrationKeepsSeenAndUnseenOldHistoryConsistent() = runBlocking {
+        CalibrationManager.setDisplaySealGraceHours(3)
+        CalibrationManager.setApplyToPast(true)
+        CalibrationManager.setLockPastHistory(false)
+        val start = now - 12 * HOUR
+        val samples = (0 until 30).map { start + it * 3 * MINUTE }
+        val middle = samples.subList(10, 20)
+        val recent = now - MINUTE
+        database.historyDao().insertAll((samples + recent).map {
+            HistoryReading(timestamp = it, sensorSerial = OTTAI, value = 100f, rawValue = 90f, rate = null)
+        })
+        PresentedMinuteRecorder.reset()
+        suspend fun chart() = resolveDashboardChart(ChartResolutionInputs(
+            repository.getHistoryForSensor(OTTAI, start), MultiSensorDisplayData.EMPTY,
+            0, 0, repository.mainSensorOwnership(startTime = start), CalibrationManager.revision.value,
+            0, CalibrationManager.hasActiveCalibration(false, OTTAI), false, OTTAI, 0, isMmol = false,
+            selectionRevision = MultiSensorSelection.revision.value,
+            historyCalibrationGraceMs = CalibrationManager.displaySealGraceMs(),
+        ))
+        suspend fun present(from: Long, to: Long): Int {
+            val drawn = chart()
+            val visible = drawn.chartModel.presentedMainValues(from, to).map {
+                HistoryRepository.PresentedMinute(it.minuteMs, it.value, it.sensorId, it.viewMode)
+            }
+            return PresentedMinuteRecorder.recordVisible(repository, visible, checkNotNull(drawn.inputs))
+        }
+        assertEquals(10, present(middle.first(), middle.last()))
+        assertEquals(middle.associateWith { 100f }, recorded())
+        addPastCalibration(now)
+        // The cutoff must survive a process reload, not merely a chart's in-memory cache.
+        CalibrationManager.resetLoadedStateForTests()
+        CalibrationManager.loadCalibrations()
+        val series = chart().chartModel.series.single()
+        val values = series.runs.flatMap { it.points }.associate { it.timestamp to it.value }
+        assertEquals(samples.associateWith { 100f }, values - recent)
+        assertTrue(values.getValue(recent) > 125f)
+        val preview = series.secondaryLanes.single { it.kind == ChartLaneKind.CALIBRATION_PREVIEW }
+        assertTrue(preview.runs.flatMap { it.points }.any {
+            it.timestamp == samples[9] && it.value > 125f
+        })
+        assertEquals(20, present(samples.first(), samples.last()))
+        assertEquals(samples.associateWith { 100f }, recorded())
+    }
+
+    @Test
     fun browsingSeventyOldSamplesWithCalibrationOffDoesNotLockThePreview() = runBlocking {
         CalibrationManager.setDisplaySealGraceHours(3)
         val start = now - 9 * HOUR
@@ -104,7 +208,14 @@ class CalibrationRecordReleaseTests {
         database.historyDao().insertAll(times.map {
             HistoryReading(timestamp = it, sensorSerial = OTTAI, value = 100f, rawValue = 90f, rate = null)
         })
-        addPastCalibration(now - 12 * HOUR)
+        // This scenario compares a calibration that already existed when
+        // these readings were taken, not one newly applied to past readings.
+        CalibrationManager.resetLoadedStateForTests()
+        CalibrationDatabase.getInstance(Applic.app).calibrationDao().insert(CalibrationEntity(
+            timestamp = now - 12 * HOUR, sensorId = OTTAI,
+            sensorValue = 100f, sensorValueRaw = 90f, userValue = 138f,
+        ))
+        CalibrationManager.loadCalibrations()
         display.sealAll(listOf(record(before, 131f, now - HOUR), record(after, 132f, now - HOUR)))
         PresentedMinuteRecorder.reset()
         suspend fun chart() = resolveDashboardChart(ChartResolutionInputs(
@@ -112,6 +223,7 @@ class CalibrationRecordReleaseTests {
             0, 0, repository.mainSensorOwnership(startTime = before), CalibrationManager.revision.value,
             0, CalibrationManager.hasActiveCalibration(false, OTTAI), false, OTTAI, 0, isMmol = false,
             selectionRevision = MultiSensorSelection.revision.value,
+            historyCalibrationGraceMs = CalibrationManager.displaySealGraceMs(),
         ))
         CalibrationManager.setEnabledForMode(false, false, OTTAI)
         val preview = chart()

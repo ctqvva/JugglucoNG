@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -93,12 +95,7 @@ fun JournalScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             item {
-                Text(
-                    text = stringResource(R.string.journal_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
+                tk.glucodata.ui.WearSectionTitle(stringResource(R.string.journal_title))
             }
             if (!journal.enabled) {
                 item {
@@ -271,6 +268,7 @@ fun JournalEntryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState())
                 .onRotaryScrollEvent { event ->
                     rotaryAccum += event.verticalScrollPixels
                     if (abs(rotaryAccum) > 20f) {
@@ -284,11 +282,9 @@ fun JournalEntryScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(
-                text = stringResource(
-                    if (isInsulin) R.string.wear_journal_insulin else R.string.wear_journal_carbs,
-                ),
-                style = MaterialTheme.typography.titleMedium,
+            tk.glucodata.ui.WearSectionTitle(
+                text = stringResource(if (isInsulin) R.string.wear_journal_insulin else R.string.wear_journal_carbs),
+                backEnabled = !sending,
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,

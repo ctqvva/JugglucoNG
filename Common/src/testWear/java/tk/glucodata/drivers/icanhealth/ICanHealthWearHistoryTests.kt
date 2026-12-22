@@ -180,6 +180,27 @@ class ICanHealthWearHistoryTests {
         assertEquals(listOf(older) + listOf(3, 6, 9).map(::secondsOf), ICanWearHistoryNatives.rows.sorted())
     }
 
+    @Test fun liveWritePastDay15DoesNotClearHistoryThroughAShortAlias() {
+        val originMs = startMs - Duration.ofDays(16).toMillis()
+        val mirrored = secondsOf(-600)
+        ICanWearHistoryNatives.startMs = originMs
+        ICanWearHistoryNatives.rows += mirrored
+        val alias = checkNotNull(ICanHealthConstants.nativeLookupSensorAlias(sensor))
+        ICanWearHistoryNatives.activeName = alias
+        val prepare = manager.javaClass.getDeclaredMethod(
+            "prepareNativeMirrorWindow", String::class.java, Long::class.java, Boolean::class.java,
+        ).apply { isAccessible = true }
+
+        ICanWearHistoryNatives.capacity = 28 * 1440
+        assertEquals(originMs / 1000, prepare.invoke(manager, alias, secondsOf(0), true))
+        assertEquals(alias, ICanWearHistoryNatives.capacityName)
+
+        ICanWearHistoryNatives.capacity = 0
+        assertEquals(originMs / 1000, prepare.invoke(manager, alias, secondsOf(3), true))
+        assertEquals(0, ICanWearHistoryNatives.rebases)
+        assertEquals(listOf(mirrored), ICanWearHistoryNatives.rows.toList())
+    }
+
     @Suppress("DEPRECATION")
     private fun transfer(vararg sequences: Int) {
         set("historyBackfillRequested", true)
@@ -214,6 +235,9 @@ class ICanWearHistoryNatives {
         var calls = 0
         var rebases = 0
         var startMs = 0L
+        var capacity = 0
+        var capacityName: String? = null
+        var activeName = "7BF00099C663AABB"
         val rows = LinkedHashSet<Long>()
 
         fun reset() {
@@ -221,6 +245,9 @@ class ICanWearHistoryNatives {
             calls = 0
             rebases = 0
             startMs = 0L
+            capacity = 0
+            capacityName = null
+            activeName = "7BF00099C663AABB"
             rows.clear()
         }
 
@@ -228,7 +255,12 @@ class ICanWearHistoryNatives {
             rows.filter { it > start }.flatMap { listOf(it, 1000L, 0L) }.toLongArray().takeIf { it.isNotEmpty() }
         @JvmStatic @Implementation fun __staticInitializer__() {}
 
-        @JvmStatic @Implementation fun activeSensors(): Array<String> = arrayOf("7BF00099C663AABB")
+        @JvmStatic @Implementation fun activeSensors(): Array<String> = arrayOf(activeName)
+
+        @JvmStatic @Implementation fun getSensorStreamCapacity(name: String): Int {
+            capacityName = name
+            return capacity
+        }
 
         @JvmStatic @Implementation fun str2sensorptr(name: String?): Long = 1L
 

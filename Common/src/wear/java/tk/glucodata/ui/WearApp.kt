@@ -3,6 +3,7 @@ package tk.glucodata.ui
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
@@ -77,6 +78,16 @@ fun WearApp() {
             activity?.moveTaskToBack(true)
         }
     }
+    CompositionLocalProvider(LocalWearBackAction provides {
+        navController.popBackStack()
+        Unit
+    }) {
+        WearNavContent(navController)
+    }
+}
+
+@Composable
+private fun WearNavContent(navController: androidx.navigation.NavHostController) {
     AppScaffold {
         SwipeDismissableNavHost(
             navController = navController,
