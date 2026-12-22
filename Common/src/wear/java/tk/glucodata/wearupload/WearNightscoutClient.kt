@@ -58,20 +58,25 @@ internal class WearNightscoutClient(
                 val acknowledgement = JSONObject(response(conn))
                 if (!WearUploadAcknowledgement.matches(identifier, acknowledgement)) {
                     val existing = WearUploadAcknowledgement.verificationIdentifier(status, acknowledgement)
-                    if (existing == null || !verifyStoredReading(existing, payload)) {
-                        throw IOException("Nightscout did not acknowledge the reading identifier")
-                    }
+                    if (existing == null) throw IOException("Nightscout did not acknowledge the reading identifier")
+                    val verification = verifyStoredReading(existing, payload)
+                    if (verification != 200) return@request verification
                 }
             }
             status
         }
 
-    private fun verifyStoredReading(identifier: String, payload: String): Boolean =
+    private fun verifyStoredReading(identifier: String, payload: String): Int =
         request("/api/v3/entries/$identifier", "GET") { conn ->
             conn.setRequestProperty("Authorization", "Bearer ${checkNotNull(bearer)}")
-            conn.responseCode == 200 && WearUploadAcknowledgement.matchesStoredEntry(
-                identifier, JSONObject(payload), JSONObject(response(conn)),
-            )
+            val status = conn.responseCode
+            if (status == 401 || status == 403) return@request status
+            if (status != 200 || !WearUploadAcknowledgement.matchesStoredEntry(
+                    identifier, JSONObject(payload), JSONObject(response(conn)),
+                )) {
+                throw IOException("Nightscout did not confirm the stored reading")
+            }
+            status
         }
 
     private fun <T> request(path: String, method: String, block: (HttpsURLConnection) -> T): T {

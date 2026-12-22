@@ -17,11 +17,10 @@ internal object WearUploadAcknowledgement {
 
     /** Confirm what the existing identifier actually names before removing it from the outbox. */
     fun matchesStoredEntry(identifier: String, sent: JSONObject, response: JSONObject): Boolean {
-        val stored = when (val result = response.opt("result")) {
-            is JSONObject -> result
-            is JSONArray -> if (result.length() == 1) result.optJSONObject(0) else null
-            else -> null
-        } ?: return false
+        val result = response.opt("result")
+        val stored = (if (result is JSONObject) result
+            else if (result is JSONArray && result.length() == 1) result.optJSONObject(0)
+            else null) ?: return false
         val device = sent.optString("device")
         val date = sent.optLong("date", -1L)
         val sgv = sent.optDouble("sgv")

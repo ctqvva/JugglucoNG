@@ -4,7 +4,7 @@
     <string name="wear_upload_title">Nightscout с часов</string>
     <string name="wear_upload_token">Токен доступа Nightscout</string>
     <string name="wear_upload_start_hint">Часы отправляют новые показания подключённого к ним датчика Sibionics или AiDEX через Nightscout API v3.</string>
-    <string name="wear_upload_token_help">Создайте в Nightscout токен с правом записи показаний. Он будет храниться на часах.</string>
+    <string name="wear_upload_token_help">Создайте в Nightscout токен с правом чтения и записи показаний. Он будет храниться на часах.</string>
     <string name="wear_upload_only_uploader">Я понимаю, что отправка с нескольких устройств на один сервер может создавать дубликаты.</string>
     <string name="wear_upload_phone_outputs">Отправка с телефона, исходящий API и рассылки по списку получателей настраиваются на телефоне.</string>
     <string name="wear_upload_start">Включить</string>
