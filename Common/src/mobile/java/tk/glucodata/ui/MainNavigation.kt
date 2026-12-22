@@ -198,6 +198,10 @@ private fun HistoryRoute(
     val journalFoodLibraryEnabled by dashboardViewModel.journalFoodLibraryEnabled.collectAsStateWithLifecycle()
     val journalFoodOnlineEnabled by dashboardViewModel.journalFoodOnlineEnabled.collectAsStateWithLifecycle()
     val journalEntries by dashboardViewModel.journalEntries.collectAsStateWithLifecycle()
+    val healthConnectBloodPressureEnabled by dashboardViewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
+    val activityChartHistory = LocalActivityChartHistory.current
+    val healthConnectBloodPressure = rememberHealthConnectBloodPressure(healthConnectBloodPressureEnabled)
+    val bloodPressureFallbackTitle = stringResource(R.string.journal_type_blood_pressure)
     val journalInsulinPresets by dashboardViewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val journalFoods by dashboardViewModel.journalFoods.collectAsStateWithLifecycle()
     val journalQuickAddAlwaysNow by dashboardViewModel.journalQuickAddAlwaysNow.collectAsStateWithLifecycle()
@@ -223,7 +227,17 @@ private fun HistoryRoute(
     // they must stay visible across sensor swaps. The History route deliberately
     // does NOT scope them by the current sensor — otherwise the previous
     // sensor's period goes empty as soon as a replacement is paired.
-    val scopedJournalEntries = journalEntries
+    val scopedJournalEntries = remember(journalEntries, healthConnectBloodPressureEnabled, healthConnectBloodPressure, bloodPressureFallbackTitle) {
+        if (!healthConnectBloodPressureEnabled) {
+            journalEntries
+        } else {
+            tk.glucodata.mergeJournalEntriesWithBloodPressure(
+                journalEntries,
+                healthConnectBloodPressure,
+                bloodPressureFallbackTitle,
+            )
+        }
+    }
 
     HistoryBrowseScreen(
         glucoseHistory = glucoseHistory,
@@ -245,6 +259,7 @@ private fun HistoryRoute(
         chartRangeColors = appChartRangeColorsEnabled,
 //        initialShowReadingRows = initialShowReadingRows,
         journalEnabled = journalEnabled,
+        bloodPressureEnabled = healthConnectBloodPressureEnabled,
         journalEntries = scopedJournalEntries,
         journalInsulinPresets = journalInsulinPresets,
         journalFoods = journalFoods,
@@ -252,7 +267,10 @@ private fun HistoryRoute(
         showRowDelta = rowsShowDelta,
         deltaIntervalMinutes = deltaIntervalMinutes,
         timelineExtents = timelineExtents,
-        onVisibleRangeChanged = dashboardViewModel::onChartViewportChanged,
+        onVisibleRangeChanged = { startMs, endMs ->
+            dashboardViewModel.onChartViewportChanged(startMs, endMs)
+            activityChartHistory?.requestBloodPressureRange(startMs, endMs)
+        },
         rangeSummaryFlow = dashboardViewModel::timelineRangeSummaryFlow,
         onBack = onBack,
         onPointClick = { point ->
@@ -272,6 +290,7 @@ private fun HistoryRoute(
             null
         },
         onJournalEntryClick = { entry ->
+            if (entry.type == JournalEntryType.BLOOD_PRESSURE) return@HistoryBrowseScreen
             val open = {
                 lastJournalType = entry.type
                 journalEditorRequest = JournalEditorRequest(entry.type, entry.timestamp, entry)
@@ -279,7 +298,7 @@ private fun HistoryRoute(
             if (restricted.canEditJournal) open() else fullModeGuard(open)
         },
         onAddJournalEntry = if (!restricted.canEditJournal) null else { timestamp, suggestedType, suggestedDisplayGlucose ->
-            val type = suggestedType ?: lastJournalType
+            val type = suggestedType?.takeIf { it in JournalEntryType.journalRowTypes } ?: lastJournalType
             val suggestedGlucoseMgDl = suggestedDisplayGlucose?.let {
                 if (tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit)) {
                     tk.glucodata.ui.util.GlucoseFormatter.mmolToMg(it)
@@ -390,6 +409,10 @@ private fun JournalRoute(
     val journalFoodOnlineEnabled by dashboardViewModel.journalFoodOnlineEnabled.collectAsStateWithLifecycle()
     val journalEntries by dashboardViewModel.journalEntries.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val healthConnectBloodPressureEnabled by dashboardViewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
+    val activityChartHistory = LocalActivityChartHistory.current
+    val healthConnectBloodPressure = rememberHealthConnectBloodPressure(healthConnectBloodPressureEnabled)
+    val bloodPressureFallbackTitle = stringResource(R.string.journal_type_blood_pressure)
     val journalHeartRateView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
     val journalInsulinPresets by dashboardViewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val journalFoods by dashboardViewModel.journalFoods.collectAsStateWithLifecycle()
@@ -411,7 +434,7 @@ private fun JournalRoute(
         suggestedDisplayGlucose: Float?,
         suggestedAmountFraction: Float? = null
     ) {
-        val type = suggestedType ?: lastJournalType
+        val type = suggestedType?.takeIf { it in JournalEntryType.journalRowTypes } ?: lastJournalType
         val suggestedGlucoseMgDl = suggestedDisplayGlucose?.let {
             if (tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit)) {
                 tk.glucodata.ui.util.GlucoseFormatter.mmolToMg(it)
@@ -431,6 +454,17 @@ private fun JournalRoute(
     }
 
     val journalTempBasals by dashboardViewModel.journalTempBasals.collectAsStateWithLifecycle()
+    val displayJournalEntries = remember(journalEntries, healthConnectBloodPressureEnabled, healthConnectBloodPressure, bloodPressureFallbackTitle) {
+        if (!healthConnectBloodPressureEnabled) {
+            journalEntries
+        } else {
+            tk.glucodata.mergeJournalEntriesWithBloodPressure(
+                journalEntries,
+                healthConnectBloodPressure,
+                bloodPressureFallbackTitle,
+            )
+        }
+    }
     JournalScreen(
         glucoseHistory = glucoseHistory,
         selectionRevision = loadedHistory.selectionRevision,
@@ -444,9 +478,10 @@ private fun JournalRoute(
         graphCollapseMinutes = visualCollapseMinutes,
         previewWindowMode = previewWindowMode,
         calibrations = calibrations,
-        journalEntries = journalEntries,
+        journalEntries = displayJournalEntries,
         journalTempBasals = journalTempBasals,
         healthConnectActivityEnabled = journalEnabled && healthConnectActivityEnabled,
+        bloodPressureEnabled = healthConnectBloodPressureEnabled,
         heartRateView = journalHeartRateView,
         journalInsulinPresets = journalInsulinPresets,
         journalFoods = journalFoods,
@@ -462,6 +497,7 @@ private fun JournalRoute(
             )
         },
         onJournalEntryClick = { entry ->
+            if (entry.type == JournalEntryType.BLOOD_PRESSURE) return@JournalScreen
             lastJournalType = entry.type
             journalEditorRequest = JournalEditorRequest(entry.type, entry.timestamp, entry)
         },
@@ -479,7 +515,10 @@ private fun JournalRoute(
         quickAddAlwaysNow = journalQuickAddAlwaysNow,
         glucoseAnchors = journalGlucoseAnchors,
         timelineExtents = timelineExtents,
-        onVisibleRangeChanged = dashboardViewModel::onChartViewportChanged
+        onVisibleRangeChanged = { startMs, endMs ->
+            dashboardViewModel.onChartViewportChanged(startMs, endMs)
+            activityChartHistory?.requestBloodPressureRange(startMs, endMs)
+        }
     )
 
     journalEditorRequest?.let { request ->
@@ -842,11 +881,13 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
     val currentRoute = currentBackStackEntry?.destination?.route
     val journalEnabled by dashboardViewModel.journalEnabled.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val healthConnectBloodPressureEnabled by dashboardViewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
     val activityChartHistory = rememberActivityChartHistory(
         enabled = journalEnabled && healthConnectActivityEnabled,
         chartVisible = activityChartRouteVisible(currentRoute),
         heartRate = heartRateChartView != HeartRateChartView.OFF,
+        bloodPressure = healthConnectBloodPressureEnabled,
     )
     val journalNavigationTabEnabled by dashboardViewModel.journalNavigationTabEnabled.collectAsStateWithLifecycle()
     val showJournalNav = journalEnabled && journalNavigationTabEnabled &&

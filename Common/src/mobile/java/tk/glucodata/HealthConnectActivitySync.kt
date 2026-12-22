@@ -34,6 +34,7 @@ internal object HealthConnectActivitySync {
     private const val PREFS = "tk.glucodata_preferences"
     private const val ENABLED = "dashboard_journal_health_connect_activity_enabled"
     private const val WEIGHT_ENABLED = "dashboard_journal_health_connect_weight_enabled"
+    private const val BLOOD_PRESSURE_ENABLED = "dashboard_journal_health_connect_blood_pressure_enabled"
     private const val WORK = "health_connect_activity_import"
     private const val INTERVAL_MINUTES = 15L
 
@@ -49,6 +50,12 @@ internal object HealthConnectActivitySync {
     fun isEnabled(context: Context) = preferences(context).getBoolean(ENABLED, false)
 
     fun isWeightEnabled(context: Context) = preferences(context).getBoolean(WEIGHT_ENABLED, false)
+
+    fun isBloodPressureEnabled(context: Context) = preferences(context).getBoolean(BLOOD_PRESSURE_ENABLED, false)
+
+    fun setBloodPressureEnabled(context: Context, enabled: Boolean) {
+        preferences(context).edit().putBoolean(BLOOD_PRESSURE_ENABLED, enabled).apply()
+    }
 
     fun isAnyEnabled(context: Context) = isEnabled(context) || isWeightEnabled(context)
 
@@ -274,7 +281,7 @@ internal fun healthConnectActivityPermissions(
         if (activityEnabled) { add(exercise); add(steps) }
         if (weightEnabled) add(weight)
     }
-    val requested = if (supportsBackground) reads + background else reads
+    val requested = if (supportsBackground && reads.isNotEmpty()) reads + background else reads
     return ActivityPermissions(
         activityEnabled && exercise in granted,
         activityEnabled && steps in granted,

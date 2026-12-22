@@ -3904,4 +3904,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_adb_keep_updates">Захаваць для наступных абнаўленняў</string>
     <string name="wear_adb_tear_down">Завяршыць без захавання</string>
     <string name="wear_adb_forget_confirmation">Захаванае спалучэнне будзе выдалена з гэтага тэлефона. Для абнаўлення праграмы на гадзінніку спатрэбіцца спалучыць прылады нанова.</string>
+
+    <string name="journal_type_blood_pressure">Крывяны ціск</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d мм рт. сл.</string>
+    <string name="journal_bp_pulse_value">%1$d уд/хв</string>
+    <string name="journal_dashboard_blood_pressure_desc">Меткі на графіку для імпартаванага артэрыяльнага ціску</string>
+    <string name="health_connect_import_blood_pressure_title">Крывяны ціск</string>
+    <string name="health_connect_import_blood_pressure_desc">Дадаваць вымярэнні ціску ў дзённік</string>
+    <string name="health_connect_blood_pressure_permission_needed">Дазвольце доступ да ціску ў Health Connect</string>
 </resources>

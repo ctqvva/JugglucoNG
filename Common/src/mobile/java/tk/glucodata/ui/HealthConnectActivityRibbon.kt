@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.Record
@@ -187,19 +188,20 @@ internal fun mergeRibbonExercises(
 }
 
 internal fun activityChartRouteVisible(route: String?): Boolean =
-    route == "dashboard" || route == "journal" || route == "settings/journal/history"
+    route == "dashboard" || route == "journal" || route == "history" || route == "settings/journal/history"
 
 @Composable
 internal fun rememberActivityChartHistory(
     enabled: Boolean,
     chartVisible: Boolean,
     heartRate: Boolean = false,
+    bloodPressure: Boolean = false,
 ): ActivityChartHistory? {
-    if (!enabled && !heartRate) return null
+    if (!enabled && !heartRate && !bloodPressure) return null
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val history = remember { ActivityChartHistory() }
-    LaunchedEffect(context, owner, history, enabled, chartVisible, heartRate) {
+    LaunchedEffect(context, owner, history, enabled, chartVisible, heartRate, bloodPressure) {
         if (!chartVisible) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
@@ -220,10 +222,17 @@ internal fun rememberActivityChartHistory(
                         history.heartRate.clear()
                         history.latestHeartRate.value = null
                     }
+                    if (bloodPressure) {
+                        launch { refreshChartBloodPressure(context, history) }
+                    } else {
+                        history.bloodPressureReadable.value = false
+                        history.bloodPressure.value = emptyList()
+                    }
                 }
             } finally {
                 history.stepsReadable.value = false
                 history.heartRateReadable.value = false
+                history.bloodPressureReadable.value = false
                 history.exercisesReadable.value = false
             }
         }
@@ -361,6 +370,15 @@ internal fun rememberHealthConnectExercises(enabled: Boolean): List<RibbonExerci
     return if (readable) exercises else emptyList()
 }
 
+@Composable
+internal fun rememberHealthConnectBloodPressure(enabled: Boolean): List<tk.glucodata.HealthConnectBloodPressureSample> {
+    if (!enabled) return emptyList()
+    val history = LocalActivityChartHistory.current ?: return emptyList()
+    val readable by history.bloodPressureReadable.collectAsStateWithLifecycle()
+    val samples by history.bloodPressure.collectAsStateWithLifecycle()
+    return if (readable) samples else emptyList()
+}
+
 private suspend fun refreshChartSteps(context: Context, history: ActivityChartHistory) {
     while (true) {
         // A denied permission clears cached data. A failed check can be retried.
@@ -421,6 +439,33 @@ private suspend fun refreshChartHeartRate(context: Context, history: ActivityCha
             }
         }
         history.awaitNextHeartRateRefresh()
+    }
+}
+
+private suspend fun refreshChartBloodPressure(context: Context, history: ActivityChartHistory) {
+    while (true) {
+        val access = withContext(Dispatchers.IO) {
+            readActivitySafely { Result.success(context.activityReader(BloodPressureRecord::class)) }
+        }
+        if (access != null) {
+            val client = access.getOrNull()
+            history.bloodPressureReadable.value = client != null
+            if (client == null) {
+                history.bloodPressure.value = emptyList()
+                delay(ACTIVITY_REFRESH_MS)
+                continue
+            }
+            val (start, end) = history.currentBloodPressureRange(System.currentTimeMillis())
+            val samples = withTimeoutOrNull(4_000L) {
+                withContext(Dispatchers.IO) {
+                    readActivitySafely {
+                        Result.success(tk.glucodata.readBloodPressureSamples(client, context, start, end))
+                    }
+                }
+            }
+            if (samples != null) history.bloodPressure.value = samples.getOrNull().orEmpty()
+        }
+        history.awaitNextBloodPressureRefresh()
     }
 }
 

@@ -3867,4 +3867,12 @@
     <string name="wear_adb_keep_updates">Salvar para futuras atualizações</string>
     <string name="wear_adb_tear_down">Concluir sem salvar</string>
     <string name="wear_adb_forget_confirmation">O pareamento salvo será removido deste celular. Você precisará parear os dispositivos novamente para instalar atualizações no relógio.</string>
+
+    <string name="journal_type_blood_pressure">Pressão arterial</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d mmHg</string>
+    <string name="journal_bp_pulse_value">%1$d bpm</string>
+    <string name="journal_dashboard_blood_pressure_desc">Marcadores no gráfico para pressão arterial importada</string>
+    <string name="health_connect_import_blood_pressure_title">Pressão arterial</string>
+    <string name="health_connect_import_blood_pressure_desc">Adicionar medições de pressão arterial ao diário</string>
+    <string name="health_connect_blood_pressure_permission_needed">Permita o acesso à pressão arterial no Conexão Saúde</string>
 </resources>

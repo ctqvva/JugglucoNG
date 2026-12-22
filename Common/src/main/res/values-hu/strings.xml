@@ -3881,4 +3881,12 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="wear_adb_keep_updates">Mentés a későbbi frissítésekhez</string>
     <string name="wear_adb_tear_down">Befejezés mentés nélkül</string>
     <string name="wear_adb_forget_confirmation">Ezzel törlöd a mentett párosítást erről a telefonról. Az óra frissítéseinek telepítéséhez újra párosítani kell az eszközöket.</string>
+
+    <string name="journal_type_blood_pressure">Vérnyomás</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d Hgmm</string>
+    <string name="journal_bp_pulse_value">%1$d bpm</string>
+    <string name="journal_dashboard_blood_pressure_desc">Jelölők a grafikonon az importált vérnyomáshoz</string>
+    <string name="health_connect_import_blood_pressure_title">Vérnyomás</string>
+    <string name="health_connect_import_blood_pressure_desc">Vérnyomásmérések hozzáadása a naplóhoz</string>
+    <string name="health_connect_blood_pressure_permission_needed">Engedélyezze a vérnyomás-hozzáférést a Health Connectben</string>
 </resources>

@@ -3969,4 +3969,12 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="wear_adb_keep_updates">Uložiť pre budúce aktualizácie</string>
     <string name="wear_adb_tear_down">Dokončiť bez uloženia</string>
     <string name="wear_adb_forget_confirmation">Uložené párovanie sa odstráni z tohto telefónu. Ak chcete nainštalovať aktualizácie hodiniek, budete ich musieť znova spárovať.</string>
+
+    <string name="journal_type_blood_pressure">Krvný tlak</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d mmHg</string>
+    <string name="journal_bp_pulse_value">%1$d bpm</string>
+    <string name="journal_dashboard_blood_pressure_desc">Značky v grafe pre importovaný krvný tlak</string>
+    <string name="health_connect_import_blood_pressure_title">Krvný tlak</string>
+    <string name="health_connect_import_blood_pressure_desc">Pridávať merania krvného tlaku do denníka</string>
+    <string name="health_connect_blood_pressure_permission_needed">Povoľte prístup ku krvnému tlaku v Health Connect</string>
 </resources>

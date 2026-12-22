@@ -3,6 +3,9 @@ package tk.glucodata.ui
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
+import tk.glucodata.HealthConnectBloodPressureSample
+
+private const val DEFAULT_BLOOD_PRESSURE_WINDOW_MS = 30L * 86_400_000L
 
 /** A single chart history owner above the Dashboard and Journal destinations. */
 internal class ActivityChartHistory {
@@ -59,5 +62,37 @@ internal class ActivityChartHistory {
 
     suspend fun awaitNextHeartRateRefresh() {
         withTimeoutOrNull(ACTIVITY_REFRESH_MS) { heartRateViewportChanged.receive() }
+    }
+
+    // Blood pressure is read live and read-only from Health Connect over the active
+    // range (at least the last 30 days), refreshing on viewport changes and resume so
+    // corrections and deletions in Health Connect appear without keeping a Room copy.
+    val bloodPressure = MutableStateFlow<List<HealthConnectBloodPressureSample>>(emptyList())
+    val bloodPressureReadable = MutableStateFlow(false)
+    private val bloodPressureRange = MutableStateFlow<Pair<Long, Long>?>(null)
+    private val bloodPressureChanged = Channel<Unit>(Channel.CONFLATED)
+
+    fun requestBloodPressureRange(startMillis: Long, endMillis: Long) {
+        if (endMillis <= startMillis) return
+        val current = bloodPressureRange.value
+        val expanded = if (current == null) {
+            startMillis to endMillis
+        } else {
+            minOf(current.first, startMillis) to maxOf(current.second, endMillis)
+        }
+        if (expanded == current) return
+        bloodPressureRange.value = expanded
+        bloodPressureChanged.trySend(Unit)
+    }
+
+    fun currentBloodPressureRange(now: Long): Pair<Long, Long> {
+        bloodPressureChanged.tryReceive()
+        val defaultStart = (now - DEFAULT_BLOOD_PRESSURE_WINDOW_MS).coerceAtLeast(0L)
+        val requested = bloodPressureRange.value ?: return defaultStart to now
+        return minOf(requested.first, defaultStart).coerceAtLeast(0L) to maxOf(requested.second, now)
+    }
+
+    suspend fun awaitNextBloodPressureRefresh() {
+        withTimeoutOrNull(ACTIVITY_REFRESH_MS) { bloodPressureChanged.receive() }
     }
 }

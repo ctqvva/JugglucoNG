@@ -122,6 +122,7 @@ fun JournalScreen(
     journalInsulinPresets: List<JournalInsulinPreset>,
     journalFoods: List<JournalFood>,
     healthConnectActivityEnabled: Boolean = false,
+    bloodPressureEnabled: Boolean = false,
     heartRateView: tk.glucodata.ui.HeartRateChartView = tk.glucodata.ui.HeartRateChartView.OFF,
     sensorId: String?,
     onPointClick: ((GlucosePoint) -> Unit)?,
@@ -154,7 +155,7 @@ fun JournalScreen(
     var selectedChartRange by rememberSaveable { mutableStateOf(TimeRange.H3) }
     var viewportSnapshot by remember { mutableStateOf<ChartViewportSnapshot?>(null) }
     var selectedTypeFilters by rememberSaveable {
-        mutableStateOf(JournalEntryType.journalRowTypes.map { it.name })
+        mutableStateOf(JournalEntryType.displayRowTypes.map { it.name })
     }
     var chartActionTimestamp by rememberSaveable { mutableStateOf<Long?>(null) }
     // Where the chart draws the tapped time's dot, for the journal menu to grow from.
@@ -164,10 +165,16 @@ fun JournalScreen(
     // Not saveable: leaving the screen by any route closes the menu, as it did the popup.
     var fabExpanded by remember { mutableStateOf(false) }
 
-    val selectedTypes = remember(selectedTypeFilters) {
+    val rawSelectedTypes = remember(selectedTypeFilters) {
         selectedTypeFilters.mapNotNull { name ->
             runCatching { JournalEntryType.valueOf(name) }.getOrNull()
         }
+    }
+    val visibleRowTypes = remember(bloodPressureEnabled) {
+        if (bloodPressureEnabled) JournalEntryType.displayRowTypes else JournalEntryType.journalRowTypes
+    }
+    val selectedTypes = remember(rawSelectedTypes, visibleRowTypes) {
+        rawSelectedTypes.filter { it in visibleRowTypes }
     }
     val displayEntries = remember(journalEntries) { journalEntries.filterNot { it.isRawHealthConnectStepBatch() } }
     val hasInsulinHistory = remember(displayEntries) { displayEntries.any { it.type == JournalEntryType.INSULIN } }
@@ -326,12 +333,13 @@ fun JournalScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 JournalTypeFilter(
                     includeInsulin = LocalJournalInsulinUi.current.enabled || hasInsulinHistory,
+                    includeBloodPressure = bloodPressureEnabled,
                     selectedTypes = selectedTypes,
                     onToggle = { type ->
-                        selectedTypeFilters = if (type in selectedTypes) {
-                            selectedTypes.filterNot { it == type }.map { it.name }
+                        selectedTypeFilters = if (type in rawSelectedTypes) {
+                            rawSelectedTypes.filterNot { it == type }.map { it.name }
                         } else {
-                            (selectedTypes + type).map { it.name }
+                            (rawSelectedTypes + type).map { it.name }
                         }
                         clearChartAction()
                     }
@@ -390,13 +398,13 @@ fun JournalScreen(
                                 highlightLeadRow = false,
                                 showLeadingAction = false,
                                 onLeadingActionClick = {
-                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull(), point.value, null)
+                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes }, point.value, null)
                                 },
                                 isGroupStart = index == 0,
                                 isGroupEnd = index == section.items.lastIndex,
                                 dividerHorizontalInset = 0.dp,
                                 onValueClick = {
-                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull(), point.value, null)
+                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes }, point.value, null)
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -409,7 +417,7 @@ fun JournalScreen(
                                 journalFoodsById = foodsById,
                                 onJournalEntryClick = onJournalEntryClick,
                                 onAddJournalEntry = {
-                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull(), null, null)
+                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes }, null, null)
                                 },
                                 index = index,
                                 totalCount = section.items.size,
@@ -803,6 +811,7 @@ private fun JournalMetricCard(
 @Composable
 private fun JournalTypeFilter(
     includeInsulin: Boolean,
+    includeBloodPressure: Boolean,
     selectedTypes: List<JournalEntryType>,
     onToggle: (JournalEntryType) -> Unit
 ) {
@@ -810,8 +819,13 @@ private fun JournalTypeFilter(
     val selectedContentColor = MaterialTheme.colorScheme.onSurface
     val unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
     val unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val baseTypes = if (includeBloodPressure) {
+        JournalEntryType.displayRowTypes
+    } else {
+        JournalEntryType.journalRowTypes
+    }
     ConnectedButtonGroup(
-        options = if (includeInsulin) JournalEntryType.journalRowTypes else JournalEntryType.journalRowTypes - JournalEntryType.INSULIN,
+        options = if (includeInsulin) baseTypes else baseTypes - JournalEntryType.INSULIN,
         selectedOptions = selectedTypes,
         multiSelect = true,
         onOptionSelected = onToggle,

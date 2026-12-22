@@ -3873,4 +3873,12 @@
     <string name="wear_adb_keep_updates">Zachowaj na potrzeby przyszłych aktualizacji</string>
     <string name="wear_adb_tear_down">Zakończ bez zapisywania</string>
     <string name="wear_adb_forget_confirmation">Zapisane parowanie zostanie usunięte z tego telefonu. Aby zainstalować aktualizacje na zegarku, trzeba będzie ponownie sparować urządzenia.</string>
+
+    <string name="journal_type_blood_pressure">Ciśnienie krwi</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d mmHg</string>
+    <string name="journal_bp_pulse_value">%1$d bpm</string>
+    <string name="journal_dashboard_blood_pressure_desc">Znaczniki na wykresie dla zaimportowanego ciśnienia krwi</string>
+    <string name="health_connect_import_blood_pressure_title">Ciśnienie krwi</string>
+    <string name="health_connect_import_blood_pressure_desc">Dodawaj pomiary ciśnienia krwi do dziennika</string>
+    <string name="health_connect_blood_pressure_permission_needed">Zezwól na dostęp do ciśnienia krwi w Health Connect</string>
 </resources>

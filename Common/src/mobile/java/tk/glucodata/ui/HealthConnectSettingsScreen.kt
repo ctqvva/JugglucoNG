@@ -86,6 +86,7 @@ fun HealthConnectSettingsScreen(
     val journalEnabled by viewModel.journalEnabled.collectAsStateWithLifecycle()
     val activityImportEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val weightImportEnabled by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
+    val bloodPressureImportEnabled by viewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
     val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
 
@@ -129,7 +130,8 @@ fun HealthConnectSettingsScreen(
         statusLoaded = true
     }
 
-    val anyEnabled = glucoseExportEnabled || activityImportEnabled || weightImportEnabled || heartRateEnabled
+    val anyEnabled = glucoseExportEnabled || activityImportEnabled || weightImportEnabled ||
+        bloodPressureImportEnabled || heartRateEnabled
 
     fun clearPausedSnapshot() {
         if (pausedSnapshot != null) {
@@ -144,6 +146,7 @@ fun HealthConnectSettingsScreen(
                 glucoseExport = glucoseExportEnabled,
                 activityImport = activityImportEnabled,
                 weightImport = weightImportEnabled,
+                bloodPressureImport = bloodPressureImportEnabled,
                 heartRateImport = heartRateEnabled,
             )
             HealthConnectSettings.savePausedSnapshot(context, snapshot)
@@ -154,6 +157,7 @@ fun HealthConnectSettingsScreen(
             }
             if (activityImportEnabled) viewModel.setJournalHealthConnectActivityEnabled(false)
             if (weightImportEnabled) viewModel.setJournalHealthConnectWeightEnabled(false)
+            if (bloodPressureImportEnabled) viewModel.setJournalHealthConnectBloodPressureEnabled(false)
             if (heartRateEnabled) viewModel.setHeartRateEnabled(false)
             refreshTick++
         } else {
@@ -170,6 +174,9 @@ fun HealthConnectSettingsScreen(
             if (restore.weightImport && !weightImportEnabled) {
                 viewModel.setJournalHealthConnectWeightEnabled(true)
             }
+            if (restore.bloodPressureImport && !bloodPressureImportEnabled) {
+                viewModel.setJournalHealthConnectBloodPressureEnabled(true)
+            }
             if (restore.heartRateImport && !heartRateEnabled) {
                 viewModel.setHeartRateEnabled(true)
             }
@@ -182,6 +189,7 @@ fun HealthConnectSettingsScreen(
             glucoseExport = glucoseExportEnabled,
             activityImport = activityImportEnabled,
             weightImport = weightImportEnabled,
+            bloodPressureImport = bloodPressureImportEnabled,
             heartRateImport = heartRateEnabled,
         )
     } else if (anyEnabled) {
@@ -195,6 +203,7 @@ fun HealthConnectSettingsScreen(
             glucoseExport = glucoseExportEnabled,
             activityImport = activityImportEnabled,
             weightImport = weightImportEnabled,
+            bloodPressureImport = bloodPressureImportEnabled,
             heartRateImport = heartRateEnabled,
         )
     } else {
@@ -294,6 +303,7 @@ fun HealthConnectSettingsScreen(
                 SettingsSearchAnchors.HEALTH_CONNECT_GLUCOSE_EXPORT,
                 SettingsSearchAnchors.JOURNAL_HEALTH_ACTIVITY,
                 SettingsSearchAnchors.JOURNAL_HEALTH_WEIGHT,
+                SettingsSearchAnchors.JOURNAL_HEALTH_BLOOD_PRESSURE,
                 SettingsSearchAnchors.HEALTH_CONNECT_HEART_RATE,
             ),
         )
@@ -400,6 +410,10 @@ fun HealthConnectSettingsScreen(
                     permissionState.isAvailable &&
                     weightImportEnabled &&
                     !permissionState.readWeightGranted
+                val bloodPressurePermissionMissing = statusLoaded &&
+                    permissionState.isAvailable &&
+                    bloodPressureImportEnabled &&
+                    !permissionState.readBloodPressureGranted
                 val heartRatePermissionMissing = statusLoaded &&
                     permissionState.isAvailable &&
                     heartRateEnabled &&
@@ -415,6 +429,11 @@ fun HealthConnectSettingsScreen(
                     weightPermissionMissing -> stringResource(R.string.health_connect_weight_permission_needed)
                     weightImportEnabled && !journalEnabled -> stringResource(R.string.health_connect_weight_journal_off)
                     else -> stringResource(R.string.journal_import_health_weight_desc)
+                }
+
+                val bloodPressureSubtitle = when {
+                    bloodPressurePermissionMissing -> stringResource(R.string.health_connect_blood_pressure_permission_needed)
+                    else -> stringResource(R.string.health_connect_import_blood_pressure_desc)
                 }
 
                 val heartRateStyleLabel = when (heartRateChartView) {
@@ -457,6 +476,21 @@ fun HealthConnectSettingsScreen(
                         onCheckedChange = { enabled ->
                             clearPausedSnapshot()
                             viewModel.setJournalHealthConnectWeightEnabled(enabled)
+                            refreshTick++
+                        },
+                    )
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.health_connect_import_blood_pressure_title),
+                        subtitle = bloodPressureSubtitle,
+                        checked = bloodPressureImportEnabled,
+                        enabled = permissionState.isAvailable || bloodPressureImportEnabled,
+                        icon = Symbols.SpeedFilled,
+                        iconTint = importTint,
+                        position = CardPosition.MIDDLE,
+                        searchAnchor = SettingsSearchAnchors.JOURNAL_HEALTH_BLOOD_PRESSURE,
+                        onCheckedChange = { enabled ->
+                            clearPausedSnapshot()
+                            viewModel.setJournalHealthConnectBloodPressureEnabled(enabled)
                             refreshTick++
                         },
                     )
