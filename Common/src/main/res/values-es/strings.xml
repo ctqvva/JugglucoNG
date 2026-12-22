@@ -1878,6 +1878,8 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
      <string name="calibration_from_journal_title">Calibrar desde entradas de glucemia</string>
      <string name="calibration_from_journal_subtitle">La glucosa en sangre registrada en el diario, de un medidor o escrita, también cuenta como punto de calibración.</string>
      <string name="calibration_from_journal_badge">Desde el diario</string>
+    <string name="calibration_auto_meter_title">Calibración automática desde el medidor conectado</string>
+    <string name="calibration_auto_meter_subtitle">Una lectura de un medidor conectado calibra automáticamente, pero solo con la glucosa estable y cerca del valor del sensor. Si no, queda solo en el diario. Al activarlo se desactiva «Calibrar desde entradas de glucemia».</string>
      <string name="scan_with_follower">Escanea este código QR en el dispositivo seguidor</string>
      <string name="sibionics_ble_probe_title">Sibionics BLE cercano (FF30)</string>
      <string name="sibionics_ble_probe_desc">Si tu sensor aparece aquí, el Bluetooth está activo. El escaneo de QR sigue siendo preferido para la configuración completa.</string>
@@ -4023,4 +4025,13 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
     <string name="health_connect_manage_permissions_title">Gestionar permisos</string>
     <string name="health_connect_manage_permissions_with_count">Gestionar permisos (%1$d/%2$d)</string>
     <string name="reading_deleted">Lectura eliminada</string>
+    <string name="meal_response_before">Antes de la comida</string>
+    <string name="meal_response_after_2h">2 horas después</string>
+    <string name="meal_response_difference">Cambio</string>
+    <string name="meal_response_peak">Pico</string>
+    <string name="meal_response_missing">Sin lectura</string>
+    <string name="meal_response_not_enough">Aún no hay datos suficientes: el valor de las 2 horas aparece cuando han pasado dos horas.</string>
+    <string name="meal_response_collecting">Todavía recogiendo: el pico puede cambiar hasta 3 horas después de la comida.</string>
+    <string name="meal_response_missing_note">No hay lectura en los 20 minutos alrededor de la comida o de la marca de 2 horas, así que el cambio no se muestra.</string>
+    <string name="meal_response_chart_desc">Gráfico de glucosa de las 3 horas tras la comida</string>
 </resources>

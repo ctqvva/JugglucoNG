@@ -1455,6 +1455,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Калібраваць па запісах глюкозы</string>
     <string name="calibration_from_journal_subtitle">Глюкоза крыві з журнала — з глюкометра ці ўведзеная ўручную — таксама становіцца кропкай каліброўкі.</string>
     <string name="calibration_from_journal_badge">З журнала</string>
+    <string name="calibration_auto_meter_title">Аўтаматычная каліброўка з падлучанага глюкометра</string>
+    <string name="calibration_auto_meter_subtitle">Паказанне падлучанага глюкометра калібруе аўтаматычна, але толькі калі глікемія стабільная і блізкая да значэння датчыка. Інакш яно застаецца толькі ў дзённіку. Уключэнне гэтага адключае «Калібраваць па запісах глюкозы».</string>
     <string name="sibionics_ble_probe_title">Побач Sibionics BLE (FF30)</string>
     <string name="sibionics_ble_probe_desc">Калі датчык з’явіўся тут, Bluetooth працуе. Для поўнай налады ўсё роўна лепш сканаваць QR.</string>
     <string name="sibionics_ble_probe_empty">Прылад Sibionics FF30 пакуль не знойдзена.</string>
@@ -3847,4 +3849,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_section_import">Імпарт</string>
     <string name="health_connect_manage_permissions_title">Кіраванне дазволамі</string>
     <string name="health_connect_manage_permissions_with_count">Кіраванне дазволамі (%1$d/%2$d)</string>
+    <string name="meal_response_before">Да ежы</string>
+    <string name="meal_response_after_2h">Праз 2 гадзіны</string>
+    <string name="meal_response_difference">Змена</string>
+    <string name="meal_response_peak">Пік</string>
+    <string name="meal_response_missing">Няма вымярэння</string>
+    <string name="meal_response_not_enough">Пакуль недастаткова даных — значэнне праз 2 гадзіны з’явіцца, калі пройдуць дзве гадзіны.</string>
+    <string name="meal_response_collecting">Яшчэ збіраецца — пік можа мяняцца да 3 гадзін пасля ежы.</string>
+    <string name="meal_response_missing_note">Няма вымярэння ў межах 20 хвілін ад ежы або адзнакі 2 гадзін, таму змена не паказана.</string>
+    <string name="meal_response_chart_desc">Графік глюкозы за 3 гадзіны пасля ежы</string>
 </resources>

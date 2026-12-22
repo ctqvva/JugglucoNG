@@ -1573,6 +1573,8 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="calibration_from_journal_title">Aus BZ-Einträgen kalibrieren</string>
     <string name="calibration_from_journal_subtitle">Blutzucker im Journal – vom Messgerät oder von Hand eingetragen – zählt ebenfalls als Kalibrierpunkt.</string>
     <string name="calibration_from_journal_badge">Aus dem Journal</string>
+    <string name="calibration_auto_meter_title">Automatisch vom verbundenen Messgerät kalibrieren</string>
+    <string name="calibration_auto_meter_subtitle">Ein Wert eines verbundenen Messgeräts kalibriert automatisch, aber nur bei stabilem Glukoseverlauf und nahe am Sensorwert. Sonst bleibt er nur im Tagebuch. Das Einschalten schaltet „Aus BZ-Einträgen kalibrieren“ aus.</string>
     <string name="scan_with_follower">Diesen QR-Code auf dem Folgegerät scannen</string>
     <string name="sibionics_ble_probe_title">Sibionics BLE in der Nähe (FF30)</string>
     <string name="sibionics_ble_probe_desc">Wenn Ihr Sensor hier erscheint, funktioniert Bluetooth. Für die vollständige Einrichtung ist QR-Scan weiterhin empfohlen.</string>
@@ -3868,4 +3870,13 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="health_connect_section_import">Import</string>
     <string name="health_connect_manage_permissions_title">Berechtigungen verwalten</string>
     <string name="health_connect_manage_permissions_with_count">Berechtigungen verwalten (%1$d/%2$d)</string>
+    <string name="meal_response_before">Vor dem Essen</string>
+    <string name="meal_response_after_2h">2 Stunden danach</string>
+    <string name="meal_response_difference">Veränderung</string>
+    <string name="meal_response_peak">Höchstwert</string>
+    <string name="meal_response_missing">Kein Messwert</string>
+    <string name="meal_response_not_enough">Noch nicht genug Daten — der 2-Stunden-Wert erscheint, sobald zwei Stunden vergangen sind.</string>
+    <string name="meal_response_collecting">Wird noch gesammelt — der Höchstwert kann sich bis 3 Stunden nach dem Essen ändern.</string>
+    <string name="meal_response_missing_note">Kein Messwert innerhalb von 20 Minuten um das Essen oder die 2-Stunden-Marke, daher wird die Veränderung nicht gezeigt.</string>
+    <string name="meal_response_chart_desc">Glukosegrafik für die 3 Stunden nach dem Essen</string>
 </resources>
