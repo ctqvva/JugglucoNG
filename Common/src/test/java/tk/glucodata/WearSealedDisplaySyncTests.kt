@@ -51,6 +51,57 @@ class WearSealedDisplaySyncTests {
     }
 
     @Test
+    fun iCanLifecycleTrailerPreservesLegacyHistoryAndCarriesActivationNotPollOrigin() {
+        val startMs = 1_795_000_000_000L
+        val expectedEndMs = startMs + 28 * 86_400_000L
+        val pollOrigin = startMs / 1000L + 6 * 86_400L
+        val triples = longArrayOf(pollOrigin + 30L, 1100L, 1080L)
+        val lifecycle = WearICanLifecycle(startMs, expectedEndMs)
+        fun encode(metadata: WearICanLifecycle?) = WearSync2.encodeChunk(
+            serial, triples, 0, 1, true, 0L, true, true, intArrayOf(1240), byteArrayOf(0),
+            sourceOrigin = pollOrigin, iCanLifecycle = metadata,
+        )
+        val legacy = encode(null)
+        val current = encode(lifecycle)
+        assertTrue(current.take(legacy.size) == legacy.toList())
+        fun decode(bytes: ByteArray): WearSync2.DecodedChunkTrailers =
+            ByteBuffer.wrap(bytes).let { buf ->
+                WearSync2.decodeTrailers(buf, 5 + (buf.get(4).toInt() and 0xff) + 16, 1)
+            }
+        assertNull(decode(legacy).iCanLifecycle)
+        assertEquals(lifecycle, decode(current).iCanLifecycle)
+        assertEquals(pollOrigin, decode(current).sourceOrigin)
+        assertEquals(decode(legacy).sealedEntries, decode(current).sealedEntries)
+        assertNull(decode(current.copyOf(current.size - 1)).iCanLifecycle)
+        val invalid = current.copyOf()
+        ByteBuffer.wrap(invalid).putLong(invalid.size - 8, startMs - 1)
+        assertNull(decode(invalid).iCanLifecycle)
+    }
+
+    @Test
+    fun metadataOnlyICanChunkNeedsNoGlucoseSampleAndIsIgnoredByLegacyReceivers() {
+        val start = 1_795_000_000_000L
+        val lifecycle = WearICanLifecycle(start, start + 28 * 86_400_000L)
+        val data = WearSync2.encodeICanLifecycleOnlyChunk(serial, lifecycle)
+        val buf = ByteBuffer.wrap(data)
+        assertEquals(1, buf.get().toInt()) // existing wire version
+        assertEquals(1, buf.get().toInt()) // ordinary final chunk, not repair or receipt
+        val count = buf.short.toInt() and 0xFFFF
+        assertEquals(0, count) // legacy receiver returns without ingesting any readings
+        val serialBytes = ByteArray(buf.get().toInt() and 0xff)
+        buf.get(serialBytes)
+        assertEquals(serial, String(serialBytes, Charsets.UTF_8))
+        val trailerAt = buf.position()
+        assertEquals(20, data.size - trailerAt)
+        val decoded = WearSync2.decodeTrailers(buf, trailerAt, count)
+        assertEquals(lifecycle, decoded.iCanLifecycle)
+        assertEquals(0L, decoded.sourceOrigin) // must not suggest a native shell origin
+        assertEquals(0L, decoded.repairTicket)
+        assertFalse(decoded.hasSealedTrailer)
+        assertNull(WearSync2.decodeTrailers(ByteBuffer.wrap(data.dropLast(1).toByteArray()), trailerAt, count).iCanLifecycle)
+    }
+
+    @Test
     fun chunkEncodesAndDecodesSealedTrailerAlongsideLibre3GridTrailer() {
         val baseSec = 1_795_000_020L
         val triples = longArrayOf(
