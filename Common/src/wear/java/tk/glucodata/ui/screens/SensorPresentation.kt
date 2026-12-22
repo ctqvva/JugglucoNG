@@ -1,7 +1,11 @@
 package tk.glucodata.ui.screens
 
 import android.text.format.DateUtils
+import tk.glucodata.Applic
 import tk.glucodata.Natives
+import tk.glucodata.SensorOwnershipRuntime
+import tk.glucodata.WearICanLifecycle
+import tk.glucodata.WearICanLifecycleStore
 import tk.glucodata.NotificationHistorySource
 import tk.glucodata.SensorDisplayName
 import tk.glucodata.drivers.ManagedSensorRuntime
@@ -32,7 +36,16 @@ internal fun resolveWearSensorLifecycle(
     managed: ManagedSensorUiSnapshot?,
     nativeSnapshot: LongArray?,
     nowMs: Long,
+    mirroredICan: WearICanLifecycle? = null,
 ): WearSensorLifecycle {
+    if (mirroredICan != null) {
+        val ageHours = ((nowMs - mirroredICan.startMs).coerceAtLeast(0L) / DateUtils.HOUR_IN_MILLIS).toInt()
+        val summary = ManagedSensorStatusPolicy.resolveLifecycleSummary(
+            startTimeMs = mirroredICan.startMs, officialEndMs = 0L, expectedEndMs = mirroredICan.expectedEndMs,
+            sensorAgeHours = ageHours, nowMs = nowMs,
+        )
+        return WearSensorLifecycle(mirroredICan.startMs, summary.daysText, summary.progress)
+    }
     val startTime = managed?.startTimeMs?.takeIf { it > 0L }
         ?: nativeSnapshot?.getOrNull(2)?.takeIf { it > 0L } ?: 0L
     // Once iCan has published its lifetime, keep showing it while following
@@ -74,7 +87,11 @@ internal fun loadWearSensorPresentation(sensorId: String, nowMs: Long): WearSens
     val nativeSnapshot = if (managed == null) {
         runCatching { Natives.getSensorUiSnapshot(sensorId) }.getOrNull()
     } else null
-    val lifecycle = resolveWearSensorLifecycle(managed, nativeSnapshot, nowMs)
+    // A disconnected local driver can still expose its retained shell; the current
+    // phone source is authoritative while the watch is following it.
+    val mirroredICan = if (!SensorOwnershipRuntime.readsLocally(sensorId))
+        WearICanLifecycleStore.lookup(Applic.app, sensorId) else null
+    val lifecycle = resolveWearSensorLifecycle(managed, nativeSnapshot, nowMs, mirroredICan)
     val managedReading = runCatching {
         ManagedSensorRuntime.resolveCurrentSnapshot(sensorId, Long.MAX_VALUE)?.timeMillis
     }.getOrNull()?.takeIf { it > 0L }

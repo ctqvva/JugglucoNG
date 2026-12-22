@@ -155,9 +155,7 @@
             <Complication type="EMPTY">
                 <PartText x="0" y="24" width="390" height="44">
                     <Text align="CENTER">
-                        <Font family="ibm_plex_sans_light" size="30" color="#ffb0bec5">
-                            <Template><![CDATA[--]]></Template>
-                        </Font>
+                        <Font family="ibm_plex_sans_light" size="30" color="#ffb0bec5">--</Font>
                     </Text>
                 </PartText>
             </Complication>
@@ -204,9 +202,7 @@
             <Complication type="EMPTY">
                 <PartText x="0" y="36" width="354" height="36">
                     <Text align="CENTER">
-                        <Font family="ibm_plex_sans_light" size="24" color="#ffb0bec5">
-                            <Template><![CDATA[--]]></Template>
-                        </Font>
+                        <Font family="ibm_plex_sans_light" size="24" color="#ffb0bec5">--</Font>
                     </Text>
                 </PartText>
             </Complication>
@@ -254,9 +250,7 @@
             <Complication type="EMPTY">
                 <PartText x="0" y="4" width="132" height="34">
                     <Text align="CENTER">
-                        <Font family="ibm_plex_sans_light" size="26" color="#ffb0bec5">
-                            <Template><![CDATA[--]]></Template>
-                        </Font>
+                        <Font family="ibm_plex_sans_light" size="26" color="#ffb0bec5">--</Font>
                     </Text>
                 </PartText>
             </Complication>
@@ -303,9 +297,7 @@
             <Complication type="EMPTY">
                 <PartText x="0" y="4" width="132" height="34">
                     <Text align="CENTER">
-                        <Font family="ibm_plex_sans_light" size="26" color="#ffb0bec5">
-                            <Template><![CDATA[--]]></Template>
-                        </Font>
+                        <Font family="ibm_plex_sans_light" size="26" color="#ffb0bec5">--</Font>
                     </Text>
                 </PartText>
             </Complication>

@@ -115,6 +115,25 @@ class CloneCurrentGlucoseProductionRouteTests {
     }
 
     @Test
+    fun explicitWatchLaneReadsItsOwnNativeFallbackRatherThanGlobalPeer() {
+        retainCallback(peer, now - 1_000L)
+        CloneCurrentNativeInputs.readings[selected] = nativeReading()
+        CloneCurrentNativeInputs.readings[peer] = nativeReading(peer, now - 1_000L, "8.0")
+        CloneCurrentNativeInputs.global = CloneCurrentNativeInputs.readings[peer]
+
+        val current = CurrentGlucoseSource.getFresh(60_000L, selected)
+        if (Applic.isWearable) {
+            assertEquals(selected, requireNotNull(current).sensorId)
+            assertEquals(2.7f, current.numericValue, 0.001f)
+            assertEquals(listOf(selected), CloneCurrentNativeInputs.namedReads)
+            assertEquals(0, CloneCurrentNativeInputs.globalReads)
+        } else {
+            assertNull(current)
+            assertTrue(CloneCurrentNativeInputs.namedReads.isEmpty())
+        }
+    }
+
+    @Test
     fun cloneFreshnessUsesCallerLimitInsteadOfRetainedCallback() {
         registerClone(selected)
         retainCallback(selected, now - 100L)

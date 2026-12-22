@@ -59,6 +59,9 @@ echo "app package: $APP_PACKAGE"
 echo "face package: $FACE_PACKAGE"
 
 mkdir -p "$(dirname "$OUTPUT_APK")"
+rm -f "$OUTPUT_APK"
+if [ -n "${TOKEN_OUTPUT:-}" ]; then rm -f "$TOKEN_OUTPUT"; fi
+if [ -n "${TOKEN_XML_OUTPUT:-}" ]; then rm -f "$TOKEN_XML_OUTPUT"; fi
 # Per-invocation work dir: Gradle builds several wear variants in
 # parallel, and they must not share compiled/unsigned/aligned files.
 STAGE="$(mktemp -d)"
@@ -82,8 +85,8 @@ sed "s|package=\"tk.glucodata.ng.watchfacepush.glucose\"|package=\"$FACE_PACKAGE
   --manifest "$STAGE/AndroidManifest.xml" \
   --min-sdk-version 36 \
   --target-sdk-version 36 \
-  --version-code 8 \
-  --version-name 1.5 \
+  --version-code 9 \
+  --version-name 1.6 \
   "$STAGE/compiled.zip"
 
 "$BUILD_TOOLS/zipalign" -f -p 4 "$STAGE/unsigned.apk" "$STAGE/aligned.apk"
@@ -94,7 +97,7 @@ if [ -n "${KEYSTORE_FILE:-}" ]; then
     --ks-pass "pass:${KEYSTORE_PASSWORD:-}" \
     --ks-key-alias "${KEY_ALIAS:-}" \
     --key-pass "pass:${KEY_PASSWORD:-}" \
-    --out "$OUTPUT_APK" \
+    --out "$STAGE/signed.apk" \
     "$STAGE/aligned.apk"
 else
   rm -f "$STAGE/debug.keystore"
@@ -108,12 +111,11 @@ else
     --ks "$STAGE/debug.keystore" \
     --ks-pass pass:android \
     --key-pass pass:android \
-    --out "$OUTPUT_APK" \
+    --out "$STAGE/signed.apk" \
     "$STAGE/aligned.apk"
 fi
 
-"$BUILD_TOOLS/apksigner" verify --verbose "$OUTPUT_APK"
-ls -lh "$OUTPUT_APK"
+"$BUILD_TOOLS/apksigner" verify --verbose "$STAGE/signed.apk"
 
 if [ -n "${VALIDATOR_JAR:-}" ]; then
   # Watch Face Push rejects a face without a token from the official
@@ -121,7 +123,7 @@ if [ -n "${VALIDATOR_JAR:-}" ]; then
   # package, so it is generated here, at build time, never committed.
   set +e
   VALIDATOR_OUTPUT="$(java -jar "$VALIDATOR_JAR" \
-    --apk_path="$OUTPUT_APK" \
+    --apk_path="$STAGE/signed.apk" \
     --package_name="$APP_PACKAGE" 2>&1)"
   VALIDATOR_STATUS=$?
   set -e
@@ -133,23 +135,11 @@ if [ -n "${VALIDATOR_JAR:-}" ]; then
     echo "::error title=Watch face validation failed::$ESCAPED"
     exit "$VALIDATOR_STATUS"
   fi
-  # The CLI prints the token in its success output. Prefer the last
-  # field of a line that names the token; otherwise take the longest
-  # token-shaped string. The token also ends up in the app's
-  # resources, so printing it here leaks nothing.
-  TOKEN="$(printf '%s\n' "$VALIDATOR_OUTPUT" \
-    | grep -i 'token' | tail -n 1 | awk '{print $NF}' \
-    | tr -d "\"'" || true)"
-  if [ "${#TOKEN}" -lt 16 ]; then
-    TOKEN="$(printf '%s' "$VALIDATOR_OUTPUT" \
-      | grep -oE '[A-Za-z0-9_+/.=-]{16,}' \
-      | awk '{ print length, $0 }' | sort -rn | head -n 1 \
-      | cut -d' ' -f2- || true)"
-  fi
-  if [ -z "$TOKEN" ]; then
-    echo "validator produced no validation token" >&2
+  # The CLI can return zero even when a check fails. Never infer a
+  # validation token from arbitrary diagnostics.
+  if ! TOKEN="$(printf '%s\n' "$VALIDATOR_OUTPUT" | bash validator-token.sh)"; then
     ESCAPED="$(printf '%s' "$VALIDATOR_OUTPUT" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk '{printf "%s%%0A", $0}')"
-    echo "::error title=Watch face validator produced no token::$ESCAPED"
+    echo "::error title=Watch face validation failed or produced no valid token::$ESCAPED"
     exit 1
   fi
   if [ -n "${TOKEN_OUTPUT:-}" ]; then
@@ -167,3 +157,6 @@ EOF
   fi
   echo "validation token: $TOKEN"
 fi
+
+mv "$STAGE/signed.apk" "$OUTPUT_APK"
+ls -lh "$OUTPUT_APK"

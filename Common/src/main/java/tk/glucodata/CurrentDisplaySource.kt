@@ -451,7 +451,7 @@ object CurrentDisplaySource {
         }
     }
 
-    private fun localSmoothingMode(): SmoothingMode {
+    internal fun localSmoothingMode(): SmoothingMode {
         val context = Applic.app
         return localSmoothingMode(
             smoothingMinutes = DataSmoothing.getMinutes(context),

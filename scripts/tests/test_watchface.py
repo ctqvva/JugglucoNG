@@ -33,6 +33,7 @@ package and would break silently again:
 
 from pathlib import Path
 import re
+import subprocess
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -98,6 +99,38 @@ class WatchFacePackageTests(unittest.TestCase):
         self.assertEqual(
             props.get("com.google.wear.watchface.format.version"), "4"
         )
+
+    def test_empty_slots_use_literal_text_and_templates_have_parameters(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        for template in face.iter("Template"):
+            self.assertTrue(template.findall("Parameter"), "WFF requires a Parameter in every Template")
+        for slot in face.iter("ComplicationSlot"):
+            empty = next(c for c in slot.findall("Complication") if c.get("type") == "EMPTY")
+            self.assertEqual(["--"], [f.text for f in empty.iter("Font")])
+
+    def test_validator_parser_requires_explicit_success(self):
+        token = "A" * 43 + "=:MS4xLjA="
+        success = f"No failing checks detected, generated token: {token}\n"
+        parser = WATCHFACE / "validator-token.sh"
+        def parse_output(output):
+            return subprocess.run(["bash", str(parser)], input=output, text=True, capture_output=True)
+        valid = parse_output("Successful check: CheckSuccess{name=APK signature validation}\n" + success)
+        self.assertEqual(valid.returncode, 0)
+        self.assertEqual(valid.stdout, token)
+        failure = (
+            "Could not validate xml: The content of element 'Template' is not complete.\n"
+            "Failed check: CheckFailure{name=Watch Face Format validator run, category=WATCH_FACE_FORMAT}\n"
+        )
+        for output in (
+            failure, failure + success, "Successful check: category=WATCH_FACE_FORMAT\n",
+            "No failing checks detected, generated token: category=WATCH_FACE_FORMAT\n",
+            "No failing checks detected, generated token: \n", success + success,
+            "Validation unsuccessful\n" + success,
+        ):
+            with self.subTest(output=output):
+                result = parse_output(output)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
 
     def test_watch_face_info(self):
         info = parse(WATCHFACE / "res/xml/watch_face_info.xml")
@@ -264,6 +297,7 @@ class WatchFacePackageTests(unittest.TestCase):
         # applicationId, validated, and bundled as the default face.
         self.assertIn("watchfacepush.glucose", (WATCHFACE / "build.sh").read_text())
         self.assertIn("validator-push-cli", gradle)
+        self.assertIn("watchface/validator-token.sh", gradle)
         self.assertIn("default_watchface.apk", gradle)
         self.assertIn("TOKEN_XML_OUTPUT", gradle)
         self.assertIn(
