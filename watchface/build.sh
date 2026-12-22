@@ -115,25 +115,24 @@ fi
 "$BUILD_TOOLS/apksigner" verify --verbose "$OUTPUT_APK"
 ls -lh "$OUTPUT_APK"
 
-# TEMPORARY CI DIAGNOSTIC: skip validator, reverted after the run.
-if [ -n "${TOKEN_XML_OUTPUT:-}" ]; then
-  mkdir -p "$(dirname "$TOKEN_XML_OUTPUT")"
-  cat > "$TOKEN_XML_OUTPUT" <<'EOF'
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="default_wf_token" translatable="false">dummy-token</string>
-</resources>
-EOF
-fi
-exit 0
 if [ -n "${VALIDATOR_JAR:-}" ]; then
   # Watch Face Push rejects a face without a token from the official
   # validator, and the token is bound to this exact APK and app
   # package, so it is generated here, at build time, never committed.
+  set +e
   VALIDATOR_OUTPUT="$(java -jar "$VALIDATOR_JAR" \
     --apk_path="$OUTPUT_APK" \
-    --package_name="$APP_PACKAGE")"
+    --package_name="$APP_PACKAGE" 2>&1)"
+  VALIDATOR_STATUS=$?
+  set -e
   echo "$VALIDATOR_OUTPUT"
+  if [ "$VALIDATOR_STATUS" -ne 0 ]; then
+    # Surface the validator's own words as a CI annotation: the job
+    # log is not always readable by whoever has to fix the face.
+    ESCAPED="$(printf '%s' "$VALIDATOR_OUTPUT" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk '{printf "%s%%0A", $0}')"
+    echo "::error title=Watch face validation failed::$ESCAPED"
+    exit "$VALIDATOR_STATUS"
+  fi
   # The CLI prints the token in its success output; take the longest
   # token-shaped string in it. The token also ends up in the app's
   # resources, so printing it here leaks nothing.
@@ -142,6 +141,8 @@ if [ -n "${VALIDATOR_JAR:-}" ]; then
     | awk '{ print length, $0 }' | sort -rn | head -n 1 | cut -d' ' -f2-)"
   if [ -z "$TOKEN" ]; then
     echo "validator produced no validation token" >&2
+    ESCAPED="$(printf '%s' "$VALIDATOR_OUTPUT" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk '{printf "%s%%0A", $0}')"
+    echo "::error title=Watch face validator produced no token::$ESCAPED"
     exit 1
   fi
   if [ -n "${TOKEN_OUTPUT:-}" ]; then
