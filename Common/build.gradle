@@ -491,6 +491,9 @@ abstract class BuildWatchFaceTask extends DefaultTask {
     abstract org.gradle.api.file.RegularFileProperty getBuildScript()
 
     @org.gradle.api.tasks.InputFile
+    abstract org.gradle.api.file.RegularFileProperty getValidatorTokenParser()
+
+    @org.gradle.api.tasks.InputFile
     abstract org.gradle.api.file.RegularFileProperty getValidatorJar()
 
     @org.gradle.api.tasks.Input
@@ -567,6 +570,8 @@ androidComponents {
                     'watchface/AndroidManifest.xml'))
             task.buildScript.set(rootProject.layout.projectDirectory.file(
                     'watchface/build.sh'))
+            task.validatorTokenParser.set(rootProject.layout.projectDirectory.file(
+                    'watchface/validator-token.sh'))
             task.validatorJar.fileProvider(
                     configurations.watchFaceValidator.elements.map { locations ->
                         locations.first().asFile
