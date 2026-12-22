@@ -1457,6 +1457,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Kalibrera från blodsockermätningar</string>
     <string name="calibration_from_journal_subtitle">Blodsocker i journalen, från en mätare eller inskrivet för hand, räknas också som en kalibreringspunkt.</string>
     <string name="calibration_from_journal_badge">Från journalen</string>
+    <string name="calibration_auto_meter_title">Autokalibrera från ansluten mätare</string>
+    <string name="calibration_auto_meter_subtitle">Ett värde från en ansluten mätare kalibrerar automatiskt, men bara när glukosen är stabil och nära sensorvärdet. Annars stannar det bara i dagboken. Att slå på detta stänger av ”Kalibrera från blodsockermätningar”.</string>
     <string name="sibionics_ble_probe_title">Sibionics BLE i närheten (FF30)</string>
     <string name="sibionics_ble_probe_desc">Om sensorn visas här fungerar Bluetooth. QR-skanning rekommenderas fortfarande för fullständig konfiguration.</string>
     <string name="sibionics_ble_probe_empty">Inga Sibionics FF30-enheter hittades ännu.</string>
@@ -3755,4 +3757,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_section_import">Import</string>
     <string name="health_connect_manage_permissions_title">Hantera behörigheter</string>
     <string name="health_connect_manage_permissions_with_count">Hantera behörigheter (%1$d/%2$d)</string>
+    <string name="meal_response_before">Före måltiden</string>
+    <string name="meal_response_after_2h">2 timmar efter</string>
+    <string name="meal_response_difference">Förändring</string>
+    <string name="meal_response_peak">Topp</string>
+    <string name="meal_response_missing">Ingen mätning</string>
+    <string name="meal_response_not_enough">Inte tillräckligt med data än — 2-timmarsvärdet visas när två timmar har gått.</string>
+    <string name="meal_response_collecting">Samlar fortfarande — toppen kan ändras fram till 3 timmar efter måltiden.</string>
+    <string name="meal_response_missing_note">Ingen mätning inom 20 minuter från måltiden eller 2-timmarsmärket, så förändringen visas inte.</string>
+    <string name="meal_response_chart_desc">Glukosdiagram för de 3 timmarna efter måltiden</string>
 </resources>
