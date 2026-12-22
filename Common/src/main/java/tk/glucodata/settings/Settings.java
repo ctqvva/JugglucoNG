@@ -40,6 +40,7 @@ import static tk.glucodata.Applic.usedlocale;
 import static tk.glucodata.Backup.getnumedit;
 import static tk.glucodata.Layout.getMargins;
 import static tk.glucodata.Log.doLog;
+import static tk.glucodata.Log.canLog;
 import static tk.glucodata.Natives.getInvertColors;
 import static tk.glucodata.Natives.getRTL;
 import static tk.glucodata.Natives.getScheduleProfile;
@@ -1335,14 +1336,13 @@ private    void mksettings(MainActivity context) {
          });
         floatglucose.setText("   " );
      View[] talkrow;
-        if(doLog) {
-                Button logview=getbutton(context,R.string.logging);
+        Button logview=null;
+        if(canLog()) {
+                logview=getbutton(context,R.string.logging);
                 logview.setOnClickListener(v->LogConfig.make(context,thelayout[0]));
-                talkrow=new View[]{talk,logview};
+                getMargins(logview).bottomMargin= (int)(tk.glucodata.GlucoseCurve.metrics.density*4.0);
                 }
-         else {
-                talkrow=new View[]{talk};
-            }
+        talkrow=new View[]{talk,logview};
 
 
         floatglucose.setChecked(Natives.getfloatglucose());
@@ -1380,8 +1380,8 @@ private    void mksettings(MainActivity context) {
       var floatconfig=getbutton(context,R.string.floatglucose);
       View[] numdis;
 
-        if(doLog) {
-                Button logview;
+        Button logview=null;
+        if(canLog()) {
                 logview=getbutton(context,R.string.logging);
                 logview.setOnClickListener(v->LogConfig.make(context,thelayout[0]));
                 numdis= new View[]{changelabels,logview,displayview};

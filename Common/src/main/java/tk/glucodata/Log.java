@@ -44,6 +44,16 @@ public class Log {
 private static final boolean buildAllowsLog=BuildConfig.doLog==1;
 
 /**
+ * Whether this build compiled logging in at all. Settings screens gate the
+ * logging toggle on this, not on [doLog]: a stripped build can never turn
+ * logging back on, but a capable build with logging switched off must still
+ * show the toggle — it is the only way to switch it on.
+ */
+public static boolean canLog() {
+	return buildAllowsLog;
+	}
+
+/**
  * Whether log calls should do any work at all.
  *
  * <p>Not a constant: the native side keeps the real switch ({@code Natives.islogging()}, backed

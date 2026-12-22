@@ -56,7 +56,7 @@ private static void savelogcat(MainActivity context) {
     }
 
 static void make(MainActivity act,View parent) {
-    if(doLog) {
+    // The screen is what turns logging on, so it must render while doLog is off.
        parent.setVisibility(GONE);
        final   int subpad=(int)(tk.glucodata.GlucoseCurve.metrics.density*7.0);
         var trace=getlabel(act,"trace.log");
@@ -148,7 +148,6 @@ static void make(MainActivity act,View parent) {
             });
 
        close.setOnClickListener(v-> MainActivity.doonback());
-        }
    }
 
 };

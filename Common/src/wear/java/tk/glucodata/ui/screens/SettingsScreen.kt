@@ -70,6 +70,24 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            // The watch has no Debug Settings screen: this switch is the only
+            // way to turn runtime logging on before shipping the trace to the
+            // phone. Off by default, so the log stays quiet unless asked for.
+            item {
+                val logging = androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(tk.glucodata.Natives.islogging())
+                }
+                androidx.wear.compose.material3.SwitchButton(
+                    checked = logging.value,
+                    onCheckedChange = { on ->
+                        tk.glucodata.Natives.dolog(on)
+                        tk.glucodata.Log.refreshDoLog()
+                        logging.value = tk.glucodata.Log.doLog
+                    },
+                    label = { Text(stringResource(R.string.logging)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             item {
                 WearNavigationRow(
                     stringResource(R.string.wear_exchange_title),
