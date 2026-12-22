@@ -35,6 +35,7 @@ internal data class MultiSensorValue(
     val sensorId: String,
     val reading: GlucoseComplicationData.Reading?,
     val colorArgb: Int,
+    val expiresAt: Long? = null,
 ) {
     val text: String get() = reading?.text ?: "—"
 }
@@ -60,10 +61,15 @@ internal fun multiSensorValues(
     colors: Map<String, Int>,
     now: Long,
     timeout: Long,
+    expiry: (String, GlucoseComplicationData.Reading) -> Long = { _, reading ->
+        reading.timeMillis.coerceAtMost(now) + timeout
+    },
     resolve: (String) -> GlucoseComplicationData.Reading?,
 ): List<MultiSensorValue> = selected.map { sensor ->
     val reading = validMultiSensorReading(resolve(sensor), sensor, now, timeout)
-    MultiSensorValue(sensor, reading, colors[sensor] ?: WearSensorSelection.colorOf(sensor, colors) ?: 0xFFE3E2DE.toInt())
+    val expiresAt = reading?.let { expiry(sensor, it) }?.takeIf { it > now }
+    MultiSensorValue(sensor, reading.takeIf { expiresAt != null },
+        colors[sensor] ?: WearSensorSelection.colorOf(sensor, colors) ?: 0xFFE3E2DE.toInt(), expiresAt)
 }
 
 /**
@@ -78,6 +84,10 @@ internal class MultiSensorReadingCache {
         val smoothing: CurrentDisplaySource.SmoothingMode,
     )
     private val last = mutableMapOf<String, Entry>()
+    // Only future-skewed samples need an origin distinct from their measured time.
+    // Keep that origin until the nominal sample expiry, even if lookup gaps or
+    // display changes remove its cached reading. It cannot become fresh again.
+    private val clampedOrigins = mutableMapOf<Pair<String, Long>, Long>()
 
     @Synchronized
     fun values(
@@ -91,14 +101,24 @@ internal class MultiSensorReadingCache {
         smoothing: CurrentDisplaySource.SmoothingMode,
     ): List<MultiSensorValue> {
         last.keys.retainAll(selected.toSet())
-        return multiSensorValues(selected, colors, now, timeout) { sensor ->
+        clampedOrigins.keys.removeAll { (_, timestamp) -> now - timestamp >= timeout }
+        fun expires(sensor: String, reading: GlucoseComplicationData.Reading): Long {
+            val timestamp = reading.timeMillis
+            val key = sensor to timestamp
+            val origin = clampedOrigins[key] ?: if (timestamp > now) {
+                now.also { clampedOrigins[key] = it }
+            } else timestamp
+            return origin + timeout
+        }
+        return multiSensorValues(selected, colors, now, timeout, ::expires) { sensor ->
             val mode = viewModes[sensor]
             val previous = last[sensor]?.takeIf {
                 it.viewMode == mode && it.reading.isMmol == isMmol && it.smoothing == smoothing
             }?.reading
             val candidate = validMultiSensorReading(resolved[sensor], sensor, now, timeout)
-                ?.takeIf { it.isMmol == isMmol }
+                ?.takeIf { it.isMmol == isMmol && expires(sensor, it) > now }
             val retained = validMultiSensorReading(previous, sensor, now, timeout)
+                ?.takeIf { expires(sensor, it) > now }
             val newest = listOfNotNull(candidate, retained).maxByOrNull { it.timeMillis }
             if (newest != null && mode != null) last[sensor] = Entry(newest, mode, smoothing)
             else last.remove(sensor)
@@ -107,13 +127,13 @@ internal class MultiSensorReadingCache {
     }
 }
 
-internal fun multiSensorDeadlines(values: List<MultiSensorValue>, now: Long, timeout: Long): List<Long> =
-    values.mapNotNull { it.reading?.timeMillis?.coerceAtMost(now)?.plus(timeout) }.distinct().sorted()
+internal fun multiSensorDeadlines(values: List<MultiSensorValue>): List<Long> =
+    values.mapNotNull { it.expiresAt }.distinct().sorted()
 
-internal fun multiSensorAt(values: List<MultiSensorValue>, at: Long, now: Long, timeout: Long): List<MultiSensorValue> =
+internal fun multiSensorAt(values: List<MultiSensorValue>, at: Long): List<MultiSensorValue> =
     values.map { value ->
-        if (value.reading != null && value.reading.timeMillis.coerceAtMost(now) + timeout <= at)
-            value.copy(reading = null) else value
+        if (value.expiresAt != null && value.expiresAt <= at)
+            value.copy(reading = null, expiresAt = null) else value
     }
 
 internal fun multiSensorText(values: List<MultiSensorValue>, arrows: Boolean): String =
@@ -144,16 +164,15 @@ abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataS
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationDataTimeline? {
         val values = liveValues()
         val now = System.currentTimeMillis()
-        val timeout = Notify.glucosetimeout
-        val deadlines = multiSensorDeadlines(values, now, timeout)
+        val current = multiSensorAt(values, now)
+        val deadlines = multiSensorDeadlines(current)
         // The default remains safe on faces without timeline support. Timeline-capable
         // faces can drop only the expired lane and keep the remaining one until its
         // own deadline even when all callbacks stop.
-        val current = multiSensorAt(values, now, now, timeout)
         val range = deadlines.firstOrNull()?.let { TimeRange.before(Instant.ofEpochMilli(it)) } ?: TimeRange.ALWAYS
         val default = build(request.complicationType, current, range, preview = false) ?: return null
         val entries = deadlines.zipWithNext().mapNotNull { (start, end) ->
-            val after = multiSensorAt(values, start, now, timeout)
+            val after = multiSensorAt(current, start)
             val data = build(request.complicationType, after, TimeRange.before(Instant.ofEpochMilli(end)), preview = false)
                 ?: return@mapNotNull null
             TimelineEntry(TimeInterval(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end)), data)

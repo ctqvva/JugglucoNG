@@ -74,20 +74,43 @@ class MultiSensorComplicationTests {
         }
         assertTrue(values.all { it.reading != null })
         // The small future allowance must not extend maximum display age.
-        assertEquals(listOf(now + 40_000L, now + 60_000L), multiSensorDeadlines(values, now, 60_000L))
+        assertEquals(listOf(now + 40_000L, now + 60_000L), multiSensorDeadlines(values))
     }
 
     @Test fun eachLaneExpiresIndependentlyAndNeverMovesSlots() {
         val values = multiSensorValues(listOf("primary", "peer"), emptyMap(), now, 60_000L) {
             reading(it, if (it == "primary") now - 40_000L else now - 5_000L)
         }
-        val deadlines = multiSensorDeadlines(values, now, 60_000L)
+        val deadlines = multiSensorDeadlines(values)
         assertEquals(listOf(now + 20_000L, now + 55_000L), deadlines)
-        val afterPrimary = multiSensorAt(values, deadlines.first(), now, 60_000L)
+        val afterPrimary = multiSensorAt(values, deadlines.first())
         assertNull(afterPrimary.first().reading)
         assertNotNull(afterPrimary.last().reading)
         assertEquals(listOf("primary", "peer"), afterPrimary.map { it.sensorId })
-        assertTrue(multiSensorAt(values, deadlines.last(), now, 60_000L).all { it.reading == null })
+        assertTrue(multiSensorAt(values, deadlines.last()).all { it.reading == null })
+    }
+
+    @Test fun futureSkewedSampleKeepsItsFirstDeadlineAcrossRefreshAndReResolution() {
+        val cache = MultiSensorReadingCache()
+        val ids = listOf("primary")
+        val modes = mapOf("primary" to 0)
+        val sample = reading("primary", now + MULTI_SENSOR_CLOCK_SKEW_MS)
+        fun refresh(at: Long, resolved: GlucoseComplicationData.Reading?, smoothing: CurrentDisplaySource.SmoothingMode = measured) =
+            cache.values(ids, emptyMap(), at, 60_000L, false, modes, mapOf("primary" to resolved), smoothing)
+        val first = refresh(now, sample)
+        val deadline = now + 60_000L
+        assertEquals(listOf(deadline), multiSensorDeadlines(first))
+        val retained = refresh(now + 6_000L, null)
+        assertEquals(listOf(deadline), multiSensorDeadlines(retained))
+        assertNull(multiSensorAt(retained, deadline).single().reading)
+        // Re-resolving the same measurement, even under a new display mode,
+        // must not extend or resurrect its expired complication.
+        val changed = CurrentDisplaySource.SmoothingMode(true, 5, true)
+        assertEquals(listOf(deadline), multiSensorDeadlines(refresh(now + 7_000L, sample, changed)))
+        assertNull(refresh(deadline, sample, changed).single().reading)
+        assertNull(refresh(deadline + 1_000L, sample, changed).single().reading)
+        val next = reading("primary", deadline + 1_000L)
+        assertEquals(listOf(deadline + 61_000L), multiSensorDeadlines(refresh(deadline + 1_000L, next, changed)))
     }
 
     @Test fun transientPeerLookupDoesNotDropFreshPreviousReading() {
