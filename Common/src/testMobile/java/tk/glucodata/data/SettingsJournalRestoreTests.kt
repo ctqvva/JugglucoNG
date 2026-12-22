@@ -28,7 +28,6 @@ import org.robolectric.annotation.ConscryptMode
 import tk.glucodata.data.food.FoodLibrary
 import tk.glucodata.data.food.FoodLibraryDatabase
 import tk.glucodata.data.food.FoodRestoreRecovery
-import tk.glucodata.data.journal.JournalEntryEntity
 import tk.glucodata.data.food.recordFoodRestoreCommit
 
 @RunWith(RobolectricTestRunner::class)
@@ -251,49 +250,9 @@ class SettingsJournalRestoreTests {
             }
         }
         withDatabases { reopenedHistory, reopenedFood ->
-            assertEquals(33, reopenedHistory.openHelper.writableDatabase.version)
+            assertEquals(32, reopenedHistory.openHelper.writableDatabase.version)
             assertEquals(2, reopenedFood.openHelper.writableDatabase.version)
             assertEquals(listOf(currentDetail), FoodLibrary(reopenedHistory, reopenedFood).snapshot().second)
-        }
-    }
-
-    @Test
-    fun bloodPressureMeasurementsRoundTripThroughSettingsExportAndImport() = runBlocking {
-        journal.upsertEntry(
-            JournalEntryEntity(
-                id = 2,
-                timestamp = 2_000L,
-                sensorSerial = null,
-                entryType = "blood_pressure",
-                title = "Beurer",
-                note = null,
-                amount = null,
-                glucoseValueMgDl = null,
-                durationMinutes = null,
-                intensity = null,
-                insulinPresetId = null,
-                source = "health_connect",
-                originSource = "health_connect",
-                sourceRecordId = "health_connect:blood_pressure:bp-1",
-                recoveryId = "22222222222222222222222222222222",
-                createdAt = 2_000L,
-                updatedAt = 2_000L,
-                systolicMmHg = 128,
-                diastolicMmHg = 82,
-                pulseBpm = 68,
-            )
-        )
-        val file = File(context.cacheDir, "settings-bp-roundtrip.json")
-        try {
-            assertTrue(SettingsExporter.exportToJson(context, Uri.fromFile(file)).isSuccess)
-            journal.deleteAllEntries()
-            assertTrue(SettingsExporter.importFromJson(context, Uri.fromFile(file)).isSuccess)
-            val restored = journal.getEntries().first { it.entryType == "blood_pressure" }
-            assertEquals(128, restored.systolicMmHg)
-            assertEquals(82, restored.diastolicMmHg)
-            assertEquals(68, restored.pulseBpm)
-        } finally {
-            file.delete()
         }
     }
 

@@ -68,7 +68,7 @@ import tk.glucodata.data.journal.JournalPendingDeleteEntity
  * A version bump also needs its exported schema JSON committed — the CI schema
  * check in H1 catches that.
  */
-internal const val HISTORY_DATABASE_VERSION = 33
+internal const val HISTORY_DATABASE_VERSION = 32
 
 @Database(
     entities = [
@@ -721,20 +721,6 @@ abstract class HistoryDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_32_33 = object : Migration(32, 33) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                if (!hasColumn(db, "journal_entries", "systolicMmHg")) {
-                    db.execSQL("ALTER TABLE journal_entries ADD COLUMN systolicMmHg INTEGER")
-                }
-                if (!hasColumn(db, "journal_entries", "diastolicMmHg")) {
-                    db.execSQL("ALTER TABLE journal_entries ADD COLUMN diastolicMmHg INTEGER")
-                }
-                if (!hasColumn(db, "journal_entries", "pulseBpm")) {
-                    db.execSQL("ALTER TABLE journal_entries ADD COLUMN pulseBpm INTEGER")
-                }
-            }
-        }
-
         /**
          * The Clone-owned tables and the identity backfills, idempotently. Kept
          * separate from [ensureV30Compatibility] because that one is also what a
@@ -824,8 +810,7 @@ abstract class HistoryDatabase : RoomDatabase() {
             bridgeCloneToV30(28),
             bridgeCloneToV30(29),
             MIGRATION_30_31,
-            MIGRATION_31_32,
-            MIGRATION_32_33
+            MIGRATION_31_32
         )
 
         fun getInstance(context: Context): HistoryDatabase =

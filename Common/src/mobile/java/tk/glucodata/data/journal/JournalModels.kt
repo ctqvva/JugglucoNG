@@ -132,9 +132,6 @@ data class JournalEntryInput(
     val foodUses: List<JournalFoodUse> = emptyList(),
     /** All meal items, including snapshots/unfinished items excluded from usage recording. */
     val foodItemCount: Int = foodUses.size,
-    val systolicMmHg: Int? = null,
-    val diastolicMmHg: Int? = null,
-    val pulseBpm: Int? = null,
 )
 
 /**

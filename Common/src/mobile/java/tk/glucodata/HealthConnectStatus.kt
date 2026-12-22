@@ -133,8 +133,7 @@ data class HealthConnectPermissionState(
     /**
      * Permissions to request when the user taps the recovery CTA: every missing required
      * permission for enabled integrations, plus background read when a background-synced
-     * import (activity, weight, or blood pressure) is missing its core permission and the
-     * device supports it.
+     * import (activity or weight) is missing its core permission and the device supports it.
      */
     fun permissionsToRequest(
         glucoseExport: Boolean,
@@ -148,8 +147,7 @@ data class HealthConnectPermissionState(
         )
         if (missing.isEmpty()) return emptySet()
         val needsSyncBackground = (activityImport && !activityGranted) ||
-            (weightImport && !readWeightGranted) ||
-            (bloodPressureImport && !readBloodPressureGranted)
+            (weightImport && !readWeightGranted)
         return buildSet {
             addAll(missing)
             if (needsSyncBackground && supportsBackgroundRead && !readBackgroundGranted) {

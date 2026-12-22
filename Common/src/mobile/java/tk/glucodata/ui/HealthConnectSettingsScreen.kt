@@ -212,8 +212,7 @@ fun HealthConnectSettingsScreen(
 
     val canSyncNow = statusLoaded && permissionState.isAvailable && (
         (activityImportEnabled && permissionState.activityGranted) ||
-            (weightImportEnabled && permissionState.readWeightGranted) ||
-            (bloodPressureImportEnabled && permissionState.readBloodPressureGranted)
+            (weightImportEnabled && permissionState.readWeightGranted)
         )
 
     val exportTint = MaterialTheme.colorScheme.primary
@@ -241,7 +240,7 @@ fun HealthConnectSettingsScreen(
             stringResource(R.string.health_connect_status_unavailable_desc)
         effectiveStatus == HealthConnectConnectionStatus.PERMISSIONS_NEEDED ->
             stringResource(R.string.health_connect_status_permissions_needed_desc)
-        anyEnabled && (activityImportEnabled || weightImportEnabled || bloodPressureImportEnabled) && statusLoaded -> when {
+        anyEnabled && (activityImportEnabled || weightImportEnabled) && statusLoaded -> when {
             permissionState.readBackgroundGranted ->
                 stringResource(R.string.health_connect_sync_background_active)
             permissionState.supportsBackgroundRead ->
@@ -434,7 +433,6 @@ fun HealthConnectSettingsScreen(
 
                 val bloodPressureSubtitle = when {
                     bloodPressurePermissionMissing -> stringResource(R.string.health_connect_blood_pressure_permission_needed)
-                    bloodPressureImportEnabled && !journalEnabled -> stringResource(R.string.health_connect_blood_pressure_journal_off)
                     else -> stringResource(R.string.health_connect_import_blood_pressure_desc)
                 }
 
