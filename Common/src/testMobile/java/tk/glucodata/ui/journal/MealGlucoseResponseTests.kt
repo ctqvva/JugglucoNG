@@ -13,8 +13,13 @@ class MealGlucoseResponseTests {
     private val minute = 60_000L
     private val hour = 60 * minute
 
-    private fun point(offsetMinutes: Long, value: Float) =
-        GlucosePoint(value = value, time = "", timestamp = meal + offsetMinutes * minute)
+    private fun point(offsetMinutes: Long, value: Float, sensorSerial: String? = null) =
+        GlucosePoint(
+            value = value,
+            time = "",
+            timestamp = meal + offsetMinutes * minute,
+            sensorSerial = sensorSerial,
+        )
 
     private fun completePoints() = listOf(
         point(-3, 5.6f),
@@ -107,6 +112,33 @@ class MealGlucoseResponseTests {
 
         assertNull(response.before)
         assertEquals(7.0f, response.peak!!.value, 0.001f)
+    }
+
+    @Test
+    fun `readings at or below the chart validity threshold are not used`() {
+        // The main chart draws nothing at or below 0.1; such a sample must
+        // not become an anchor, the peak, or a chart point here either.
+        val points = listOf(point(0, 0.1f), point(60, 0.05f), point(120, 7.0f))
+        val response = MealGlucoseResponses.compute(points, meal, meal + 4 * hour)
+
+        assertNull(response.before)
+        assertEquals(7.0f, response.peak!!.value, 0.001f)
+        assertEquals(listOf(7.0f), response.chartPoints.map { it.value })
+    }
+
+    @Test
+    fun `a sensor swap inside the window breaks the chart line`() {
+        val points = listOf(
+            point(0, 5.6f, sensorSerial = "sensor-a"),
+            point(5, 6.0f, sensorSerial = "sensor-a"),
+            point(10, 6.4f, sensorSerial = "sensor-b"),
+            point(15, 6.8f, sensorSerial = "sensor-b"),
+        )
+        val segments = MealGlucoseResponses.segments(points, gapThresholdMs = 17 * minute)
+
+        assertEquals(listOf(2, 2), segments.map { it.size })
+        assertEquals("sensor-a", segments[0].last().sensorSerial)
+        assertEquals("sensor-b", segments[1].first().sensorSerial)
     }
 
     @Test

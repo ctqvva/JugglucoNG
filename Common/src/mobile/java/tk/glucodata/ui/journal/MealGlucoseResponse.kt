@@ -1,6 +1,7 @@
 package tk.glucodata.ui.journal
 
 import tk.glucodata.ui.GlucosePoint
+import tk.glucodata.ui.GlucosePointSegments
 import tk.glucodata.ui.viewmodel.JournalGlucoseAnchors
 import kotlin.math.abs
 
@@ -58,7 +59,9 @@ internal object MealGlucoseResponses {
      */
     fun compute(points: List<GlucosePoint>, mealTimestamp: Long, nowMs: Long): MealGlucoseResponse {
         val sorted = points
-            .filter { it.value.isFinite() && it.value > 0f }
+            // The main chart's validity rule: at or below 0.1 is not a
+            // reading it draws, so it must not anchor a meal response either.
+            .filter { it.value.isFinite() && it.value > 0.1f }
             .sortedBy { it.timestamp }
         val before = nearestWithin(sorted, mealTimestamp)
         val twoHourMark = mealTimestamp + TWO_HOURS_MS
@@ -96,23 +99,12 @@ internal object MealGlucoseResponses {
     }
 
     /**
-     * Splits [points] into drawable runs: readings farther apart than
-     * [gapThresholdMs] are not joined, so a hole in the data looks like a
-     * hole. A lone reading is a run of one, for the caller to draw as a dot.
+     * Splits [points] into drawable runs with the main chart's own splitter:
+     * readings farther apart than [gapThresholdMs] are not joined, and neither
+     * are readings from different sensors, so a sensor swap inside the window
+     * breaks the line instead of bridging two calibration series. A lone
+     * reading is a run of one, for the caller to draw as a dot.
      */
-    fun segments(points: List<GlucosePoint>, gapThresholdMs: Long): List<List<GlucosePoint>> {
-        if (points.isEmpty()) return emptyList()
-        val sorted = points.sortedBy { it.timestamp }
-        val out = ArrayList<List<GlucosePoint>>()
-        var run = arrayListOf(sorted.first())
-        for (point in sorted.drop(1)) {
-            if (point.timestamp - run.last().timestamp > gapThresholdMs) {
-                out.add(run)
-                run = arrayListOf()
-            }
-            run.add(point)
-        }
-        out.add(run)
-        return out
-    }
+    fun segments(points: List<GlucosePoint>, gapThresholdMs: Long): List<List<GlucosePoint>> =
+        GlucosePointSegments.split(points.sortedBy { it.timestamp }, gapThresholdMs)
 }

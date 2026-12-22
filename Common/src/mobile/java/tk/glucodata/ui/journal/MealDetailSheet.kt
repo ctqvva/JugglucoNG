@@ -5,12 +5,14 @@ package tk.glucodata.ui.journal
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +37,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -70,8 +73,11 @@ internal fun MealDetailSheet(
     onEdit: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var nowMs by remember(entry.id) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(entry.id) {
+    // Keyed by timestamp as well as id: an in-place edit of the meal time
+    // must restart the clock, or the collecting/complete state would keep
+    // being judged against the old meal time.
+    var nowMs by remember(entry.id, entry.timestamp) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(entry.id, entry.timestamp) {
         // The response fills in as time passes; a sheet left open across the
         // 2 h mark should say so without being reopened.
         while (System.currentTimeMillis() < entry.timestamp + MealGlucoseResponses.THREE_HOURS_MS) {
@@ -362,22 +368,32 @@ private fun MealResponseChart(
                 )
             }
         }
-        Row(modifier = Modifier.fillMaxWidth()) {
-            listOf("0", "+1 h", "+2 h", "+3 h").forEachIndexed { index, label ->
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = when (index) {
-                        0 -> Alignment.CenterStart
-                        3 -> Alignment.CenterEnd
-                        else -> Alignment.Center
-                    }
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        // Labels sit on the same 0/1/2/3-hour coordinates as the chart
+        // guides above them, not centred in equal boxes. The hour unit comes
+        // from the localized duration string every shipped locale carries.
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(20.dp)) {
+            for (hour in 0..3) {
+                Text(
+                    text = if (hour == 0) {
+                        "0"
+                    } else {
+                        "+" + stringResource(R.string.stats_duration_hours, hour)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .align(Alignment.TopLeft)
+                        .offset(x = maxWidth * hour / 3f)
+                        .graphicsLayer {
+                            // Centre on the guide; keep the endpoint labels
+                            // inside the chart instead of hanging off it.
+                            translationX = when (hour) {
+                                0 -> 0f
+                                3 -> -size.width.toFloat()
+                                else -> -size.width / 2f
+                            }
+                        }
+                )
             }
         }
     }
