@@ -115,7 +115,7 @@ Notes from hardware testing (Xiaomi Watch 5, Wear OS 6):
 ## Limitations
 
 - Watch Face Push requires Wear OS 6. The face package itself needs
-  API 34 or newer (WFF v2); on older watches the legacy face and the
+  API 36 or newer (WFF v4); on older watches the legacy face and the
   complications remain the options, and the bundled APK is simply
   never installed.
 - Wear OS 6 allows one Watch Face Push slot per app; this face uses

@@ -79,7 +79,7 @@ class WatchFacePackageTests(unittest.TestCase):
             manifest.get("package"), "tk.glucodata.ng.watchfacepush.glucose"
         )
         sdk = manifest.find("uses-sdk")
-        self.assertGreaterEqual(int(sdk.get(f"{ANDROID}minSdkVersion")), 34)
+        self.assertGreaterEqual(int(sdk.get(f"{ANDROID}minSdkVersion")), 36)
         app = manifest.find("application")
         self.assertEqual(app.get(f"{ANDROID}hasCode"), "false")
         self.assertEqual(manifest.findall("uses-permission"), [])
@@ -90,7 +90,7 @@ class WatchFacePackageTests(unittest.TestCase):
             for p in app.findall("property")
         }
         self.assertEqual(
-            props.get("com.google.wear.watchface.format.version"), "2"
+            props.get("com.google.wear.watchface.format.version"), "4"
         )
 
     def test_watch_face_info(self):

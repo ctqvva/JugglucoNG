@@ -80,10 +80,10 @@ sed "s|package=\"tk.glucodata.ng.watchfacepush.glucose\"|package=\"$FACE_PACKAGE
   -o "$STAGE/unsigned.apk" \
   -I "$PLATFORM/android.jar" \
   --manifest "$STAGE/AndroidManifest.xml" \
-  --min-sdk-version 34 \
+  --min-sdk-version 36 \
   --target-sdk-version 36 \
-  --version-code 5 \
-  --version-name 1.2 \
+  --version-code 6 \
+  --version-name 1.3 \
   "$STAGE/compiled.zip"
 
 "$BUILD_TOOLS/zipalign" -f -p 4 "$STAGE/unsigned.apk" "$STAGE/aligned.apk"
