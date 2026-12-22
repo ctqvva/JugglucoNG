@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -382,7 +383,7 @@ private fun MealResponseChart(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
-                        .align(Alignment.TopLeft)
+                        .align(AbsoluteAlignment.TopLeft)
                         .offset(x = maxWidth * hour / 3f)
                         .graphicsLayer {
                             // Centre on the guide; keep the endpoint labels
