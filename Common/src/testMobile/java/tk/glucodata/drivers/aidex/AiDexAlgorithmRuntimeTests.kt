@@ -242,11 +242,11 @@ class AiDexAlgorithmRuntimeTests {
     private fun installRuntime() {
         executor = QueuedExecutor()
         val store = AiDexBleManager::class.java.getDeclaredMethod("storeAlgorithmLive", AiDexAlgorithmReading::class.java,
-            AiDexAlgorithmReading::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }
+            AiDexAlgorithmReading::class.java, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
         val publish = AiDexBleManager::class.java.getDeclaredMethod("publishAlgorithmReading", AiDexAlgorithmReading::class.java,
             Boolean::class.javaPrimitiveType).apply { isAccessible = true }
         runtime = AiDexAlgorithmRuntime(Applic.app, serial, { 0L }, { false }, { NativeInputs.start }, { false },
-            storeLive = { row, previous -> store.invoke(driver, row, previous, Natives.AIDEX_TREND_UNKNOWN) as AiDexAlgorithmReading },
+            storeLive = { row, previous -> store.invoke(driver, row, previous, Natives.AIDEX_TREND_UNKNOWN, true) as AiDexAlgorithmReading },
             publish = { row, live -> publish.invoke(driver, row, live); Unit }, worker = executor,
             requestSourceHistory = { sourceHistoryRequests += it })
         AiDexBleManager::class.java.getDeclaredField("algorithmRuntime\$delegate").apply { isAccessible = true }
@@ -1660,9 +1660,9 @@ class AiDexAlgorithmRuntimeTests {
 
     @Test fun firstBroadcastRateStaysMgdlPerMinuteInBothDisplayUnits() {
         val store = AiDexBleManager::class.java.getDeclaredMethod("storeAlgorithmLive", AiDexAlgorithmReading::class.java,
-            AiDexAlgorithmReading::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }
+            AiDexAlgorithmReading::class.java, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
         val sample = sample(1, 180.182f)
-        assertTrue(runtime.live(sample) { row, previous -> store.invoke(driver, row, previous, 20) as AiDexAlgorithmReading })
+        assertTrue(runtime.live(sample) { row, previous -> store.invoke(driver, row, previous, 20, false) as AiDexAlgorithmReading })
         for (isMmol in listOf(false, true)) {
             Applic.unit = if (isMmol) 1 else 0
             val snapshot = requireNotNull(driver.getManagedCurrentSnapshot(300_000L))
