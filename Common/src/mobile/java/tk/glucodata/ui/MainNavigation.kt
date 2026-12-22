@@ -302,7 +302,7 @@ private fun HistoryRoute(
             if (restricted.canEditJournal) open() else fullModeGuard(open)
         },
         onAddJournalEntry = if (!restricted.canEditJournal) null else { timestamp, suggestedType, suggestedDisplayGlucose ->
-            val type = suggestedType ?: lastJournalType
+            val type = suggestedType?.takeIf { it in JournalEntryType.journalRowTypes } ?: lastJournalType
             val suggestedGlucoseMgDl = suggestedDisplayGlucose?.let {
                 if (tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit)) {
                     tk.glucodata.ui.util.GlucoseFormatter.mmolToMg(it)
@@ -442,7 +442,7 @@ private fun JournalRoute(
         suggestedDisplayGlucose: Float?,
         suggestedAmountFraction: Float? = null
     ) {
-        val type = suggestedType ?: lastJournalType
+        val type = suggestedType?.takeIf { it in JournalEntryType.journalRowTypes } ?: lastJournalType
         val suggestedGlucoseMgDl = suggestedDisplayGlucose?.let {
             if (tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit)) {
                 tk.glucodata.ui.util.GlucoseFormatter.mmolToMg(it)

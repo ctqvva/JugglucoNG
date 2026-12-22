@@ -392,13 +392,13 @@ fun JournalScreen(
                                 highlightLeadRow = false,
                                 showLeadingAction = false,
                                 onLeadingActionClick = {
-                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull(), point.value, null)
+                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes }, point.value, null)
                                 },
                                 isGroupStart = index == 0,
                                 isGroupEnd = index == section.items.lastIndex,
                                 dividerHorizontalInset = 0.dp,
                                 onValueClick = {
-                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull(), point.value, null)
+                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes }, point.value, null)
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -411,7 +411,7 @@ fun JournalScreen(
                                 journalFoodsById = foodsById,
                                 onJournalEntryClick = onJournalEntryClick,
                                 onAddJournalEntry = {
-                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull(), null, null)
+                                    onAddJournalEntry(item.timestamp, selectedTypes.singleOrNull()?.takeIf { it in JournalEntryType.journalRowTypes }, null, null)
                                 },
                                 index = index,
                                 totalCount = section.items.size,
