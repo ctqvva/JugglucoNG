@@ -98,6 +98,88 @@ class WatchTlsTests {
         assertArrayEquals(original.getPrivateKey("").encoded, restored.getPrivateKey("").encoded)
     }
 
+    @Test fun rotatedAdbdKeyRequiresThePreviouslyPairedClientInTheCaList() {
+        val client = WirelessInstall.newIdentity()
+        val previous = WirelessInstall.newIdentity()
+        val server = WirelessInstall.newIdentity()
+        fun fingerprint(cert: java.security.cert.X509Certificate) =
+            java.security.MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded)
+                .joinToString("") { "%02x".format(it) }
+        val pin = fingerprint(previous.cert)
+        val digest = fingerprint(client.cert)
+        // The real adb daemon uses i2d_RSA_PUBKEY (SPKI) with AdbKey-0.
+        val expectedIssuer = javax.security.auth.x500.X500Principal("CN=${digest.uppercase()},O=AdbKey-0")
+        assertTrue(matchesAdbClientIssuer(arrayOf(expectedIssuer), digest))
+        assertFalse(matchesAdbClientIssuer(arrayOf(javax.security.auth.x500.X500Principal("CN=$digest,O=Other")), digest))
+        assertFalse(matchesAdbClientIssuer(null, digest))
+
+        val now = System.currentTimeMillis()
+        val name = org.bouncycastle.asn1.x500.X500Name("O=AdbKey-0,CN=${digest.uppercase()}")
+        val issuer = java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(
+            org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder(
+                name, java.math.BigInteger.ONE, java.util.Date(now - 60_000),
+                java.util.Date(now + 600_000), name, client.cert.publicKey,
+            ).build(org.bouncycastle.operator.jcajce.JcaContentSignerBuilder("SHA256withRSA")
+                .build(client.getPrivateKey(""))).encoded.inputStream()
+        ) as java.security.cert.X509Certificate
+
+        val pass = CharArray(0)
+        val keys = KeyStore.getInstance("PKCS12").apply {
+            load(null, null)
+            setKeyEntry("server", server.getPrivateKey("server"), pass, arrayOf(server.cert))
+        }
+        val keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+            init(keys, pass)
+        }.keyManagers
+        for ((advertisesPair, allowRotation, succeeds) in listOf(
+            Triple(true, true, true),
+            Triple(false, true, false),
+            Triple(true, false, false),
+        )) {
+            val trust = object : javax.net.ssl.X509TrustManager {
+                override fun getAcceptedIssuers() = if (advertisesPair) arrayOf(issuer) else emptyArray()
+                override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>, type: String) {
+                    if (chain.single().publicKey != client.cert.publicKey) throw java.security.cert.CertificateException()
+                }
+                override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>, type: String) = Unit
+            }
+            val tls = SSLContext.getInstance("TLSv1.3").apply { init(keyManagers, arrayOf(trust), null) }
+            val host = InetAddress.getLoopbackAddress()
+            ServerSocket(0, 1, host).use { listener ->
+                listener.soTimeout = 5_000
+                val result = FutureTask {
+                    val raw = listener.accept()
+                    (tls.socketFactory.createSocket(raw, host.hostAddress, raw.port, true) as SSLSocket).use { peer ->
+                        peer.useClientMode = false
+                        peer.needClientAuth = true
+                        peer.soTimeout = 5_000
+                        peer.startHandshake()
+                        peer.outputStream.write(42)
+                        peer.session.peerCertificates.single()
+                    }
+                }
+                Thread(result).start()
+                Socket(host, listener.localPort).use { raw ->
+                    raw.soTimeout = 5_000
+                    if (succeeds) {
+                        client.tls(raw, pin, allowRotation).use { socket ->
+                            assertEquals(42, socket.inputStream.read())
+                            assertEquals(server.cert, socket.session.peerCertificates.single())
+                        }
+                    } else {
+                        val error = assertThrows(Exception::class.java) {
+                            client.tls(raw, pin, allowRotation).close()
+                        }
+                        assertTrue(generateSequence(error as Throwable) { it.cause }
+                            .any { it is SSLHandshakeException || it is java.security.cert.CertificateException })
+                    }
+                }
+                if (succeeds) assertEquals(client.cert, result.get(5, TimeUnit.SECONDS))
+                else runCatching { result.get(5, TimeUnit.SECONDS) }
+            }
+        }
+    }
+
     @Test fun bothTls13ConnectionsAuthenticateWithOneTemporaryIdentity() {
         val client = WirelessInstall.newIdentity()
         val trust = KeyStore.getInstance("PKCS12").apply {

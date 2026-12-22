@@ -61,6 +61,7 @@ fun RecentReadingsScreen(onCalibrateReading: ((GlucosePoint) -> Unit)? = null) {
     }
     ScreenScaffold(timeText = { TimeText() }) {
         ScalingLazyColumn(contentPadding = PaddingValues(top = 32.dp, bottom = 28.dp, start = 20.dp, end = 20.dp)) {
+            item { tk.glucodata.ui.WearSectionTitle(stringResource(R.string.readings)) }
             if (readings.isEmpty()) {
                 item { Text(stringResource(R.string.nodata), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }

@@ -44,7 +44,7 @@ class SettingsSearchCoverageTests {
         )
         because(
             "a status line or a list entry, not a setting",
-            "app_updates_installed_title", "app_updates_latest_title", "status",
+            "app_updates_installed_title", "app_updates_latest_title",
             "garmin_sdk_ready", "garmin_registered", "garmin_last_send", "garmin_last_received",
             "garmin_queued_messages", "glucose_meters_other", "insulin_pens_none", "insulin_pen_name",
         )

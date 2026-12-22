@@ -31,6 +31,8 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509TrustManager
+import javax.security.auth.x500.X500Principal
+import org.bouncycastle.asn1.x500.style.BCStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -141,11 +143,16 @@ internal object WirelessInstall {
         discovery: WatchDiscovery,
         pairing: WatchAdbPairingStore.Remembered,
         apk: File,
+        onRotatedPin: (String) -> Unit,
         progress: (Long) -> Unit,
     ): Boolean {
         return retryAdbConnection(
             resolve = { avoid -> setupStep("ADB DISCOVERY") { discovery.reconnect(pairing.guid, avoid) } },
-            transfer = { address -> installAt(address, pairing.identity, apk, pairing.pin, null, progress) },
+            transfer = { address ->
+                installAt(address, pairing.identity, apk, pairing.pin, { pin ->
+                    if (pin != pairing.pin) onRotatedPin(pin)
+                }, progress)
+            },
         )
     }
 
@@ -157,7 +164,7 @@ internal object WirelessInstall {
             setupStep("ADB STLS") {
                 WatchStream(socket.getInputStream(), socket.getOutputStream()).requestTls()
             }
-            setupStep("TLS INSTALL") { identity.tls(socket, expectedPin) }.use { tls ->
+            setupStep("TLS INSTALL") { identity.tls(socket, expectedPin, allowRememberedRotation = expectedPin != null) }.use { tls ->
                 progress(0)
                 val stream = WatchStream(tls.inputStream, tls.outputStream)
                 val launched = try {
@@ -228,12 +235,44 @@ internal object WirelessInstall {
         override fun chooseServerAlias(type: String?, issuers: Array<Principal>?, socket: Socket?) = null
         override fun getServerAliases(type: String?, issuers: Array<Principal>?) = null
 
-        fun tls(socket: Socket, expectedPin: String? = null): SSLSocket {
+        fun tls(socket: Socket, expectedPin: String? = null, allowRememberedRotation: Boolean = false): SSLSocket {
+            require(!allowRememberedRotation || expectedPin != null)
+            val client = this
+            var pairedIssuer = false
+            val keyManager = object : X509ExtendedKeyManager() {
+                private fun choose(issuers: Array<Principal>?): String {
+                    pairedIssuer = matchesAdbClientIssuer(issuers, publicKeyPin(cert))
+                    return ALIAS
+                }
+                override fun chooseClientAlias(types: Array<String>?, issuers: Array<Principal>?, socket: Socket?) = choose(issuers)
+                override fun chooseEngineClientAlias(types: Array<String>?, issuers: Array<Principal>?, engine: SSLEngine?) = choose(issuers)
+                override fun getClientAliases(type: String?, issuers: Array<Principal>?) = client.getClientAliases(type, issuers)
+                override fun getCertificateChain(alias: String?) = client.getCertificateChain(alias)
+                override fun getPrivateKey(alias: String?) = client.getPrivateKey(alias)
+                override fun chooseServerAlias(type: String?, issuers: Array<Principal>?, socket: Socket?) = null
+                override fun getServerAliases(type: String?, issuers: Array<Principal>?) = null
+            }
+            val trust = AdbCertificates(expectedPin, allowRememberedRotation)
             val context = SSLContext.getInstance("TLSv1.3")
-            context.init(arrayOf(this), arrayOf(AdbCertificates(expectedPin)), null)
-            return (context.socketFactory.createSocket(socket, socket.inetAddress.hostAddress, socket.port, true) as SSLSocket).apply {
-                enabledProtocols = arrayOf("TLSv1.3")
-                startHandshake()
+            context.init(arrayOf(keyManager), arrayOf(trust), null)
+            val tls = context.socketFactory.createSocket(socket, socket.inetAddress.hostAddress, socket.port, true) as SSLSocket
+            try {
+                tls.enabledProtocols = arrayOf("TLSv1.3")
+                tls.startHandshake()
+                // adbd's server key is per daemon process, not its persistent
+                // paired identity. On a replacement key, require the ADB
+                // CertificateRequest to advertise our previously paired key and
+                // complete mutual TLS before any package bytes are sent.
+                // This is ADB's trust-on-pairing model, not server PKI: the
+                // advertised fingerprint is not a cryptographic server identity.
+                if (trust.rotated && (!pairedIssuer ||
+                        (tls.session.localCertificates?.firstOrNull() as? X509Certificate)?.publicKey != cert.publicKey)) {
+                    throw CertificateException("The saved ADB client key was not requested by the replacement TLS peer")
+                }
+                return tls
+            } catch (e: Exception) {
+                runCatching { tls.close() }
+                throw e
             }
         }
     }
@@ -246,7 +285,12 @@ internal object WirelessInstall {
         MessageDigest.getInstance("SHA-256").digest(certificate.publicKey.encoded)
             .joinToString("") { "%02x".format(it) }
 
-    private class AdbCertificates(private val expectedPin: String?) : X509TrustManager {
+    private class AdbCertificates(
+        private val expectedPin: String?,
+        private val allowRememberedRotation: Boolean,
+    ) : X509TrustManager {
+        var rotated = false
+            private set
         override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
         override fun checkClientTrusted(chain: Array<X509Certificate>, type: String) = error("Client only")
         override fun checkServerTrusted(chain: Array<X509Certificate>, type: String) {
@@ -254,11 +298,23 @@ internal object WirelessInstall {
             leaf.verify(leaf.publicKey)
             checkWatchValidity(leaf)
             if (expectedPin != null && publicKeyPin(leaf) != expectedPin) {
-                throw CertificateException("The saved watch TLS identity changed")
+                if (!allowRememberedRotation) throw CertificateException("The saved watch TLS identity changed")
+                rotated = true
             }
         }
     }
 }
+
+/** AOSP adbd advertises SHA-256(SPKI) of authorized host keys as O=AdbKey-0, CN=<hex>. */
+internal fun matchesAdbClientIssuer(issuers: Array<Principal>?, fingerprint: String): Boolean =
+    issuers.orEmpty().filterIsInstance<X500Principal>().any { principal ->
+        runCatching {
+            val name = X500Name.getInstance(principal.encoded)
+            val org = name.getRDNs(BCStyle.O).singleOrNull()?.first?.value?.toString()
+            val hash = name.getRDNs(BCStyle.CN).singleOrNull()?.first?.value?.toString()
+            org == "AdbKey-0" && hash.equals(fingerprint, ignoreCase = true)
+        }.getOrDefault(false)
+    }
 
 // adbd can mint a certificate at connection time. If the watch clock is
 // slightly ahead, wait on the handshake IO thread, then enforce validity

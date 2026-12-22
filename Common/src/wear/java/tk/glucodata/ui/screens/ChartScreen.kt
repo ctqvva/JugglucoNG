@@ -11,6 +11,8 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
@@ -209,9 +211,11 @@ private fun clampedViewport(data: WearChartData, start: Long, end: Long): Pair<L
 @Composable
 fun ChartScreen() {
     ScreenScaffold(timeText = { TimeText() }) {
-        InteractiveWearChartPanel(
-            modifier = Modifier.fillMaxSize().padding(top = 22.dp),
-        )
+        Column(Modifier.fillMaxSize().padding(top = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            tk.glucodata.ui.WearBackButton()
+            InteractiveWearChartPanel(modifier = Modifier.fillMaxWidth().weight(1f))
+        }
     }
 }
 

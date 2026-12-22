@@ -189,6 +189,7 @@ internal fun WatchInstaller(
     val context = LocalContext.current.applicationContext
     val refresh by rememberUpdatedState(onRefresh)
     var attempt by remember { mutableIntStateOf(0) }
+    var retrySaved by remember { mutableStateOf(useRemembered) }
     val initial = remember { InstallStep.Ready() }
     var step by remember { mutableStateOf<InstallStep>(when {
         useRemembered -> InstallStep.Download
@@ -201,7 +202,7 @@ internal fun WatchInstaller(
     // Leaving setup cancels discovery, closes the transfer and removes this
     // attempt's private staging directory. Keep the newly paired identity only in RAM until the success screen asks.
     LaunchedEffect(attempt) {
-        val reuse = useRemembered && attempt == 0
+        val reuse = retrySaved
         if (attempt == 0 && !reuse) {
             if (!bundled) return@LaunchedEffect
             initial.proceed.await()
@@ -225,7 +226,10 @@ internal fun WatchInstaller(
                         val saved = pairingStore?.load() ?: throw IllegalStateException()
                         progress = 0
                         step = InstallStep.Install
-                        launched = WirelessInstall.installRemembered(discovery, saved, apk) { n ->
+                        launched = WirelessInstall.installRemembered(discovery, saved, apk,
+                            onRotatedPin = { pin -> paired = saved.copy(pin = pin) },
+                        ) { n ->
+                            if (n > 0) failure = R.string.app_updates_error_install_failed
                             progress = (100 * n / apk.length()).toInt()
                         }
                         return@withContext
@@ -339,7 +343,18 @@ internal fun WatchInstaller(
                 ) {
                     Icon(Symbols.RefreshFilled, null, Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(stringResource(if (failure == R.string.wear_adb_saved_unavailable) R.string.wear_adb_pair_again_action else R.string.ottai_retry))
+                    Text(stringResource(R.string.ottai_retry))
+                }
+                if (retrySaved && failure == R.string.wear_adb_saved_unavailable) {
+                    OutlinedButton(
+                        onClick = { retrySaved = false; attempt++ },
+                        shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        contentPadding = ButtonDefaults.ContentPadding,
+                    ) {
+                        Icon(Symbols.LinkFilled, null, Modifier.size(ButtonDefaults.IconSize))
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text(stringResource(R.string.wear_adb_pair_again_action))
+                    }
                 }
             }
             is InstallStep.Done -> {
@@ -413,7 +428,7 @@ internal fun PairingCompletion(
             shapes = ButtonDefaults.shapes(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             onClick = {
-                if (result.reused) onDone() else scope.launch {
+                if (result.reused && result.pairing == null) onDone() else scope.launch {
                     busy = true
                     val saved = withContext(Dispatchers.IO) {
                         val pairing = checkNotNull(result.pairing)
