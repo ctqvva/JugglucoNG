@@ -9,6 +9,9 @@ import java.io.File
 import java.io.IOException
 import java.math.BigInteger
 import java.net.InetSocketAddress
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
 import java.net.Socket
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -32,6 +35,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -49,7 +53,8 @@ internal class WatchSetupFailure(val stage: String, cause: Exception) : IOExcept
             Regex("""\berror:([0-9A-Fa-f]{8,16}):""").findAll(error.message.orEmpty())
                 .map { it.groupValues[1] }
         }.distinct().take(3)
-        return (listOf(stage, types) + errors).joinToString(" · ")
+        val errno = causes.filterIsInstance<android.system.ErrnoException>().firstOrNull()?.errno
+        return (listOf(stage, types) + listOfNotNull(errno?.let { "errno=$it" }) + errors).joinToString(" · ")
     }
 }
 
@@ -60,6 +65,32 @@ private inline fun <T> setupStep(stage: String, block: () -> T): T = try {
 } catch (e: Exception) {
     if (e is CancellationException && e !is TimeoutCancellationException) throw e
     throw WatchSetupFailure(stage, e)
+}
+
+/**
+ * A watch's advertised connect port can be stale during wireless-debugging
+ * startup/re-pairing. Resolve the same authenticated service again, keeping
+ * the pairing key and all peer constraints. Only retry failures to open
+ * the socket: a TLS, authentication or APK transfer failure must not replay.
+ */
+internal suspend fun <T> retryAdbConnection(
+    resolve: suspend () -> InetSocketAddress,
+    wait: suspend (Long) -> Unit = { delay(it) },
+    transfer: suspend (InetSocketAddress) -> T,
+): T {
+    repeat(3) { attempt ->
+        val address = resolve()
+        try {
+            return transfer(address)
+        } catch (e: WatchSetupFailure) {
+            val cause = e.cause
+            val socketUnavailable = cause is ConnectException || cause is NoRouteToHostException ||
+                cause is SocketTimeoutException
+            if (e.stage != "ADB CONNECT" || !socketUnavailable || attempt == 2) throw e
+            wait(500L * (attempt + 1))
+        }
+    }
+    error("Unreachable")
 }
 
 @RequiresApi(31)
@@ -94,10 +125,14 @@ internal object WirelessInstall {
                 }
             }
         }
-        val address = setupStep("ADB DISCOVERY") { discovery.connect(guid, endpoint) }
-        return installAt(address, identity, apk, null, onPaired?.let { save ->
-            { pin -> save(identity, guid, pin) }
-        }, progress)
+        return retryAdbConnection(
+            resolve = { setupStep("ADB DISCOVERY") { discovery.connect(guid, endpoint) } },
+            transfer = { address ->
+                installAt(address, identity, apk, null, onPaired?.let { save ->
+                    { pin -> save(identity, guid, pin) }
+                }, progress)
+            },
+        )
     }
 
     suspend fun installRemembered(
@@ -106,8 +141,10 @@ internal object WirelessInstall {
         apk: File,
         progress: (Long) -> Unit,
     ): Boolean {
-        val address = setupStep("ADB DISCOVERY") { discovery.reconnect(pairing.guid) }
-        return installAt(address, pairing.identity, apk, pairing.pin, null, progress)
+        return retryAdbConnection(
+            resolve = { setupStep("ADB DISCOVERY") { discovery.reconnect(pairing.guid) } },
+            transfer = { address -> installAt(address, pairing.identity, apk, pairing.pin, null, progress) },
+        )
     }
 
     private suspend fun installAt(

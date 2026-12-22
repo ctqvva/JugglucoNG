@@ -38,6 +38,54 @@ class WatchTlsTests {
             WatchSetupFailure("TLS PAIR", failure).diagnostic())
     }
 
+    @Test fun retriesOnlyTheUnavailableAdbSocketWithFreshDiscovery() = kotlinx.coroutines.runBlocking {
+        var discoveries = 0
+        val ports = mutableListOf<Int>()
+        val delays = mutableListOf<Long>()
+        val installed = retryAdbConnection(
+            resolve = { java.net.InetSocketAddress("192.168.1.3", 37000 + ++discoveries) },
+            wait = { delays.add(it); Unit },
+        ) { endpoint ->
+            ports.add(endpoint.port)
+            if (ports.size == 1) throw WatchSetupFailure("ADB CONNECT", java.net.ConnectException())
+            true
+        }
+        assertTrue(installed)
+        assertEquals(listOf(37001, 37002), ports)
+        assertEquals(listOf(500L), delays)
+        assertEquals(2, discoveries)
+    }
+
+    @Test fun neverRetriesTlsOrAnApkTransferFailure() = kotlinx.coroutines.runBlocking {
+        for (stage in listOf("TLS INSTALL", "ADB STLS", "APK WRITE")) {
+            var discoveries = 0
+            try {
+                retryAdbConnection(
+                    resolve = { discoveries++; java.net.InetSocketAddress("192.168.1.3", 37001) },
+                    wait = { fail("Unexpected retry") },
+                ) { throw WatchSetupFailure(stage, java.net.ConnectException()) }
+                fail("Expected failure")
+            } catch (e: WatchSetupFailure) {
+                assertEquals(stage, e.stage)
+            }
+            assertEquals(1, discoveries)
+        }
+    }
+
+    @Test fun adbSocketRetriesAreBounded() = kotlinx.coroutines.runBlocking {
+        var discoveries = 0
+        try {
+            retryAdbConnection(
+                resolve = { discoveries++; java.net.InetSocketAddress("192.168.1.3", 37001) },
+                wait = {},
+            ) { throw WatchSetupFailure("ADB CONNECT", java.net.ConnectException()) }
+            fail("Expected failure")
+        } catch (e: WatchSetupFailure) {
+            assertEquals("ADB CONNECT", e.stage)
+        }
+        assertEquals(3, discoveries)
+    }
+
     @Test fun rememberedIdentityRestoresTheSameAdbKey() {
         val original = WirelessInstall.newIdentity()
         val restored = WirelessInstall.restoreIdentity(
