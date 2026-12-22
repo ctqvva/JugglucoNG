@@ -340,6 +340,17 @@ object WatchInterop {
      */
     private fun allData(): AllData? = AllDataAccess.phone()
 
+    /** Cached status of the selected Garmin device, not just the bridge toggle. */
+    internal fun connectedGarminWatchName(): String? {
+        val data = allData() ?: return null
+        return runCatching {
+            if (!data.sdkready() || !data.usewatch) return@runCatching null
+            val device = data.devices?.getOrNull(data.devused) ?: return@runCatching null
+            if (device.status != com.garmin.android.connectiq.IQDevice.IQDeviceStatus.CONNECTED) return@runCatching null
+            device.friendlyName?.takeIf { it.isNotBlank() } ?: "Garmin Connect IQ"
+        }.getOrNull()
+    }
+
     @JvmStatic
     fun getGarminSnapshot(): GarminSnapshot {
         // The concrete class, not the NumberDataHub: this reads phone-only state the

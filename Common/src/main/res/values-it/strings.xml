@@ -3086,7 +3086,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
 
     <string name="alert_sound_volume">Volume del suono di avviso</string>
     <string name="watch_forwarding_section">Tramite le notifiche del telefono</string>
-    <string name="watch_forwarding_title">Inoltro glicemia</string>
+    <string name="watch_forwarding_title">Inoltro notifiche</string>
     <string name="watch_forwarding_standard">Android standard</string>
     <string name="watch_forwarding_alarms_only">Solo allarmi</string>
     <string name="watch_forwarding_every_reading">Ogni nuovo valore</string>
@@ -3769,6 +3769,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_debug_apk">Usa l’APK di debug per Wear OS</string>
     <string name="wear_wireless_debug">Attiva il debug wireless</string>
     <string name="wear_install_on_watch">Installa sull’orologio</string>
+    <string name="wear_installing">Installazione…</string>
     <string name="wear_use_installer">Con ADB o un programma di installazione Wear OS</string>
     <string name="wear_developer_options">Impostazioni orologio › Opzioni sviluppatore</string>
     <string name="wear_matching_build">Usa la build Wear OS corrispondente</string>
@@ -3779,4 +3780,25 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_no_release">Nessuna app per orologio corrisponde a questa build.</string>
     <string name="wear_pair_again">Apri Associa nuovo dispositivo sull’orologio e riprova.</string>
     <string name="wear_last_received">Ultima ricezione su questo orologio</string>
+    <string name="wear_check_watch_build">Controlla l’app dell’orologio</string>
+    <string name="wear_checking_watch_build">Controllo dell’app dell’orologio…</string>
+    <string name="wear_watch_build_matches">L’app dell’orologio corrisponde a quella del telefono</string>
+    <string name="wear_matching_watch_build_available">È disponibile una versione corrispondente per l’orologio</string>
+    <string name="wear_watch_build_newer">L’app dell’orologio è più recente di quella del telefono</string>
+    <string name="wear_watch_build_unverified">Impossibile verificare la versione installata sull’orologio</string>
+    <string name="wear_install_matching_build_action">Installa la versione corrispondente</string>
+    <string name="wear_watch_app_installed">App installata sull’orologio</string>
+    <string name="wear_adb_manage">Associazione ADB</string>
+    <string name="wear_adb_saved">Associazione salvata</string>
+    <string name="wear_adb_not_saved">Non salvata</string>
+    <string name="wear_adb_pair_action">Associa e reinstalla</string>
+    <string name="wear_adb_pair_again_action">Associa di nuovo e reinstalla</string>
+    <string name="wear_adb_forget">Dimentica l’associazione su questo telefono</string>
+    <string name="wear_adb_forget_on_watch">Sull’orologio: Debug wireless › Dispositivi associati</string>
+    <string name="wear_adb_management_description">Associa tramite debug wireless per installare l’app</string>
+    <string name="wear_adb_saved_unavailable">Impossibile riconnettersi con l’associazione salvata. Controlla il debug wireless o associa di nuovo i dispositivi.</string>
+    <string name="wear_adb_completion_description">Riutilizza questa associazione per 7 giorni finché il debug wireless è attivo</string>
+    <string name="wear_adb_keep_updates">Salva per gli aggiornamenti futuri</string>
+    <string name="wear_adb_tear_down">Termina senza salvare</string>
+    <string name="wear_adb_forget_confirmation">L’associazione salvata verrà rimossa da questo telefono. Dovrai associare di nuovo i dispositivi per aggiornare l’app dell’orologio.</string>
 </resources>

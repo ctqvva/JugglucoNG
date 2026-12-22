@@ -74,12 +74,13 @@ private inline fun <T> setupStep(stage: String, block: () -> T): T = try {
  * the socket: a TLS, authentication or APK transfer failure must not replay.
  */
 internal suspend fun <T> retryAdbConnection(
-    resolve: suspend () -> InetSocketAddress,
+    resolve: suspend (Set<InetSocketAddress>) -> InetSocketAddress,
     wait: suspend (Long) -> Unit = { delay(it) },
     transfer: suspend (InetSocketAddress) -> T,
 ): T {
+    val refused = linkedSetOf<InetSocketAddress>()
     repeat(3) { attempt ->
-        val address = resolve()
+        val address = resolve(refused.toSet())
         try {
             return transfer(address)
         } catch (e: WatchSetupFailure) {
@@ -87,6 +88,7 @@ internal suspend fun <T> retryAdbConnection(
             val socketUnavailable = cause is ConnectException || cause is NoRouteToHostException ||
                 cause is SocketTimeoutException
             if (e.stage != "ADB CONNECT" || !socketUnavailable || attempt == 2) throw e
+            refused.add(address)
             wait(500L * (attempt + 1))
         }
     }
@@ -126,7 +128,7 @@ internal object WirelessInstall {
             }
         }
         return retryAdbConnection(
-            resolve = { setupStep("ADB DISCOVERY") { discovery.connect(guid, endpoint) } },
+            resolve = { avoid -> setupStep("ADB DISCOVERY") { discovery.connect(guid, endpoint, avoid) } },
             transfer = { address ->
                 installAt(address, identity, apk, null, onPaired?.let { save ->
                     { pin -> save(identity, guid, pin) }
@@ -142,7 +144,7 @@ internal object WirelessInstall {
         progress: (Long) -> Unit,
     ): Boolean {
         return retryAdbConnection(
-            resolve = { setupStep("ADB DISCOVERY") { discovery.reconnect(pairing.guid) } },
+            resolve = { avoid -> setupStep("ADB DISCOVERY") { discovery.reconnect(pairing.guid, avoid) } },
             transfer = { address -> installAt(address, pairing.identity, apk, pairing.pin, null, progress) },
         )
     }

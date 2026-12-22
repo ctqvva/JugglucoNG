@@ -3138,7 +3138,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
 
     <string name="alert_sound_volume">Volume van het alarmgeluid</string>
     <string name="watch_forwarding_section">Via telefoonmeldingen</string>
-    <string name="watch_forwarding_title">Glucose doorsturen</string>
+    <string name="watch_forwarding_title">Meldingen doorsturen</string>
     <string name="watch_forwarding_standard">Standaard Android</string>
     <string name="watch_forwarding_alarms_only">Alleen alarmen</string>
     <string name="watch_forwarding_every_reading">Elke nieuwe waarde</string>
@@ -3820,6 +3820,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="wear_debug_apk">Gebruik de debug-APK voor Wear OS</string>
     <string name="wear_wireless_debug">Schakel draadloze foutopsporing in</string>
     <string name="wear_install_on_watch">Installeer op het horloge</string>
+    <string name="wear_installing">Installeren…</string>
     <string name="wear_use_installer">Met ADB of een Wear OS-installatieprogramma</string>
     <string name="wear_developer_options">Horloge-instellingen › Ontwikkelaarsopties</string>
     <string name="wear_matching_build">Gebruik de bijbehorende Wear OS-versie</string>
@@ -3830,4 +3831,25 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="wear_no_release">Geen bijpassende horloge-app voor deze versie gevonden.</string>
     <string name="wear_pair_again">Open Nieuw apparaat koppelen op je horloge en probeer het opnieuw.</string>
     <string name="wear_last_received">Laatst ontvangen op dit horloge</string>
+    <string name="wear_check_watch_build">Horloge-app controleren</string>
+    <string name="wear_checking_watch_build">Horloge-app wordt gecontroleerd…</string>
+    <string name="wear_watch_build_matches">De horloge-app komt overeen met de telefoon-app</string>
+    <string name="wear_matching_watch_build_available">Er is een bijpassende versie voor het horloge beschikbaar</string>
+    <string name="wear_watch_build_newer">De horloge-app is nieuwer dan de telefoon-app</string>
+    <string name="wear_watch_build_unverified">De geïnstalleerde versie op het horloge kon niet worden gecontroleerd</string>
+    <string name="wear_install_matching_build_action">Bijpassende versie installeren</string>
+    <string name="wear_watch_app_installed">Horloge-app geïnstalleerd</string>
+    <string name="wear_adb_manage">ADB-koppeling</string>
+    <string name="wear_adb_saved">Koppeling opgeslagen</string>
+    <string name="wear_adb_not_saved">Niet opgeslagen</string>
+    <string name="wear_adb_pair_action">Koppelen en opnieuw installeren</string>
+    <string name="wear_adb_pair_again_action">Opnieuw koppelen en installeren</string>
+    <string name="wear_adb_forget">Koppeling op deze telefoon verwijderen</string>
+    <string name="wear_adb_forget_on_watch">Op het horloge: Draadloze foutopsporing › Gekoppelde apparaten</string>
+    <string name="wear_adb_management_description">Koppel via draadloze foutopsporing om de app te installeren</string>
+    <string name="wear_adb_saved_unavailable">Opnieuw verbinden met de opgeslagen koppeling is mislukt. Controleer draadloze foutopsporing of koppel opnieuw.</string>
+    <string name="wear_adb_completion_description">Gebruik deze koppeling 7 dagen opnieuw zolang draadloze foutopsporing ingeschakeld is</string>
+    <string name="wear_adb_keep_updates">Bewaren voor toekomstige updates</string>
+    <string name="wear_adb_tear_down">Afronden zonder opslaan</string>
+    <string name="wear_adb_forget_confirmation">De opgeslagen koppeling wordt van deze telefoon verwijderd. Je moet opnieuw koppelen om updates voor het horloge te installeren.</string>
 </resources>

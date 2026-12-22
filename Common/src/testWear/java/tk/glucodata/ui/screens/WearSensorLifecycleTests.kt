@@ -30,6 +30,12 @@ class WearSensorLifecycleTests {
         assertNotNull(mirror.progress)
     }
 
+    @Test fun iCanMirrorDayChangesAtTheActualDayBoundary() {
+        val snapshot = longArrayOf(0, 0, start, 0, 0, ManagedSensorUiFamily.ICAN.nativeCode.toLong(), 28 * 1440L)
+        assertEquals("1 / 28", resolveWearSensorLifecycle(null, snapshot, start + dayMs - 30 * 60_000L).dayValueText)
+        assertEquals("2 / 28", resolveWearSensorLifecycle(null, snapshot, start + dayMs).dayValueText)
+    }
+
     @Test fun genericMirrorDoesNotClaimItsDefaultStorageWindowIsTheSensorLifetime() {
         val mirror = resolveWearSensorLifecycle(null, longArrayOf(
             0, 0, start, start + 15 * dayMs, start + 14 * dayMs, 0, 0,

@@ -3097,7 +3097,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
 
     <string name="alert_sound_volume">Volume do som de alerta</string>
     <string name="watch_forwarding_section">Pelas notificações do telefone</string>
-    <string name="watch_forwarding_title">Encaminhamento de glicose</string>
+    <string name="watch_forwarding_title">Encaminhamento de notificações</string>
     <string name="watch_forwarding_standard">Android padrão</string>
     <string name="watch_forwarding_alarms_only">Apenas alarmes</string>
     <string name="watch_forwarding_every_reading">Cada nova leitura</string>
@@ -3780,6 +3780,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_debug_apk">Use o APK de depuração do Wear OS</string>
     <string name="wear_wireless_debug">Ative a depuração sem fios</string>
     <string name="wear_install_on_watch">Instale no relógio</string>
+    <string name="wear_installing">A instalar…</string>
     <string name="wear_use_installer">Com o ADB ou um instalador do Wear OS</string>
     <string name="wear_developer_options">Definições do relógio › Opções de programador</string>
     <string name="wear_matching_build">Use a versão correspondente para Wear OS</string>
@@ -3790,4 +3791,25 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_no_release">Não há uma aplicação para relógio compatível com esta versão.</string>
     <string name="wear_pair_again">Abra Emparelhar novo dispositivo no relógio e tente novamente.</string>
     <string name="wear_last_received">Última receção neste relógio</string>
+    <string name="wear_check_watch_build">Verificar a aplicação do relógio</string>
+    <string name="wear_checking_watch_build">A verificar a aplicação do relógio…</string>
+    <string name="wear_watch_build_matches">A aplicação do relógio corresponde à do telemóvel</string>
+    <string name="wear_matching_watch_build_available">Está disponível uma versão correspondente para o relógio</string>
+    <string name="wear_watch_build_newer">A aplicação do relógio é mais recente do que a do telemóvel</string>
+    <string name="wear_watch_build_unverified">Não foi possível verificar a versão instalada no relógio</string>
+    <string name="wear_install_matching_build_action">Instalar versão correspondente</string>
+    <string name="wear_watch_app_installed">Aplicação instalada no relógio</string>
+    <string name="wear_adb_manage">Emparelhamento ADB</string>
+    <string name="wear_adb_saved">Emparelhamento guardado</string>
+    <string name="wear_adb_not_saved">Não guardado</string>
+    <string name="wear_adb_pair_action">Emparelhar e reinstalar</string>
+    <string name="wear_adb_pair_again_action">Emparelhar novamente e reinstalar</string>
+    <string name="wear_adb_forget">Esquecer emparelhamento neste telemóvel</string>
+    <string name="wear_adb_forget_on_watch">No relógio: Depuração sem fios › Dispositivos emparelhados</string>
+    <string name="wear_adb_management_description">Emparelhe através da depuração sem fios para instalar a aplicação</string>
+    <string name="wear_adb_saved_unavailable">Não foi possível voltar a ligar com o emparelhamento guardado. Verifique a depuração sem fios ou emparelhe novamente.</string>
+    <string name="wear_adb_completion_description">Reutilize este emparelhamento durante 7 dias enquanto a depuração sem fios estiver ativa</string>
+    <string name="wear_adb_keep_updates">Guardar para futuras atualizações</string>
+    <string name="wear_adb_tear_down">Concluir sem guardar</string>
+    <string name="wear_adb_forget_confirmation">O emparelhamento guardado será removido deste telemóvel. Terá de emparelhar novamente os dispositivos para instalar atualizações no relógio.</string>
 </resources>

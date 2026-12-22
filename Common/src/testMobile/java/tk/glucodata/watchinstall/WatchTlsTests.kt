@@ -43,7 +43,10 @@ class WatchTlsTests {
         val ports = mutableListOf<Int>()
         val delays = mutableListOf<Long>()
         val installed = retryAdbConnection(
-            resolve = { java.net.InetSocketAddress("192.168.1.3", 37000 + ++discoveries) },
+            resolve = { refused ->
+                assertEquals(ports.toSet(), refused.map { it.port }.toSet())
+                java.net.InetSocketAddress("192.168.1.3", 37000 + ++discoveries)
+            },
             wait = { delays.add(it); Unit },
         ) { endpoint ->
             ports.add(endpoint.port)

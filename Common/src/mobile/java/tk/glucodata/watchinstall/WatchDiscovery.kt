@@ -27,16 +27,29 @@ internal class WatchDiscovery(private val nsd: NsdManager) {
         if (candidates.isEmpty()) throw IOException()
     }
 
-    // Only the authenticated GUID at the chosen watch's address may receive the APK.
-    suspend fun connect(guid: String, paired: InetSocketAddress): InetSocketAddress = withTimeout(25_000) {
-        val match = discover("_adb-tls-connect._tcp", guid).first { it.second?.address == paired.address }
-        checkNotNull(match.second)
-    }
+    // Android may rename a duplicate DNS-SD instance to "GUID (2)" while
+    // a stale announcement for the original GUID still exists. Accept only
+    // this conflict suffix; fresh pairing still pins the selected IP.
+    suspend fun connect(guid: String, paired: InetSocketAddress, avoid: Set<InetSocketAddress> = emptySet()): InetSocketAddress =
+        findConnect(guid, paired.address, avoid, 25_000)
 
-    // A changed IP is allowed for a remembered watch. The service name only
-    // locates a candidate; the TLS peer must still match our saved pin.
-    suspend fun reconnect(guid: String): InetSocketAddress = withTimeout(12_000) {
-        checkNotNull(discover("_adb-tls-connect._tcp", guid).first { it.second != null }.second)
+    // Remembered pairing permits IP changes, but installAt still enforces the saved TLS pin.
+    suspend fun reconnect(guid: String, avoid: Set<InetSocketAddress> = emptySet()): InetSocketAddress =
+        findConnect(guid, null, avoid, 12_000)
+
+    private suspend fun findConnect(
+        guid: String, host: java.net.InetAddress?, avoid: Set<InetSocketAddress>, timeout: Long,
+    ): InetSocketAddress = withTimeout(timeout) {
+        suspend fun first(skip: Set<InetSocketAddress>): InetSocketAddress {
+            val match = discover("_adb-tls-connect._tcp", guid).first { (_, endpoint) ->
+                endpoint != null && (host == null || endpoint.address == host) && endpoint !in skip
+            }
+            return checkNotNull(match.second)
+        }
+        // Prefer a different endpoint after connection refusal. If the
+        // original listener has simply started late, allow it again.
+        if (avoid.isEmpty()) first(emptySet())
+        else withTimeoutOrNull(2_500) { first(avoid) } ?: first(emptySet())
     }
 
     private fun discover(type: String, guid: String? = null) = flow {
@@ -53,7 +66,7 @@ internal class WatchDiscovery(private val nsd: NsdManager) {
             override fun onServiceFound(service: NsdServiceInfo) = enqueue(service, true)
 
             private fun enqueue(service: NsdServiceInfo, found: Boolean) {
-                if (service.serviceType.trim('.') == type && (guid == null || service.serviceName == guid)) {
+                if (service.serviceType.trim('.') == type && (guid == null || matchesAdbGuid(service.serviceName, guid))) {
                     if (events.trySend(service to found).isFailure) events.close(IOException())
                 }
             }
@@ -86,4 +99,13 @@ internal class WatchDiscovery(private val nsd: NsdManager) {
         if ((!host.isSiteLocalAddress && !host.isLinkLocalAddress) || info.port !in 1..65535) return null
         return InetSocketAddress(host, info.port)
     }
+}
+
+/** Match the exact authenticated instance name or a DNS-SD collision rename. */
+internal fun matchesAdbGuid(name: String, guid: String): Boolean {
+    if (name == guid) return true
+    if (!name.startsWith("$guid (") || !name.endsWith(")")) return false
+    val suffix = name.substring(guid.length + 2, name.length - 1)
+    return suffix.isNotEmpty() && suffix.first() in '1'..'9' &&
+        suffix.all { it in '0'..'9' } && (suffix.toIntOrNull() ?: 0) >= 2
 }

@@ -4,6 +4,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import tk.glucodata.WearBuildInfo
+import tk.glucodata.BuildConfig
 
 class WatchBuildComparisonTests {
     private val current = WearBuildInfo(1_001_035, "a".repeat(64))
@@ -19,6 +20,18 @@ class WatchBuildComparisonTests {
     @Test fun olderPeerOrMissingArtifactDoesNotPretendToBeCurrent() {
         assertEquals(WatchBuildComparison.Unknown, compareWatchBuild(null, current))
         assertEquals(WatchBuildComparison.NoMatchingApk, compareWatchBuild(current, null))
+    }
+
+    @Test fun sameReleaseDifferentBuildCanShowVersionWithoutAHandshake() {
+        val watchCode = BuildConfig.VERSION_CODE + 1_000_000
+        assertEquals(BuildConfig.BASE_VERSION_NAME,
+            displayedWatchRelease(WatchBuildComparison.Different, null, watchCode))
+        assertEquals("older-release",
+            displayedWatchRelease(WatchBuildComparison.Different, "older-release", watchCode - 1))
+        assertNull(displayedWatchRelease(WatchBuildComparison.Different, null, watchCode - 1))
+        assertNull(displayedWatchRelease(WatchBuildComparison.Unknown, null, null))
+        assertEquals(BuildConfig.BASE_VERSION_NAME,
+            displayedWatchRelease(WatchBuildComparison.Matching, "stale", watchCode))
     }
 
     @Test fun replyRequiresAValidVersionAndExactHashLength() = runBlocking {

@@ -3210,7 +3210,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
 
     <string name="alert_sound_volume">Lautstärke des Alarmtons</string>
     <string name="watch_forwarding_section">Über Telefonbenachrichtigungen</string>
-    <string name="watch_forwarding_title">Glukose weiterleiten</string>
+    <string name="watch_forwarding_title">Benachrichtigungsweiterleitung</string>
     <string name="watch_forwarding_standard">Standard-Android</string>
     <string name="watch_forwarding_alarms_only">Nur Alarme</string>
     <string name="watch_forwarding_every_reading">Jeder neue Wert</string>
@@ -3891,6 +3891,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="wear_debug_apk">Nutze die Debug-APK für Wear OS</string>
     <string name="wear_wireless_debug">WLAN-Debugging aktivieren</string>
     <string name="wear_install_on_watch">Auf der Uhr installieren</string>
+    <string name="wear_installing">Wird installiert…</string>
     <string name="wear_use_installer">Mit ADB oder einem Wear OS-Installer</string>
     <string name="wear_developer_options">Uhreneinstellungen › Entwickleroptionen</string>
     <string name="wear_matching_build">Passenden Wear OS-Build verwenden</string>
@@ -3901,4 +3902,25 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="wear_no_release">Keine passende Uhren-App für diesen Build gefunden.</string>
     <string name="wear_pair_again">Auf der Uhr „Neues Gerät koppeln“ öffnen und erneut versuchen.</string>
     <string name="wear_last_received">Zuletzt auf dieser Uhr empfangen</string>
+    <string name="wear_check_watch_build">Uhr-App prüfen</string>
+    <string name="wear_checking_watch_build">Uhr-App wird geprüft…</string>
+    <string name="wear_watch_build_matches">Uhr-App entspricht der Smartphone-App</string>
+    <string name="wear_matching_watch_build_available">Eine passende Version für die Uhr ist verfügbar</string>
+    <string name="wear_watch_build_newer">Die Uhr-App ist neuer als die Smartphone-App</string>
+    <string name="wear_watch_build_unverified">Die installierte Version auf der Uhr konnte nicht geprüft werden</string>
+    <string name="wear_install_matching_build_action">Passende Version installieren</string>
+    <string name="wear_watch_app_installed">Uhr-App installiert</string>
+    <string name="wear_adb_manage">ADB-Kopplung</string>
+    <string name="wear_adb_saved">Kopplung gespeichert</string>
+    <string name="wear_adb_not_saved">Nicht gespeichert</string>
+    <string name="wear_adb_pair_action">Koppeln und neu installieren</string>
+    <string name="wear_adb_pair_again_action">Erneut koppeln und neu installieren</string>
+    <string name="wear_adb_forget">Kopplung auf diesem Smartphone entfernen</string>
+    <string name="wear_adb_forget_on_watch">Auf der Uhr: WLAN-Debugging › Gekoppelte Geräte</string>
+    <string name="wear_adb_management_description">Über WLAN-Debugging koppeln, um die App zu installieren</string>
+    <string name="wear_adb_saved_unavailable">Erneutes Verbinden mit der gespeicherten Kopplung fehlgeschlagen. Prüfe das WLAN-Debugging oder kopple erneut.</string>
+    <string name="wear_adb_completion_description">Diese Kopplung 7 Tage lang bei aktiviertem WLAN-Debugging wiederverwenden</string>
+    <string name="wear_adb_keep_updates">Für zukünftige Updates speichern</string>
+    <string name="wear_adb_tear_down">Ohne Speichern abschließen</string>
+    <string name="wear_adb_forget_confirmation">Die gespeicherte Kopplung wird von diesem Smartphone entfernt. Für Updates der Uhr-App musst du erneut koppeln.</string>
 </resources>

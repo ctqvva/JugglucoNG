@@ -5,7 +5,6 @@ package tk.glucodata.ui
 import android.net.nsd.NsdManager
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -47,6 +46,25 @@ internal fun compareWatchBuild(
     else -> WatchBuildComparison.Different
 }
 
+// Keep the verified version code even if the exact APK does not match.
+internal data class WatchBuildCheck(
+    val comparison: WatchBuildComparison,
+    val installedVersionCode: Int? = null,
+)
+
+internal fun displayedWatchRelease(
+    comparison: WatchBuildComparison?,
+    reportedRelease: String?,
+    installedVersionCode: Int?,
+): String? = when {
+    comparison == WatchBuildComparison.Matching -> BuildConfig.BASE_VERSION_NAME
+    !reportedRelease.isNullOrBlank() -> reportedRelease
+    // Common/build.gradle uses one base version code for the phone and watch;
+    // Wear adds 1,000,000. Nightlies of the same release can have different hashes.
+    installedVersionCode == BuildConfig.VERSION_CODE + 1_000_000 -> BuildConfig.BASE_VERSION_NAME
+    else -> null
+}
+
 /** Installed watch: check first. Pairing is a separate, explicit install action. */
 @Composable
 internal fun InstalledWatchUpdates(
@@ -55,7 +73,7 @@ internal fun InstalledWatchUpdates(
 ) {
     val context = LocalContext.current.applicationContext
     var attempt by remember(nodeId) { mutableIntStateOf(0) }
-    val result by produceState<WatchBuildComparison?>(null, nodeId, attempt) {
+    val result by produceState<WatchBuildCheck?>(null, nodeId, attempt) {
         value = null
         value = withContext(Dispatchers.IO) {
             val installed = try {
@@ -64,23 +82,25 @@ internal fun InstalledWatchUpdates(
                 currentCoroutineContext().ensureActive()
                 null
             }
-            if (installed == null) return@withContext WatchBuildComparison.Unknown
+            if (installed == null) return@withContext WatchBuildCheck(WatchBuildComparison.Unknown)
             val expected = try {
                 withTimeoutOrNull(15_000) { WatchRelease.expectedBuild(context) }
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
-                return@withContext WatchBuildComparison.Unknown
+                return@withContext WatchBuildCheck(WatchBuildComparison.Unknown, installed.versionCode)
             }
-            compareWatchBuild(installed, expected)
+            WatchBuildCheck(compareWatchBuild(installed, expected), installed.versionCode)
         }
     }
-    WatchUpdateContent(result, watchVersion, onInstall, { attempt++ }, pairingControls)
+    WatchUpdateContent(result?.comparison, watchVersion, onInstall, { attempt++ },
+        installedVersionCode = result?.installedVersionCode, pairingControls = pairingControls)
 }
 
 @Composable
 internal fun WatchUpdateContent(
     result: WatchBuildComparison?, watchVersion: String?,
     onInstall: () -> Unit, onCheck: () -> Unit,
+    installedVersionCode: Int? = null,
     pairingControls: @Composable (Boolean) -> Unit,
 ) {
     val statusText = stringResource(when (result) {
@@ -99,49 +119,34 @@ internal fun WatchUpdateContent(
         WatchIllustration(true, if (result == WatchBuildComparison.Matching) Symbols.CheckCircleFilled else Symbols.SystemUpdateFilled,
             progress = if (result == null) 0 else null)
         val installOffered = result == WatchBuildComparison.Different || result == WatchBuildComparison.Unknown
-        WearStatusCard {
-            Text(statusText, style = MaterialTheme.typography.titleMedium)
-            val displayedWatchVersion = if (result == WatchBuildComparison.Matching) BuildConfig.BASE_VERSION_NAME else watchVersion
-            DeviceDetailTable(buildList {
-                add(DeviceDetail(stringResource(R.string.wear_sheet_phone_version), BuildConfig.BASE_VERSION_NAME))
-                if (displayedWatchVersion != null) {
-                    add(DeviceDetail(stringResource(R.string.wear_sheet_watch_version), displayedWatchVersion))
+        Text(statusText, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val unknown = stringResource(R.string.unknown)
+            val displayedWatchVersion = displayedWatchRelease(result, watchVersion, installedVersionCode)
+                ?: installedVersionCode?.let { "$unknown ($it)" } ?: unknown
+            DeviceDetailTable(listOf(
+                DeviceDetail(stringResource(R.string.wear_sheet_phone_version), BuildConfig.BASE_VERSION_NAME),
+                DeviceDetail(stringResource(R.string.wear_sheet_watch_version), displayedWatchVersion),
+            ))
+        }
+        if (result != null) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (installOffered) Button(
+                    onClick = onInstall, shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    contentPadding = ButtonDefaults.ContentPadding,
+                ) {
+                    Icon(Symbols.SystemUpdateFilled, null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.wear_install_matching_build_action))
                 }
-            })
-            if (result != null) {
-                Spacer(Modifier.height(4.dp))
-                if (installOffered) InstallButton(R.string.wear_install_matching_build_action, action = onInstall)
-                WearActionButton(R.string.app_updates_action_check, onClick = onCheck, outlined = installOffered)
+                TextButton(onClick = onCheck, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) {
+                    Icon(Symbols.RefreshFilled, null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.app_updates_action_check))
+                }
             }
-        }
-        if (result != null) pairingControls(installOffered)
-    }
-}
-
-// A single status/facts/actions panel, matching the device-card content inset.
-@Composable
-internal fun WearStatusCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-    }
-}
-
-@Composable
-internal fun WearActionButton(
-    title: Int, onClick: () -> Unit, enabled: Boolean = true, outlined: Boolean = false,
-) {
-    val size = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-    if (outlined) {
-        OutlinedButton(onClick = onClick, enabled = enabled, shapes = ButtonDefaults.shapes(), modifier = size) {
-            Text(stringResource(title))
-        }
-    } else {
-        FilledTonalButton(onClick = onClick, enabled = enabled, shapes = ButtonDefaults.shapes(), modifier = size) {
-            Text(stringResource(title))
+            pairingControls(installOffered)
         }
     }
 }
@@ -218,6 +223,7 @@ internal fun WatchInstaller(
                     if (reuse) {
                         failure = R.string.wear_adb_saved_unavailable
                         val saved = pairingStore?.load() ?: throw IllegalStateException()
+                        progress = 0
                         step = InstallStep.Install
                         launched = WirelessInstall.installRemembered(discovery, saved, apk) { n ->
                             progress = (100 * n / apk.length()).toInt()
@@ -268,16 +274,17 @@ internal fun WatchInstaller(
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             downloadError = (e as? ReleaseFailure)?.reason
-            step = InstallStep.Failed()
+            step = InstallStep.Failed(detail = if (bundled) (e as? WatchSetupFailure)?.diagnostic() else null)
         }
     }
 
     Column(Modifier.fillMaxWidth().imePadding(),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
         WatchIllustration(false, when (step) {
             InstallStep.Start, InstallStep.Download -> Symbols.DownloadFilled
             InstallStep.Install -> Symbols.SystemUpdateFilled
             is InstallStep.Done -> Symbols.CheckCircleFilled
+            is InstallStep.Failed -> Symbols.InfoFilled
             else -> Symbols.WifiFilled
         }, progress = when (val phase = step) {
             InstallStep.Download, InstallStep.Install -> progress
@@ -292,11 +299,16 @@ internal fun WatchInstaller(
                         DeviceDetail(stringResource(R.string.wear_sheet_watch_version), version),
                     ))
                 } else {
-                    Text(stringResource(R.string.wear_sheet_watch_version), style = MaterialTheme.typography.headlineSmall)
-                    Text(BuildConfig.BASE_VERSION_NAME, style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.wear_sheet_watch_version), style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text(BuildConfig.BASE_VERSION_NAME, style = MaterialTheme.typography.bodyMedium)
                 }
                 SetupStep(Symbols.WifiFilled, stringResource(R.string.wear_same_wifi))
-                InstallButton(R.string.app_updates_action_download) { attempt++ }
+                Button(onClick = { attempt++ }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    contentPadding = ButtonDefaults.ContentPadding) {
+                    Icon(Symbols.DownloadFilled, null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.app_updates_action_download))
+                }
             }
             is InstallStep.Ready -> {
                 if (bundled) SetupStep(Symbols.WifiFilled, stringResource(R.string.wear_same_wifi))
@@ -305,25 +317,37 @@ internal fun WatchInstaller(
             is InstallStep.Discover -> WatchAddresses(current)
             is InstallStep.Code -> WatchCode(current)
             InstallStep.Download, InstallStep.Install -> {
-                val title = if (step == InstallStep.Download && bundled) R.string.loading_data
-                    else if (step == InstallStep.Download) R.string.app_updates_downloading_title
-                    else if (progress == 0) R.string.connecting else R.string.wear_install_on_watch
-                Text(stringResource(title))
+                WatchProgressTitle(current, progress, bundled)
             }
             is InstallStep.Failed -> {
-                Text(downloadError?.let { updateErrorText(it) } ?: stringResource(failure),
-                    color = MaterialTheme.colorScheme.error)
-                current.detail?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(if (failure == R.string.wear_adb_saved_unavailable || failure == R.string.status_connection_failed) R.string.status_connection_failed else R.string.wentwrong),
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleLarge)
+                    if (downloadError != null || failure != R.string.status_connection_failed) {
+                        Text(downloadError?.let { updateErrorText(it) } ?: stringResource(failure),
+                            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    current.detail?.let {
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 if (current.retry != null && failure == R.string.app_updates_error_install_failed) Text(stringResource(R.string.wear_disable_debug))
-                InstallButton(if (failure == R.string.wear_adb_saved_unavailable) R.string.wear_adb_pair_again_action
-                    else R.string.ottai_retry) {
-                    if (current.retry != null) step = current.retry else attempt++
+                Button(
+                    onClick = { if (current.retry != null) step = current.retry else attempt++ },
+                    shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    contentPadding = ButtonDefaults.ContentPadding,
+                ) {
+                    Icon(Symbols.RefreshFilled, null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(if (failure == R.string.wear_adb_saved_unavailable) R.string.wear_adb_pair_again_action else R.string.ottai_retry))
                 }
             }
             is InstallStep.Done -> {
-                Text(stringResource(R.string.wear_watch_app_installed), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    stringResource(R.string.wear_watch_app_installed),
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                )
                 if (!current.launched) SetupStep(Symbols.WatchFilled, stringResource(R.string.wear_open_on_watch))
                 PairingCompletion(current, pairingStore, onDone)
             }
@@ -343,31 +367,51 @@ internal fun PairingCompletion(
     var busy by remember(result) { mutableStateOf(false) }
     var tornDown by remember(result) { mutableStateOf(false) }
     var failed by remember(result) { mutableStateOf(false) }
+    var confirmForget by remember(result) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val canKeep = store != null && (result.pairing != null || result.reused)
+    val hadSavedPairing by produceState<Boolean?>(if (result.reused) true else null, result, store) {
+        value = result.reused || withContext(Dispatchers.IO) { store?.load() != null }
+    }
+    fun finishWithoutSaving() {
+        if (hadSavedPairing != true) {
+            // A fresh pairing has not written credentials yet.
+            tornDown = true
+            return
+        }
+        scope.launch {
+            busy = true
+            val forgotten = withContext(Dispatchers.IO) { runCatching { store?.forget() }.isSuccess }
+            busy = false
+            if (forgotten) tornDown = true else failed = true
+        }
+    }
     if (!canKeep || tornDown) {
         SetupStep(Symbols.WifiFilled, stringResource(R.string.wear_disable_debug),
             stringResource(R.string.wear_adb_forget_on_watch))
-        InstallButton(R.string.libre_setup_done, action = onDone)
+        Button(onClick = onDone, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            contentPadding = ButtonDefaults.ContentPadding) {
+            Text(stringResource(R.string.libre_setup_done))
+        }
         return
     }
     if (failed) Text(stringResource(R.string.wentwrong), color = MaterialTheme.colorScheme.error)
     Column(
         Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             stringResource(R.string.wear_adb_completion_description),
-            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
+        Spacer(Modifier.height(16.dp))
         FilledTonalButton(
             enabled = !busy,
             shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             onClick = {
                 if (result.reused) onDone() else scope.launch {
                     busy = true
@@ -379,47 +423,116 @@ internal fun PairingCompletion(
                     if (saved) onDone() else failed = true
                 }
             },
-        ) { Text(stringResource(R.string.wear_adb_keep_updates)) }
+            contentPadding = ButtonDefaults.ContentPadding,
+        ) {
+            Icon(Symbols.CheckFilled, null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(stringResource(R.string.wear_adb_keep_updates))
+        }
         OutlinedButton(
-            enabled = !busy,
+            enabled = !busy && hadSavedPairing != null,
             shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             onClick = {
-                scope.launch {
-                    busy = true
-                    val forgotten = withContext(Dispatchers.IO) { runCatching { store.forget() }.isSuccess }
-                    busy = false
-                    if (forgotten) tornDown = true else failed = true
-                }
+                if (hadSavedPairing == true) confirmForget = true else finishWithoutSaving()
             },
-        ) { Text(stringResource(R.string.wear_adb_tear_down)) }
+            contentPadding = ButtonDefaults.ContentPadding,
+        ) {
+            Icon(Symbols.LinkOffFilled, null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text(stringResource(R.string.wear_adb_tear_down))
+        }
     }
+    if (confirmForget) ForgetWatchPairingDialog(
+        onDismiss = { confirmForget = false },
+        onConfirm = { confirmForget = false; finishWithoutSaving() },
+    )
+}
+
+@Composable
+internal fun ForgetWatchPairingDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.wear_adb_forget)) },
+        text = { Text(stringResource(R.string.wear_adb_forget_confirmation)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.forget), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable
 internal fun WatchReady(prompt: InstallStep.Ready) {
     SetupStep(Symbols.TuneFilled, stringResource(R.string.wear_wireless_debug), stringResource(R.string.wear_developer_options))
     SetupStep(Symbols.WatchFilled, stringResource(R.string.wear_pair_new))
-    InstallButton(R.string.continue_action) { prompt.proceed.complete(Unit) }
+    Button(onClick = { prompt.proceed.complete(Unit) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        contentPadding = ButtonDefaults.ContentPadding) {
+        Text(stringResource(R.string.continue_action))
+    }
+}
+
+@Composable
+internal fun WatchProgressTitle(step: InstallStep, progress: Int, bundled: Boolean) {
+    val title = when {
+        step == InstallStep.Download && bundled -> R.string.loading_data
+        step == InstallStep.Download -> R.string.app_updates_downloading_title
+        progress == 0 -> R.string.connecting
+        else -> R.string.wear_installing
+    }
+    Text(stringResource(title), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
 }
 
 @Composable
 internal fun WatchAddresses(prompt: InstallStep.Discover) {
     val addresses = prompt.addresses
     if (addresses.isEmpty()) {
-        Text(stringResource(R.string.scanning_devices))
-        Text(stringResource(R.string.wear_pair_new))
+        Text(stringResource(R.string.scanning_devices),
+            style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                stringResource(R.string.wear_same_wifi),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                listOf(
+                    stringResource(R.string.wear_developer_options),
+                    stringResource(R.string.wear_wireless_debug),
+                    stringResource(R.string.wear_pair_new),
+                ).joinToString("\n"),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
         return
     }
-    Text(stringResource(R.string.wear_check_address), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        addresses.forEach { endpoint ->
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        addresses.forEachIndexed { index, endpoint ->
             key(endpoint) {
-                OutlinedButton(
+                SettingsItem(
+                    title = endpoint.displayAddress(),
+                    icon = Symbols.WatchFilled,
+                    position = when {
+                        addresses.size == 1 -> CardPosition.SINGLE
+                        index == 0 -> CardPosition.TOP
+                        index == addresses.lastIndex -> CardPosition.BOTTOM
+                        else -> CardPosition.MIDDLE
+                    },
                     onClick = { if (endpoint in prompt.addresses) prompt.choice.complete(endpoint) },
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                ) { Text(endpoint.displayAddress()) }
+                )
             }
         }
     }
@@ -433,9 +546,9 @@ private fun InetSocketAddress.displayAddress(): String {
 
 @Composable
 private fun RescanButton(onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-        Icon(Symbols.RefreshFilled, null)
-        Spacer(Modifier.width(8.dp))
+    TextButton(onClick = onClick, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) {
+        Icon(Symbols.RefreshFilled, null, Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
         Text(stringResource(R.string.refresh))
     }
 }
@@ -443,8 +556,7 @@ private fun RescanButton(onClick: () -> Unit) {
 @Composable
 internal fun WatchCode(prompt: InstallStep.Code) {
     var code by remember(prompt) { mutableStateOf("") }
-    Text(stringResource(R.string.wear_check_address), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-    Text(prompt.endpoint.displayAddress(), style = MaterialTheme.typography.titleLarge)
+    Text(prompt.endpoint.displayAddress(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     OutlinedTextField(
         value = code, onValueChange = { value -> if (value.length <= 6 && value.all { it in '0'..'9' }) code = value },
         singleLine = true, label = { Text(stringResource(R.string.dexcom_pairing_code)) },
@@ -452,21 +564,16 @@ internal fun WatchCode(prompt: InstallStep.Code) {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.fillMaxWidth(),
     )
-    InstallButton(R.string.wear_install_on_watch, enabled = code.length == 6) {
-        if (prompt.response.complete(code)) code = ""
-    }
+    Button(
+        onClick = { if (prompt.response.complete(code)) code = "" },
+        enabled = code.length == 6, shapes = ButtonDefaults.shapes(),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = ButtonDefaults.ContentPadding,
+    ) { Text(stringResource(R.string.wear_install_on_watch)) }
     RescanButton { prompt.response.complete(null) }
 }
 
 @Composable
-private fun InstallButton(title: Int, enabled: Boolean = true, action: () -> Unit) {
-    Button(onClick = action, enabled = enabled, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-        Text(stringResource(title))
-    }
-}
-
-@Composable
-internal fun WatchDelivery(nodeId: String, busy: Boolean) {
+internal fun rememberWatchDeliveryDetails(nodeId: String, busy: Boolean): List<DeviceDetail> {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var status by remember(nodeId) { mutableStateOf<WearReceipts.Status?>(null) }
     LaunchedEffect(nodeId, busy, lifecycle) {
@@ -486,10 +593,9 @@ internal fun WatchDelivery(nodeId: String, busy: Boolean) {
     val formatter = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     val unknown = stringResource(R.string.unknown)
     fun time(ms: Long?) = if (ms != null && ms > 0) formatter.format(Date(ms)) else unknown
-    Text(stringResource(R.string.wear_last_received), style = MaterialTheme.typography.titleMedium)
-    DeviceDetailTable(listOf(
+    return listOf(
         DeviceDetail(stringResource(R.string.clone_history_glucose), time(status?.history)),
         DeviceDetail(stringResource(R.string.settings), time(status?.settings)),
         DeviceDetail(stringResource(R.string.alarms), time(status?.alarms)),
-    ))
+    )
 }

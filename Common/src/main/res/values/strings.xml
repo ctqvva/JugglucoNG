@@ -3467,7 +3467,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="history_stream_mode">History+Stream</string>
     <string name="libre_history_mode_caption">History is the sensor\'s own value, stored every 15 minutes and about 16 minutes behind the stream. Until a minute\'s history arrives, the stream stands in for it.</string>
     <string name="watch_forwarding_section">Via phone notifications</string>
-    <string name="watch_forwarding_title">Glucose forwarding</string>
+    <string name="watch_forwarding_title">Notification forwarding</string>
     <string name="watch_forwarding_standard">Standard Android</string>
     <string name="watch_forwarding_alarms_only">Alarms only</string>
     <string name="watch_forwarding_every_reading">Every new reading</string>
@@ -4106,6 +4106,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_debug_apk">Use the Wear OS debug APK</string>
     <string name="wear_wireless_debug">Enable wireless debugging</string>
     <string name="wear_install_on_watch">Install on the watch</string>
+    <string name="wear_installing">Installing…</string>
     <string name="wear_use_installer">Use ADB or a Wear OS installer</string>
     <string name="wear_developer_options">Watch settings › Developer options</string>
     <string name="wear_matching_build">Use a matching Wear OS build</string>
@@ -4135,5 +4136,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_adb_saved_unavailable">Couldn’t reconnect with the saved pairing. Check wireless debugging or pair again.</string>
     <string name="wear_adb_completion_description">Reuse this pairing for 7 days while wireless debugging is on</string>
     <string name="wear_adb_keep_updates">Keep for future updates</string>
-    <string name="wear_adb_tear_down">Tear down</string>
+    <string name="wear_adb_tear_down">Finish without saving</string>
+    <string name="wear_adb_forget_confirmation">This removes the saved pairing from this phone. You’ll need to pair again to install watch updates.</string>
 </resources>

@@ -40,6 +40,11 @@ class WatchDiscoveryTests {
             listener.onServiceFound(other)
             listener.onServiceFound(service("unresolved", 4))
             listener.onServiceFound(service("watch", 3))
+            if (type == "_adb-tls-connect._tcp") {
+                listener.onServiceFound(service("watch (3)", 9)) // same GUID, wrong IP
+                listener.onServiceFound(service("watch (2)", 3).apply { port = 35069 })
+                listener.onServiceFound(service("watch impostor", 3))
+            }
             listener.onServiceLost(other)
         }
 
@@ -72,6 +77,18 @@ class WatchDiscoveryTests {
         scan.cancelAndJoin()
         assertTrue(updates.contains(listOf(InetSocketAddress("192.168.1.2", 37002), watch)))
         assertTrue(Services.stopped)
+    }
+
+    @Test fun conflictRenamedServiceOnThePairedHostIsUsedAfterRefusal() = runBlocking {
+        assertEquals(InetSocketAddress("192.168.1.3", 35069),
+            withTimeout(3000) { discovery.connect("watch", watch, setOf(watch)) })
+        assertTrue(Services.stopped)
+    }
+
+    @Test fun guidMatchesOnlyExactOrNumericConflictSuffixes() {
+        for (name in listOf("watch", "watch (2)", "watch (10)")) assertTrue(matchesAdbGuid(name, "watch"))
+        for (name in listOf("watch (1)", "watch (02)", "watch (x)", "watch2", "watch (2) extra", "watch impostor"))
+            assertFalse(matchesAdbGuid(name, "watch"))
     }
 
     @Test fun connectionStillRequiresThePairedGuidAndHost() = runBlocking {

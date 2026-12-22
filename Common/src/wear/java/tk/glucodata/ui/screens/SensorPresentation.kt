@@ -46,7 +46,9 @@ internal fun resolveWearSensorLifecycle(
     } else 0L
     val expectedEnd = managed?.expectedEndMs?.takeIf { it > startTime } ?: persistedExpectedEnd
     val officialEnd = managed?.officialEndMs ?: 0L
-    val ageHours = managed?.sensorAgeHours ?: -1
+    val ageHours = managed?.sensorAgeHours ?: if (startTime > 0L && wearMinutes != null) {
+        ((nowMs - startTime).coerceAtLeast(0L) / DateUtils.HOUR_IN_MILLIS).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    } else -1
     val remainingHours = managed?.sensorRemainingHours ?: -1
     val hasKnownTotal = startTime > 0L && (
         expectedEnd > startTime || officialEnd > startTime || (ageHours >= 0 && remainingHours >= 0)

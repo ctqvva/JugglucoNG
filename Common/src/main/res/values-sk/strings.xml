@@ -3320,7 +3320,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="history_stream_mode">História+Stream</string>
     <string name="libre_history_mode_caption">História je vlastná hodnota senzora, uložená každých 15 minút a približne o 16 minút oneskorená oproti streamu. Kým história danej minúty nedorazí, zastupuje ju stream.</string>
     <string name="watch_forwarding_section">Cez upozornenia telefónu</string>
-    <string name="watch_forwarding_title">Posielanie glukózy</string>
+    <string name="watch_forwarding_title">Preposielanie oznámení</string>
     <string name="watch_forwarding_standard">Štandardné Android</string>
     <string name="watch_forwarding_alarms_only">Len alarmy</string>
     <string name="watch_forwarding_every_reading">Každé nové meranie</string>
@@ -3935,6 +3935,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="wear_debug_apk">Použite ladiaci APK pre Wear OS</string>
     <string name="wear_wireless_debug">Zapnite bezdrôtové ladenie</string>
     <string name="wear_install_on_watch">Nainštalujte na hodinky</string>
+    <string name="wear_installing">Inštaluje sa…</string>
     <string name="wear_use_installer">Cez ADB alebo inštalátor Wear OS</string>
     <string name="wear_developer_options">Nastavenia hodiniek › Možnosti pre vývojárov</string>
     <string name="wear_matching_build">Použite zodpovedajúcu zostavu Wear OS</string>
@@ -3945,4 +3946,25 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="wear_no_release">Pre túto zostavu sa nenašla zodpovedajúca aplikácia pre hodinky.</string>
     <string name="wear_pair_again">Na hodinkách otvorte Spárovať nové zariadenie a skúste to znova.</string>
     <string name="wear_last_received">Naposledy prijaté na týchto hodinkách</string>
+    <string name="wear_check_watch_build">Skontrolovať aplikáciu na hodinkách</string>
+    <string name="wear_checking_watch_build">Kontrola aplikácie na hodinkách…</string>
+    <string name="wear_watch_build_matches">Aplikácia na hodinkách zodpovedá aplikácii v telefóne</string>
+    <string name="wear_matching_watch_build_available">Pre hodinky je dostupná zodpovedajúca verzia</string>
+    <string name="wear_watch_build_newer">Aplikácia na hodinkách je novšia než aplikácia v telefóne</string>
+    <string name="wear_watch_build_unverified">Verziu nainštalovanú na hodinkách sa nepodarilo overiť</string>
+    <string name="wear_install_matching_build_action">Nainštalovať zodpovedajúcu verziu</string>
+    <string name="wear_watch_app_installed">Aplikácia na hodinkách je nainštalovaná</string>
+    <string name="wear_adb_manage">Párovanie ADB</string>
+    <string name="wear_adb_saved">Párovanie uložené</string>
+    <string name="wear_adb_not_saved">Neuložené</string>
+    <string name="wear_adb_pair_action">Spárovať a preinštalovať</string>
+    <string name="wear_adb_pair_again_action">Znova spárovať a preinštalovať</string>
+    <string name="wear_adb_forget">Odstrániť párovanie v tomto telefóne</string>
+    <string name="wear_adb_forget_on_watch">Na hodinkách: Bezdrôtové ladenie › Spárované zariadenia</string>
+    <string name="wear_adb_management_description">Spárujte zariadenia cez bezdrôtové ladenie a nainštalujte aplikáciu</string>
+    <string name="wear_adb_saved_unavailable">Pomocou uloženého párovania sa nepodarilo znova pripojiť. Skontrolujte bezdrôtové ladenie alebo zariadenia znova spárujte.</string>
+    <string name="wear_adb_completion_description">Toto párovanie možno znova použiť 7 dní, kým je zapnuté bezdrôtové ladenie</string>
+    <string name="wear_adb_keep_updates">Uložiť pre budúce aktualizácie</string>
+    <string name="wear_adb_tear_down">Dokončiť bez uloženia</string>
+    <string name="wear_adb_forget_confirmation">Uložené párovanie sa odstráni z tohto telefónu. Ak chcete nainštalovať aktualizácie hodiniek, budete ich musieť znova spárovať.</string>
 </resources>

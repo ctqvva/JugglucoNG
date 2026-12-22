@@ -3173,7 +3173,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
 
     <string name="alert_sound_volume">Гучнасць гуку трывогі</string>
     <string name="watch_forwarding_section">Праз апавяшчэнні тэлефона</string>
-    <string name="watch_forwarding_title">Перадача паказанняў</string>
+    <string name="watch_forwarding_title">Перасылка апавяшчэнняў</string>
     <string name="watch_forwarding_standard">Стандартны Android</string>
     <string name="watch_forwarding_alarms_only">Толькі трывогі</string>
     <string name="watch_forwarding_every_reading">Кожнае новае паказанне</string>
@@ -3870,6 +3870,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_debug_apk">Выкарыстайце адладачны APK для Wear OS</string>
     <string name="wear_wireless_debug">Уключыце адладку па Wi-Fi</string>
     <string name="wear_install_on_watch">Усталюйце APK на гадзіннік</string>
+    <string name="wear_installing">Усталяванне…</string>
     <string name="wear_use_installer">Праз ADB або ўсталёўшчык Wear OS</string>
     <string name="wear_developer_options">Налады гадзінніка › Для распрацоўшчыкаў</string>
     <string name="wear_matching_build">Выкарыстайце адпаведную зборку Wear OS</string>
@@ -3880,4 +3881,25 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_no_release">Для гэтай зборкі няма адпаведнай праграмы для гадзінніка.</string>
     <string name="wear_pair_again">Адкрыйце «Спалучыць новую прыладу» на гадзінніку і паўтарыце спробу.</string>
     <string name="wear_last_received">Апошняе атрыманне на гадзінніку</string>
+    <string name="wear_check_watch_build">Праверыць праграму на гадзінніку</string>
+    <string name="wear_checking_watch_build">Правяраецца праграма на гадзінніку…</string>
+    <string name="wear_watch_build_matches">Праграма на гадзінніку адпавядае праграме на тэлефоне</string>
+    <string name="wear_matching_watch_build_available">Даступная адпаведная зборка для гадзінніка</string>
+    <string name="wear_watch_build_newer">Праграма на гадзінніку навейшая за праграму на тэлефоне</string>
+    <string name="wear_watch_build_unverified">Не ўдалося праверыць усталяваную зборку на гадзінніку</string>
+    <string name="wear_install_matching_build_action">Усталяваць адпаведную зборку</string>
+    <string name="wear_watch_app_installed">Праграма ўсталяваная на гадзінніку</string>
+    <string name="wear_adb_manage">Спалучэнне ADB</string>
+    <string name="wear_adb_saved">Спалучэнне захаванае</string>
+    <string name="wear_adb_not_saved">Не захаванае</string>
+    <string name="wear_adb_pair_action">Спалучыць і пераўсталяваць</string>
+    <string name="wear_adb_pair_again_action">Спалучыць нанова і пераўсталяваць</string>
+    <string name="wear_adb_forget">Выдаліць спалучэнне на гэтым тэлефоне</string>
+    <string name="wear_adb_forget_on_watch">На гадзінніку: Адладка па Wi-Fi › Спалучаныя прылады</string>
+    <string name="wear_adb_management_description">Спалучыце прылады праз адладку па Wi-Fi для ўсталявання праграмы</string>
+    <string name="wear_adb_saved_unavailable">Не ўдалося падключыцца праз захаванае спалучэнне. Праверце адладку па Wi-Fi або спалучыце прылады нанова.</string>
+    <string name="wear_adb_completion_description">Выкарыстоўваць гэтае спалучэнне на працягу 7 дзён, пакуль уключаная адладка па Wi-Fi</string>
+    <string name="wear_adb_keep_updates">Захаваць для наступных абнаўленняў</string>
+    <string name="wear_adb_tear_down">Завяршыць без захавання</string>
+    <string name="wear_adb_forget_confirmation">Захаванае спалучэнне будзе выдалена з гэтага тэлефона. Для абнаўлення праграмы на гадзінніку спатрэбіцца спалучыць прылады нанова.</string>
 </resources>

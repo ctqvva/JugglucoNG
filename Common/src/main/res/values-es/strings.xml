@@ -3333,7 +3333,7 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
      <string name="history_stream_mode">Historial+Transmisión</string>
      <string name="libre_history_mode_caption">El historial es el propio valor del sensor, almacenado cada 15 minutos y unos 16 minutos por detrás de la transmisión. Hasta que llegue el historial de un minuto, la transmisión lo sustituye.</string>
      <string name="watch_forwarding_section">A través de las notificaciones del teléfono</string>
-     <string name="watch_forwarding_title">Reenvío de glucosa</string>
+     <string name="watch_forwarding_title">Reenvío de notificaciones</string>
      <string name="watch_forwarding_standard">Android estándar</string>
      <string name="watch_forwarding_alarms_only">Solo alarmas</string>
      <string name="watch_forwarding_every_reading">Cada lectura nueva</string>
@@ -4046,6 +4046,7 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
     <string name="wear_debug_apk">Usa el APK de depuración de Wear OS</string>
     <string name="wear_wireless_debug">Activa la depuración inalámbrica</string>
     <string name="wear_install_on_watch">Instala la app en el reloj</string>
+    <string name="wear_installing">Instalando…</string>
     <string name="wear_use_installer">Con ADB o un instalador de Wear OS</string>
     <string name="wear_developer_options">Ajustes del reloj › Opciones de desarrollador</string>
     <string name="wear_matching_build">Usa una compilación de Wear OS compatible</string>
@@ -4056,4 +4057,25 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
     <string name="wear_no_release">No hay una app para reloj que coincida con esta compilación.</string>
     <string name="wear_pair_again">Abre Vincular nuevo dispositivo en el reloj e inténtalo de nuevo.</string>
     <string name="wear_last_received">Última recepción en este reloj</string>
+    <string name="wear_check_watch_build">Comprobar la app del reloj</string>
+    <string name="wear_checking_watch_build">Comprobando la app del reloj…</string>
+    <string name="wear_watch_build_matches">La app del reloj coincide con la del teléfono</string>
+    <string name="wear_matching_watch_build_available">Hay una versión compatible para el reloj</string>
+    <string name="wear_watch_build_newer">La app del reloj es más reciente que la del teléfono</string>
+    <string name="wear_watch_build_unverified">No se pudo verificar la versión instalada en el reloj</string>
+    <string name="wear_install_matching_build_action">Instalar la versión compatible</string>
+    <string name="wear_watch_app_installed">App del reloj instalada</string>
+    <string name="wear_adb_manage">Vinculación ADB</string>
+    <string name="wear_adb_saved">Vinculación guardada</string>
+    <string name="wear_adb_not_saved">No guardada</string>
+    <string name="wear_adb_pair_action">Vincular y reinstalar</string>
+    <string name="wear_adb_pair_again_action">Volver a vincular y reinstalar</string>
+    <string name="wear_adb_forget">Eliminar vinculación en este teléfono</string>
+    <string name="wear_adb_forget_on_watch">En el reloj: Depuración inalámbrica › Dispositivos vinculados</string>
+    <string name="wear_adb_management_description">Vincula mediante depuración inalámbrica para instalar la app</string>
+    <string name="wear_adb_saved_unavailable">No se pudo reconectar con la vinculación guardada. Comprueba la depuración inalámbrica o vuelve a vincular.</string>
+    <string name="wear_adb_completion_description">Reutiliza esta vinculación durante 7 días mientras la depuración inalámbrica esté activa</string>
+    <string name="wear_adb_keep_updates">Guardar para futuras actualizaciones</string>
+    <string name="wear_adb_tear_down">Finalizar sin guardar</string>
+    <string name="wear_adb_forget_confirmation">Se eliminará la vinculación guardada en este teléfono. Tendrás que volver a vincular los dispositivos para actualizar la app del reloj.</string>
 </resources>

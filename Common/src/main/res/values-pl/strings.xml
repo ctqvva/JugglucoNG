@@ -3141,7 +3141,7 @@
 
     <string name="alert_sound_volume">Głośność dźwięku alarmu</string>
     <string name="watch_forwarding_section">Przez powiadomienia telefonu</string>
-    <string name="watch_forwarding_title">Przekazywanie odczytów</string>
+    <string name="watch_forwarding_title">Przekazywanie powiadomień</string>
     <string name="watch_forwarding_standard">Standardowy Android</string>
     <string name="watch_forwarding_alarms_only">Tylko alarmy</string>
     <string name="watch_forwarding_every_reading">Każdy nowy odczyt</string>
@@ -3839,6 +3839,7 @@
     <string name="wear_debug_apk">Użyj debugowego APK dla Wear OS</string>
     <string name="wear_wireless_debug">Włącz debugowanie bezprzewodowe</string>
     <string name="wear_install_on_watch">Zainstaluj na zegarku</string>
+    <string name="wear_installing">Instalowanie…</string>
     <string name="wear_use_installer">Użyj ADB lub instalatora Wear OS</string>
     <string name="wear_developer_options">Ustawienia zegarka › Opcje programisty</string>
     <string name="wear_matching_build">Użyj zgodnej wersji Wear OS</string>
@@ -3849,4 +3850,25 @@
     <string name="wear_no_release">Nie znaleziono aplikacji na zegarek pasującej do tej wersji.</string>
     <string name="wear_pair_again">Otwórz Sparuj nowe urządzenie na zegarku i spróbuj ponownie.</string>
     <string name="wear_last_received">Ostatnio odebrano na tym zegarku</string>
+    <string name="wear_check_watch_build">Sprawdź aplikację na zegarku</string>
+    <string name="wear_checking_watch_build">Sprawdzanie aplikacji na zegarku…</string>
+    <string name="wear_watch_build_matches">Aplikacja na zegarku jest zgodna z aplikacją na telefonie</string>
+    <string name="wear_matching_watch_build_available">Dostępna jest zgodna wersja na zegarek</string>
+    <string name="wear_watch_build_newer">Aplikacja na zegarku jest nowsza niż na telefonie</string>
+    <string name="wear_watch_build_unverified">Nie udało się sprawdzić wersji zainstalowanej na zegarku</string>
+    <string name="wear_install_matching_build_action">Zainstaluj zgodną wersję</string>
+    <string name="wear_watch_app_installed">Aplikacja na zegarku zainstalowana</string>
+    <string name="wear_adb_manage">Parowanie ADB</string>
+    <string name="wear_adb_saved">Parowanie zapisane</string>
+    <string name="wear_adb_not_saved">Niezapisane</string>
+    <string name="wear_adb_pair_action">Sparuj i zainstaluj ponownie</string>
+    <string name="wear_adb_pair_again_action">Sparuj ponownie i zainstaluj ponownie</string>
+    <string name="wear_adb_forget">Usuń parowanie na tym telefonie</string>
+    <string name="wear_adb_forget_on_watch">Na zegarku: Debugowanie bezprzewodowe › Sparowane urządzenia</string>
+    <string name="wear_adb_management_description">Sparuj urządzenia przez debugowanie bezprzewodowe, aby zainstalować aplikację</string>
+    <string name="wear_adb_saved_unavailable">Nie udało się ponownie połączyć przy użyciu zapisanego parowania. Sprawdź debugowanie bezprzewodowe lub sparuj ponownie.</string>
+    <string name="wear_adb_completion_description">Korzystaj z tego parowania przez 7 dni, gdy debugowanie bezprzewodowe jest włączone</string>
+    <string name="wear_adb_keep_updates">Zachowaj na potrzeby przyszłych aktualizacji</string>
+    <string name="wear_adb_tear_down">Zakończ bez zapisywania</string>
+    <string name="wear_adb_forget_confirmation">Zapisane parowanie zostanie usunięte z tego telefonu. Aby zainstalować aktualizacje na zegarku, trzeba będzie ponownie sparować urządzenia.</string>
 </resources>

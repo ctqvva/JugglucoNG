@@ -82,7 +82,8 @@ class WearOsSettingsTests {
         onEnable: (() -> Unit)? = null,
         applicationId: String = BuildConfig.APPLICATION_ID,
         peer: WearProtocol.Peer? = WearProtocol.Peer(WearProtocol.VERSION, "1.3.3-Alpha"),
-    ) {
+    ): androidx.compose.runtime.MutableState<WearNodeInfo?> {
+        val current = androidx.compose.runtime.mutableStateOf(node)
         compose.setContent {
             JugglucoTheme(mode) {
                 CompositionLocalProvider(
@@ -90,7 +91,7 @@ class WearOsSettingsTests {
                     LocalLayoutDirection provides if (largeRtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
                 ) {
                     WearOsContent(
-                        nodes = listOfNotNull(node), selected = node, peer = peer,
+                        nodes = listOfNotNull(current.value), selected = current.value, peer = peer,
                         automatic = automatic, enabled = onEnable == null, onEnable = onEnable, busy = false, applicationId = applicationId,
                         onBack = {}, onRefresh = {}, onSelect = {}, onAlerts = {},
                         onSync = { syncs++ }, onRestart = {}, onReset = { resets++ },
@@ -100,6 +101,7 @@ class WearOsSettingsTests {
                 }
             }
         }
+        return current
     }
 
     private fun capture(name: String) {
@@ -114,16 +116,20 @@ class WearOsSettingsTests {
     fun connectedWatchHasLocalFactsAndResetRequiresConfirmation() {
         show(watch, mode = ThemeMode.DARK)
         compose.onNodeWithText("Via phone").assertIsDisplayed()
-        compose.onNodeWithText("1.3.3-Alpha").assertIsDisplayed()
+        compose.onNodeWithText("1.3.3-Alpha").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(watch.id).assertDoesNotExist()
         compose.onNodeWithText("Switch sensor automatically").assertDoesNotExist()
-        compose.onNodeWithText("Enter amounts on watch").assertDoesNotExist()
-        compose.onNodeWithText("Direct sensor on watch").assertIsDisplayed().assertIsOff()
+        compose.onNodeWithText("Enter amounts on watch").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Direct sensor on watch").performScrollTo().assertIsDisplayed().assertIsOff()
         capture("connected")
-        compose.onNodeWithText("Advanced").performClick()
+        compose.onNodeWithText("Advanced").performScrollTo().performClick()
+        compose.onNodeWithText("Enter amounts on watch").assertDoesNotExist()
+        compose.onNodeWithText("Switch sensor automatically").assertIsDisplayed()
         compose.onNodeWithText("Sync now").performScrollTo().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).performClick()
         assertEquals(1, syncs)
         capture("advanced")
+        compose.onNodeWithText("Wear OS activity on this phone").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Close").assertDoesNotExist()
         compose.onNodeWithText("Send defaults").performScrollTo().performClick()
         assertEquals(0, resets)
         compose.onNodeWithText("Reset").performClick()
@@ -163,16 +169,128 @@ class WearOsSettingsTests {
     }
 
     @Test
+    fun differingBuildStillDisplaysBothReleaseNamesWithoutAHandshake() {
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) {
+                Surface {
+                    WatchUpdateContent(
+                        WatchBuildComparison.Different, null, {}, {},
+                        installedVersionCode = tk.glucodata.BuildConfig.VERSION_CODE + 1_000_000,
+                    ) {}
+                }
+            }
+        }
+        compose.onNodeWithText("Watch app").assertIsDisplayed()
+        compose.onAllNodesWithText(tk.glucodata.BuildConfig.BASE_VERSION_NAME).assertCountEquals(2)
+        compose.onNodeWithText("Install matching build").assertIsDisplayed()
+    }
+
+    @Test
     fun wizardCompletionUsesRealButtonsForBothPairingChoices() {
         var done = false
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         val store = tk.glucodata.watchinstall.WatchAdbPairingStore(context, "test-node")
         showPrompt(ThemeMode.DARK) { PairingCompletion(InstallStep.Done(true, null, true), store) { done = true } }
         val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
-        compose.onNodeWithText("Tear down").assert(button).assertIsEnabled()
+        compose.onNodeWithText("Finish without saving").assert(button).assertIsEnabled()
         capture("pairing-completion")
+        compose.onNodeWithText("Finish without saving").performClick()
+        compose.onNodeWithText("Forget pairing on this phone").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Keep for future updates").assert(button).performClick()
         assertTrue(done)
+    }
+
+    @Test
+    fun initialSetupCanLatchOneLateWatchButNeverSwitchAnExistingTarget() {
+        assertNull(pairingTargetAfterDiscovery(null, null, false))
+        assertNull(pairingTargetAfterDiscovery(null, "ambiguous", false))
+        val selected = pairingTargetAfterDiscovery(null, "first", true)
+        assertEquals("first", selected)
+        assertEquals("first", pairingTargetAfterDiscovery(selected, "other", true))
+        assertEquals("first", pairingTargetAfterDiscovery(selected, null, false))
+    }
+
+    @Test
+    fun watchOverviewShowsOneRowPerIntegrationAndActualConnectedNames() {
+        val wearNames = androidx.compose.runtime.mutableStateOf(emptyList<String>())
+        val garminName = androidx.compose.runtime.mutableStateOf<String?>(null)
+        val garminEnabled = androidx.compose.runtime.mutableStateOf(false)
+        var wearOpen = 0
+        var garminOpen = 0
+        var wearToggles = 0
+        var forwardingOpen = 0
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) {
+                Surface {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        WatchTransportOverview(
+                            wearOsEnabled = true, gmsAvailable = true,
+                            kerfstokEnabled = garminEnabled.value, watchdripEnabled = true,
+                            gadgetBridgeEnabled = false, wearNames = wearNames.value,
+                            garminName = garminName.value,
+                            forwardingMode = tk.glucodata.NotificationForwardingSettings.MODE_OFF,
+                            onForwardingMode = { forwardingOpen++ }, onForwardingInterval = {},
+                            onWearToggle = { wearToggles++ }, onWearOpen = { wearOpen++ },
+                            onGarminToggle = { garminEnabled.value = it },
+                            onGarminOpen = { garminOpen++ },
+                            onWatchdripToggle = {}, onGadgetBridgeToggle = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.onAllNodesWithText("Wear OS").assertCountEquals(1)
+        compose.onAllNodesWithText("Garmin Connect IQ").assertCountEquals(1)
+        compose.onNodeWithText("Status & settings").assertDoesNotExist()
+        compose.onNodeWithText("Status").assertDoesNotExist()
+        compose.onNodeWithText("Connected").assertDoesNotExist()
+        compose.onNodeWithText("Not connected").assertIsDisplayed()
+        capture("watch-overview-empty")
+        compose.onNodeWithText("Wear OS").performClick()
+        assertEquals(1, wearOpen)
+        assertEquals(0, wearToggles)
+        val switch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+        compose.onAllNodes(switch).assertCountEquals(2)[0].performClick()
+        assertEquals(1, wearToggles)
+        assertEquals(1, wearOpen)
+        compose.onNodeWithText("Garmin Connect IQ").performClick()
+        assertFalse(garminEnabled.value)
+        assertEquals(1, garminOpen)
+        compose.onAllNodes(switch)[1].performClick()
+        assertTrue(garminEnabled.value)
+        assertEquals(1, garminOpen)
+        compose.onNodeWithText("Notification forwarding").performClick()
+        assertEquals(1, forwardingOpen)
+        compose.runOnIdle {
+            wearNames.value = listOf("Galaxy Watch6")
+            garminName.value = "Forerunner 265"
+        }
+        compose.onNodeWithText("Galaxy Watch6", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Forerunner 265", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithText("Connected").assertCountEquals(2)
+        compose.onNodeWithText("Garmin Connect IQ").performClick()
+        assertEquals(2, garminOpen)
+        capture("watch-overview-connected")
+        compose.runOnIdle { wearNames.value = emptyList(); garminName.value = null }
+        compose.onNodeWithText("Galaxy Watch6", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Connected").assertDoesNotExist()
+    }
+
+    @Test
+    fun unavailableWatchNeedsNoRefreshActionAndRecoversInPlace() {
+        val current = show(watch.copy(appReachable = false), mode = ThemeMode.DARK)
+        compose.onNodeWithText("Not connected").assertIsDisplayed()
+        compose.onNodeWithText("Refresh").assertDoesNotExist()
+        compose.onNodeWithText("Set up a watch").assertIsEnabled()
+        capture("disconnected")
+        compose.runOnIdle { current.value = null }
+        compose.onNodeWithText("No Wear OS watches found").assertIsDisplayed()
+        compose.onNodeWithText("Refresh").assertDoesNotExist()
+        capture("not-found")
+        compose.runOnIdle { current.value = watch }
+        compose.onNodeWithText("Watch app & updates").assertIsDisplayed()
+        compose.onNodeWithText("Set up a watch").assertDoesNotExist()
     }
 
     @Test
@@ -202,7 +320,6 @@ class WearOsSettingsTests {
         capture("narrow-rtl")
         val switch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
         compose.onNodeWithText("Direct sensor on watch").performScrollTo().assert(switch).assertIsOn()
-        compose.onNodeWithText("Advanced").performScrollTo().performClick()
         compose.onNodeWithText("Enter amounts on watch").performScrollTo().assert(switch).assertIsOff()
         capture("routing-rtl")
     }
@@ -277,9 +394,28 @@ class WearOsSettingsTests {
 
     @Test
     fun transferProgressAppearsInTheWatchFace() {
-        showPrompt(ThemeMode.DARK, progress = 42) {}
+        showPrompt(ThemeMode.DARK, progress = 42) {
+            WatchProgressTitle(InstallStep.Install, 42, true)
+        }
         compose.onNodeWithText("42%").assertIsDisplayed()
+        compose.onNodeWithText("Installing…").assertIsDisplayed()
+        compose.onNodeWithText("Install on the watch").assertDoesNotExist()
         capture("transfer")
+    }
+
+    @Test
+    fun scanningShowsBriefPairingInstructionsUntilAddressesAppear() {
+        val prompt = InstallStep.Discover()
+        showPrompt(ThemeMode.DARK, progress = 0) { WatchAddresses(prompt) }
+        compose.onNodeWithText("Scanning for devices…").assertIsDisplayed()
+        compose.onNodeWithText("Connect both devices to the same Wi-Fi").assertIsDisplayed()
+        compose.onNodeWithText("Watch settings › Developer options", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Enable wireless debugging", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("On the watch, tap Pair new device", substring = true).assertIsDisplayed()
+        capture("scanning")
+        compose.runOnIdle { prompt.addresses = listOf(InetSocketAddress("192.168.1.3", 37002)) }
+        compose.onNodeWithText("Scanning for devices…").assertDoesNotExist()
+        compose.onNodeWithText("192.168.1.3:37002").assertIsDisplayed()
     }
 
     @Test
@@ -317,18 +453,18 @@ class WearOsSettingsTests {
         show(watch.copy(claimState = WearSensorClaimState.CONNECTED, directRequested = true))
         compose.onNodeWithText("Watch connected to sensor").assertIsDisplayed()
         compose.onNodeWithText("Direct sensor on watch").assertIsOn()
-        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)).assertCountEquals(1)
+        compose.onAllNodesWithText("Direct sensor on watch").assertCountEquals(1)
         capture("direct")
     }
 
     @Test
-    fun searchingForWatchEntriesOpensAdvanced() {
+    fun searchingForWatchEntriesRevealsMainSetting() {
         val anchor = SettingsSearchAnchors.forRow(R.string.watch_enter_amounts)
         SettingsSearchReveal.request(anchor)
         try {
             show(watch)
-            compose.onNodeWithText("Enter amounts on watch").assertIsDisplayed().assertIsOff()
-            compose.onNodeWithText("Direct sensor on watch").assertDoesNotExist()
+            compose.onNodeWithText("Enter amounts on watch").performScrollTo().assertIsDisplayed().assertIsOff()
+            compose.onNodeWithText("Direct sensor on watch").assertExists()
         } finally {
             SettingsSearchReveal.request(null)
         }

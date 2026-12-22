@@ -3179,7 +3179,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="history_stream_mode">История+Поток</string>
     <string name="libre_history_mode_caption">История — собственное значение датчика, сохраняется каждые 15 минут и отстаёт от потока примерно на 16 минут. Пока история за минуту не пришла, вместо неё используется поток.</string>
     <string name="watch_forwarding_section">Через уведомления телефона</string>
-    <string name="watch_forwarding_title">Передача показаний</string>
+    <string name="watch_forwarding_title">Пересылка уведомлений</string>
     <string name="watch_forwarding_standard">Стандартный Android</string>
     <string name="watch_forwarding_alarms_only">Только тревоги</string>
     <string name="watch_forwarding_every_reading">Каждое новое показание</string>
@@ -3909,6 +3909,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_debug_apk">Используйте отладочный APK для Wear OS</string>
     <string name="wear_wireless_debug">Включите отладку по Wi-Fi</string>
     <string name="wear_install_on_watch">Установите APK на часы</string>
+    <string name="wear_installing">Установка…</string>
     <string name="wear_use_installer">Через ADB или установщик Wear OS</string>
     <string name="wear_developer_options">Настройки часов › Для разработчиков</string>
     <string name="wear_matching_build">Используйте соответствующую сборку Wear OS</string>
@@ -3938,5 +3939,6 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_adb_saved_unavailable">Не удалось подключиться снова. Проверьте беспроводную отладку или подключите часы заново.</string>
     <string name="wear_adb_completion_description">Повторное подключение без кода в течение 7 дней при включённой беспроводной отладке</string>
     <string name="wear_adb_keep_updates">Сохранить для обновлений</string>
-    <string name="wear_adb_tear_down">Удалить сопряжение</string>
+    <string name="wear_adb_tear_down">Завершить без сохранения</string>
+    <string name="wear_adb_forget_confirmation">Сохранённое сопряжение будет удалено с этого телефона. Для установки обновлений на часы потребуется повторное сопряжение.</string>
 </resources>

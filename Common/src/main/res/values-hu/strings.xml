@@ -3166,7 +3166,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
 
     <string name="alert_sound_volume">Riasztási hang hangereje</string>
     <string name="watch_forwarding_section">Telefonos értesítéseken keresztül</string>
-    <string name="watch_forwarding_title">Glükózérték továbbítása</string>
+    <string name="watch_forwarding_title">Értesítések továbbítása</string>
     <string name="watch_forwarding_standard">Szabványos Android</string>
     <string name="watch_forwarding_alarms_only">Csak riasztások</string>
     <string name="watch_forwarding_every_reading">Minden új érték</string>
@@ -3847,6 +3847,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="wear_debug_apk">Használd a Wear OS hibakeresési APK-t</string>
     <string name="wear_wireless_debug">Kapcsold be a vezeték nélküli hibakeresést</string>
     <string name="wear_install_on_watch">Telepítsd az órára</string>
+    <string name="wear_installing">Telepítés…</string>
     <string name="wear_use_installer">ADB vagy Wear OS-telepítő segítségével</string>
     <string name="wear_developer_options">Óra beállításai › Fejlesztői beállítások</string>
     <string name="wear_matching_build">Használd a megfelelő Wear OS-verziót</string>
@@ -3857,4 +3858,25 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="wear_no_release">Ehhez a verzióhoz nincs megfelelő óraalkalmazás.</string>
     <string name="wear_pair_again">Az órán nyisd meg az Új eszköz párosítása menüt, és próbáld újra.</string>
     <string name="wear_last_received">Legutóbbi fogadás ezen az órán</string>
+    <string name="wear_check_watch_build">Óraalkalmazás ellenőrzése</string>
+    <string name="wear_checking_watch_build">Az óraalkalmazás ellenőrzése…</string>
+    <string name="wear_watch_build_matches">Az óraalkalmazás megegyezik a telefonon lévővel</string>
+    <string name="wear_matching_watch_build_available">Elérhető egy megfelelő verzió az órához</string>
+    <string name="wear_watch_build_newer">Az óraalkalmazás újabb, mint a telefonon lévő</string>
+    <string name="wear_watch_build_unverified">Nem sikerült ellenőrizni az órára telepített verziót</string>
+    <string name="wear_install_matching_build_action">Megfelelő verzió telepítése</string>
+    <string name="wear_watch_app_installed">Az óraalkalmazás telepítve</string>
+    <string name="wear_adb_manage">ADB-párosítás</string>
+    <string name="wear_adb_saved">Párosítás mentve</string>
+    <string name="wear_adb_not_saved">Nincs mentve</string>
+    <string name="wear_adb_pair_action">Párosítás és újratelepítés</string>
+    <string name="wear_adb_pair_again_action">Újrapárosítás és újratelepítés</string>
+    <string name="wear_adb_forget">Párosítás törlése ezen a telefonon</string>
+    <string name="wear_adb_forget_on_watch">Az órán: Vezeték nélküli hibakeresés › Párosított eszközök</string>
+    <string name="wear_adb_management_description">Párosítsd az eszközöket vezeték nélküli hibakereséssel az alkalmazás telepítéséhez</string>
+    <string name="wear_adb_saved_unavailable">Nem sikerült újracsatlakozni a mentett párosítással. Ellenőrizd a vezeték nélküli hibakeresést, vagy párosítsd újra az eszközöket.</string>
+    <string name="wear_adb_completion_description">A párosítás 7 napig újra felhasználható, amíg a vezeték nélküli hibakeresés be van kapcsolva</string>
+    <string name="wear_adb_keep_updates">Mentés a későbbi frissítésekhez</string>
+    <string name="wear_adb_tear_down">Befejezés mentés nélkül</string>
+    <string name="wear_adb_forget_confirmation">Ezzel törlöd a mentett párosítást erről a telefonról. Az óra frissítéseinek telepítéséhez újra párosítani kell az eszközöket.</string>
 </resources>

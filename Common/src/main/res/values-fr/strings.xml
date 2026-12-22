@@ -3102,7 +3102,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
 
     <string name="alert_sound_volume">Volume du son d’alerte</string>
     <string name="watch_forwarding_section">Via les notifications du téléphone</string>
-    <string name="watch_forwarding_title">Transfert de la glycémie</string>
+    <string name="watch_forwarding_title">Transfert des notifications</string>
     <string name="watch_forwarding_standard">Android standard</string>
     <string name="watch_forwarding_alarms_only">Alarmes uniquement</string>
     <string name="watch_forwarding_every_reading">Chaque nouvelle valeur</string>
@@ -3785,6 +3785,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_debug_apk">Utilisez l’APK de débogage Wear OS</string>
     <string name="wear_wireless_debug">Activez le débogage sans fil</string>
     <string name="wear_install_on_watch">Installez l’appli sur la montre</string>
+    <string name="wear_installing">Installation…</string>
     <string name="wear_use_installer">Avec ADB ou un installeur Wear OS</string>
     <string name="wear_developer_options">Paramètres de la montre › Options pour les développeurs</string>
     <string name="wear_matching_build">Utilisez la version Wear OS correspondante</string>
@@ -3795,4 +3796,25 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_no_release">Aucune appli pour montre ne correspond à cette version.</string>
     <string name="wear_pair_again">Ouvrez « Associer un appareil » sur la montre et réessayez.</string>
     <string name="wear_last_received">Dernière réception sur cette montre</string>
+    <string name="wear_check_watch_build">Vérifier l’appli de la montre</string>
+    <string name="wear_checking_watch_build">Vérification de l’appli de la montre…</string>
+    <string name="wear_watch_build_matches">L’appli de la montre correspond à celle du téléphone</string>
+    <string name="wear_matching_watch_build_available">Une version correspondante est disponible pour la montre</string>
+    <string name="wear_watch_build_newer">L’appli de la montre est plus récente que celle du téléphone</string>
+    <string name="wear_watch_build_unverified">Impossible de vérifier la version installée sur la montre</string>
+    <string name="wear_install_matching_build_action">Installer la version correspondante</string>
+    <string name="wear_watch_app_installed">Appli installée sur la montre</string>
+    <string name="wear_adb_manage">Association ADB</string>
+    <string name="wear_adb_saved">Association enregistrée</string>
+    <string name="wear_adb_not_saved">Non enregistrée</string>
+    <string name="wear_adb_pair_action">Associer et réinstaller</string>
+    <string name="wear_adb_pair_again_action">Associer à nouveau et réinstaller</string>
+    <string name="wear_adb_forget">Oublier l’association sur ce téléphone</string>
+    <string name="wear_adb_forget_on_watch">Sur la montre : Débogage sans fil › Appareils associés</string>
+    <string name="wear_adb_management_description">Associez les appareils via le débogage sans fil pour installer l’appli</string>
+    <string name="wear_adb_saved_unavailable">Impossible de rétablir la connexion avec l’association enregistrée. Vérifiez le débogage sans fil ou associez à nouveau les appareils.</string>
+    <string name="wear_adb_completion_description">Réutilisez cette association pendant 7 jours tant que le débogage sans fil est activé</string>
+    <string name="wear_adb_keep_updates">Conserver pour les prochaines mises à jour</string>
+    <string name="wear_adb_tear_down">Terminer sans enregistrer</string>
+    <string name="wear_adb_forget_confirmation">L’association enregistrée sera supprimée de ce téléphone. Vous devrez associer à nouveau les appareils pour installer les mises à jour de la montre.</string>
 </resources>

@@ -3198,7 +3198,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
 
     <string name="alert_sound_volume">Дохиоллын дууны түвшин</string>
     <string name="watch_forwarding_section">Утасны мэдэгдлээр</string>
-    <string name="watch_forwarding_title">Глюкоз дамжуулах</string>
+    <string name="watch_forwarding_title">Мэдэгдэл дамжуулах</string>
     <string name="watch_forwarding_standard">Стандарт Android</string>
     <string name="watch_forwarding_alarms_only">Зөвхөн дохиолол</string>
     <string name="watch_forwarding_every_reading">Шинэ утга бүр</string>
@@ -3879,6 +3879,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="wear_debug_apk">Wear OS-ийн дебаг APK-г ашиглана уу</string>
     <string name="wear_wireless_debug">Утасгүй дибаг хийхийг идэвхжүүлнэ үү</string>
     <string name="wear_install_on_watch">Цаг дээр суулгана уу</string>
+    <string name="wear_installing">Суулгаж байна…</string>
     <string name="wear_use_installer">ADB эсвэл Wear OS суулгагч ашиглана уу</string>
     <string name="wear_developer_options">Цагийн тохиргоо › Хөгжүүлэгчийн сонголт</string>
     <string name="wear_matching_build">Тохирох Wear OS хувилбарыг ашиглана уу</string>
@@ -3889,4 +3890,25 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="wear_no_release">Энэ хувилбарт тохирох цагны апп олдсонгүй.</string>
     <string name="wear_pair_again">Цаг дээрээ «Шинэ төхөөрөмж холбох» хэсгийг нээгээд дахин оролдоно уу.</string>
     <string name="wear_last_received">Энэ цаг дээр хамгийн сүүлд хүлээн авсан</string>
+    <string name="wear_check_watch_build">Цагийн аппыг шалгах</string>
+    <string name="wear_checking_watch_build">Цагийн аппыг шалгаж байна…</string>
+    <string name="wear_watch_build_matches">Цагийн апп утасны апптай тохирч байна</string>
+    <string name="wear_matching_watch_build_available">Цагт тохирох хувилбар байна</string>
+    <string name="wear_watch_build_newer">Цагийн апп утасны аппынхаас шинэ байна</string>
+    <string name="wear_watch_build_unverified">Цагт суулгасан хувилбарыг шалгаж чадсангүй</string>
+    <string name="wear_install_matching_build_action">Тохирох хувилбарыг суулгах</string>
+    <string name="wear_watch_app_installed">Цагийн апп суусан</string>
+    <string name="wear_adb_manage">ADB холболт</string>
+    <string name="wear_adb_saved">Холболтыг хадгалсан</string>
+    <string name="wear_adb_not_saved">Хадгалаагүй</string>
+    <string name="wear_adb_pair_action">Холбож дахин суулгах</string>
+    <string name="wear_adb_pair_again_action">Дахин холбож дахин суулгах</string>
+    <string name="wear_adb_forget">Энэ утасны холболтыг устгах</string>
+    <string name="wear_adb_forget_on_watch">Цаг дээр: Утасгүй дибаг хийх › Холбосон төхөөрөмжүүд</string>
+    <string name="wear_adb_management_description">Аппыг суулгахын тулд утасгүй дибаг хийх горимоор холбоно уу</string>
+    <string name="wear_adb_saved_unavailable">Хадгалсан холболтоор дахин холбогдож чадсангүй. Утасгүй дибаг хийх тохиргоог шалгах эсвэл дахин холбоно уу.</string>
+    <string name="wear_adb_completion_description">Утасгүй дибаг хийх горим асаалттай байвал энэ холболтыг 7 хоног дахин ашиглана</string>
+    <string name="wear_adb_keep_updates">Дараагийн шинэчлэлтэд хадгалах</string>
+    <string name="wear_adb_tear_down">Хадгалахгүй дуусгах</string>
+    <string name="wear_adb_forget_confirmation">Энэ утаснаас хадгалсан холболтыг устгана. Цагийн шинэчлэлтийг суулгахын тулд төхөөрөмжүүдийг дахин холбох шаардлагатай.</string>
 </resources>

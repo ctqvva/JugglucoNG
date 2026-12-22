@@ -41,6 +41,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,17 +58,22 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.text.DateFormat
 import java.util.Collections
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tk.glucodata.ui.components.AppScaffold
@@ -88,6 +94,7 @@ import tk.glucodata.ui.components.CardPosition
 import tk.glucodata.ui.components.MasterSwitchCard
 import tk.glucodata.ui.components.SectionLabel
 import tk.glucodata.ui.components.SettingsItem
+import tk.glucodata.ui.components.SettingsNavSwitchItem
 import tk.glucodata.ui.components.SettingsSwitchItem
 import tk.glucodata.ui.components.StyledSwitch
 import tk.glucodata.ui.components.cardShape
@@ -117,7 +124,37 @@ fun WatchSettingsScreen(navController: NavController) {
     var showHelp by rememberSaveable { mutableStateOf(false) }
     val gmsAvailable = remember { GoogleServices.isPlayServicesAvailable(Applic.app) }
     val wearConfigEnabled = wearOsEnabled && gmsAvailable
-    val garminStatusEnabled = kerfstokEnabled
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var wearNames by remember { mutableStateOf(emptyList<String>()) }
+    var garminName by remember { mutableStateOf<String?>(null) }
+
+    // Only read live connection state while the overview is visible. Enabled
+    // broadcast integrations do not imply a connected watch.
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            wearOsEnabled = WatchInterop.isWearOsEnabled()
+            kerfstokEnabled = WatchInterop.isKerfstokEnabled()
+        }
+    }
+    LaunchedEffect(lifecycle, wearConfigEnabled, kerfstokEnabled) {
+        if (!wearConfigEnabled) wearNames = emptyList()
+        if (!kerfstokEnabled) garminName = null
+        if (!wearConfigEnabled && !kerfstokEnabled) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val (wear, garmin) = withContext(Dispatchers.IO) {
+                    val names = if (wearConfigEnabled) WatchInterop.getWearNodes(null)
+                        .filter { it.appReachable }.map { it.displayName } else emptyList()
+                    val garmin = if (kerfstokEnabled) WatchInterop.connectedGarminWatchName() else null
+                    names to garmin
+                }
+                wearNames = wear
+                garminName = garmin
+                delay(if ((wearConfigEnabled && wear.isEmpty()) ||
+                    (kerfstokEnabled && garmin == null)) 3_000 else 15_000)
+            }
+        }
+    }
 
     AppScaffold(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0.dp),
@@ -153,160 +190,57 @@ fun WatchSettingsScreen(navController: NavController) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item("watch_transport_section") {
-                SectionLabel(stringResource(R.string.watch_transport_section), topPadding = 0.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SettingsSwitchItem(
-                        // ui-guardrails: allow text_property_literal - a product name, the same in every language
-                        title = "Watchdrip",
-                        checked = watchdripEnabled,
-                        icon = Symbols.WatchFilled,
-                        iconTint = MaterialTheme.colorScheme.tertiary,
-                        position = CardPosition.TOP,
-                        onCheckedChange = {
-                            watchdripEnabled = it
-                            Natives.setwatchdrip(it)
-                            tk.glucodata.WearToggleSync.push()
-                            watchdrip.set(it)
+                WatchTransportOverview(
+                    wearOsEnabled = wearOsEnabled,
+                    gmsAvailable = gmsAvailable,
+                    kerfstokEnabled = kerfstokEnabled,
+                    watchdripEnabled = watchdripEnabled,
+                    gadgetBridgeEnabled = gadgetBridgeEnabled,
+                    wearNames = if (wearConfigEnabled) wearNames else emptyList(),
+                    garminName = garminName.takeIf { kerfstokEnabled },
+                    forwardingMode = forwardingMode,
+                    onForwardingMode = { showForwardingModeDialog = true },
+                    onForwardingInterval = { showForwardingIntervalDialog = true },
+                    onWearToggle = { enabled ->
+                        if (!gmsAvailable && enabled) {
+                            Toast.makeText(context, R.string.watch_gms_unavailable_device, Toast.LENGTH_LONG).show()
+                        } else if (WatchInterop.setWearOsEnabled(enabled)) {
+                            wearOsEnabled = WatchInterop.isWearOsEnabled()
+                        } else {
+                            Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show()
                         }
-                    )
-                    SettingsSwitchItem(
-                        // ui-guardrails: allow text_property_literal - a product name, the same in every language
-                        title = "GadgetBridge",
-                        checked = gadgetBridgeEnabled,
-                        icon = Symbols.HubFilled,
-                        iconTint = MaterialTheme.colorScheme.tertiary,
-                        position = CardPosition.BOTTOM,
-                        onCheckedChange = {
-                            gadgetBridgeEnabled = it
-                            Natives.setgadgetbridge(it)
-                            SuperGattCallback.doGadgetbridge = it
-                            // The watch mirrors these switches; tell it now
-                            // rather than leave it a cycle behind.
-                            tk.glucodata.WearToggleSync.push()
+                    },
+                    onWearOpen = {
+                        if (wearOsEnabled || WatchInterop.setWearOsEnabled(true)) {
+                            wearOsEnabled = true
+                            navController.navigate("settings/watch/wearos-config")
+                        } else {
+                            Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show()
                         }
-                    )
-                }
+                    },
+                    onGarminToggle = { enabled ->
+                        if (WatchInterop.setKerfstokEnabled(context, enabled)) {
+                            kerfstokEnabled = enabled
+                        } else {
+                            Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onGarminOpen = { navController.navigate("settings/watch/garmin-status") },
+                    onWatchdripToggle = {
+                        watchdripEnabled = it
+                        Natives.setwatchdrip(it)
+                        tk.glucodata.WearToggleSync.push()
+                        watchdrip.set(it)
+                    },
+                    onGadgetBridgeToggle = {
+                        gadgetBridgeEnabled = it
+                        Natives.setgadgetbridge(it)
+                        SuperGattCallback.doGadgetbridge = it
+                        tk.glucodata.WearToggleSync.push()
+                    },
+                )
             }
 
-            item("watch_wearos_section") {
-                SectionLabel(stringResource(R.string.wear_os_title), topPadding = 0.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.wear_os_title),
-                        searchAnchor = SettingsSearchAnchors.forRow(R.string.wear_os_title),
-                        subtitle = if (gmsAvailable) stringResource(R.string.watch_wearos_enable_desc) else stringResource(R.string.watch_gms_unavailable),
-                        checked = wearOsEnabled,
-                        icon = Symbols.WatchFilled,
-                        iconTint = MaterialTheme.colorScheme.primary,
-                        position = CardPosition.TOP,
-                        onCheckedChange = { enabled ->
-                            if (!gmsAvailable && enabled) {
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.watch_gms_unavailable_device),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                                return@SettingsSwitchItem
-                            }
-                            if (WatchInterop.setWearOsEnabled(enabled)) {
-                                wearOsEnabled = WatchInterop.isWearOsEnabled()
-                            } else {
-                                Toast.makeText(context, context.getString(R.string.wentwrong), Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    )
-                    SettingsItem(
-                        title = stringResource(if (wearOsEnabled) R.string.wear_open_status_title else R.string.wear_setup_watch),
-                        subtitle = if (wearConfigEnabled) null else stringResource(if (gmsAvailable) R.string.watch_wearos_enable_desc else R.string.watch_gms_unavailable),
-                        icon = Symbols.SettingsFilled,
-                        iconTint = MaterialTheme.colorScheme.primary,
-                        position = CardPosition.BOTTOM,
-                        modifier = Modifier.alpha(if (gmsAvailable) 1f else 0.55f),
-                        onClick = if (gmsAvailable) {
-                            {
-                                if (wearOsEnabled || WatchInterop.setWearOsEnabled(true)) {
-                                    wearOsEnabled = true
-                                    navController.navigate("settings/watch/wearos-config")
-                                } else {
-                                    Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        } else {
-                            null
-                        }
-                    )
-                }
-            }
-
-            item("watch_garmin_section") {
-                SectionLabel("Garmin", topPadding = 0.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SettingsSwitchItem(
-                        // ui-guardrails: allow text_property_literal - a product name, the same in every language
-                        title = "Garmin Connect IQ",
-                        subtitle = stringResource(R.string.watch_kerfstok_bridge),
-                        checked = kerfstokEnabled,
-                        icon = Symbols.CheckCircleFilled,
-                        iconTint = MaterialTheme.colorScheme.secondary,
-                        position = CardPosition.TOP,
-                        onCheckedChange = { enabled ->
-                            if (WatchInterop.setKerfstokEnabled(context, enabled)) {
-                                kerfstokEnabled = enabled
-                            } else {
-                                Toast.makeText(context, context.getString(R.string.wentwrong), Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    )
-                    SettingsItem(
-                        title = stringResource(R.string.status),
-                        subtitle = if (garminStatusEnabled) {
-                            stringResource(R.string.watch_garmin_status_desc)
-                        } else {
-                            stringResource(R.string.watch_garmin_enable_hint)
-                        },
-                        icon = Symbols.LinkFilled,
-                        iconTint = MaterialTheme.colorScheme.secondary,
-                        position = CardPosition.BOTTOM,
-                        modifier = Modifier.alpha(if (garminStatusEnabled) 1f else 0.55f),
-                        onClick = if (garminStatusEnabled) {
-                            { navController.navigate("settings/watch/garmin-status") }
-                        } else {
-                            null
-                        }
-                    )
-                }
-            }
-
-            // What watch and band companion apps get to read from the phone notification.
-            item("watch_forwarding_section") {
-                SectionLabel(stringResource(R.string.watch_forwarding_section), topPadding = 0.dp)
-                val forwardingChoice = NotificationForwardingSettings.choice(forwardingMode)
-                val intervalChosen = forwardingChoice == NotificationForwardingSettings.MODE_INTERVAL
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SettingsItem(
-                        title = stringResource(R.string.watch_forwarding_title),
-                        searchAnchor = SettingsSearchAnchors.forRow(R.string.watch_forwarding_title),
-                        subtitle = watchForwardingChoiceLabel(forwardingChoice),
-                        icon = Symbols.SendFilled,
-                        iconTint = MaterialTheme.colorScheme.tertiary,
-                        position = if (intervalChosen) CardPosition.TOP else CardPosition.SINGLE,
-                        animatePosition = true,
-                        onClick = { showForwardingModeDialog = true }
-                    )
-                    if (intervalChosen) {
-                        SettingsItem(
-                            title = stringResource(R.string.watch_forwarding_interval_title),
-                            searchAnchor = SettingsSearchAnchors.forRow(R.string.watch_forwarding_interval_title),
-                            subtitle = pluralStringResource(R.plurals.watch_forwarding_minutes, forwardingMode, forwardingMode),
-                            icon = Symbols.TimerFilled,
-                            iconTint = MaterialTheme.colorScheme.tertiary,
-                            position = CardPosition.BOTTOM,
-                            animatePosition = true,
-                            onClick = { showForwardingIntervalDialog = true }
-                        )
-                    }
-                }
-            }
         }
     }
     if (showForwardingModeDialog) {
@@ -346,6 +280,128 @@ fun WatchSettingsScreen(navController: NavController) {
             ),
             onDismiss = { showHelp = false }
         )
+    }
+}
+
+@Composable
+internal fun WatchTransportOverview(
+    wearOsEnabled: Boolean,
+    gmsAvailable: Boolean,
+    kerfstokEnabled: Boolean,
+    watchdripEnabled: Boolean,
+    gadgetBridgeEnabled: Boolean,
+    wearNames: List<String>,
+    garminName: String?,
+    forwardingMode: Int,
+    onForwardingMode: () -> Unit,
+    onForwardingInterval: () -> Unit,
+    onWearToggle: (Boolean) -> Unit,
+    onWearOpen: () -> Unit,
+    onGarminToggle: (Boolean) -> Unit,
+    onGarminOpen: () -> Unit,
+    onWatchdripToggle: (Boolean) -> Unit,
+    onGadgetBridgeToggle: (Boolean) -> Unit,
+) {
+    val names = wearNames + listOfNotNull(garminName)
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WatchIllustration(
+                connected = names.isNotEmpty(),
+                symbol = if (names.isEmpty()) Symbols.WatchFilled else null,
+            )
+            if (names.isNotEmpty()) {
+                Text(names.joinToString("\n"), style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (gmsAvailable) {
+                SettingsNavSwitchItem(
+                    title = stringResource(R.string.wear_os_title),
+                    subtitle = stringResource(when {
+                        wearNames.isNotEmpty() -> R.string.status_connected
+                        wearOsEnabled -> R.string.wear_no_watch_connected_short
+                        else -> R.string.wear_setup_watch
+                    }),
+                    icon = Symbols.WatchFilled,
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    position = CardPosition.TOP,
+                    searchAnchor = SettingsSearchAnchors.forRow(R.string.wear_os_title),
+                    checked = wearOsEnabled,
+                    onCheckedChange = onWearToggle,
+                    onClick = onWearOpen,
+                )
+            } else {
+                SettingsSwitchItem(
+                    title = stringResource(R.string.wear_os_title),
+                    subtitle = stringResource(R.string.watch_gms_unavailable),
+                    icon = Symbols.WatchFilled,
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    position = CardPosition.TOP,
+                    searchAnchor = SettingsSearchAnchors.forRow(R.string.wear_os_title),
+                    checked = wearOsEnabled,
+                    onCheckedChange = onWearToggle,
+                )
+            }
+            SettingsNavSwitchItem(
+                // ui-guardrails: allow text_property_literal - product name
+                title = "Garmin Connect IQ",
+                subtitle = stringResource(if (garminName != null) R.string.status_connected else R.string.watch_kerfstok_bridge),
+                icon = Symbols.CheckCircleFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                checked = kerfstokEnabled,
+                onCheckedChange = onGarminToggle,
+                onClick = onGarminOpen,
+            )
+            SettingsSwitchItem(
+                // ui-guardrails: allow text_property_literal - a product name, the same in every language
+                title = "Watchdrip",
+                checked = watchdripEnabled,
+                icon = Symbols.WatchFilled,
+                iconTint = MaterialTheme.colorScheme.tertiary,
+                position = CardPosition.MIDDLE,
+                onCheckedChange = onWatchdripToggle,
+            )
+            SettingsSwitchItem(
+                // ui-guardrails: allow text_property_literal - a product name, the same in every language
+                title = "GadgetBridge",
+                checked = gadgetBridgeEnabled,
+                icon = Symbols.HubFilled,
+                iconTint = MaterialTheme.colorScheme.tertiary,
+                position = CardPosition.MIDDLE,
+                onCheckedChange = onGadgetBridgeToggle,
+            )
+            // Companion notification forwarding is another integration, not a separate section.
+            val forwardingChoice = NotificationForwardingSettings.choice(forwardingMode)
+            val intervalChosen = forwardingChoice == NotificationForwardingSettings.MODE_INTERVAL
+            SettingsItem(
+                title = stringResource(R.string.watch_forwarding_title),
+                searchAnchor = SettingsSearchAnchors.forRow(R.string.watch_forwarding_title),
+                subtitle = watchForwardingChoiceLabel(forwardingChoice),
+                icon = Symbols.SendFilled,
+                iconTint = MaterialTheme.colorScheme.tertiary,
+                position = if (intervalChosen) CardPosition.MIDDLE else CardPosition.BOTTOM,
+                animatePosition = true,
+                onClick = onForwardingMode,
+            )
+            if (intervalChosen) {
+                SettingsItem(
+                    title = stringResource(R.string.watch_forwarding_interval_title),
+                    searchAnchor = SettingsSearchAnchors.forRow(R.string.watch_forwarding_interval_title),
+                    subtitle = pluralStringResource(R.plurals.watch_forwarding_minutes, forwardingMode, forwardingMode),
+                    icon = Symbols.TimerFilled,
+                    iconTint = MaterialTheme.colorScheme.tertiary,
+                    position = CardPosition.BOTTOM,
+                    animatePosition = true,
+                    onClick = onForwardingInterval,
+                )
+            }
+        }
     }
 }
 
@@ -410,6 +466,7 @@ private fun WatchForwardingPickerDialog(
 fun GarminStatusScreen(navController: NavController) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val bridgeEnabled = WatchInterop.isKerfstokEnabled()
     var snapshot by remember { mutableStateOf(WatchInterop.getGarminSnapshot()) }
     var kerfstokDark by rememberSaveable { mutableStateOf(WatchInterop.isKerfstokDarkMode()) }
 
@@ -494,6 +551,7 @@ fun GarminStatusScreen(navController: NavController) {
                 SectionLabel(stringResource(R.string.actions_section), topPadding = 0.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
+                        enabled = bridgeEnabled,
                         onClick = {
                             val ok = WatchInterop.reinitGarmin()
                             Toast.makeText(
@@ -512,6 +570,7 @@ fun GarminStatusScreen(navController: NavController) {
                         Text(stringResource(R.string.reinit))
                     }
                     OutlinedButton(
+                        enabled = bridgeEnabled,
                         onClick = {
                             val ok = WatchInterop.syncGarmin()
                             Toast.makeText(
@@ -530,6 +589,7 @@ fun GarminStatusScreen(navController: NavController) {
                         Text(stringResource(R.string.sync))
                     }
                     OutlinedButton(
+                        enabled = bridgeEnabled,
                         onClick = {
                             val ok = WatchInterop.sendGarminQueueNext()
                             Toast.makeText(
