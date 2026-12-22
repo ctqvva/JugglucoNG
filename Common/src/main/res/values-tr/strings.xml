@@ -3743,6 +3743,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="android_auto_measured_at">Ölçüm saati %1$s · %2$s</string>
     <string name="android_auto_just_now">az önce</string>
     <string name="android_auto_minutes_ago">%1$d dk önce</string>
+    <string name="reading_minutes_ago">%1$d dk önce</string>
     <string name="android_auto_refresh">Yenile</string>
     <string name="health_connect_open_settings">Health Connect ayarları</string>
     <string name="health_connect_unavailable_toast">Health Connect bu cihazda kullanılamıyor</string>
