@@ -179,6 +179,7 @@ object CalibrationManager {
         val revision: Long,
         val tuning: CalibrationTuning,
         val applyToPast: Boolean,
+        val historyGraceMs: Long?,
     )
 
     private data class IntegratedContextCacheKey(
@@ -893,8 +894,11 @@ object CalibrationManager {
         return getValidPoints(isRawMode = isRawMode, sensorId = sensorId)
     }
 
-    private fun getHistoryAwarePointsForSensor(isRawMode: Boolean, sensorId: String): List<CalPoint> {
-        if (!_lockPastHistory.value || !_keepDisabledHistory.value) {
+    private fun getHistoryAwarePointsForSensor(
+        isRawMode: Boolean, sensorId: String, includeArrival: Boolean = false,
+    ): List<CalPoint> {
+        val includeDisabled = _lockPastHistory.value && _keepDisabledHistory.value
+        if (!includeArrival && !includeDisabled) {
             return getValidPoints(isRawMode = isRawMode, sensorId = sensorId)
         }
 
@@ -902,16 +906,17 @@ object CalibrationManager {
         val normalizedSensorId = normalizeSensorId(sensorId)
         return _calibrations.value
             .asSequence()
-            .filter { matchesMode(it, isRawMode) && sensorMatches(it.sensorId, normalizedSensorId) }
+            .filter { (includeDisabled || it.isEnabled) && matchesMode(it, isRawMode) && sensorMatches(it.sensorId, normalizedSensorId) }
             .map { p ->
                 CalPoint(
                     x = (if (isRawMode) p.sensorValueRaw else p.sensorValue).toDouble(),
                     y = p.userValue.toDouble(),
                     timestamp = p.timestamp,
-                    isEnabled = p.isEnabled
+                    isEnabled = p.isEnabled,
+                    arrivedAtMs = if (includeArrival) prefs.getLong(pointAddedAtKey(p), 0L) else 0L,
                 )
             }
-            .filter { it.x.isFinite() && it.x > 0.0 && it.y.isFinite() && it.y > 0.0 }
+            .filter { !includeDisabled || (it.x.isFinite() && it.x > 0.0 && it.y.isFinite() && it.y > 0.0) }
             .toList()
     }
     
@@ -2270,7 +2275,16 @@ object CalibrationManager {
      * The instance is reused across rebuilds until a calibration or setting
      * changes, so a rebuild that adds one reading calibrates one reading.
      */
-    internal fun seriesCalibrator(isRawMode: Boolean, sensorIdOverride: String?): SeriesCalibrator? {
+    internal fun seriesCalibrator(
+        isRawMode: Boolean,
+        sensorIdOverride: String?,
+        historyGraceMs: Long? = null,
+    ): SeriesCalibrator? {
+        // Arrival metadata is written during settlement, not when the table is
+        // published. Never cache a partial cut of that metadata.
+        val historyRevision = if (historyGraceMs != null) {
+            _presentationRevision.value ?: return null
+        } else null
         val currentSensor = resolveSensorId(sensorIdOverride)
         if (!isEnabledForMode(isRawMode, currentSensor)) return null
         if (tk.glucodata.drivers.ManagedSensorRuntime.integratesUserCalibration(currentSensor, isRawMode)) {
@@ -2283,16 +2297,20 @@ object CalibrationManager {
             revision = calibrationRevision,
             tuning = tuning,
             applyToPast = _applyToPast.value,
+            historyGraceMs = historyGraceMs,
         )
         synchronized(seriesCalibrators) { seriesCalibrators[key] }?.let { return it }
-        val context = resolveCalibrationContext(isRawMode, currentSensor) ?: return null
+        val context = resolveCalibrationContext(isRawMode, currentSensor, includeArrival = historyGraceMs != null) ?: return null
         val calibrator = SeriesCalibrator(
             allPoints = context.allPoints,
             earliestPoint = context.earliestPoint,
             algorithm = context.algorithm.storageValue,
             tuning = tuning,
             applyToPast = key.applyToPast,
+            historyGraceMs = historyGraceMs,
         )
+        if (historyRevision != null &&
+            (historyRevision != key.revision || _presentationRevision.value != historyRevision)) return null
         synchronized(seriesCalibrators) {
             // Anything from an older revision is stale by definition; a handful
             // of (mode, sensor) instances is all that ever belongs here.
@@ -2554,11 +2572,12 @@ object CalibrationManager {
 
     private fun resolveCalibrationContext(
         isRawMode: Boolean,
-        sensorIdOverride: String?
+        sensorIdOverride: String?,
+        includeArrival: Boolean = false,
     ): CalibrationContext? {
         val currentSensor = resolveSensorId(sensorIdOverride)
         if (!isEnabledForMode(isRawMode, currentSensor)) return null
-        val allPoints = getHistoryAwarePointsForSensor(isRawMode = isRawMode, sensorId = currentSensor)
+        val allPoints = getHistoryAwarePointsForSensor(isRawMode = isRawMode, sensorId = currentSensor, includeArrival = includeArrival)
         val activePoints = allPoints.filter { it.isEnabled }
         if (activePoints.isEmpty()) {
             return null

@@ -57,12 +57,13 @@ object HistoryChartModelBuilder {
         hideInitialWhenCalibrated: Boolean = true,
         gapThresholdMs: Long = GlucoseChartGap.THRESHOLD_MS,
         isMmol: Boolean = true,
+        unrecordedCalibration: Calibration? = null,
     ): HistoryChartModel {
         if (inputs.isEmpty()) return HistoryChartModel.EMPTY
         val previewThreshold = if (isMmol) PREVIEW_MMOL else tk.glucodata.ui.util.GlucoseFormatter.mmolToMg(PREVIEW_MMOL)
         return HistoryChartModel(
             inputs.map { input ->
-                buildSeries(input, ownership, calibration, hasCalibration, hideInitialWhenCalibrated, gapThresholdMs, previewThreshold)
+                buildSeries(input, ownership, calibration, hasCalibration, hideInitialWhenCalibrated, gapThresholdMs, previewThreshold, unrecordedCalibration)
             }
         )
     }
@@ -94,6 +95,7 @@ object HistoryChartModelBuilder {
         hideInitialWhenCalibrated: Boolean,
         gapThresholdMs: Long,
         previewThreshold: Float,
+        unrecordedCalibration: Calibration?,
     ): ChartSeriesModel {
         val isRawMode = input.viewMode == 1 || input.viewMode == 3
         val defaultLook = if (input.isPrimary) ChartLook.MAIN else ChartLook.SECONDARY
@@ -138,12 +140,18 @@ object HistoryChartModelBuilder {
             val live = liveValue(point, isRawMode, sensorId, calibration)
             val sensorChanged = lastSensorId != null && !tk.glucodata.SensorIdentity.matches(lastSensorId, sensorId)
             val gap = lastTimestamp != Long.MIN_VALUE && (point.timestamp - lastTimestamp) > gapThresholdMs
-            if (sensorChanged || gap || recorded == null || live == null) flushPreview()
-            if (recorded != null && live != null) {
-                preview.add(ChartPointModel(point.timestamp, live, sensorId))
-                if (kotlin.math.abs(live - recorded) > previewThreshold) differs = true
+            val value = recorded ?: if (unrecordedCalibration == null) live else {
+                liveValue(point, isRawMode, sensorId, unrecordedCalibration)
             }
-            val value = recorded ?: live ?: continue
+            val differsFromLive = value != null && live != null &&
+                kotlin.math.abs(live - value) > previewThreshold
+            val showPreview = recorded != null || differsFromLive
+            if (sensorChanged || gap || !showPreview || live == null) flushPreview()
+            if (showPreview && live != null) {
+                preview.add(ChartPointModel(point.timestamp, live, sensorId))
+                differs = differs || differsFromLive
+            }
+            if (value == null) continue
             val look = when (ownership.isMainAt(sensorId, point.timestamp)) {
                 true -> ChartLook.MAIN
                 false -> ChartLook.SECONDARY
