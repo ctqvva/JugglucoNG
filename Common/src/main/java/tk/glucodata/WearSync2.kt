@@ -1123,8 +1123,7 @@ object WearSync2 {
                 ) {
                     trailers.iCanLifecycle?.let { lifecycle ->
                         val context = Applic.app
-                        if (WearICanLifecycleStore.lookup(context, serial) != lifecycle) {
-                            WearICanLifecycleStore.update(context, serial, lifecycle)
+                        if (WearICanLifecycleStore.update(context, wireSerial, lifecycle)) {
                             UiRefreshBus.requestSyncedDataRefresh()
                         }
                     }
@@ -1260,7 +1259,7 @@ object WearSync2 {
             }
             if (Applic.isWearable && written > 0 && !localOwner && !repair) {
                 // Store actual lifecycle independently of the bounded history shell origin.
-                trailers.iCanLifecycle?.let { WearICanLifecycleStore.update(context, serial, it) }
+                trailers.iCanLifecycle?.let { WearICanLifecycleStore.update(context, wireSerial, it) }
             }
             if (written > 0) {
                 // The receiver follows the mirrored selection, not the
