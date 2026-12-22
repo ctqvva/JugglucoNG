@@ -12,7 +12,10 @@
     <uses-permission android:name="com.google.android.wearable.permission.RECEIVE_COMPLICATION_DATA_PRIVILEGED" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Watch Face Push: install/update the bundled WFF face
-         (assets/default_watchface.apk) on Wear OS 6. -->
+         (assets/default_watchface.apk) on Wear OS 6. The library
+         declares minSdk 33; the app still supports older watches, and
+         BundledWatchFaceReceiver only touches the API on API 36+. -->
+    <uses-sdk tools:overrideLibrary="androidx.wear.watchfacepush" />
     <uses-permission android:name="com.google.wear.permission.PUSH_WATCH_FACES" />
 <!--    <uses-feature android:name="android.hardware.type.watch" android:required="false" /> -->
     <uses-feature android:name="android.hardware.type.watch" android:required="${requireWatch}" />
