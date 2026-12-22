@@ -1,6 +1,10 @@
 package tk.glucodata.data.calibration
 
 import android.content.Context
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -14,6 +18,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import tk.glucodata.Applic
 import tk.glucodata.SensorIdentity
+import tk.glucodata.data.HistoryDatabase
+import tk.glucodata.data.journal.JournalEntryEntity
 
 /**
  * A journal-derived calibration has to stay gone once the user removes it. Its
@@ -204,6 +210,103 @@ class JournalCalibrationDismissalTests {
         sync(first)
 
         assertEquals(listOf(1L), rows.map { it.journalEntryId })
+    }
+
+    /**
+     * Restoring meter-only settings while journal-wide mode is on (and the
+     * other way round) must not purge the linked points: the two switches
+     * are restored as one change, and a purge queued before the final mode
+     * was known re-checks instead of deleting.
+     */
+    @Test
+    fun restoringTheOtherModeKeepsLinkedPoints() = runBlocking {
+        val stickAt = System.currentTimeMillis() - 10 * 60_000L
+        val entry = JournalCalibrationPolicy.JournalBloodGlucose(
+            entryId = 1L,
+            timestamp = stickAt,
+            glucoseMgDl = 120f,
+            fromMeter = true,
+        )
+        val lanes = (0..24).map { step ->
+            JournalCalibrationPolicy.SensorLanes(stickAt - step * 5 * 60_000L, 100f, 96f)
+        }
+        val plan = JournalCalibrationPolicy.plan(
+            entries = listOf(entry),
+            history = lanes,
+            existing = rows,
+            sensorId = sensor,
+            isMmol = false,
+            nowMillis = stickAt + 60_000L,
+            matchesSensor = CalibrationManager::calibrationMatchesSensor,
+            dismissedTimestamps = emptySet(),
+        )
+        CalibrationManager.applyJournalCalibrationPlan(plan, "test")
+        assertEquals(1, rows.size)
+        // The stick itself, so a real sync pass that fires during the test
+        // reconciles against it instead of reading it as deleted.
+        val journalDao = HistoryDatabase.getInstance(Applic.app).journalDao()
+        journalDao.upsertEntry(
+            JournalEntryEntity(
+                id = 1L,
+                timestamp = stickAt,
+                sensorSerial = sensor,
+                entryType = "fingerstick",
+                title = "Finger stick",
+                note = null,
+                amount = null,
+                glucoseValueMgDl = 120f,
+                durationMinutes = null,
+                intensity = null,
+                insulinPresetId = null,
+                source = "meter",
+                sourceRecordId = null,
+                createdAt = stickAt,
+                updatedAt = stickAt,
+            )
+        )
+
+        suspend fun restoreModes(journal: Boolean, meter: Boolean) {
+            val started = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            val holder = async(Dispatchers.IO) {
+                JournalCalibrationSync.betweenSyncs {
+                    started.complete(Unit)
+                    gate.await()
+                }
+            }
+            started.await()
+            // The purge the old one-switch-at-a-time restore queued while
+            // both modes were momentarily off.
+            JournalCalibrationSync.onSettingChanged(false)
+            CalibrationManager.setJournalCalibrationModes(
+                calibrateFromJournal = journal,
+                autoMeterCalibration = meter,
+            )
+            gate.complete(Unit)
+            holder.await()
+            delay(400)
+            assertEquals(journal, CalibrationManager.calibrateFromJournal.value)
+            assertEquals(meter, CalibrationManager.autoMeterCalibration.value)
+            assertEquals(1, rows.size)
+            // Cancel the coalesced sync the restore scheduled; the purge
+            // this queues must also re-check and keep the point.
+            JournalCalibrationSync.onSettingChanged(false)
+            delay(200)
+            assertEquals(1, rows.size)
+        }
+
+        try {
+            restoreModes(journal = false, meter = true)
+            restoreModes(journal = true, meter = false)
+        } finally {
+            CalibrationManager.setJournalCalibrationModes(
+                calibrateFromJournal = false,
+                autoMeterCalibration = false,
+            )
+            delay(400)
+            journalDao.deleteEntryById(1L)
+        }
+        assertTrue(rows.isEmpty())
     }
 
     @Test

@@ -14,12 +14,14 @@ import tk.glucodata.Natives
 import tk.glucodata.SensorIdentity
 import tk.glucodata.data.HistoryRepository
 import tk.glucodata.data.journal.JournalEntry
+import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalRepository
 import tk.glucodata.ui.util.inDisplayUnit
 
 /**
  * Keeps the calibration table in step with the journal's blood-glucose entries
- * while "calibrate from journal BG" is on.
+ * while "calibrate from journal BG" or the narrower "auto-calibrate from a
+ * connected meter when stable" is on.
  *
  * The work is a reconciliation, not an append, because a journal entry can be
  * edited, re-timed or deleted after the calibration was derived from it. It is
@@ -55,7 +57,7 @@ object JournalCalibrationSync {
 
     /** Called whenever journal entries change; cheap when the feature is off. */
     fun onJournalChanged() {
-        if (!CalibrationManager.shouldCalibrateFromJournal()) return
+        if (!CalibrationManager.shouldSyncJournalCalibrations()) return
         requestSync("journalChanged")
     }
 
@@ -66,9 +68,9 @@ object JournalCalibrationSync {
             synchronized(scheduleLock) { pending?.cancel() }
             scope.launch {
                 syncLock.withLock {
-                    // Re-check under the lock: the mode switched back on
+                    // Re-check under the lock: a mode switched back on
                     // while this purge waited must not lose its points.
-                    if (!CalibrationManager.shouldCalibrateFromJournal()) {
+                    if (!CalibrationManager.shouldSyncJournalCalibrations()) {
                         CalibrationManager.purgeJournalCalibrations()
                     }
                 }
@@ -78,7 +80,7 @@ object JournalCalibrationSync {
 
     /** Re-pairs on startup, so entries added while the app was gone are picked up. */
     fun onAppStart() {
-        if (!CalibrationManager.shouldCalibrateFromJournal()) return
+        if (!CalibrationManager.shouldSyncJournalCalibrations()) return
         requestSync("appStart")
     }
 
@@ -95,7 +97,7 @@ object JournalCalibrationSync {
 
     suspend fun syncNow(reason: String) {
         syncLock.withLock {
-            if (!CalibrationManager.shouldCalibrateFromJournal()) return
+            if (!CalibrationManager.shouldSyncJournalCalibrations()) return
             val currentSensorId = CalibrationManager.getResolvedCurrentSensorId()
             val now = System.currentTimeMillis()
             val since = now - LOOKBACK_MS
@@ -174,6 +176,7 @@ object JournalCalibrationSync {
                     entryId = entry.id,
                     timestamp = entry.timestamp,
                     glucoseMgDl = entry.glucoseValueMgDl ?: 0f,
+                    fromMeter = entry.source == JournalEntrySource.METER,
                 )
             }
 
@@ -182,12 +185,14 @@ object JournalCalibrationSync {
                 val histories = mutableListOf<List<JournalCalibrationPolicy.SensorLanes>>()
                 val memberStates = mutableListOf<MemberHistoryState>()
                 for (sensorId in group) {
-                    // History starts one match window before the journal
-                    // cutoff: a stick just inside the cutoff still needs a
-                    // reading to pair against, or the rolling cutoff would
-                    // delete a valid point it can no longer recreate. The
-                    // journal query and checkedSinceMillis stay at `since`.
-                    val historyStart = since - JournalCalibrationPolicy.MATCH_WINDOW_MS
+                    // History starts one stability window before the
+                    // journal cutoff: a stick just inside the cutoff still
+                    // needs a reading to pair against and, in meter-only
+                    // mode, its pre-stick curve judged, or the rolling
+                    // cutoff would delete a valid point it can no longer
+                    // recreate. The journal query and checkedSinceMillis
+                    // stay at `since`.
+                    val historyStart = since - JournalCalibrationPolicy.STABILITY_WINDOW_MS
                     // Only the record's own readings may pair: display
                     // history also carries imported and unknown-source rows,
                     // and a stick retimed past a retired sensor's end into
@@ -247,6 +252,8 @@ object JournalCalibrationSync {
                     // other groups are visited to maintain existing links.
                     createNewPoints = currentSensorId.isNotBlank() &&
                         group.any { CalibrationManager.calibrationMatchesSensor(it, currentSensorId) },
+                    calibrateAllEntries = CalibrationManager.shouldCalibrateFromJournal(),
+                    autoMeterWhenStable = CalibrationManager.shouldAutoMeterCalibration(),
                     historyAvailable = !historyUnavailable,
                 )
                 CalibrationManager.applyJournalCalibrationPlan(plan, reason)

@@ -76,6 +76,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tk.glucodata.BuildConfig
 import tk.glucodata.DataSmoothing
+import tk.glucodata.GlucoseMeterManager
 import tk.glucodata.Natives
 import tk.glucodata.R
 import tk.glucodata.SensorBluetooth
@@ -248,6 +249,14 @@ fun ExpressiveSettingsScreen(
     val notificationChartEnabled by viewModel.notificationChartEnabled.collectAsStateWithLifecycle()
     val notificationRows = remember(context) { SettingsSearchIndex.notificationRows(context) }
     val hiddenRows = remember(context) { SettingsSearchIndex.hiddenRows(context) }
+    val autoMeterCalibration by CalibrationManager.autoMeterCalibration.collectAsStateWithLifecycle()
+    val hasConfiguredMeter by produceState(false, context) {
+        value = withContext(Dispatchers.IO) {
+            CalibrationManager.init(context.applicationContext)
+            GlucoseMeterManager.configuredMeters().isNotEmpty()
+        }
+    }
+    val showAutoMeterCalibration = hasConfiguredMeter || autoMeterCalibration
     val doseHints by viewModel.stateDoseHintEnabled.collectAsStateWithLifecycle()
     val healthConnectActivity by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val healthConnectWeight by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
@@ -259,7 +268,7 @@ fun ExpressiveSettingsScreen(
     val searchCandidates = remember(
         context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
         showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex, showSyai,
-        notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity, heartRateEnabled
+        notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity, heartRateEnabled, showAutoMeterCalibration
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
             when (condition) {
@@ -298,6 +307,7 @@ fun ExpressiveSettingsScreen(
                 SettingsSearchCondition.CLONE_CUSTOM_SERVER -> hiddenRows.customCloneServer
                 SettingsSearchCondition.CLONE_CUSTOM_RENDEZVOUS -> hiddenRows.customRendezvous
                 SettingsSearchCondition.APP_UPDATES_SUPPORTED -> hiddenRows.appUpdatesSupported
+                SettingsSearchCondition.CONNECTED_METER -> showAutoMeterCalibration
             }
         }
     }

@@ -155,6 +155,12 @@ internal enum class SettingsSearchCondition {
 
     /** The update options; a store or debug build has none. */
     APP_UPDATES_SUPPORTED,
+
+    /**
+     * Auto-calibrate from a connected meter: once a meter is set up, and
+     * while the mode stays enabled after the last meter is removed.
+     */
+    CONNECTED_METER,
 }
 
 /**
@@ -390,6 +396,9 @@ internal object SettingsSearchIndex {
         // The calibration switches are toggle rows in one card that a result cannot scroll to.
         SettingsSearchEntry(R.string.calibration_from_journal_title, CALIBRATION, Symbols.WaterDropFilled, P,
             route("settings/calibrations"), terms = listOf("fingerstick"), inner = true),
+        SettingsSearchEntry(R.string.calibration_auto_meter_title, CALIBRATION, Symbols.WaterDropFilled, P,
+            route("settings/calibrations"), terms = listOf("fingerstick", "meter"),
+            condition = SettingsSearchCondition.CONNECTED_METER, inner = true),
         SettingsSearchEntry(R.string.calibratepast, CALIBRATION, Symbols.WaterDropFilled, P,
             route("settings/calibrations"), inner = true),
         SettingsSearchEntry(R.string.calibrate_a, CALIBRATION, Symbols.WaterDropFilled, P,

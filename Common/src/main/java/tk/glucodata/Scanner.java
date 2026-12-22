@@ -26,4 +26,7 @@ interface Scanner {
 	 boolean init() ;
 	 boolean start() ;
 	 void stop() ;
+	 default boolean coversPendingTargets() {
+		 return true;
+	 }
 }
