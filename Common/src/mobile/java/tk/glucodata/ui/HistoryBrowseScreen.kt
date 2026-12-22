@@ -444,6 +444,7 @@ fun HistoryBrowseScreen(
     title: String,
     browseMode: TimelineBrowseMode = TimelineBrowseMode.HISTORY,
     journalEnabled: Boolean = false,
+    bloodPressureEnabled: Boolean = false,
     chartRangeColors: Boolean = false,
     journalEntries: List<JournalEntry> = emptyList(),
     journalInsulinPresets: List<JournalInsulinPreset> = emptyList(),
@@ -503,10 +504,16 @@ fun HistoryBrowseScreen(
     var selectedJournalTypeFilters by rememberSaveable {
         mutableStateOf(JournalEntryType.displayRowTypes.map { it.name })
     }
-    val selectedJournalTypes = remember(selectedJournalTypeFilters) {
+    val rawSelectedJournalTypes = remember(selectedJournalTypeFilters) {
         selectedJournalTypeFilters.mapNotNull { name ->
             runCatching { JournalEntryType.valueOf(name) }.getOrNull()
         }
+    }
+    val visibleJournalTypes = remember(bloodPressureEnabled) {
+        if (bloodPressureEnabled) JournalEntryType.displayRowTypes else JournalEntryType.journalRowTypes
+    }
+    val selectedJournalTypes = remember(rawSelectedJournalTypes, visibleJournalTypes) {
+        rawSelectedJournalTypes.filter { it in visibleJournalTypes }
     }
 
     val customRange = remember(customRangeStartMillis, customRangeEndMillis) {
@@ -800,9 +807,9 @@ fun HistoryBrowseScreen(
             }
             if (journalEnabled) {
                 item(key = "history-journal-filter") {
-                    val filterOptions = remember {
+                    val filterOptions = remember(visibleJournalTypes) {
                         listOf(HistoryFilterOption.Readings) +
-                            JournalEntryType.displayRowTypes.map { HistoryFilterOption.Journal(it) }
+                            visibleJournalTypes.map { HistoryFilterOption.Journal(it) }
                     }
                     val selectedFilterOptions = remember(showReadingRows, selectedJournalTypes) {
                         buildList {
@@ -826,10 +833,10 @@ fun HistoryBrowseScreen(
                                 }
                                 is HistoryFilterOption.Journal -> {
                                     val filterType = filterOption.type
-                                    selectedJournalTypeFilters = if (filterType in selectedJournalTypes) {
-                                        selectedJournalTypes.filterNot { it == filterType }.map { it.name }
+                                    selectedJournalTypeFilters = if (filterType in rawSelectedJournalTypes) {
+                                        rawSelectedJournalTypes.filterNot { it == filterType }.map { it.name }
                                     } else {
-                                        (selectedJournalTypes + filterType).map { it.name }
+                                        (rawSelectedJournalTypes + filterType).map { it.name }
                                     }
                                 }
                             }

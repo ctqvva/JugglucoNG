@@ -122,6 +122,7 @@ fun JournalScreen(
     journalInsulinPresets: List<JournalInsulinPreset>,
     journalFoods: List<JournalFood>,
     healthConnectActivityEnabled: Boolean = false,
+    bloodPressureEnabled: Boolean = false,
     heartRateView: tk.glucodata.ui.HeartRateChartView = tk.glucodata.ui.HeartRateChartView.OFF,
     sensorId: String?,
     onPointClick: ((GlucosePoint) -> Unit)?,
@@ -164,10 +165,16 @@ fun JournalScreen(
     // Not saveable: leaving the screen by any route closes the menu, as it did the popup.
     var fabExpanded by remember { mutableStateOf(false) }
 
-    val selectedTypes = remember(selectedTypeFilters) {
+    val rawSelectedTypes = remember(selectedTypeFilters) {
         selectedTypeFilters.mapNotNull { name ->
             runCatching { JournalEntryType.valueOf(name) }.getOrNull()
         }
+    }
+    val visibleRowTypes = remember(bloodPressureEnabled) {
+        if (bloodPressureEnabled) JournalEntryType.displayRowTypes else JournalEntryType.journalRowTypes
+    }
+    val selectedTypes = remember(rawSelectedTypes, visibleRowTypes) {
+        rawSelectedTypes.filter { it in visibleRowTypes }
     }
     val displayEntries = remember(journalEntries) { journalEntries.filterNot { it.isRawHealthConnectStepBatch() } }
     val hasInsulinHistory = remember(displayEntries) { displayEntries.any { it.type == JournalEntryType.INSULIN } }
@@ -326,12 +333,13 @@ fun JournalScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 JournalTypeFilter(
                     includeInsulin = LocalJournalInsulinUi.current.enabled || hasInsulinHistory,
+                    includeBloodPressure = bloodPressureEnabled,
                     selectedTypes = selectedTypes,
                     onToggle = { type ->
-                        selectedTypeFilters = if (type in selectedTypes) {
-                            selectedTypes.filterNot { it == type }.map { it.name }
+                        selectedTypeFilters = if (type in rawSelectedTypes) {
+                            rawSelectedTypes.filterNot { it == type }.map { it.name }
                         } else {
-                            (selectedTypes + type).map { it.name }
+                            (rawSelectedTypes + type).map { it.name }
                         }
                         clearChartAction()
                     }
@@ -803,6 +811,7 @@ private fun JournalMetricCard(
 @Composable
 private fun JournalTypeFilter(
     includeInsulin: Boolean,
+    includeBloodPressure: Boolean,
     selectedTypes: List<JournalEntryType>,
     onToggle: (JournalEntryType) -> Unit
 ) {
@@ -810,8 +819,13 @@ private fun JournalTypeFilter(
     val selectedContentColor = MaterialTheme.colorScheme.onSurface
     val unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
     val unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val baseTypes = if (includeBloodPressure) {
+        JournalEntryType.displayRowTypes
+    } else {
+        JournalEntryType.journalRowTypes
+    }
     ConnectedButtonGroup(
-        options = if (includeInsulin) JournalEntryType.displayRowTypes else JournalEntryType.displayRowTypes - JournalEntryType.INSULIN,
+        options = if (includeInsulin) baseTypes else baseTypes - JournalEntryType.INSULIN,
         selectedOptions = selectedTypes,
         multiSelect = true,
         onOptionSelected = onToggle,
