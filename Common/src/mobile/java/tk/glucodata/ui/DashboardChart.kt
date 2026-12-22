@@ -272,6 +272,7 @@ private fun buildDashboardChartModel(
     hasCalibration: Boolean,
     hideInitialWhenCalibrated: Boolean,
     isMmol: Boolean,
+    historyCalibrationGraceMs: Long?,
 ): tk.glucodata.chart.HistoryChartModel {
     fun toShared(point: GlucosePoint) = point.toSharedGlucosePoint()
     val primary = primarySerial?.trim()?.takeIf { it.isNotEmpty() }
@@ -304,18 +305,29 @@ private fun buildDashboardChartModel(
     // lookup per point: answering each from scratch made a rebuild cost
     // seconds once the store outgrew the per-value cache. Same numbers as
     // getCalibratedValue — see SeriesCalibrator.
-    val calibrators = tk.glucodata.chart.LookupOnce<Pair<Boolean, String>, tk.glucodata.data.calibration.SeriesCalibrator> { (isRaw, sensorId) ->
-        if (tk.glucodata.data.calibration.CalibrationManager.hasActiveCalibration(isRaw, sensorId)) {
-            tk.glucodata.data.calibration.CalibrationManager.seriesCalibrator(isRaw, sensorId)
-        } else {
-            null
+    val manager = tk.glucodata.data.calibration.CalibrationManager
+    val historicalCalibrators = historyCalibrationGraceMs?.let { graceMs ->
+        tk.glucodata.chart.LookupOnce<Pair<Boolean, String>, tk.glucodata.data.calibration.SeriesCalibrator> { (isRaw, sensorId) ->
+            if (manager.hasActiveCalibration(isRaw, sensorId)) {
+                manager.seriesCalibrator(isRaw, sensorId, historyGraceMs = graceMs)
+            } else null
         }
+    }
+    val calibrators = tk.glucodata.chart.LookupOnce<Pair<Boolean, String>, tk.glucodata.data.calibration.SeriesCalibrator> { (isRaw, sensorId) ->
+        historicalCalibrators?.get(isRaw to sensorId)
+            ?: if (manager.hasActiveCalibration(isRaw, sensorId)) manager.seriesCalibrator(isRaw, sensorId) else null
     }
     val calibration = tk.glucodata.chart.HistoryChartModelBuilder.Calibration { base, timestamp, isRaw, sensorId ->
         calibrators[isRaw to sensorId]?.calibrate(base, timestamp)
     }
+    val historical = historicalCalibrators?.let { calibratorsWithArrival ->
+        tk.glucodata.chart.HistoryChartModelBuilder.Calibration { base, timestamp, isRaw, sensorId ->
+            calibratorsWithArrival[isRaw to sensorId]?.calibrateHistorical(base, timestamp)
+        }
+    }
     return tk.glucodata.chart.HistoryChartModelBuilder.build(
         inputs, ownership, calibration,
+        unrecordedCalibration = historical,
         hasCalibration = hasCalibration,
         isMmol = isMmol,
         hideInitialWhenCalibrated = hideInitialWhenCalibrated,
@@ -358,6 +370,7 @@ internal fun resolveDashboardChart(inputs: ChartResolutionInputs): ChartResoluti
         hasCalibration = inputs.hasCalibration,
         hideInitialWhenCalibrated = inputs.hideInitialWhenCalibrated,
         isMmol = inputs.isMmol,
+        historyCalibrationGraceMs = inputs.historyCalibrationGraceMs,
     ).withoutRepeatedSegments(display.previousSeries)
     chartModel.series.forEach { it.prepareLookups() }
     val visiblePeers = if (display.previousSeries.isEmpty()) peerChartSeries else {
@@ -1538,6 +1551,9 @@ fun InteractiveGlucoseChart(
     val calibrationRevision by tk.glucodata.data.calibration.CalibrationManager.revision.collectAsStateWithLifecycle()
     val presentationRevision by tk.glucodata.data.calibration.CalibrationManager.presentationRevision.collectAsStateWithLifecycle()
     val settlingDisplay = presentationRevision != calibrationRevision
+    val freezeDisplayedValues by tk.glucodata.data.calibration.CalibrationManager.freezeDisplayedValues.collectAsStateWithLifecycle()
+    val sealGraceHours by tk.glucodata.data.calibration.CalibrationManager.displaySealGraceHours.collectAsStateWithLifecycle()
+    val historyCalibrationGraceMs = if (freezeDisplayedValues) sealGraceHours * 3_600_000L else null
     val isRawModeChart = viewMode == 1 || viewMode == 3
     // A fact, not a decision: whether a calibration applies to the primary lane.
     val inputHasCalibration = remember(calibrationRevision, isRawModeChart, inputPrimarySerial) {
@@ -1560,7 +1576,7 @@ fun InteractiveGlucoseChart(
     val resolutionInputs = remember(
         safeData, multiSensorDisplay, graphSmoothingMinutes, graphCollapseMinutes,
         mainSensorOwnership, calibrationRevision, selectionRevision, settlingDisplay, viewMode, inputHasCalibration,
-        hideInitialWhenCalibrated, inputPrimarySerial, inputPrimaryIdentityColor, isMmol,
+        hideInitialWhenCalibrated, inputPrimarySerial, inputPrimaryIdentityColor, isMmol, historyCalibrationGraceMs,
     ) {
         ChartResolutionInputs(
             safeData = safeData,
@@ -1577,6 +1593,7 @@ fun InteractiveGlucoseChart(
             primarySerial = inputPrimarySerial,
             primaryColorArgb = inputPrimaryIdentityColor.toArgb(),
             isMmol = isMmol,
+            historyCalibrationGraceMs = historyCalibrationGraceMs,
         )
     }
     val resolution = rememberChartResolution(resolutionInputs, ::resolveDashboardChart)

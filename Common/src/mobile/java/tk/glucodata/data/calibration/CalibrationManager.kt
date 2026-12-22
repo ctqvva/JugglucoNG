@@ -55,6 +55,7 @@ object CalibrationManager {
     private const val KEY_WEIGHT_MODE = "calibration_weight_mode"
     private const val KEY_PROFILE_REVISION_PREFIX = "calibration_profile_revision_"
     private const val KEY_POINT_ADDED_AT_PREFIX = "calibration_point_added_at_"
+    private const val KEY_HISTORICAL_COPY_ARRIVALS_PREFIX = "historical_calibration_copy_arrivals_"
     private const val KEY_POINT_SWITCHES_PREFIX = "calibration_point_switches_"
     private val calibrationLoadOrder = CalibrationLoadOrder()
     private const val HOUR_MS = 3_600_000.0
@@ -179,6 +180,7 @@ object CalibrationManager {
         val revision: Long,
         val tuning: CalibrationTuning,
         val applyToPast: Boolean,
+        val historyGraceMs: Long?,
     )
 
     private data class IntegratedContextCacheKey(
@@ -893,25 +895,48 @@ object CalibrationManager {
         return getValidPoints(isRawMode = isRawMode, sensorId = sensorId)
     }
 
-    private fun getHistoryAwarePointsForSensor(isRawMode: Boolean, sensorId: String): List<CalPoint> {
-        if (!_lockPastHistory.value || !_keepDisabledHistory.value) {
+    private fun getHistoryAwarePointsForSensor(
+        isRawMode: Boolean, sensorId: String, includeArrival: Boolean = false,
+    ): List<CalPoint> {
+        val includeDisabled = _lockPastHistory.value && _keepDisabledHistory.value
+        if (!includeArrival && !includeDisabled) {
             return getValidPoints(isRawMode = isRawMode, sensorId = sensorId)
         }
 
         ensureCalibrationStateLoaded()
         val normalizedSensorId = normalizeSensorId(sensorId)
-        return _calibrations.value
-            .asSequence()
+        val copiesByEffect = HashMap<String, List<Long>>()
+        val copiesSeen = HashMap<String, Int>()
+        val matchingPoints = _calibrations.value.asSequence()
             .filter { matchesMode(it, isRawMode) && sensorMatches(it.sensorId, normalizedSensorId) }
-            .map { p ->
+        // Identical effects share a timestamp. Visit the oldest inserted copy first;
+        // Room does not guarantee tie order when loading rows by timestamp alone.
+        val points = if (includeArrival) {
+            matchingPoints.sortedWith(compareByDescending<CalibrationEntity> { it.timestamp }.thenBy { it.id })
+        } else matchingPoints
+        return points
+            .mapNotNull { p ->
+                val arrivedAt = if (includeArrival) {
+                    val key = historicalCopyArrivalsKey(p)
+                    val arrivals = copiesByEffect.getOrPut(key) {
+                        CalibrationPointSwitches.parse(prefs.getString(key, null))
+                    }
+                    val index = copiesSeen.getOrDefault(key, 0)
+                    copiesSeen[key] = index + 1
+                    arrivals.getOrNull(index) ?: prefs.getLong(pointAddedAtKey(p), 0L)
+                } else 0L
+                // Disabled copies still own their occurrence slot, even when excluded
+                // from this fit. Skipping one earlier would backdate the next copy.
+                if (!includeDisabled && !p.isEnabled) return@mapNotNull null
                 CalPoint(
                     x = (if (isRawMode) p.sensorValueRaw else p.sensorValue).toDouble(),
                     y = p.userValue.toDouble(),
                     timestamp = p.timestamp,
-                    isEnabled = p.isEnabled
+                    isEnabled = p.isEnabled,
+                    arrivedAtMs = arrivedAt,
                 )
             }
-            .filter { it.x.isFinite() && it.x > 0.0 && it.y.isFinite() && it.y > 0.0 }
+            .filter { !includeDisabled || (it.x.isFinite() && it.x > 0.0 && it.y.isFinite() && it.y > 0.0) }
             .toList()
     }
     
@@ -1638,6 +1663,41 @@ object CalibrationManager {
 
     private fun pointAddedAtKey(point: CalibrationEntity) = KEY_POINT_ADDED_AT_PREFIX + pointKey(point)
 
+    private fun historicalCopyArrivalsKey(point: CalibrationEntity) =
+        KEY_HISTORICAL_COPY_ARRIVALS_PREFIX + normalizeSensorId(point.sensorId) +
+            "_" + CalibrationPointChanges.historicalEffectKey(point)
+
+    /** Identical copies are interchangeable to the fit, but their weights
+     * only accrue when each copy arrives. Keep the existing shared arrival
+     * untouched for record cleanup. Track counts, not Room IDs, which can
+     * all change during a profile replacement. Legacy copies keep their
+     * existing arrival; a reduction drops the most recent copy first. */
+    private fun updateHistoricalCopyArrivals(
+        editor: android.content.SharedPreferences.Editor,
+        before: List<CalibrationEntity>,
+        after: List<CalibrationEntity>,
+        now: Long,
+    ) {
+        val oldGroups = before.groupBy(::historicalCopyArrivalsKey)
+        val newGroups = after.groupBy(::historicalCopyArrivalsKey)
+        for (key in oldGroups.keys + newGroups.keys) {
+            val old = oldGroups[key].orEmpty()
+            val newCount = newGroups[key]?.size ?: 0
+            if (old.size == newCount) continue
+            val stored = prefs.getString(key, null)
+            if (newCount == 0) {
+                if (stored != null) editor.remove(key)
+            } else if (stored != null || newCount > 1) {
+                val prior = CalibrationPointSwitches.parse(stored)
+                val legacyArrival = old.firstOrNull()?.let { prefs.getLong(pointAddedAtKey(it), 0L) } ?: 0L
+                val arrivals = List(newCount) { index ->
+                    if (index < old.size) prior.getOrNull(index) ?: legacyArrival else now
+                }
+                editor.putString(key, CalibrationPointSwitches.encode(arrivals))
+            }
+        }
+    }
+
     private fun pointSwitchesKey(point: CalibrationEntity) = KEY_POINT_SWITCHES_PREFIX + pointKey(point)
 
     private fun pointSwitches(point: CalibrationEntity) =
@@ -1662,6 +1722,7 @@ object CalibrationManager {
         val switches = changes.gone.associateWith { pointSwitches(it) }
         val now = System.currentTimeMillis()
         prefs.edit().apply {
+            updateHistoricalCopyArrivals(this, before, after, now)
             // A second point at the same moment still needs the entry.
             val stillHeld = after.mapTo(HashSet()) { pointAddedAtKey(it) }
             changes.gone.filterNot { pointAddedAtKey(it) in stillHeld }.forEach {
@@ -2270,7 +2331,16 @@ object CalibrationManager {
      * The instance is reused across rebuilds until a calibration or setting
      * changes, so a rebuild that adds one reading calibrates one reading.
      */
-    internal fun seriesCalibrator(isRawMode: Boolean, sensorIdOverride: String?): SeriesCalibrator? {
+    internal fun seriesCalibrator(
+        isRawMode: Boolean,
+        sensorIdOverride: String?,
+        historyGraceMs: Long? = null,
+    ): SeriesCalibrator? {
+        // Arrival metadata is written during settlement, not when the table is
+        // published. Never cache a partial cut of that metadata.
+        val historyRevision = if (historyGraceMs != null) {
+            _presentationRevision.value ?: return null
+        } else null
         val currentSensor = resolveSensorId(sensorIdOverride)
         if (!isEnabledForMode(isRawMode, currentSensor)) return null
         if (tk.glucodata.drivers.ManagedSensorRuntime.integratesUserCalibration(currentSensor, isRawMode)) {
@@ -2283,16 +2353,20 @@ object CalibrationManager {
             revision = calibrationRevision,
             tuning = tuning,
             applyToPast = _applyToPast.value,
+            historyGraceMs = historyGraceMs,
         )
         synchronized(seriesCalibrators) { seriesCalibrators[key] }?.let { return it }
-        val context = resolveCalibrationContext(isRawMode, currentSensor) ?: return null
+        val context = resolveCalibrationContext(isRawMode, currentSensor, includeArrival = historyGraceMs != null) ?: return null
         val calibrator = SeriesCalibrator(
             allPoints = context.allPoints,
             earliestPoint = context.earliestPoint,
             algorithm = context.algorithm.storageValue,
             tuning = tuning,
             applyToPast = key.applyToPast,
+            historyGraceMs = historyGraceMs,
         )
+        if (historyRevision != null &&
+            (historyRevision != key.revision || _presentationRevision.value != historyRevision)) return null
         synchronized(seriesCalibrators) {
             // Anything from an older revision is stale by definition; a handful
             // of (mode, sensor) instances is all that ever belongs here.
@@ -2554,11 +2628,12 @@ object CalibrationManager {
 
     private fun resolveCalibrationContext(
         isRawMode: Boolean,
-        sensorIdOverride: String?
+        sensorIdOverride: String?,
+        includeArrival: Boolean = false,
     ): CalibrationContext? {
         val currentSensor = resolveSensorId(sensorIdOverride)
         if (!isEnabledForMode(isRawMode, currentSensor)) return null
-        val allPoints = getHistoryAwarePointsForSensor(isRawMode = isRawMode, sensorId = currentSensor)
+        val allPoints = getHistoryAwarePointsForSensor(isRawMode = isRawMode, sensorId = currentSensor, includeArrival = includeArrival)
         val activePoints = allPoints.filter { it.isEnabled }
         if (activePoints.isEmpty()) {
             return null

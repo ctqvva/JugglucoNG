@@ -27,7 +27,8 @@ internal data class CalPoint(
         val x: Double,
         val y: Double,
         val timestamp: Long,
-        val isEnabled: Boolean = true
+        val isEnabled: Boolean = true,
+        val arrivedAtMs: Long = 0L,
     )
 
 internal data class LinearModel(
