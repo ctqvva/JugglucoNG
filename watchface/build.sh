@@ -1,14 +1,38 @@
 #!/usr/bin/env bash
-# Builds the JugglucoNG Watch Face Format package with aapt2 only
-# (resource-only package, no code, no Gradle needed).
+# Builds the JugglucoNG Watch Face Format package for Watch Face Push
+# with aapt2 only (resource-only package, no code, no Gradle needed for
+# the face itself).
 #
-# The APK is signed with a throwaway key generated for this build, the
-# same way a debug build is. That makes the output installable for
-# testing, but it is NOT a distribution build: a published watch face
-# must be signed with the project's release key so updates install
-# over it, and wiring that into scripts/build-dist.sh / nightly is a
-# maintainer decision. Never distribute this script's output as a
-# release.
+# The face is NOT distributed as a standalone APK. On a Xiaomi Watch 5
+# (Wear OS 6) a sideloaded standalone WFF package installs and can be
+# selected, but then no other watch face can be selected until the
+# package is uninstalled (verified on device, three times). The
+# supported route is Watch Face Push: the Wear OS app bundles this
+# package as assets/default_watchface.apk with a validation token in
+# its manifest, and the system installs it alongside the app so it
+# behaves like a Play watch face in the picker carousel.
+#
+# Environment:
+#   APP_PACKAGE     Package name of the Wear OS app that will bundle
+#                   the face (default tk.glucodata.ng). The face
+#                   package becomes
+#                   "$APP_PACKAGE.watchfacepush.glucose" and the preset
+#                   complication providers are rewritten to that app
+#                   package, so suffix builds (.debug/.dub/.dub2) get a
+#                   face that matches their own providers.
+#   OUTPUT_APK      Where to write the signed face APK
+#                   (default watchface/build/default_watchface.apk).
+#   VALIDATOR_JAR   validator-push-cli jar. When set, the built APK is
+#                   validated and the validation token is written to
+#                   TOKEN_OUTPUT (and echoed). A validation failure
+#                   fails the build.
+#   TOKEN_OUTPUT    File to write the validation token to.
+#   KEYSTORE_FILE / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD
+#                   Signing key for the face. The Gradle build passes
+#                   the app's signing config so face updates install
+#                   over the installed face. Without them a throwaway
+#                   key is generated (manual test builds only; never
+#                   distribute those).
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -19,44 +43,94 @@ if [ -z "$SDK" ]; then
   exit 1
 fi
 
+APP_PACKAGE="${APP_PACKAGE:-tk.glucodata.ng}"
+FACE_PACKAGE="$APP_PACKAGE.watchfacepush.glucose"
+OUTPUT_APK="${OUTPUT_APK:-$PWD/build/default_watchface.apk}"
+
 BUILD_TOOLS="$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -n 1)"
 PLATFORM="$(ls -d "$SDK"/platforms/android-*/ | sort -V | tail -n 1)"
 echo "build-tools: $BUILD_TOOLS"
 echo "platform:    $PLATFORM"
+echo "app package: $APP_PACKAGE"
+echo "face package: $FACE_PACKAGE"
 
-mkdir -p build
-rm -f build/compiled.zip build/unsigned.apk build/aligned.apk \
-      build/JugglucoNG-watchface.apk build/debug.keystore
+mkdir -p build "$(dirname "$OUTPUT_APK")"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+cp -r res "$STAGE/res"
+# Preset providers name the release app package in the sources; point
+# them at the app package this face is bundled with.
+sed -i "s|primaryProvider=\"tk.glucodata.ng/|primaryProvider=\"$APP_PACKAGE/|g" \
+  "$STAGE/res/raw/watchface.xml"
+sed "s|package=\"tk.glucodata.ng.watchfacepush.glucose\"|package=\"$FACE_PACKAGE\"|" \
+  AndroidManifest.xml > "$STAGE/AndroidManifest.xml"
 
-"$BUILD_TOOLS/aapt2" compile --dir res -o build/compiled.zip
+rm -f build/compiled.zip build/unsigned.apk build/aligned.apk
+
+"$BUILD_TOOLS/aapt2" compile --dir "$STAGE/res" -o build/compiled.zip
 
 # Keep versionCode/versionName and the SDK levels in sync with
 # AndroidManifest.xml; scripts/tests/test_watchface.py checks that.
 "$BUILD_TOOLS/aapt2" link \
   -o build/unsigned.apk \
   -I "$PLATFORM/android.jar" \
-  --manifest AndroidManifest.xml \
+  --manifest "$STAGE/AndroidManifest.xml" \
   --min-sdk-version 34 \
   --target-sdk-version 36 \
-  --version-code 4 \
-  --version-name 1.1 \
+  --version-code 5 \
+  --version-name 1.2 \
   build/compiled.zip
 
 "$BUILD_TOOLS/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
 
-keytool -genkeypair -v \
-  -keystore build/debug.keystore \
-  -storepass android -keypass android \
-  -alias androiddebugkey \
-  -keyalg RSA -keysize 2048 -validity 10000 \
-  -dname "CN=JugglucoNG Watch Face,O=JugglucoNG,C=SK" >/dev/null
+if [ -n "${KEYSTORE_FILE:-}" ]; then
+  "$BUILD_TOOLS/apksigner" sign \
+    --ks "$KEYSTORE_FILE" \
+    --ks-pass "pass:${KEYSTORE_PASSWORD:-}" \
+    --ks-key-alias "${KEY_ALIAS:-}" \
+    --key-pass "pass:${KEY_PASSWORD:-}" \
+    --out "$OUTPUT_APK" \
+    build/aligned.apk
+else
+  rm -f build/debug.keystore
+  keytool -genkeypair -v \
+    -keystore build/debug.keystore \
+    -storepass android -keypass android \
+    -alias androiddebugkey \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=JugglucoNG Watch Face,O=JugglucoNG,C=SK" >/dev/null
+  "$BUILD_TOOLS/apksigner" sign \
+    --ks build/debug.keystore \
+    --ks-pass pass:android \
+    --key-pass pass:android \
+    --out "$OUTPUT_APK" \
+    build/aligned.apk
+fi
 
-"$BUILD_TOOLS/apksigner" sign \
-  --ks build/debug.keystore \
-  --ks-pass pass:android \
-  --key-pass pass:android \
-  --out build/JugglucoNG-watchface.apk \
-  build/aligned.apk
+"$BUILD_TOOLS/apksigner" verify --verbose "$OUTPUT_APK"
+ls -lh "$OUTPUT_APK"
 
-"$BUILD_TOOLS/apksigner" verify --verbose build/JugglucoNG-watchface.apk
-ls -lh build/JugglucoNG-watchface.apk
+if [ -n "${VALIDATOR_JAR:-}" ]; then
+  # Watch Face Push rejects a face without a token from the official
+  # validator, and the token is bound to this exact APK and app
+  # package, so it is generated here, at build time, never committed.
+  VALIDATOR_OUTPUT="$(java -jar "$VALIDATOR_JAR" \
+    --apk_path="$OUTPUT_APK" \
+    --package_name="$APP_PACKAGE")"
+  echo "$VALIDATOR_OUTPUT"
+  # The CLI prints the token in its success output; take the longest
+  # token-shaped string in it. The token also ends up in the app's
+  # resources, so printing it here leaks nothing.
+  TOKEN="$(printf '%s\n' "$VALIDATOR_OUTPUT" \
+    | grep -oE '[A-Za-z0-9_+/\=-]{32,}' \
+    | awk '{ print length, $0 }' | sort -rn | head -n 1 | cut -d' ' -f2-)"
+  if [ -z "$TOKEN" ]; then
+    echo "validator produced no validation token" >&2
+    exit 1
+  fi
+  if [ -n "${TOKEN_OUTPUT:-}" ]; then
+    mkdir -p "$(dirname "$TOKEN_OUTPUT")"
+    printf '%s' "$TOKEN" > "$TOKEN_OUTPUT"
+  fi
+  echo "validation token: $TOKEN"
+fi

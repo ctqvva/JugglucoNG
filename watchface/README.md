@@ -6,8 +6,28 @@ appear in the watch-face picker on Wear OS 6 — verified on a Xiaomi
 Watch 5, where the Wear OS app and its complications work but the old
 face cannot be selected.
 
-This is a separate, resource-only package
-(`tk.glucodata.ng.watchface`, `android:hasCode="false"`, no
+The face is delivered through
+[Watch Face Push](https://developer.android.com/training/wearables/watch-face-push):
+every wear build bundles it as `assets/default_watchface.apk` with a
+validation token in the app manifest
+(`DEFAULT_WATCHFACE_VALIDATION_TOKEN`), so the system installs it
+alongside the app and it appears in the picker carousel like a Play
+watch face. It is not set active automatically; the user picks it in
+the picker. When the app is updated with a newer bundled face,
+`BundledWatchFaceReceiver` pushes the update on
+`MY_PACKAGE_REPLACED`.
+
+A standalone sideloaded WFF package is deliberately not shipped: on
+the Xiaomi Watch 5 (Wear OS 6) it installs, appears in the picker,
+can be selected and shows value and chart — but after selecting it,
+no other watch face can be selected any more, and the picker only
+recovers after uninstalling the face package (verified on device,
+three times, including a build with no declared category,
+`Editable=false` and fixed slots). Watch Face Push is the supported
+installation route outside Play.
+
+The face package itself is resource-only
+(`<app package>.watchfacepush.glucose`, `android:hasCode="false"`, no
 permissions). It never talks to the sensor and cannot disturb the
 running app. Glucose and the chart come from the complication data
 sources the JugglucoNG Wear OS app already provides, preset as the
@@ -40,72 +60,68 @@ expose it (for example via `RANGED_VALUE`) and is left for a follow-up.
 
 ## Build
 
-Resource-only, built with `aapt2` only (no Gradle):
+The Gradle build does this per wear variant (see `Common/build.gradle`):
+`watchface/build.sh` builds the face with `aapt2` for the variant's
+applicationId — so `.debug`/`.dub`/`.dub2` builds bundle a face whose
+package and preset providers match their own app package — signs it
+with the app's signing config, and validates it with Google's
+`validator-push-cli`. The validation token is bound to the exact APK
+and app package, so it is generated at build time into a generated
+`default_wf_token` string resource and never committed. A validation
+failure fails the wear build, so CI assembling the wear variants also
+proves the face builds and validates.
+
+Manual build of just the face package:
 
 ```sh
 bash watchface/build.sh
 ```
 
-Output: `watchface/build/JugglucoNG-watchface.apk`, signed with a
-throwaway key generated during the build. That is a test build, not
-a distribution build: a published watch face must be signed with the
-project's release key so that updates install over it. Wiring this
-package into `scripts/build-dist.sh` and the nightly/release
-artifacts (for example as `JugglucoNG-<tag>-watchface.apk`) is a
-maintainer decision and is not done here.
+Output: `watchface/build/default_watchface.apk`, signed with a
+throwaway key unless `KEYSTORE_*` is set. That output is for
+inspection only — do not sideload it (see above); install the wear
+app and let the system install the bundled face.
 
-CI does not build this package yet: no workflow calls
-`watchface/build.sh`, and the compile job assembles only `Common`.
-What CI does run is `scripts/tests/test_watchface.py`, which checks
-the format structure, that the preset providers exist in the wear
-manifest with matching types, that every shipped locale has the
-strings, and that the build script agrees with the manifest. Those
-structural tests do not compile or link the APK, so a green CI run
-does not by itself prove the package builds; adding a compile step
-that runs `watchface/build.sh` is left to the maintainer.
+`scripts/tests/test_watchface.py` checks the format structure, that
+the preset providers exist in the wear manifest with matching types,
+that every shipped locale has the strings, that the build script,
+manifest, Gradle wiring and the update receiver agree on package
+names and version, and that no standalone face artifact is produced.
 
-## Install (test build)
+## Install
 
-1. Install the JugglucoNG Wear OS app on the watch first; the face
-   only displays its complications.
-2. Install `JugglucoNG-watchface.apk` on the watch, for example with
-   Wear Installer 2 (`Custom APK`), the same way as the wear app.
-   It is a separate package: it does not overwrite JugglucoNG on the
-   phone or the watch and does not touch a running sensor. If
-   Android shows anything unexpected, cancel and check.
-3. On the watch, long-press the current watch face, swipe to the end,
+1. Install the JugglucoNG Wear OS app on the watch (Wear OS 6). The
+   face is installed with it; nothing else to install.
+2. On the watch, long-press the current watch face, swipe to the end,
    tap `+ / Add new` and choose **JugglucoNG watch face**.
+3. Switching back to another face works the same way; if it does not,
+   that is a bug — uninstalling the wear app removes the face too.
 
 Notes from hardware testing (Xiaomi Watch 5, Wear OS 6):
 
 - Long-pressing the face shows only favourite faces. Other faces are
   not deleted; they are at the end of that list under
   `+ / Add new`, or in **Settings → Display → Watch face**.
-- The first packages declared the sample's literal `CATEGORY_EMPTY`
-  and `Editable=true` with customizable slots; after selecting the
-  face, the Xiaomi picker then showed only this face and switching
-  back was impossible until the package was uninstalled (verified
-  twice). The package therefore declares no category (the documented
-  default grouping), is not editable, and both slots are fixed to
-  the JugglucoNG providers.
-- Each test build is signed with a new throwaway key, so a new test
-  build cannot install over an older one. Uninstall the old watch
-  face package first (**Settings → Apps**, the small
-  `tk.glucodata.ng.watchface` entry — not the JugglucoNG app itself),
-  then install the new one.
+- The standalone packages first declared the sample's literal
+  `CATEGORY_EMPTY` and `Editable=true` with customizable slots, then
+  no category with `Editable=false` and fixed slots; both locked the
+  picker after selection until uninstall. The face therefore still
+  declares no category, is not editable, and both slots are fixed to
+  the JugglucoNG providers — and it is delivered by Watch Face Push,
+  not sideloaded.
 - After installing with wireless debugging, turn **Wireless
   debugging** and **ADB debugging** back off on the watch.
 
 ## Limitations
 
-- Requires Wear OS 5 / API 34 or newer (WFF v2). The legacy face
-  remains the only option on older watches.
+- Watch Face Push requires Wear OS 6. The face package itself needs
+  API 34 or newer (WFF v2); on older watches the legacy face and the
+  complications remain the options, and the bundled APK is simply
+  never installed.
+- Wear OS 6 allows one Watch Face Push slot per app; this face uses
+  it, so no second pushed face can coexist.
 - The value refreshes with the complications, roughly once a minute,
   not every second.
 - No unit is shown next to the value: the complication text does not
   carry one, and guessing mmol/L vs mg/dL would be wrong half the
   time.
-- The preset providers name the release app
-  (`tk.glucodata.ng`) and the slots are fixed, so with a debug
-  (`.debug`) or DUB (`.dub`) wear app the slots stay empty; there is
-  no editor to pick providers manually.

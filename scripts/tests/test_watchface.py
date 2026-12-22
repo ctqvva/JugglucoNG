@@ -19,8 +19,10 @@ package and would break silently again:
 - the glucose slot renders the measured-at title and the chart slot
   renders LONG_TEXT text (a text complication may have no image);
 - the complication data carries the reading's deadline, so an expired
-  value cannot stay on the face, and the README does not claim CI
-  coverage the package does not have.
+  value cannot stay on the face;
+- the face is delivered by Watch Face Push (bundled default face +
+  validation token + update receiver), not as a standalone sideload,
+  which locked the Xiaomi Watch 5 picker three times.
 """
 
 from pathlib import Path
@@ -73,7 +75,9 @@ def wear_providers():
 class WatchFacePackageTests(unittest.TestCase):
     def test_manifest_is_resource_only_wff(self):
         manifest = parse(WATCHFACE / "AndroidManifest.xml")
-        self.assertEqual(manifest.get("package"), "tk.glucodata.ng.watchface")
+        self.assertEqual(
+            manifest.get("package"), "tk.glucodata.ng.watchfacepush.glucose"
+        )
         sdk = manifest.find("uses-sdk")
         self.assertGreaterEqual(int(sdk.get(f"{ANDROID}minSdkVersion")), 34)
         app = manifest.find("application")
@@ -224,12 +228,47 @@ class WatchFacePackageTests(unittest.TestCase):
         self.assertIn("title = GlucoseComplicationData.readingTimeText", arrow)
         self.assertIn("setValidTimeRange(validRange)", arrow)
 
-    def test_readme_does_not_overstate_ci_coverage(self):
+    def test_readme_describes_watch_face_push_delivery(self):
         readme = (WATCHFACE / "README.md").read_text()
-        # No workflow builds this package; claiming otherwise makes a
-        # green CI run imply coverage it lacks.
-        self.assertNotIn("CI builds this package", readme)
-        self.assertIn("CI does not build this package yet", readme)
+        # The standalone sideload locked the Xiaomi picker three
+        # times; the README must not send anyone down that route.
+        self.assertIn("Watch Face Push", readme)
+        self.assertIn("assets/default_watchface.apk", readme)
+        self.assertNotIn("JugglucoNG-watchface.apk", readme)
+
+    def test_watch_face_push_wiring(self):
+        gradle = (ROOT / "Common/build.gradle").read_text()
+        # The face is built per wear variant from the variant's
+        # applicationId, validated, and bundled as the default face.
+        self.assertIn("watchfacepush.glucose", (WATCHFACE / "build.sh").read_text())
+        self.assertIn("validator-push-cli", gradle)
+        self.assertIn("default_watchface.apk", gradle)
+        self.assertIn("default_wf_token", gradle)
+        self.assertIn("androidx.wear.watchfacepush:watchfacepush", gradle)
+        wear_manifest = (ROOT / "Common/src/wear/AndroidManifest.xml").read_text()
+        self.assertIn("com.google.wear.permission.PUSH_WATCH_FACES", wear_manifest)
+        self.assertIn(
+            "com.google.android.wearable.marketplace."
+            "DEFAULT_WATCHFACE_VALIDATION_TOKEN",
+            wear_manifest,
+        )
+        self.assertIn("@string/default_wf_token", wear_manifest)
+        self.assertIn("BundledWatchFaceReceiver", wear_manifest)
+        receiver = (
+            ROOT
+            / "Common/src/wear/java/tk/glucodata/watchfacepush"
+            / "BundledWatchFaceReceiver.kt"
+        ).read_text()
+        self.assertIn("ACTION_MY_PACKAGE_REPLACED", receiver)
+        self.assertIn(".watchfacepush.glucose", receiver)
+        # The receiver's bundled version must match the face package,
+        # or updates would never (or always) push.
+        manifest = parse(WATCHFACE / "AndroidManifest.xml")
+        match = re.search(r"BUNDLED_FACE_VERSION_CODE = (\d+)", receiver)
+        self.assertIsNotNone(match)
+        self.assertEqual(
+            match.group(1), manifest.get(f"{ANDROID}versionCode")
+        )
 
     def test_chart_slot_renders_photo_image(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")

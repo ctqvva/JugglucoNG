@@ -411,6 +411,99 @@ androidComponents {
     }
 }
 
+// Watch Face Push default watch face (watchface/ at the repo root).
+//
+// The WFF face is bundled into every wear variant as
+// assets/default_watchface.apk with its validation token in the
+// manifest (DEFAULT_WATCHFACE_VALIDATION_TOKEN), so the system
+// installs it alongside the app and it appears in the picker carousel
+// like a Play watch face. A standalone sideloaded WFF package is not
+// shipped: on a Xiaomi Watch 5 (Wear OS 6) it installs and can be
+// selected, but then no other face can be selected until it is
+// uninstalled (verified on device, three times).
+//
+// The face package and its preset complication providers are built
+// per variant from the variant's applicationId
+// ("<applicationId>.watchfacepush.glucose"), so .debug/.dub/.dub2
+// builds bundle a face that matches their own providers. The face is
+// signed with the app's signing config and validated with Google's
+// validator-push-cli at build time; the token is bound to the exact
+// APK and app package, so it is generated, never committed.
+configurations {
+    watchFaceValidator
+}
+
+androidComponents {
+    onVariants(selector().withFlavor('wearos', 'wear')) { variant ->
+        def appPackage = variant.applicationId.get()
+        def variantName = variant.name.capitalize()
+        def assetsDir = layout.buildDirectory.dir("generated/watchface/${variant.name}/assets")
+        def resDir = layout.buildDirectory.dir("generated/watchface/${variant.name}/res")
+        def workDir = layout.buildDirectory.dir("generated/watchface/${variant.name}/work")
+        def assetsProp = objects.directoryProperty()
+        assetsProp.set(assetsDir)
+        def resProp = objects.directoryProperty()
+        resProp.set(resDir)
+        def faceTask = tasks.register("build${variantName}WatchFace") {
+            description = "Builds and validates the bundled Watch Face Push face for ${variant.name}"
+            inputs.dir(rootProject.file('watchface/res'))
+            inputs.file(rootProject.file('watchface/AndroidManifest.xml'))
+            inputs.file(rootProject.file('watchface/build.sh'))
+            inputs.property('appPackage', appPackage)
+            inputs.files(configurations.watchFaceValidator)
+            outputs.dir(assetsDir)
+            outputs.dir(resDir)
+            doLast {
+                def assets = assetsDir.get().asFile
+                def res = resDir.get().asFile
+                def work = workDir.get().asFile
+                [assets, res, work].each { it.mkdirs() }
+                def tokenFile = new File(work, 'validation-token.txt')
+                def signing = android.signingConfigs.alg
+                def validatorJar = configurations.watchFaceValidator.singleFile
+                def env = [
+                        APP_PACKAGE      : appPackage,
+                        OUTPUT_APK       : new File(assets, 'default_watchface.apk').absolutePath,
+                        VALIDATOR_JAR    : validatorJar.absolutePath,
+                        TOKEN_OUTPUT     : tokenFile.absolutePath,
+                        ANDROID_HOME     : android.sdkDirectory.absolutePath,
+                        KEYSTORE_FILE    : signing.storeFile?.absolutePath ?: '',
+                        KEYSTORE_PASSWORD: signing.storePassword ?: '',
+                        KEY_ALIAS        : signing.keyAlias ?: '',
+                        KEY_PASSWORD     : signing.keyPassword ?: '',
+                ]
+                def builder = new ProcessBuilder('bash',
+                        rootProject.file('watchface/build.sh').absolutePath)
+                builder.environment().putAll(env)
+                builder.redirectErrorStream(true)
+                def process = builder.start()
+                def output = process.inputStream.getText('UTF-8')
+                println output
+                if (process.waitFor() != 0) {
+                    throw new GradleException(
+                            "Watch face build/validation failed for ${variant.name}")
+                }
+                def token = tokenFile.text.trim()
+                if (!token) {
+                    throw new GradleException(
+                            "Watch face validator produced no token for ${variant.name}")
+                }
+                def valuesDir = new File(res, 'values')
+                valuesDir.mkdirs()
+                new File(valuesDir, 'watchface_token.xml').text =
+                        """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="default_wf_token" translatable="false">${token}</string>
+</resources>
+"""
+            }
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(faceTask) { assetsProp }
+        variant.sources.res.addGeneratedSourceDirectory(faceTask) { resProp }
+    }
+}
+
+
 tasks.withType(JavaCompile).configureEach {
     options.compilerArgs << "-Xlint:unchecked" << "-Xlint:deprecation"
 }
@@ -519,6 +612,10 @@ dependencies {
     wearImplementation 'androidx.wear.compose:compose-foundation:1.6.2'
     wearImplementation 'androidx.wear.compose:compose-navigation:1.6.2'
     wearImplementation 'androidx.wear:wear-ongoing:1.1.0'
+    // Watch Face Push: installs/updates the bundled WFF face
+    // (assets/default_watchface.apk) on Wear OS 6.
+    wearImplementation 'androidx.wear.watchfacepush:watchfacepush:1.0.0'
+    watchFaceValidator 'com.google.android.wearable.watchface.validator:validator-push-cli:1.0.0-alpha10'
 
     // Unit tests
     testImplementation 'junit:junit:4.13.2'
