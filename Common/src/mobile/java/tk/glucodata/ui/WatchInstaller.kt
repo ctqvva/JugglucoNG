@@ -101,7 +101,7 @@ internal fun InstalledWatchUpdates(
             InstallButton(R.string.wear_install_matching_build_action, action = onInstall)
         }
         if (result != null) {
-            TextButton(onClick = { attempt++ }, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
+            FilledTonalButton(onClick = { attempt++ }, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.app_updates_action_check))
             }
         }
@@ -300,7 +300,7 @@ internal fun WatchInstaller(
 }
 
 @Composable
-private fun PairingCompletion(
+internal fun PairingCompletion(
     result: InstallStep.Done, store: WatchAdbPairingStore?, onDone: () -> Unit,
 ) {
     var busy by remember(result) { mutableStateOf(false) }
@@ -315,13 +315,23 @@ private fun PairingCompletion(
         return
     }
     if (failed) Text(stringResource(R.string.wentwrong), color = MaterialTheme.colorScheme.error)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SettingsItem(
-            title = stringResource(R.string.wear_adb_keep_updates),
-            subtitle = stringResource(R.string.wear_adb_completion_description),
-            icon = Symbols.SystemUpdateFilled,
-            position = CardPosition.TOP,
-            onClick = ({
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(R.string.wear_adb_completion_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        FilledTonalButton(
+            enabled = !busy,
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            onClick = {
                 if (result.reused) onDone() else scope.launch {
                     busy = true
                     val saved = withContext(Dispatchers.IO) {
@@ -331,24 +341,21 @@ private fun PairingCompletion(
                     busy = false
                     if (saved) onDone() else failed = true
                 }
-                Unit
-            }).takeUnless { busy },
-        )
-        SettingsItem(
-            title = stringResource(R.string.wear_adb_tear_down),
-            subtitle = stringResource(R.string.wear_adb_teardown_description),
-            icon = Symbols.LinkFilled,
-            position = CardPosition.BOTTOM,
-            onClick = ({
+            },
+        ) { Text(stringResource(R.string.wear_adb_keep_updates)) }
+        OutlinedButton(
+            enabled = !busy,
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            onClick = {
                 scope.launch {
                     busy = true
                     val forgotten = withContext(Dispatchers.IO) { runCatching { store.forget() }.isSuccess }
                     busy = false
                     if (forgotten) tornDown = true else failed = true
                 }
-                Unit
-            }).takeUnless { busy },
-        )
+            },
+        ) { Text(stringResource(R.string.wear_adb_tear_down)) }
     }
 }
 
@@ -368,19 +375,14 @@ internal fun WatchAddresses(prompt: InstallStep.Discover) {
         return
     }
     Text(stringResource(R.string.wear_check_address), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        addresses.forEachIndexed { index, endpoint ->
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        addresses.forEach { endpoint ->
             key(endpoint) {
-                SettingsItem(
-                    title = endpoint.displayAddress(),
-                    position = when {
-                        addresses.size == 1 -> CardPosition.SINGLE
-                        index == 0 -> CardPosition.TOP
-                        index == addresses.lastIndex -> CardPosition.BOTTOM
-                        else -> CardPosition.MIDDLE
-                    },
+                OutlinedButton(
                     onClick = { if (endpoint in prompt.addresses) prompt.choice.complete(endpoint) },
-                )
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text(endpoint.displayAddress()) }
             }
         }
     }

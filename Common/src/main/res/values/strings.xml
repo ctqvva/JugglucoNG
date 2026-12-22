@@ -4133,8 +4133,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_adb_forget_on_watch">On the watch: Wireless debugging › Paired devices</string>
     <string name="wear_adb_management_description">Pair via wireless debugging to install the app</string>
     <string name="wear_adb_saved_unavailable">Couldn’t reconnect with the saved pairing. Check wireless debugging or pair again.</string>
-    <string name="wear_adb_completion_description">No new code for 7 days while wireless debugging is on</string>
+    <string name="wear_adb_completion_description">Reuse this pairing for 7 days while wireless debugging is on</string>
     <string name="wear_adb_keep_updates">Keep for future updates</string>
     <string name="wear_adb_tear_down">Tear down</string>
-    <string name="wear_adb_teardown_description">Forget the pairing on this phone</string>
 </resources>

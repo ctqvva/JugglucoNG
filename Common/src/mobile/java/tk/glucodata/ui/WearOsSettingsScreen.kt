@@ -550,22 +550,26 @@ private fun WatchSetup(
     }
     if (openedForInstalledWatch && nodeId != null && !installing) {
         InstalledWatchUpdates(nodeId, watchVersion, onInstall = { beginInstall(pairingSaved) }) { installOffered ->
-            if (canPair && (pairingSaved || !installOffered)) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.wear_adb_manage),
+            if (canPair && (pairingSaved || !installOffered)) Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    stringResource(R.string.wear_adb_manage),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
-                SettingsItem(
-                    title = stringResource(if (pairingSaved) R.string.wear_adb_pair_again_action else R.string.wear_adb_pair_action),
-                    subtitle = stringResource(if (pairingSaved) R.string.wear_adb_saved else R.string.wear_adb_management_description),
-                    icon = Symbols.LinkFilled,
-                    position = if (pairingSaved) CardPosition.TOP else CardPosition.SINGLE,
-                    onClick = { beginInstall(false) },
                 )
-                if (pairingSaved) SettingsItem(
-                    title = stringResource(R.string.wear_adb_forget),
-                    subtitle = stringResource(R.string.wear_adb_forget_on_watch),
-                    position = CardPosition.BOTTOM,
+                Text(
+                    stringResource(if (pairingSaved) R.string.wear_adb_saved else R.string.wear_adb_management_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = { beginInstall(false) },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text(stringResource(if (pairingSaved) R.string.wear_adb_pair_again_action else R.string.wear_adb_pair_action)) }
+                if (pairingSaved) TextButton(
                     onClick = {
                         scope.launch {
                             val done = withContext(Dispatchers.IO) { runCatching { currentStore?.forget() }.isSuccess }
@@ -573,7 +577,9 @@ private fun WatchSetup(
                             pairingRevision++
                         }
                     },
-                )
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.wear_adb_forget)) }
             }
         }
         return

@@ -146,6 +146,19 @@ class WearOsSettingsTests {
     }
 
     @Test
+    fun wizardCompletionUsesRealButtonsForBothPairingChoices() {
+        var done = false
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val store = tk.glucodata.watchinstall.WatchAdbPairingStore(context, "test-node")
+        showPrompt(ThemeMode.DARK) { PairingCompletion(InstallStep.Done(true, null, true), store) { done = true } }
+        val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        compose.onNodeWithText("Tear down").assert(button).assertIsEnabled()
+        capture("pairing-completion")
+        compose.onNodeWithText("Keep for future updates").assert(button).performClick()
+        assertTrue(done)
+    }
+
+    @Test
     fun noWatchStillAllowsTurningOffAutomaticSwitchingAndOpeningSetup() {
         show(null, automatic = true)
         compose.onNodeWithText("No Wear OS watches found").assertIsDisplayed()

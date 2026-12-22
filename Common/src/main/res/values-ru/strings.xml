@@ -3936,8 +3936,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_adb_forget_on_watch">На часах: Беспроводная отладка › Подключённые устройства</string>
     <string name="wear_adb_management_description">Установка через беспроводную отладку</string>
     <string name="wear_adb_saved_unavailable">Не удалось подключиться снова. Проверьте беспроводную отладку или подключите часы заново.</string>
-    <string name="wear_adb_completion_description">7 дней без нового кода при включённой беспроводной отладке</string>
+    <string name="wear_adb_completion_description">Повторное подключение без кода в течение 7 дней при включённой беспроводной отладке</string>
     <string name="wear_adb_keep_updates">Сохранить для обновлений</string>
     <string name="wear_adb_tear_down">Удалить сопряжение</string>
-    <string name="wear_adb_teardown_description">Удалить сопряжение на телефоне</string>
 </resources>
