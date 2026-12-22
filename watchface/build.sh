@@ -133,12 +133,19 @@ if [ -n "${VALIDATOR_JAR:-}" ]; then
     echo "::error title=Watch face validation failed::$ESCAPED"
     exit "$VALIDATOR_STATUS"
   fi
-  # The CLI prints the token in its success output; take the longest
-  # token-shaped string in it. The token also ends up in the app's
+  # The CLI prints the token in its success output. Prefer the last
+  # field of a line that names the token; otherwise take the longest
+  # token-shaped string. The token also ends up in the app's
   # resources, so printing it here leaks nothing.
   TOKEN="$(printf '%s\n' "$VALIDATOR_OUTPUT" \
-    | grep -oE '[A-Za-z0-9_+/\=-]{32,}' \
-    | awk '{ print length, $0 }' | sort -rn | head -n 1 | cut -d' ' -f2-)"
+    | grep -i 'token' | tail -n 1 | awk '{print $NF}' \
+    | tr -d '\"\'\'' || true)"
+  if [ "${#TOKEN}" -lt 16 ]; then
+    TOKEN="$(printf '%s' "$VALIDATOR_OUTPUT" \
+      | grep -oE '[A-Za-z0-9_+/.=-]{16,}' \
+      | awk '{ print length, $0 }' | sort -rn | head -n 1 \
+      | cut -d' ' -f2- || true)"
+  fi
   if [ -z "$TOKEN" ]; then
     echo "validator produced no validation token" >&2
     ESCAPED="$(printf '%s' "$VALIDATOR_OUTPUT" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk '{printf "%s%%0A", $0}')"
