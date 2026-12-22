@@ -175,6 +175,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -6088,6 +6089,82 @@ fun InteractiveGlucoseChart(
                 }
                 }
             }
+            if (restingHeartRateEnabled && restingHeartRateSamples.isNotEmpty()) {
+                ChartPlotOverlayScope {
+                    val safeExpandedProgress = readSafeExpandedProgress()
+                    val overlayDensity = LocalDensity.current
+                    val density = overlayDensity.density
+                    val chartHeightPx = (
+                        constraints.maxHeight.toFloat() -
+                            readChartUnderlayBottomPx() -
+                            readPreviewWindowReservedPx() -
+                            bottomAxisHeightPx -
+                            readChartPlotBottomGapPx()
+                        ).coerceAtLeast(1f)
+                    val overlayRightPaddingPx = if (hasPredictionOverlay) 0f else 16f * density * safeExpandedProgress
+                    val overlayDataWidthPx = (constraints.maxWidth.toFloat() - overlayRightPaddingPx).coerceAtLeast(1f)
+                    val centerTime = centerTimeState.longValue
+                    val animatedVisibleDuration = animatedVisibleDurationState.value
+                    val overlayDuration = animatedVisibleDuration.coerceAtLeast(minDuration.toFloat())
+                    val overlayDurationMillis = overlayDuration.toLong()
+                    val overlayViewportStart = centerTime - overlayDurationMillis / 2
+                    val overlayViewportEnd = centerTime + overlayDurationMillis / 2
+                    val restingBounds = if (effectiveHeartRateView == HeartRateChartView.STRIP) {
+                        heartRateStripBounds(chartHeightPx, density)
+                    } else {
+                        null
+                    }
+                    val rTop = restingBounds?.start ?: 0f
+                    val rHeight = restingBounds?.let { it.endInclusive - it.start } ?: chartHeightPx
+                    val touchSizePx = with(overlayDensity) { 48.dp.toPx() }
+                    val timeFormatter = rememberDisplayDateFormat(dateSkeleton = "")
+                    val visibleResting = remember(restingHeartRateSamples, overlayViewportStart, overlayViewportEnd) {
+                        restingHeartRateSamples.filter { it.time in overlayViewportStart..overlayViewportEnd }
+                    }
+                    visibleResting.forEach { sample ->
+                        key(sample.time) {
+                            val x = overlayDataWidthPx * ((sample.time - overlayViewportStart).toFloat() / overlayDuration)
+                            val y = heartRateY(sample.bpm, rTop, rHeight)
+                            val isSelected = selectedRestingHeartRate == sample
+                            val bpmLabel = stringResource(R.string.resting_heart_rate_tooltip_value, sample.bpm)
+                            val formattedTime = timeFormatter.format(java.util.Date(sample.time))
+                            val markerDescription = "$bpmLabel, $formattedTime"
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .zIndex(1.5f)
+                                    .offset {
+                                        androidx.compose.ui.unit.IntOffset(
+                                            x = (x - touchSizePx / 2f)
+                                                .coerceIn(0f, (overlayDataWidthPx - touchSizePx).coerceAtLeast(0f))
+                                                .roundToInt(),
+                                            y = (y - touchSizePx / 2f)
+                                                .coerceIn(0f, (chartHeightPx - touchSizePx).coerceAtLeast(0f))
+                                                .roundToInt(),
+                                        )
+                                    }
+                                    .size(48.dp)
+                                    .semantics {
+                                        role = Role.Button
+                                        selected = isSelected
+                                        contentDescription = markerDescription
+                                        onClick(action = {
+                                            currentOnDismissJournalAction?.invoke()
+                                            cancelPendingTimelineTap()
+                                            selectedPoint = null
+                                            selectedRestingHeartRate = if (selectedRestingHeartRate == sample) {
+                                                null
+                                            } else {
+                                                sample
+                                            }
+                                            true
+                                        })
+                                    }
+                            )
+                        }
+                    }
+                }
+            }
             if (selectedPoint == null && restingHeartRateEnabled) {
                 selectedRestingHeartRate?.let { resting ->
                     ChartPlotOverlayScope {
@@ -6109,6 +6186,7 @@ fun InteractiveGlucoseChart(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .zIndex(2f)
+                                .semantics(mergeDescendants = true) {}
                                 .offset {
                                     androidx.compose.ui.unit.IntOffset(
                                         x = 0,
