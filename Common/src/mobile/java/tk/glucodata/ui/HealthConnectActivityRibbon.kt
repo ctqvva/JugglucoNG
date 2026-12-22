@@ -189,7 +189,7 @@ internal fun mergeRibbonExercises(
 }
 
 internal fun activityChartRouteVisible(route: String?): Boolean =
-    route == "dashboard" || route == "journal" || route == "settings/journal/history"
+    route == "dashboard" || route == "journal" || route == "history" || route == "settings/journal/history"
 
 @Composable
 internal fun rememberActivityChartHistory(
