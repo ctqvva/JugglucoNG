@@ -82,8 +82,8 @@ sed "s|package=\"tk.glucodata.ng.watchfacepush.glucose\"|package=\"$FACE_PACKAGE
   --manifest "$STAGE/AndroidManifest.xml" \
   --min-sdk-version 36 \
   --target-sdk-version 36 \
-  --version-code 6 \
-  --version-name 1.3 \
+  --version-code 7 \
+  --version-name 1.4 \
   "$STAGE/compiled.zip"
 
 "$BUILD_TOOLS/zipalign" -f -p 4 "$STAGE/unsigned.apk" "$STAGE/aligned.apk"

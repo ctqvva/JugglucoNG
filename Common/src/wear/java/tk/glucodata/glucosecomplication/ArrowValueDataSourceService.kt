@@ -111,7 +111,7 @@ fun getview(type: ComplicationType):WearComplicationValue {
                 "Glucose+arrow",
                 tapAction,
                 arrowIcon(reading),
-                title = GlucoseComplicationData.readingTimeText(reading),
+                title = GlucoseComplicationData.readingTitle(reading),
                 preview = true,
             )
             LONG_TEXT -> GlucoseComplicationData.longTextData(
@@ -119,7 +119,7 @@ fun getview(type: ComplicationType):WearComplicationValue {
                 "Glucose+arrow",
                 tapAction,
                 arrowIcon(reading),
-                title = GlucoseComplicationData.readingTimeText(reading),
+                title = GlucoseComplicationData.readingTitle(reading),
                 preview = true,
             )
             RANGED_VALUE -> GlucoseComplicationData.rangedValueData(
@@ -165,7 +165,7 @@ fun getview(type: ComplicationType):WearComplicationValue {
               "Glucose Arrow+Value",
               complicationPendingIntent,
               glucose?.let { arrowIcon(it) },
-              title = GlucoseComplicationData.readingTimeText(glucose),
+              title = GlucoseComplicationData.readingTitle(glucose),
           )
       }
       if (type == LONG_TEXT) {
@@ -174,7 +174,7 @@ fun getview(type: ComplicationType):WearComplicationValue {
               "Glucose Arrow+Value",
               complicationPendingIntent,
               glucose?.let { arrowIcon(it) },
-              title = GlucoseComplicationData.readingTimeText(glucose),
+              title = GlucoseComplicationData.readingTitle(glucose),
           )
       }
       if (type == RANGED_VALUE) {
@@ -225,13 +225,29 @@ fun getview(type: ComplicationType):WearComplicationValue {
      * Just the arrow, drawn as a mask for the face to tint. The SHORT_TEXT and
      * RANGED_VALUE forms already carry the value in their text field, so the
      * time caption the ICON form uses would only shrink the arrow here.
+     *
+     * The mask dims as the reading ages, down to about 40% at the
+     * glucose timeout: the face renders the value text full bright
+     * whatever its age, so the arrow and the title's age suffix are
+     * what mark a minutes-old reading as stale rather than live.
      */
-    private fun arrowIcon(reading: GlucoseComplicationData.Reading): Icon =
-        Icon.createWithBitmap(
-            ComplicationRenderer.arrowBitmap(
-                ICON_PX, reading.rate, ComplicationRenderer.ICON_TINT,
-            )
+    private fun arrowIcon(reading: GlucoseComplicationData.Reading): Icon {
+        val age = GlucoseComplicationData.readingAgeMillis(reading)
+        val freshUntil = 90_000L
+        val alpha = when {
+            age <= freshUntil -> 0xFF
+            age >= Notify.glucosetimeout -> 0x66
+            else -> {
+                val fraction = (age - freshUntil).toFloat() /
+                    (Notify.glucosetimeout - freshUntil).toFloat()
+                (0xFF - fraction * (0xFF - 0x66)).toInt().coerceIn(0x66, 0xFF)
+            }
+        }
+        val tint = (alpha shl 24) or (ComplicationRenderer.ICON_TINT and 0x00FFFFFF)
+        return Icon.createWithBitmap(
+            ComplicationRenderer.arrowBitmap(ICON_PX, reading.rate, tint)
         )
+    }
 
     companion object {
         private const val LOG_ID = "ArrowValueDataSourceService"

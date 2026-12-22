@@ -36,22 +36,41 @@ with no manual complication picking:
 
 - **Glucose slot** — `ArrowValueDataSourceService` as `SHORT_TEXT`.
   The text is the value only; the trend arrow is the monochromatic
-  image and the title is the time the reading was taken, and all
-  three are rendered, so the age of the value is visible at a glance.
-  With no current reading — including a stale one past the app's
-  glucose timeout — the provider sends its "no value" text and no
-  arrow, and the complication data carries a valid-time range ending
-  at the reading's deadline (`GlucoseComplicationData`), so a stale
-  value is never presented as current even if no later update
-  callback arrives.
+  image (the app renderer's own arrow geometry) and the title is the
+  time the reading was taken, with its age appended once it is a few
+  minutes old, and the arrow dims as the reading ages — faces render
+  the value text full bright whatever its age, so the title and the
+  arrow carry the staleness signal. With no current reading —
+  including a stale one past the app's glucose timeout — the
+  provider sends its "no value" text and no arrow, and the
+  complication data carries a valid-time range ending at the
+  reading's deadline (`GlucoseComplicationData`), so a stale value
+  is never presented as current even if no later update callback
+  arrives. The value box fits a three-digit mg/dL reading clear of
+  the arrow.
 - **Chart slot** — `ChartDataSourceService` as `PHOTO_IMAGE` (the
-  wear manifest lists the type by its legacy name `LARGE_IMAGE`).
+  wear manifest lists the type by its legacy name `LARGE_IMAGE`),
+  drawn by the app's complication renderer with its target-range
+  band and muted red/amber out-of-range colouring.
+- **Bottom slots** — standard user-customizable complication slots,
+  defaulting to the system watch-battery (left) and step-count
+  (right) providers, set inward and up from the bezel curve. The
+  glucose and chart slots are fixed; only these two can be changed
+  in the editor, which is why the face is editable.
+
+Typography is IBM Plex Sans, the font the app ships, as two static
+weights in `res/font/` — Light for the clock and captions, Bold for
+the glucose value, so the reading wins the glance over the time. The
+static files were instantiated from the app's variable font
+(`Common/src/main/res/font/ibm_plex_sans_var.ttf`, SIL Open Font
+License 1.1, named in the fonts' name tables).
 
 The face shows time and date at the top, the large glucose value with
-trend arrow in the middle, the chart under it, and battery and steps
-at the bottom. In ambient (always-on) mode only the time and the
-glucose value stay, dimmed. Tapping a slot runs the provider's tap
-action and opens JugglucoNG on the watch.
+trend arrow in the middle, the chart under it, and the two bottom
+slots. In ambient (always-on) mode only the time, the glucose value
+with its arrow and the measured-at time stay, all dimmed to match.
+Tapping a slot runs the provider's tap action and opens JugglucoNG
+on the watch.
 
 The value colour is deliberately neutral. `SHORT_TEXT` carries no
 range information, so colouring the value green would claim "in
@@ -106,9 +125,12 @@ Notes from hardware testing (Xiaomi Watch 5, Wear OS 6):
   `CATEGORY_EMPTY` and `Editable=true` with customizable slots, then
   no category with `Editable=false` and fixed slots; both locked the
   picker after selection until uninstall. The face therefore still
-  declares no category, is not editable, and both slots are fixed to
-  the JugglucoNG providers — and it is delivered by Watch Face Push,
-  not sideloaded.
+  declares no category and is delivered by Watch Face Push, not
+  sideloaded. It is editable again, but only the two bottom slots
+  are customizable; the glucose and chart slots stay fixed to the
+  JugglucoNG providers. Switching away from the pushed face in the
+  picker still needs confirming on the Xiaomi Watch 5 once a nightly
+  carries it.
 - After installing with wireless debugging, turn **Wireless
   debugging** and **ADB debugging** back off on the watch.
 

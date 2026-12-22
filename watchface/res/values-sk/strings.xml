@@ -3,5 +3,6 @@
     <string name="watch_face_name">JugglucoNG ciferník</string>
     <string name="glucose_slot_label">Glykémia</string>
     <string name="chart_slot_label">Graf glykémie</string>
-    <string name="steps_label">krokov</string>
+    <string name="battery_slot_label">Batéria</string>
+    <string name="steps_slot_label">Kroky</string>
 </resources>

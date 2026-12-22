@@ -3,5 +3,6 @@
     <string name="watch_face_name">Tarcza JugglucoNG</string>
     <string name="glucose_slot_label">Glukoza</string>
     <string name="chart_slot_label">Wykres glukozy</string>
-    <string name="steps_label">kroków</string>
+    <string name="battery_slot_label">Bateria</string>
+    <string name="steps_slot_label">Kroki</string>
 </resources>

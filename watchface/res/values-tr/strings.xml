@@ -3,5 +3,6 @@
     <string name="watch_face_name">JugglucoNG kadranı</string>
     <string name="glucose_slot_label">Glikoz</string>
     <string name="chart_slot_label">Glikoz grafiği</string>
-    <string name="steps_label">adım</string>
+    <string name="battery_slot_label">Pil</string>
+    <string name="steps_slot_label">Adımlar</string>
 </resources>

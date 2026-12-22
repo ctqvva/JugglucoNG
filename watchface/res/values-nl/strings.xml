@@ -3,5 +3,6 @@
     <string name="watch_face_name">JugglucoNG-wijzerplaat</string>
     <string name="glucose_slot_label">Glucose</string>
     <string name="chart_slot_label">Glucosegrafiek</string>
-    <string name="steps_label">stappen</string>
+    <string name="battery_slot_label">Batterij</string>
+    <string name="steps_slot_label">Stappen</string>
 </resources>

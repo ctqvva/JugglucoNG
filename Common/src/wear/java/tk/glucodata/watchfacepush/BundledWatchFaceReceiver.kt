@@ -83,6 +83,6 @@ class BundledWatchFaceReceiver : BroadcastReceiver() {
 
         // Must match versionCode in watchface/AndroidManifest.xml and
         // watchface/build.sh; scripts/tests/test_watchface.py checks.
-        const val BUNDLED_FACE_VERSION_CODE = 6
+        const val BUNDLED_FACE_VERSION_CODE = 7
     }
 }
