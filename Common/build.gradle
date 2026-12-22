@@ -512,7 +512,9 @@ def watchFaceSdkDirectory = androidComponents.sdkComponents.sdkDirectory
 
 androidComponents {
     onVariants(selector().withFlavor('wearos', 'wear')) { variant ->
-        def appPackage = variant.applicationId.get()
+        // Keep the provider: applicationId is only resolved at execution
+        // time, so calling get() here in onVariants is not allowed.
+        def appPackage = variant.applicationId
         def variantName = variant.name.capitalize()
         def signing = android.signingConfigs.alg
         def faceTask = tasks.register(
