@@ -526,12 +526,12 @@ androidComponents {
                     'watchface/build.sh'))
             task.validatorJar.fileProvider(
                     configurations.watchFaceValidator.elements.map { locations ->
-                        locations.single().asFile
+                        locations.first().asFile
                     })
             task.appPackage.set(appPackage)
             task.androidHome.set(android.sdkDirectory.absolutePath)
             if (signing.storeFile != null) {
-                task.keystoreFile.set(signing.storeFile)
+                task.keystoreFile.fileValue(signing.storeFile)
             }
             task.keystorePassword.set(signing.storePassword)
             task.keyAlias.set(signing.keyAlias)
