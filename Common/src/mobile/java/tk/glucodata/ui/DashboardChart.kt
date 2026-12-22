@@ -305,21 +305,24 @@ private fun buildDashboardChartModel(
     // lookup per point: answering each from scratch made a rebuild cost
     // seconds once the store outgrew the per-value cache. Same numbers as
     // getCalibratedValue — see SeriesCalibrator.
-    val calibrators = tk.glucodata.chart.LookupOnce<Pair<Boolean, String>, tk.glucodata.data.calibration.SeriesCalibrator> { (isRaw, sensorId) ->
-        val manager = tk.glucodata.data.calibration.CalibrationManager
-        if (manager.hasActiveCalibration(isRaw, sensorId)) {
-            manager.seriesCalibrator(isRaw, sensorId, historyGraceMs = historyCalibrationGraceMs)
-                ?: manager.seriesCalibrator(isRaw, sensorId)
-        } else {
-            null
+    val manager = tk.glucodata.data.calibration.CalibrationManager
+    val historicalCalibrators = historyCalibrationGraceMs?.let { graceMs ->
+        tk.glucodata.chart.LookupOnce<Pair<Boolean, String>, tk.glucodata.data.calibration.SeriesCalibrator> { (isRaw, sensorId) ->
+            if (manager.hasActiveCalibration(isRaw, sensorId)) {
+                manager.seriesCalibrator(isRaw, sensorId, historyGraceMs = graceMs)
+            } else null
         }
+    }
+    val calibrators = tk.glucodata.chart.LookupOnce<Pair<Boolean, String>, tk.glucodata.data.calibration.SeriesCalibrator> { (isRaw, sensorId) ->
+        historicalCalibrators?.get(isRaw to sensorId)
+            ?: if (manager.hasActiveCalibration(isRaw, sensorId)) manager.seriesCalibrator(isRaw, sensorId) else null
     }
     val calibration = tk.glucodata.chart.HistoryChartModelBuilder.Calibration { base, timestamp, isRaw, sensorId ->
         calibrators[isRaw to sensorId]?.calibrate(base, timestamp)
     }
-    val historical = historyCalibrationGraceMs?.let {
+    val historical = historicalCalibrators?.let { calibratorsWithArrival ->
         tk.glucodata.chart.HistoryChartModelBuilder.Calibration { base, timestamp, isRaw, sensorId ->
-            calibrators[isRaw to sensorId]?.calibrateHistorical(base, timestamp)
+            calibratorsWithArrival[isRaw to sensorId]?.calibrateHistorical(base, timestamp)
         }
     }
     return tk.glucodata.chart.HistoryChartModelBuilder.build(

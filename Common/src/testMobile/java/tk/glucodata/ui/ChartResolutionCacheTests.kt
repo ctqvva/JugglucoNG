@@ -40,6 +40,29 @@ class ChartResolutionCacheTests {
         assertNull(cache.get(inputs(data = ArrayList())))
     }
 
+    @Test fun settlingRevisionCannotReturnACachedChartOrStartAReplacement() {
+        val cache = ChartResolutionCache()
+        val inputs = inputs()
+        assertNull(cache.resolveCurrent(inputs, { false }) { error("unexpected resolution") })
+        cache.put(inputs, resolution())
+        assertNull(cache.resolveCurrent(inputs, { false }) { error("unexpected resolution") })
+    }
+
+    @Test fun calibrationChangingDuringSynchronousBuildCannotCacheOrPublishThatChart() {
+        val cache = ChartResolutionCache()
+        val inputs = inputs()
+        var settled = true
+        assertNull(cache.resolveCurrent(inputs, { settled }) {
+            settled = false
+            resolution()
+        })
+        assertNull(cache.get(inputs))
+        settled = true
+        val current = resolution()
+        assertSame(current, cache.resolveCurrent(inputs, { settled }) { current })
+        assertSame(current, cache.get(inputs))
+    }
+
     @Test fun cacheRetainsOnlyTwoRecentCharts() {
         val cache = ChartResolutionCache()
         val first = resolution()
