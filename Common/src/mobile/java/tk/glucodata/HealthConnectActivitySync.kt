@@ -35,6 +35,7 @@ internal object HealthConnectActivitySync {
     private const val ENABLED = "dashboard_journal_health_connect_activity_enabled"
     private const val WEIGHT_ENABLED = "dashboard_journal_health_connect_weight_enabled"
     private const val BLOOD_PRESSURE_ENABLED = "dashboard_journal_health_connect_blood_pressure_enabled"
+    private const val RESTING_HEART_RATE_ENABLED = "dashboard_journal_health_connect_resting_heart_rate_enabled"
     private const val WORK = "health_connect_activity_import"
     private const val INTERVAL_MINUTES = 15L
 
@@ -55,6 +56,13 @@ internal object HealthConnectActivitySync {
 
     fun setBloodPressureEnabled(context: Context, enabled: Boolean) {
         preferences(context).edit().putBoolean(BLOOD_PRESSURE_ENABLED, enabled).apply()
+    }
+
+    fun isRestingHeartRateEnabled(context: Context) =
+        preferences(context).getBoolean(RESTING_HEART_RATE_ENABLED, false)
+
+    fun setRestingHeartRateEnabled(context: Context, enabled: Boolean) {
+        preferences(context).edit().putBoolean(RESTING_HEART_RATE_ENABLED, enabled).apply()
     }
 
     fun isAnyEnabled(context: Context) = isEnabled(context) || isWeightEnabled(context)

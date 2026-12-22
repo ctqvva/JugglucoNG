@@ -3912,4 +3912,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_import_blood_pressure_title">Крывяны ціск</string>
     <string name="health_connect_import_blood_pressure_desc">Дадаваць вымярэнні ціску ў дзённік</string>
     <string name="health_connect_blood_pressure_permission_needed">Дазвольце доступ да ціску ў Health Connect</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Пульс у спакоі</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Паказваць маркеры пульсу ў спакоі і пульс з танометра</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Дазвольце доступ да пульсу ў спакоі ў Health Connect</string>
+    <string name="resting_heart_rate_tooltip_value">У спакоі %1$d уд/хв</string>
 </resources>

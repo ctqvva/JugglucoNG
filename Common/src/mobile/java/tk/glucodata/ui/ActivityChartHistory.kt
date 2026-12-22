@@ -4,6 +4,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import tk.glucodata.HealthConnectBloodPressureSample
+import tk.glucodata.RestingPulseCandidate
 
 private const val DEFAULT_BLOOD_PRESSURE_WINDOW_MS = 30L * 86_400_000L
 
@@ -42,8 +43,37 @@ internal class ActivityChartHistory {
     val heartRate = HeartRateCache()
     val heartRateReadable = MutableStateFlow(false)
     val latestHeartRate = MutableStateFlow<HeartRateSample?>(null)
+    val restingHeartRate = MutableStateFlow<List<HeartRateSample>>(emptyList())
+    val restingHeartRateCandidates = MutableStateFlow<List<RestingPulseCandidate>>(emptyList())
+    val restingHeartRateReadable = MutableStateFlow(false)
+    private val restingHeartRateRange = MutableStateFlow<Pair<Long, Long>?>(null)
+    private val restingHeartRateChanged = Channel<Unit>(Channel.CONFLATED)
     private val heartRateDays = MutableStateFlow<List<ActivityStepDay>>(emptyList())
     private val heartRateViewportChanged = Channel<Unit>(Channel.CONFLATED)
+
+    fun requestRestingHeartRateRange(startMillis: Long, endMillis: Long) {
+        if (endMillis <= startMillis) return
+        val current = restingHeartRateRange.value
+        val expanded = if (current == null) {
+            startMillis to endMillis
+        } else {
+            minOf(current.first, startMillis) to maxOf(current.second, endMillis)
+        }
+        if (expanded == current) return
+        restingHeartRateRange.value = expanded
+        restingHeartRateChanged.trySend(Unit)
+    }
+
+    fun currentRestingHeartRateRange(now: Long): Pair<Long, Long> {
+        restingHeartRateChanged.tryReceive()
+        val defaultStart = (now - DEFAULT_BLOOD_PRESSURE_WINDOW_MS).coerceAtLeast(0L)
+        val requested = restingHeartRateRange.value ?: return defaultStart to now
+        return minOf(requested.first, defaultStart).coerceAtLeast(0L) to maxOf(requested.second, now)
+    }
+
+    suspend fun awaitNextRestingHeartRateRefresh() {
+        withTimeoutOrNull(ACTIVITY_REFRESH_MS) { restingHeartRateChanged.receive() }
+    }
 
     fun requestHeartRate(days: List<ActivityStepDay>) {
         if (heartRateDays.value == days) return

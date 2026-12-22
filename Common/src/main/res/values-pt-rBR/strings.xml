@@ -3875,4 +3875,9 @@
     <string name="health_connect_import_blood_pressure_title">Pressão arterial</string>
     <string name="health_connect_import_blood_pressure_desc">Adicionar medições de pressão arterial ao diário</string>
     <string name="health_connect_blood_pressure_permission_needed">Permita o acesso à pressão arterial no Conexão Saúde</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Frequência em repouso</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Mostrar marcadores de pulso em repouso e pulso da pressão arterial</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Permita o acesso à frequência em repouso no Conexão Saúde</string>
+    <string name="resting_heart_rate_tooltip_value">Repouso %1$d bpm</string>
 </resources>

@@ -3820,4 +3820,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_import_blood_pressure_title">Blodtryck</string>
     <string name="health_connect_import_blood_pressure_desc">Lägg till blodtrycksmätningar i dagboken</string>
     <string name="health_connect_blood_pressure_permission_needed">Tillåt blodtrycksåtkomst i Health Connect</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Vilopuls</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Visa markörer för vilopuls och blodtryckspuls</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Tillåt åtkomst till vilopuls i Health Connect</string>
+    <string name="resting_heart_rate_tooltip_value">Vilopuls %1$d bpm</string>
 </resources>

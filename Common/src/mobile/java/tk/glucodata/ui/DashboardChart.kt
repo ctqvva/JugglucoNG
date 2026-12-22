@@ -175,6 +175,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -910,6 +911,7 @@ fun DashboardChartSection(
     journalMarkers: List<JournalChartMarker> = emptyList(),
     healthConnectActivity: Boolean = false,
     heartRateView: HeartRateChartView = HeartRateChartView.OFF,
+    restingHeartRateEnabled: Boolean = false,
     healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
@@ -1028,6 +1030,7 @@ fun DashboardChartSection(
                         journalMarkers = journalMarkers,
                         healthConnectActivity = healthConnectActivity,
                         heartRateView = heartRateView,
+                        restingHeartRateEnabled = restingHeartRateEnabled,
                         healthConnectExerciseEntries = healthConnectExerciseEntries,
                         activeInsulinSummary = activeInsulinSummary,
                         activeCarbsGrams = activeCarbsGrams,
@@ -1319,6 +1322,7 @@ fun InteractiveGlucoseChart(
     journalMarkers: List<JournalChartMarker> = emptyList(),
     healthConnectActivity: Boolean = false,
     heartRateView: HeartRateChartView = HeartRateChartView.OFF,
+    restingHeartRateEnabled: Boolean = false,
     healthConnectExerciseEntries: List<JournalEntry> = emptyList(),
     activeInsulinSummary: JournalActiveInsulinSummary? = null,
     activeCarbsGrams: Float? = null,
@@ -1838,6 +1842,7 @@ fun InteractiveGlucoseChart(
     val effectiveHeartRateView = heartRateView
     val heartRateBuckets = rememberHealthConnectHeartRate(effectiveHeartRateView.showsTooltip, centerTimeState, visibleDurationState)
     val latestHeartRate = rememberLatestHeartRate(effectiveHeartRateView.showsTooltip)
+    val restingHeartRateSamples = rememberHealthConnectRestingHeartRate(restingHeartRateEnabled)
     val heartRateLineRuns = remember(heartRateBuckets, effectiveHeartRateView) {
         if (effectiveHeartRateView.draws) heartRateRuns(heartRateBuckets) else emptyList()
     }
@@ -2314,6 +2319,7 @@ fun InteractiveGlucoseChart(
 
     // --- INTERACTION STATE ---
     var selectedPoint by remember { mutableStateOf<GlucosePoint?>(null) }
+    var selectedRestingHeartRate by remember { mutableStateOf<HeartRateSample?>(null) }
     var isScrubbing by remember { mutableStateOf(false) } // Touching the line?
     var lastScrubHapticTimestamp by remember { mutableLongStateOf(Long.MIN_VALUE) }
     var isActiveInsulinExpanded by rememberSaveable { mutableStateOf(false) }
@@ -2336,6 +2342,26 @@ fun InteractiveGlucoseChart(
                 // Allow a small buffer so it doesn't flicker on edge
                 if (p.timestamp < start || p.timestamp > end) {
                     selectedPoint = null
+                }
+            }
+        }
+    }
+    LaunchedEffect(restingHeartRateEnabled) {
+        if (!restingHeartRateEnabled) selectedRestingHeartRate = null
+    }
+    LaunchedEffect(restingHeartRateSamples) {
+        val selected = selectedRestingHeartRate ?: return@LaunchedEffect
+        selectedRestingHeartRate = restingHeartRateSamples.firstOrNull { it.time == selected.time }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            Triple(centerTimeState.longValue, visibleDurationState.longValue, selectedRestingHeartRate)
+        }.collect { (ct, dur, sel) ->
+            sel?.let { s ->
+                val start = ct - dur / 2
+                val end = ct + dur / 2
+                if (s.time < start || s.time > end) {
+                    selectedRestingHeartRate = null
                 }
             }
         }
@@ -2612,6 +2638,9 @@ fun InteractiveGlucoseChart(
             )
         )
     }
+    val currentRestingHeartRateEnabled by rememberUpdatedState(restingHeartRateEnabled)
+    val currentRestingHeartRateSamples by rememberUpdatedState(restingHeartRateSamples)
+    val currentEffectiveHeartRateView by rememberUpdatedState(effectiveHeartRateView)
     Layout(
         modifier = Modifier.fillMaxSize(),
         content = {
@@ -2849,6 +2878,7 @@ fun InteractiveGlucoseChart(
                                             dismissJournalActionIfNeeded()
                                             cancelPendingTimelineTap()
                                             selectedPoint = null
+                                            selectedRestingHeartRate = null
                                             currentOnTimelineTap?.invoke(suggestion)
                                             longPressTriggered = true
                                             currentJournalActionAnchor?.heldFinger =
@@ -2883,6 +2913,7 @@ fun InteractiveGlucoseChart(
 
                             if (isScrubbing) {
                                 dismissJournalActionIfNeeded()
+                                selectedRestingHeartRate = null
                                 selectedPoint = pointAtTouch
                                 performScrubHaptic(pointAtTouch)
                             }
@@ -3062,11 +3093,54 @@ fun InteractiveGlucoseChart(
                                         }
                                     } else {
                                         // SINGLE TAP (Selection)
+                                        val tappedResting = if (currentRestingHeartRateEnabled &&
+                                            currentRestingHeartRateSamples.isNotEmpty()
+                                        ) {
+                                            val restingBounds = if (currentEffectiveHeartRateView == HeartRateChartView.STRIP) {
+                                                heartRateStripBounds(chartHeight, density)
+                                            } else {
+                                                null
+                                            }
+                                            val rTop = restingBounds?.start ?: 0f
+                                            val rHeight = restingBounds?.let { it.endInclusive - it.start } ?: chartHeight
+                                            val renderedDuration = animatedVisibleDurationState.value.coerceAtLeast(minDuration.toFloat())
+                                            val renderedDurationMillis = renderedDuration.toLong()
+                                            val renderedStart = downCenterTime - renderedDurationMillis / 2
+                                            val renderedEnd = downCenterTime + renderedDurationMillis / 2
+                                            findTappedRestingHeartRate(
+                                                samples = currentRestingHeartRateSamples,
+                                                tapX = down.position.x,
+                                                tapY = down.position.y,
+                                                top = rTop,
+                                                height = rHeight,
+                                                viewportStart = renderedStart,
+                                                viewportEnd = renderedEnd,
+                                                hitRadiusPx = 24.dp.toPx(),
+                                                timeToX = { ts ->
+                                                    ((ts - renderedStart).toDouble() / renderedDuration * usefulWidth).toFloat()
+                                                },
+                                            )
+                                        } else {
+                                            null
+                                        }
+
                                         val isFutureTap = pointAtTouch != null &&
                                                 pointAtTouch.timestamp == currentSafeData.lastOrNull()?.timestamp &&
                                                 timeAtTouch > pointAtTouch.timestamp
 
-                                        if (isFutureTap && currentOnTimelineTap != null) {
+                                        if (tappedResting != null) {
+                                            dismissJournalActionIfNeeded()
+                                            cancelPendingTimelineTap()
+                                            selectedPoint = null
+                                            selectedRestingHeartRate = if (selectedRestingHeartRate == tappedResting) {
+                                                null
+                                            } else {
+                                                tappedResting
+                                            }
+                                        } else if (selectedRestingHeartRate != null) {
+                                            cancelPendingTimelineTap()
+                                            selectedRestingHeartRate = null
+                                        } else if (isFutureTap && currentOnTimelineTap != null) {
                                             buildTimelineTapSuggestion(down.position, forceMenu = false)?.let { suggestion ->
                                                 cancelPendingTimelineTap()
                                                 selectedPoint = null
@@ -3442,6 +3516,21 @@ fun InteractiveGlucoseChart(
                         )
                     }
                     else -> Unit
+                }
+                if (restingHeartRateEnabled && restingHeartRateSamples.isNotEmpty()) {
+                    val restingBounds = if (effectiveHeartRateView == HeartRateChartView.STRIP) {
+                        heartRateStripBounds(chartHeight, density)
+                    } else {
+                        null
+                    }
+                    val rTop = restingBounds?.start ?: 0f
+                    val rHeight = restingBounds?.let { it.endInclusive - it.start } ?: chartHeight
+                    drawRestingHeartRateMarkers(
+                        restingHeartRateSamples, rTop, rHeight, viewportStart, viewportEnd,
+                        dataWidth, heartRateColor, ::timeToDataX,
+                        reusableDiamondPath = reusableHeartRateLinePath,
+                        selectedSample = selectedRestingHeartRate,
+                    )
                 }
 
                 // --- 1. DRAW Y-AXIS GRID ---
@@ -5895,6 +5984,27 @@ fun InteractiveGlucoseChart(
                                 }
                             }
                         }
+                        if (restingHeartRateEnabled) {
+                            restingHeartRateAt(restingHeartRateSamples, point.timestamp)?.let { resting ->
+                                Row(
+                                    modifier = Modifier.padding(top = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = tk.glucodata.ui.symbols.Symbols.FavoriteFilled,
+                                        contentDescription = null,
+                                        tint = heartRateColor,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.resting_heart_rate_tooltip_value, resting.bpm),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                        color = statusContentColor.copy(alpha = 0.68f),
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -5977,6 +6087,149 @@ fun InteractiveGlucoseChart(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                }
+            }
+            if (restingHeartRateEnabled && restingHeartRateSamples.isNotEmpty()) {
+                ChartPlotOverlayScope {
+                    val safeExpandedProgress = readSafeExpandedProgress()
+                    val overlayDensity = LocalDensity.current
+                    val density = overlayDensity.density
+                    val chartHeightPx = (
+                        constraints.maxHeight.toFloat() -
+                            readChartUnderlayBottomPx() -
+                            readPreviewWindowReservedPx() -
+                            bottomAxisHeightPx -
+                            readChartPlotBottomGapPx()
+                        ).coerceAtLeast(1f)
+                    val overlayRightPaddingPx = if (hasPredictionOverlay) 0f else 16f * density * safeExpandedProgress
+                    val overlayDataWidthPx = (constraints.maxWidth.toFloat() - overlayRightPaddingPx).coerceAtLeast(1f)
+                    val centerTime = centerTimeState.longValue
+                    val animatedVisibleDuration = animatedVisibleDurationState.value
+                    val overlayDuration = animatedVisibleDuration.coerceAtLeast(minDuration.toFloat())
+                    val overlayDurationMillis = overlayDuration.toLong()
+                    val overlayViewportStart = centerTime - overlayDurationMillis / 2
+                    val overlayViewportEnd = centerTime + overlayDurationMillis / 2
+                    val restingBounds = if (effectiveHeartRateView == HeartRateChartView.STRIP) {
+                        heartRateStripBounds(chartHeightPx, density)
+                    } else {
+                        null
+                    }
+                    val rTop = restingBounds?.start ?: 0f
+                    val rHeight = restingBounds?.let { it.endInclusive - it.start } ?: chartHeightPx
+                    val touchSizePx = with(overlayDensity) { 48.dp.toPx() }
+                    val timeFormatter = rememberDisplayDateFormat(dateSkeleton = "")
+                    val visibleResting = remember(restingHeartRateSamples, overlayViewportStart, overlayViewportEnd) {
+                        restingHeartRateSamples.filter { it.time in overlayViewportStart..overlayViewportEnd }
+                    }
+                    visibleResting.forEach { sample ->
+                        key(sample.time) {
+                            val x = overlayDataWidthPx * ((sample.time - overlayViewportStart).toFloat() / overlayDuration)
+                            val y = heartRateY(sample.bpm, rTop, rHeight)
+                            val isSelected = selectedRestingHeartRate == sample
+                            val bpmLabel = stringResource(R.string.resting_heart_rate_tooltip_value, sample.bpm)
+                            val formattedTime = timeFormatter.format(java.util.Date(sample.time))
+                            val markerDescription = "$bpmLabel, $formattedTime"
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .zIndex(1.5f)
+                                    .offset {
+                                        androidx.compose.ui.unit.IntOffset(
+                                            x = (x - touchSizePx / 2f)
+                                                .coerceIn(0f, (overlayDataWidthPx - touchSizePx).coerceAtLeast(0f))
+                                                .roundToInt(),
+                                            y = (y - touchSizePx / 2f)
+                                                .coerceIn(0f, (chartHeightPx - touchSizePx).coerceAtLeast(0f))
+                                                .roundToInt(),
+                                        )
+                                    }
+                                    .size(48.dp)
+                                    .semantics {
+                                        role = Role.Button
+                                        selected = isSelected
+                                        contentDescription = markerDescription
+                                        onClick(action = {
+                                            currentOnDismissJournalAction?.invoke()
+                                            cancelPendingTimelineTap()
+                                            selectedPoint = null
+                                            selectedRestingHeartRate = if (selectedRestingHeartRate == sample) {
+                                                null
+                                            } else {
+                                                sample
+                                            }
+                                            true
+                                        })
+                                    }
+                            )
+                        }
+                    }
+                }
+            }
+            if (selectedPoint == null && restingHeartRateEnabled) {
+                selectedRestingHeartRate?.let { resting ->
+                    ChartPlotOverlayScope {
+                        val safeExpandedProgress = readSafeExpandedProgress()
+                        val density = LocalDensity.current.density
+                        val overlayRightPaddingPx = if (hasPredictionOverlay) 0f else 16f * density * safeExpandedProgress
+                        val overlayDataWidthPx = (constraints.maxWidth.toFloat() - overlayRightPaddingPx).coerceAtLeast(1f)
+                        val centerTime = centerTimeState.longValue
+                        val animatedVisibleDuration = animatedVisibleDurationState.value
+                        val overlayDuration = animatedVisibleDuration.coerceAtLeast(minDuration.toFloat())
+                        val overlayViewportStart = centerTime - overlayDuration.toLong() / 2
+                        val xFraction = (resting.time - overlayViewportStart).toFloat() / overlayDuration
+                        val desiredCenterX = overlayDataWidthPx * xFraction
+                        val edgePadPx = 8.dp.value * density
+                        val timeFormatter = rememberDisplayDateFormat(dateSkeleton = "")
+                        val statusCardColor = MaterialTheme.colorScheme.primaryContainer
+                        val statusContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .zIndex(2f)
+                                .semantics(mergeDescendants = true) {}
+                                .offset {
+                                    androidx.compose.ui.unit.IntOffset(
+                                        x = 0,
+                                        y = scrubValueLabelOffsetDp.dp.roundToPx()
+                                    )
+                                }
+                                .graphicsLayer {
+                                    val maxLeft = (overlayDataWidthPx - size.width - edgePadPx).coerceAtLeast(edgePadPx)
+                                    translationX = (desiredCenterX - size.width / 2f).coerceIn(edgePadPx, maxLeft)
+                                }
+                                .widthIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = statusCardColor,
+                            contentColor = statusContentColor,
+                            shadowElevation = 4.dp
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = tk.glucodata.ui.symbols.Symbols.FavoriteFilled,
+                                        contentDescription = null,
+                                        tint = heartRateColor,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.resting_heart_rate_tooltip_value, resting.bpm),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                        color = statusContentColor,
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
+                                Text(
+                                    text = timeFormatter.format(java.util.Date(resting.time)),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = statusContentColor.copy(alpha = 0.72f),
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
             // Brace removed here to keep subsequent elements inside BoxWithConstraints

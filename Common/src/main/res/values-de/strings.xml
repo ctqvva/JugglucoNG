@@ -3933,4 +3933,9 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="health_connect_import_blood_pressure_title">Blutdruck</string>
     <string name="health_connect_import_blood_pressure_desc">Blutdruckmessungen ins Tagebuch eintragen</string>
     <string name="health_connect_blood_pressure_permission_needed">Blutdruckzugriff in Health Connect erlauben</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Ruhepuls</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Ruhepuls-Marker und Blutdruck-Puls anzeigen</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Ruhepuls-Zugriff in Health Connect erlauben</string>
+    <string name="resting_heart_rate_tooltip_value">Ruhepuls %1$d bpm</string>
 </resources>

@@ -87,6 +87,7 @@ fun HealthConnectSettingsScreen(
     val activityImportEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val weightImportEnabled by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
     val bloodPressureImportEnabled by viewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
+    val restingHeartRateEnabled by viewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
     val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
 
@@ -131,7 +132,7 @@ fun HealthConnectSettingsScreen(
     }
 
     val anyEnabled = glucoseExportEnabled || activityImportEnabled || weightImportEnabled ||
-        bloodPressureImportEnabled || heartRateEnabled
+        bloodPressureImportEnabled || heartRateEnabled || restingHeartRateEnabled
 
     fun clearPausedSnapshot() {
         if (pausedSnapshot != null) {
@@ -148,6 +149,7 @@ fun HealthConnectSettingsScreen(
                 weightImport = weightImportEnabled,
                 bloodPressureImport = bloodPressureImportEnabled,
                 heartRateImport = heartRateEnabled,
+                restingHeartRateImport = restingHeartRateEnabled,
             )
             HealthConnectSettings.savePausedSnapshot(context, snapshot)
             pausedSnapshot = snapshot.takeUnless { it.isEmpty }
@@ -159,6 +161,7 @@ fun HealthConnectSettingsScreen(
             if (weightImportEnabled) viewModel.setJournalHealthConnectWeightEnabled(false)
             if (bloodPressureImportEnabled) viewModel.setJournalHealthConnectBloodPressureEnabled(false)
             if (heartRateEnabled) viewModel.setHeartRateEnabled(false)
+            if (restingHeartRateEnabled) viewModel.setJournalHealthConnectRestingHeartRateEnabled(false)
             refreshTick++
         } else {
             val restore = pausedSnapshot ?: return
@@ -180,6 +183,9 @@ fun HealthConnectSettingsScreen(
             if (restore.heartRateImport && !heartRateEnabled) {
                 viewModel.setHeartRateEnabled(true)
             }
+            if (restore.restingHeartRateImport && !restingHeartRateEnabled) {
+                viewModel.setJournalHealthConnectRestingHeartRateEnabled(true)
+            }
             refreshTick++
         }
     }
@@ -191,6 +197,7 @@ fun HealthConnectSettingsScreen(
             weightImport = weightImportEnabled,
             bloodPressureImport = bloodPressureImportEnabled,
             heartRateImport = heartRateEnabled,
+            restingHeartRateImport = restingHeartRateEnabled,
         )
     } else if (anyEnabled) {
         HealthConnectConnectionStatus.CONNECTED
@@ -205,6 +212,7 @@ fun HealthConnectSettingsScreen(
             weightImport = weightImportEnabled,
             bloodPressureImport = bloodPressureImportEnabled,
             heartRateImport = heartRateEnabled,
+            restingHeartRateImport = restingHeartRateEnabled,
         )
     } else {
         emptySet()
@@ -305,6 +313,7 @@ fun HealthConnectSettingsScreen(
                 SettingsSearchAnchors.JOURNAL_HEALTH_WEIGHT,
                 SettingsSearchAnchors.JOURNAL_HEALTH_BLOOD_PRESSURE,
                 SettingsSearchAnchors.HEALTH_CONNECT_HEART_RATE,
+                SettingsSearchAnchors.HEALTH_CONNECT_RESTING_HEART_RATE,
             ),
         )
 
@@ -418,6 +427,10 @@ fun HealthConnectSettingsScreen(
                     permissionState.isAvailable &&
                     heartRateEnabled &&
                     !permissionState.readHeartRateGranted
+                val restingHeartRatePermissionMissing = statusLoaded &&
+                    permissionState.isAvailable &&
+                    restingHeartRateEnabled &&
+                    !permissionState.readRestingHeartRateGranted
 
                 val activitySubtitle = when {
                     activityPermissionMissing -> stringResource(R.string.health_connect_activity_permission_needed)
@@ -446,6 +459,13 @@ fun HealthConnectSettingsScreen(
                     heartRatePermissionMissing -> stringResource(R.string.heart_rate_chart_permission_needed)
                     heartRateEnabled -> stringResource(R.string.health_connect_heart_rate_chart_summary, heartRateStyleLabel)
                     else -> stringResource(R.string.heart_rate_chart_desc)
+                }
+
+                val restingHeartRateSubtitle = when {
+                    restingHeartRatePermissionMissing ->
+                        stringResource(R.string.health_connect_resting_heart_rate_permission_needed)
+                    else ->
+                        stringResource(R.string.health_connect_import_resting_heart_rate_desc)
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -501,11 +521,26 @@ fun HealthConnectSettingsScreen(
                         enabled = permissionState.isAvailable || heartRateEnabled,
                         icon = Symbols.FavoriteFilled,
                         iconTint = importTint,
-                        position = CardPosition.BOTTOM,
+                        position = CardPosition.MIDDLE,
                         searchAnchor = SettingsSearchAnchors.HEALTH_CONNECT_HEART_RATE,
                         onCheckedChange = { enabled ->
                             clearPausedSnapshot()
                             viewModel.setHeartRateEnabled(enabled)
+                            refreshTick++
+                        },
+                    )
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.health_connect_import_resting_heart_rate_title),
+                        subtitle = restingHeartRateSubtitle,
+                        checked = restingHeartRateEnabled,
+                        enabled = permissionState.isAvailable || restingHeartRateEnabled,
+                        icon = Symbols.FavoriteFilled,
+                        iconTint = importTint,
+                        position = CardPosition.BOTTOM,
+                        searchAnchor = SettingsSearchAnchors.HEALTH_CONNECT_RESTING_HEART_RATE,
+                        onCheckedChange = { enabled ->
+                            clearPausedSnapshot()
+                            viewModel.setJournalHealthConnectRestingHeartRateEnabled(enabled)
                             refreshTick++
                         },
                     )

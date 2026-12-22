@@ -3827,4 +3827,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_import_blood_pressure_title">Tension artérielle</string>
     <string name="health_connect_import_blood_pressure_desc">Ajouter les mesures de tension au journal</string>
     <string name="health_connect_blood_pressure_permission_needed">Autorisez l\'accès à la tension dans Santé Connect</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Fréquence au repos</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Afficher les marqueurs de pouls au repos et de tension</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Autorisez la fréquence au repos dans Santé Connect</string>
+    <string name="resting_heart_rate_tooltip_value">Repos %1$d bpm</string>
 </resources>

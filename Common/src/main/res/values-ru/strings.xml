@@ -3951,4 +3951,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_import_blood_pressure_title">Артериальное давление</string>
     <string name="health_connect_import_blood_pressure_desc">Добавлять измерения давления в дневник</string>
     <string name="health_connect_blood_pressure_permission_needed">Разрешите доступ к давлению в Health Connect</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Пульс в покое</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Показывать маркеры пульса в покое и пульс с тонометра</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Разрешите доступ к пульсу в покое в Health Connect</string>
+    <string name="resting_heart_rate_tooltip_value">В покое %1$d уд/мин</string>
 </resources>

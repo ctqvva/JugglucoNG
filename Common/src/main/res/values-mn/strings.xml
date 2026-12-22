@@ -3921,4 +3921,9 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="health_connect_import_blood_pressure_title">Цусны даралт</string>
     <string name="health_connect_import_blood_pressure_desc">Цусны даралтын хэмжилтийг тэмдэглэлд нэмэх</string>
     <string name="health_connect_blood_pressure_permission_needed">Health Connect-д даралтын хандалтыг зөвшөөрнө үү</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Амрах үеийн пульс</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Амрах үеийн пульсийн тэмдэг ба даралтын пульс харуулах</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Health Connect-д амрах үеийн пульсийн хандалтыг зөвшөөрнө үү</string>
+    <string name="resting_heart_rate_tooltip_value">Амрах %1$d уд/мин</string>
 </resources>

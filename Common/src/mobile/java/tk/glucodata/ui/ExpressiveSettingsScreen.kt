@@ -261,6 +261,7 @@ fun ExpressiveSettingsScreen(
     val healthConnectActivity by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val healthConnectWeight by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
     val healthConnectBloodPressure by viewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
+    val healthConnectRestingHeartRate by viewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
     val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
     val chartDotsEnabled = GlucoseChartDots.enabled
@@ -374,6 +375,7 @@ fun ExpressiveSettingsScreen(
         if (healthConnectWeight) add(stringResource(R.string.health_connect_import_weight_title))
         if (healthConnectBloodPressure) add(stringResource(R.string.health_connect_import_blood_pressure_title))
         if (heartRateEnabled) add(stringResource(R.string.health_connect_import_heart_rate_title))
+        if (healthConnectRestingHeartRate) add(stringResource(R.string.health_connect_import_resting_heart_rate_title))
     }.joinToString(" · ").ifEmpty { stringResource(R.string.settings_health_connect_desc) }
 
     val importLauncher = rememberLauncherForActivityResult(

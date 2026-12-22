@@ -199,8 +199,12 @@ private fun HistoryRoute(
     val journalFoodOnlineEnabled by dashboardViewModel.journalFoodOnlineEnabled.collectAsStateWithLifecycle()
     val journalEntries by dashboardViewModel.journalEntries.collectAsStateWithLifecycle()
     val healthConnectBloodPressureEnabled by dashboardViewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
+    val restingHeartRateEnabled by dashboardViewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
     val activityChartHistory = LocalActivityChartHistory.current
-    val healthConnectBloodPressure = rememberHealthConnectBloodPressure(healthConnectBloodPressureEnabled)
+    val healthConnectBloodPressure = rememberHealthConnectBloodPressure(
+        enabled = healthConnectBloodPressureEnabled,
+        pairRestingPulse = restingHeartRateEnabled,
+    )
     val bloodPressureFallbackTitle = stringResource(R.string.journal_type_blood_pressure)
     val journalInsulinPresets by dashboardViewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val journalFoods by dashboardViewModel.journalFoods.collectAsStateWithLifecycle()
@@ -270,6 +274,7 @@ private fun HistoryRoute(
         onVisibleRangeChanged = { startMs, endMs ->
             dashboardViewModel.onChartViewportChanged(startMs, endMs)
             activityChartHistory?.requestBloodPressureRange(startMs, endMs)
+            activityChartHistory?.requestRestingHeartRateRange(startMs, endMs)
         },
         rangeSummaryFlow = dashboardViewModel::timelineRangeSummaryFlow,
         onBack = onBack,
@@ -410,10 +415,14 @@ private fun JournalRoute(
     val journalEntries by dashboardViewModel.journalEntries.collectAsStateWithLifecycle()
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val healthConnectBloodPressureEnabled by dashboardViewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
-    val activityChartHistory = LocalActivityChartHistory.current
-    val healthConnectBloodPressure = rememberHealthConnectBloodPressure(healthConnectBloodPressureEnabled)
-    val bloodPressureFallbackTitle = stringResource(R.string.journal_type_blood_pressure)
     val journalHeartRateView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
+    val journalRestingHeartRateEnabled by dashboardViewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
+    val activityChartHistory = LocalActivityChartHistory.current
+    val healthConnectBloodPressure = rememberHealthConnectBloodPressure(
+        enabled = healthConnectBloodPressureEnabled,
+        pairRestingPulse = journalRestingHeartRateEnabled,
+    )
+    val bloodPressureFallbackTitle = stringResource(R.string.journal_type_blood_pressure)
     val journalInsulinPresets by dashboardViewModel.journalInsulinPresets.collectAsStateWithLifecycle()
     val journalFoods by dashboardViewModel.journalFoods.collectAsStateWithLifecycle()
     val journalEiobDisplayEnabled by dashboardViewModel.journalEiobDisplayEnabled.collectAsStateWithLifecycle()
@@ -483,6 +492,7 @@ private fun JournalRoute(
         healthConnectActivityEnabled = journalEnabled && healthConnectActivityEnabled,
         bloodPressureEnabled = healthConnectBloodPressureEnabled,
         heartRateView = journalHeartRateView,
+        restingHeartRateEnabled = journalRestingHeartRateEnabled,
         journalInsulinPresets = journalInsulinPresets,
         journalFoods = journalFoods,
         sensorId = sensorName,
@@ -518,6 +528,7 @@ private fun JournalRoute(
         onVisibleRangeChanged = { startMs, endMs ->
             dashboardViewModel.onChartViewportChanged(startMs, endMs)
             activityChartHistory?.requestBloodPressureRange(startMs, endMs)
+            activityChartHistory?.requestRestingHeartRateRange(startMs, endMs)
         }
     )
 
@@ -883,11 +894,13 @@ fun MainApp(themeMode: ThemeMode, onThemeChanged: (ThemeMode) -> Unit) {
     val healthConnectActivityEnabled by dashboardViewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val healthConnectBloodPressureEnabled by dashboardViewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by dashboardViewModel.heartRateChartView.collectAsStateWithLifecycle()
+    val restingHeartRateEnabled by dashboardViewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
     val activityChartHistory = rememberActivityChartHistory(
         enabled = journalEnabled && healthConnectActivityEnabled,
         chartVisible = activityChartRouteVisible(currentRoute),
         heartRate = heartRateChartView != HeartRateChartView.OFF,
         bloodPressure = healthConnectBloodPressureEnabled,
+        restingHeartRate = restingHeartRateEnabled,
     )
     val journalNavigationTabEnabled by dashboardViewModel.journalNavigationTabEnabled.collectAsStateWithLifecycle()
     val showJournalNav = journalEnabled && journalNavigationTabEnabled &&

@@ -408,6 +408,7 @@ fun DashboardScreen(
     val healthConnectActivityEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val healthConnectBloodPressureEnabled by viewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
+    val restingHeartRateEnabled by viewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
     val journalTempBasals by viewModel.journalTempBasals.collectAsStateWithLifecycle()
     val journalDashboardHiddenTypes by viewModel.journalDashboardHiddenTypes.collectAsStateWithLifecycle()
     val journalInsulinPresets by viewModel.journalInsulinPresets.collectAsStateWithLifecycle()
@@ -506,7 +507,10 @@ fun DashboardScreen(
         if (!journalEnabled) emptyList() else journalEntries
     }
     val activityChartHistory = LocalActivityChartHistory.current
-    val healthConnectBloodPressure = rememberHealthConnectBloodPressure(healthConnectBloodPressureEnabled)
+    val healthConnectBloodPressure = rememberHealthConnectBloodPressure(
+        enabled = healthConnectBloodPressureEnabled,
+        pairRestingPulse = restingHeartRateEnabled,
+    )
     val bloodPressureFallbackTitle = stringResource(R.string.journal_type_blood_pressure)
     // What the main screen draws: the types the journal settings leave shown, plus the AAPS
     // temp basal icicles and live read-only Health Connect blood pressure measurements. Hiding
@@ -802,6 +806,7 @@ fun DashboardScreen(
     val onDashboardVisibleRangeChanged: (Long, Long) -> Unit = { startMs, endMs ->
         viewModel.onChartViewportChanged(startMs, endMs)
         activityChartHistory?.requestBloodPressureRange(startMs, endMs)
+        activityChartHistory?.requestRestingHeartRateRange(startMs, endMs)
     }
     val isMmolUnit = remember(unit) { tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit) }
     val journalActionSuggestedDisplayValue = remember(journalActionSuggestedGlucoseMgDl, isMmolUnit) {
@@ -1967,6 +1972,7 @@ fun DashboardScreen(
                                         journalMarkers = journalChartMarkers,
                                         healthConnectActivity = showHealthConnectActivity,
                                         heartRateView = heartRateChartView,
+                                        restingHeartRateEnabled = restingHeartRateEnabled,
                                         healthConnectExerciseEntries = healthConnectExerciseEntries,
                                         activeInsulinSummary = activeInsulinSummary,
                                         activeCarbsGrams = activeCarbsGrams,
@@ -2236,6 +2242,7 @@ fun DashboardScreen(
                                     journalMarkers = journalChartMarkers,
                                     healthConnectActivity = showHealthConnectActivity,
                                     heartRateView = heartRateChartView,
+                                    restingHeartRateEnabled = restingHeartRateEnabled,
                                     healthConnectExerciseEntries = healthConnectExerciseEntries,
                                     activeInsulinSummary = activeInsulinSummary,
                                     activeCarbsGrams = activeCarbsGrams,

@@ -180,6 +180,7 @@ fun JournalSettingsScreen(
     val journalHealthConnectActivityEnabled by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
     val journalHealthConnectWeightEnabled by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
     val journalHealthConnectBloodPressureEnabled by viewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
+    val journalHealthConnectRestingHeartRateEnabled by viewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
     val aapsJournalImportEnabled by viewModel.aapsJournalImportEnabled.collectAsStateWithLifecycle()
     val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
     val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
@@ -403,6 +404,9 @@ fun JournalSettingsScreen(
                     }
                     if (heartRateEnabled) {
                         add(stringResource(R.string.health_connect_import_heart_rate_title))
+                    }
+                    if (journalHealthConnectRestingHeartRateEnabled) {
+                        add(stringResource(R.string.health_connect_import_resting_heart_rate_title))
                     }
                 }.joinToString(" · ").ifEmpty { stringResource(R.string.journal_health_connect_manage_desc) }
                 Column {

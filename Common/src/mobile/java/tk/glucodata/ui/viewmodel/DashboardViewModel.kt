@@ -575,6 +575,9 @@ class DashboardViewModel(
     private val _journalHealthConnectBloodPressureEnabled = MutableStateFlow(false)
     val journalHealthConnectBloodPressureEnabled = _journalHealthConnectBloodPressureEnabled.asStateFlow()
 
+    private val _journalHealthConnectRestingHeartRateEnabled = MutableStateFlow(false)
+    val journalHealthConnectRestingHeartRateEnabled = _journalHealthConnectRestingHeartRateEnabled.asStateFlow()
+
     private val _heartRateChartView = MutableStateFlow(tk.glucodata.ui.HeartRateChartView.OFF)
     val heartRateChartView = _heartRateChartView.asStateFlow()
 
@@ -974,6 +977,7 @@ class DashboardViewModel(
         val journalHealthConnectActivityEnabled: Boolean,
         val journalHealthConnectWeightEnabled: Boolean,
         val journalHealthConnectBloodPressureEnabled: Boolean,
+        val journalHealthConnectRestingHeartRateEnabled: Boolean,
         val heartRateChartView: tk.glucodata.ui.HeartRateChartView,
         val aapsJournalImportEnabled: Boolean,
         val predictiveSimulationEnabled: Boolean,
@@ -1109,6 +1113,7 @@ class DashboardViewModel(
             journalHealthConnectActivityEnabled = tk.glucodata.HealthConnectActivitySync.isEnabled(context),
             journalHealthConnectWeightEnabled = tk.glucodata.HealthConnectActivitySync.isWeightEnabled(context),
             journalHealthConnectBloodPressureEnabled = tk.glucodata.HealthConnectActivitySync.isBloodPressureEnabled(context),
+            journalHealthConnectRestingHeartRateEnabled = tk.glucodata.HealthConnectActivitySync.isRestingHeartRateEnabled(context),
             heartRateChartView = tk.glucodata.ui.HeartRateChartView.fromStorage(
                 prefs.getString(HEART_RATE_CHART_VIEW_KEY, null)
             ),
@@ -1191,6 +1196,7 @@ class DashboardViewModel(
         _journalHealthConnectActivityEnabled.value = snapshot.journalHealthConnectActivityEnabled
         _journalHealthConnectWeightEnabled.value = snapshot.journalHealthConnectWeightEnabled
         _journalHealthConnectBloodPressureEnabled.value = snapshot.journalHealthConnectBloodPressureEnabled
+        _journalHealthConnectRestingHeartRateEnabled.value = snapshot.journalHealthConnectRestingHeartRateEnabled
         _heartRateChartView.value = snapshot.heartRateChartView
         _aapsJournalImportEnabled.value = snapshot.aapsJournalImportEnabled
         _predictiveSimulationEnabled.value = snapshot.predictiveSimulationEnabled
@@ -2437,6 +2443,29 @@ class DashboardViewModel(
         throw cancelled
     } catch (_: Exception) {
         tk.glucodata.BloodPressureAccess(sdkAvailable = false, granted = false)
+    }
+
+    fun setJournalHealthConnectRestingHeartRateEnabled(enabled: Boolean) {
+        val context = tk.glucodata.Applic.app
+        mutateDashboardSetting {
+            tk.glucodata.HealthConnectActivitySync.setRestingHeartRateEnabled(context, enabled)
+            _journalHealthConnectRestingHeartRateEnabled.value = enabled
+        }
+        if (!enabled) return
+        viewModelScope.launch {
+            val access = withContext(Dispatchers.IO) { restingHeartRateAccess(context) }
+            if (access.permissionNeeded && _journalHealthConnectRestingHeartRateEnabled.value) {
+                tk.glucodata.HealthConnectRestingHeartRate.request(tk.glucodata.MainActivity.thisone)
+            }
+        }
+    }
+
+    private suspend fun restingHeartRateAccess(context: android.content.Context): tk.glucodata.HeartRateAccess = try {
+        tk.glucodata.HealthConnectRestingHeartRate.access(context)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        tk.glucodata.HeartRateAccess(sdkAvailable = false, granted = false)
     }
 
     fun setHeartRateEnabled(enabled: Boolean) {

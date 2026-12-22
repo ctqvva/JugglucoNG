@@ -27,6 +27,7 @@ import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.request.AggregateGroupByDurationRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -196,12 +197,13 @@ internal fun rememberActivityChartHistory(
     chartVisible: Boolean,
     heartRate: Boolean = false,
     bloodPressure: Boolean = false,
+    restingHeartRate: Boolean = false,
 ): ActivityChartHistory? {
-    if (!enabled && !heartRate && !bloodPressure) return null
+    if (!enabled && !heartRate && !bloodPressure && !restingHeartRate) return null
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val history = remember { ActivityChartHistory() }
-    LaunchedEffect(context, owner, history, enabled, chartVisible, heartRate, bloodPressure) {
+    LaunchedEffect(context, owner, history, enabled, chartVisible, heartRate, bloodPressure, restingHeartRate) {
         if (!chartVisible) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
@@ -228,11 +230,19 @@ internal fun rememberActivityChartHistory(
                         history.bloodPressureReadable.value = false
                         history.bloodPressure.value = emptyList()
                     }
+                    if (restingHeartRate) {
+                        launch { refreshChartRestingHeartRate(context, history) }
+                    } else {
+                        history.restingHeartRateReadable.value = false
+                        history.restingHeartRate.value = emptyList()
+                        history.restingHeartRateCandidates.value = emptyList()
+                    }
                 }
             } finally {
                 history.stepsReadable.value = false
                 history.heartRateReadable.value = false
                 history.bloodPressureReadable.value = false
+                history.restingHeartRateReadable.value = false
                 history.exercisesReadable.value = false
             }
         }
@@ -362,6 +372,15 @@ internal fun rememberLatestHeartRate(enabled: Boolean): HeartRateSample? {
 }
 
 @Composable
+internal fun rememberHealthConnectRestingHeartRate(enabled: Boolean): List<HeartRateSample> {
+    if (!enabled) return emptyList()
+    val history = LocalActivityChartHistory.current ?: return emptyList()
+    val readable by history.restingHeartRateReadable.collectAsStateWithLifecycle()
+    val samples by history.restingHeartRate.collectAsStateWithLifecycle()
+    return if (readable) samples else emptyList()
+}
+
+@Composable
 internal fun rememberHealthConnectExercises(enabled: Boolean): List<RibbonExercise> {
     if (!enabled) return emptyList()
     val history = LocalActivityChartHistory.current ?: return emptyList()
@@ -371,12 +390,25 @@ internal fun rememberHealthConnectExercises(enabled: Boolean): List<RibbonExerci
 }
 
 @Composable
-internal fun rememberHealthConnectBloodPressure(enabled: Boolean): List<tk.glucodata.HealthConnectBloodPressureSample> {
+internal fun rememberHealthConnectBloodPressure(
+    enabled: Boolean,
+    pairRestingPulse: Boolean = false,
+): List<tk.glucodata.HealthConnectBloodPressureSample> {
     if (!enabled) return emptyList()
     val history = LocalActivityChartHistory.current ?: return emptyList()
     val readable by history.bloodPressureReadable.collectAsStateWithLifecycle()
     val samples by history.bloodPressure.collectAsStateWithLifecycle()
-    return if (readable) samples else emptyList()
+    val restingReadable by history.restingHeartRateReadable.collectAsStateWithLifecycle()
+    val restingCandidates by history.restingHeartRateCandidates.collectAsStateWithLifecycle()
+    return remember(readable, samples, pairRestingPulse, restingReadable, restingCandidates) {
+        if (!readable) {
+            emptyList()
+        } else if (pairRestingPulse && restingReadable) {
+            tk.glucodata.pairRestingPulsesToBloodPressure(samples, restingCandidates)
+        } else {
+            samples
+        }
+    }
 }
 
 private suspend fun refreshChartSteps(context: Context, history: ActivityChartHistory) {
@@ -466,6 +498,41 @@ private suspend fun refreshChartBloodPressure(context: Context, history: Activit
             if (samples != null) history.bloodPressure.value = samples.getOrNull().orEmpty()
         }
         history.awaitNextBloodPressureRefresh()
+    }
+}
+
+private suspend fun refreshChartRestingHeartRate(context: Context, history: ActivityChartHistory) {
+    while (true) {
+        val access = withContext(Dispatchers.IO) {
+            readActivitySafely { Result.success(context.activityReader(RestingHeartRateRecord::class)) }
+        }
+        if (access != null) {
+            val client = access.getOrNull()
+            history.restingHeartRateReadable.value = client != null
+            if (client == null) {
+                history.restingHeartRate.value = emptyList()
+                history.restingHeartRateCandidates.value = emptyList()
+                delay(ACTIVITY_REFRESH_MS)
+                continue
+            }
+            val (start, end) = history.currentRestingHeartRateRange(System.currentTimeMillis())
+            // Pad by ±60 s so cuff pulses recorded right around window boundaries pair cleanly.
+            val paddedStart = (start - 60_000L).coerceAtLeast(0L)
+            val paddedEnd = end + 60_000L
+            val candidates = withTimeoutOrNull(4_000L) {
+                withContext(Dispatchers.IO) {
+                    readActivitySafely {
+                        Result.success(tk.glucodata.readRestingHeartRateCandidates(client, paddedStart, paddedEnd))
+                    }
+                }
+            }
+            if (candidates != null) {
+                val list = candidates.getOrNull().orEmpty()
+                history.restingHeartRateCandidates.value = list
+                history.restingHeartRate.value = list.map { HeartRateSample(it.timeMillis, it.bpm) }
+            }
+        }
+        history.awaitNextRestingHeartRateRefresh()
     }
 }
 

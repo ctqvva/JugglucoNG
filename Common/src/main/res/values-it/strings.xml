@@ -3811,4 +3811,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="health_connect_import_blood_pressure_title">Pressione sanguigna</string>
     <string name="health_connect_import_blood_pressure_desc">Aggiungi le misurazioni della pressione al diario</string>
     <string name="health_connect_blood_pressure_permission_needed">Consenti l\'accesso alla pressione in Connessione Salute</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Frequenza a riposo</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Mostra i marcatori della frequenza a riposo e il polso della pressione</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Consenti la frequenza a riposo in Connessione Salute</string>
+    <string name="resting_heart_rate_tooltip_value">A riposo %1$d bpm</string>
 </resources>

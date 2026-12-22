@@ -3862,4 +3862,9 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="health_connect_import_blood_pressure_title">Bloeddruk</string>
     <string name="health_connect_import_blood_pressure_desc">Bloeddrukmetingen aan het dagboek toevoegen</string>
     <string name="health_connect_blood_pressure_permission_needed">Sta toegang tot bloeddruk toe in Health Connect</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Rusthartslag</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Toon rusthartslagmarkeringen en bloeddrukpols</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Sta toegang tot rusthartslag toe in Health Connect</string>
+    <string name="resting_heart_rate_tooltip_value">Rust %1$d bpm</string>
 </resources>
