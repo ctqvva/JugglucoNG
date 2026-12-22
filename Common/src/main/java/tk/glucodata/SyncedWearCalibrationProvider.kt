@@ -107,12 +107,29 @@ object SyncedWearCalibrationProvider : CalibrationProvider {
         emitDiagnostics: Boolean,
         sensorId: String?,
     ): Float {
-        val current = matchingPayload(sensorId) ?: return value
+        // Temporary upload-calibration diagnostics: android.util.Log so the logs
+        // reach logcat even where the in-app doLog switch is off (the watch).
+        fun diag(message: String) = android.util.Log.i("CalBridge", message)
+        val current = matchingPayload(sensorId)
+        if (current == null) {
+            diag("provider sensor=$sensorId raw=$isRawMode -> no matching payload")
+            return value
+        }
         // Older phones corrected on the way out; correcting again would double it.
-        if (current.valuesPrecalibrated || current.overwriteSensorValues) return value
-        if (!value.isFinite() || value <= 0f) return value
+        if (current.valuesPrecalibrated || current.overwriteSensorValues) {
+            diag("provider sensor=$sensorId raw=$isRawMode -> precalibrated=${current.valuesPrecalibrated}"
+                    + " overwrite=${current.overwriteSensorValues}, pass-through")
+            return value
+        }
+        if (!value.isFinite() || value <= 0f) {
+            diag("provider sensor=$sensorId raw=$isRawMode -> input $value not usable")
+            return value
+        }
         val watchUnitMgdlPerUnit = if (runCatching { Applic.unit == 1 }.getOrDefault(false)) MGDL_PER_MMOL else 1f
-        return calibrateWithPayload(value, timestamp, isRawMode, watchUnitMgdlPerUnit, current)
+        val result = calibrateWithPayload(value, timestamp, isRawMode, watchUnitMgdlPerUnit, current)
+        diag("provider sensor=$sensorId raw=$isRawMode in=$value out=$result"
+                + " autoAnchors=${current.auto.anchorsMgdl.size / 3} rawAnchors=${current.raw.anchorsMgdl.size / 3}")
+        return result
     }
 
     /** Pure seam used to pin phone/watch unit parity without Android state. */
@@ -124,14 +141,23 @@ object SyncedWearCalibrationProvider : CalibrationProvider {
         payload: WearCalibrationPayload,
     ): Float {
         val anchors = mode(payload, isRawMode).anchorsMgdl
-        if (anchors.isEmpty() || !value.isFinite() || value <= 0f) return value
+        if (anchors.isEmpty() || !value.isFinite() || value <= 0f) {
+            android.util.Log.i("CalBridge", "payload raw=$isRawMode -> anchors empty, pass-through")
+            return value
+        }
         // The phone's managed driver folded the fit into the value it stored for
         // this lane, and CalibrationManager leaves such a value alone. Applying
         // the anchors here as well showed the watch a second correction of an
         // already corrected reading — 7,8 on the phone read 7,4 here.
-        if (integratedByDriver(payload, isRawMode)) return value
+        if (integratedByDriver(payload, isRawMode)) {
+            android.util.Log.i("CalBridge", "payload raw=$isRawMode -> integratedByDriver, pass-through")
+            return value
+        }
         val points = pointsOf(mode(payload, isRawMode), payload.sourceUnitMgdlPerUnit.toFloat())
-        if (points.isEmpty()) return value
+        if (points.isEmpty()) {
+            android.util.Log.i("CalBridge", "payload raw=$isRawMode -> points empty, pass-through")
+            return value
+        }
         val tuning = if (isRawMode) payload.rawTuning else payload.tuning
         val resolved = tk.glucodata.data.calibration.CalibrationMath.resolvePointsForTimestamp(
             allPoints = points,
@@ -139,7 +165,10 @@ object SyncedWearCalibrationProvider : CalibrationProvider {
             earliestPoint = points.firstOrNull(),
             tuning = tuning,
         )
-        if (resolved.isEmpty()) return value
+        if (resolved.isEmpty()) {
+            android.util.Log.i("CalBridge", "payload raw=$isRawMode -> no anchors resolved at $timestamp")
+            return value
+        }
         return evaluate(value, timestamp, watchUnitMgdlPerUnit, payload, tuning, resolved)
     }
 

@@ -4,6 +4,13 @@ import androidx.annotation.Keep;
 
 public final class NightscoutCalibration {
     private static final float MGDL_PER_MMOLL = 18.0182f;
+    // Temporary upload-calibration diagnostics: android.util.Log so the logs
+    // reach logcat even where the in-app doLog switch is off (the watch).
+    private static final String DIAG_TAG = "CalBridge";
+
+    private static void diag(String message) {
+        android.util.Log.i(DIAG_TAG, message);
+    }
 
     private NightscoutCalibration() {}
 
@@ -104,8 +111,12 @@ public final class NightscoutCalibration {
         final String resolvedSensorId = SensorIdentity.resolveAppSensorId(sensorId);
         final int viewMode = CurrentDisplaySource.resolveViewModeForNativeExport(
                 resolvedSensorId, nativeViewMode);
-        return resolveExportedValueMgdl(
+        final int result = resolveExportedValueMgdl(
                 resolvedSensorId, viewMode, autoMgdl, rawCurrent, timestampMillis);
+        diag("export sensor=" + sensorId + " resolved=" + resolvedSensorId
+                + " nativeViewMode=" + nativeViewMode + " viewMode=" + viewMode
+                + " auto=" + autoMgdl + " raw=" + rawCurrent + " -> " + result);
+        return result;
     }
 
     @Keep
@@ -130,11 +141,15 @@ public final class NightscoutCalibration {
             final boolean rawPrimary = isRawPrimary(viewMode);
             final String resolvedSensorId = resolveSensorId(sensorId);
             if (!CalibrationAccess.hasActiveCalibration(rawPrimary, resolvedSensorId)) {
+                diag("calib sensor=" + resolvedSensorId + " viewMode=" + viewMode
+                        + " rawPrimary=" + rawPrimary + " -> no active calibration");
                 return 0f;
             }
 
             final float baseValue = mgdlToDisplay(rawPrimary ? rawMgdl : autoMgdl);
             if (!Float.isFinite(baseValue) || baseValue <= 0f) {
+                diag("calib sensor=" + resolvedSensorId + " rawPrimary=" + rawPrimary
+                        + " -> base " + baseValue + " not usable");
                 return 0f;
             }
 
@@ -146,10 +161,17 @@ public final class NightscoutCalibration {
                     resolvedSensorId
             );
             if (!Float.isFinite(calibratedDisplay) || calibratedDisplay <= 0f) {
+                diag("calib sensor=" + resolvedSensorId + " rawPrimary=" + rawPrimary
+                        + " base=" + baseValue + " -> calibrated " + calibratedDisplay + " not usable");
                 return 0f;
             }
-            return displayToMgdl(calibratedDisplay);
+            final float result = displayToMgdl(calibratedDisplay);
+            diag("calib sensor=" + resolvedSensorId + " rawPrimary=" + rawPrimary
+                    + " base=" + baseValue + " -> " + result);
+            return result;
         } catch (Throwable ignored) {
+            diag("calib sensor=" + sensorId + " viewMode=" + viewMode
+                    + " -> exception " + ignored);
             return 0f;
         }
     }

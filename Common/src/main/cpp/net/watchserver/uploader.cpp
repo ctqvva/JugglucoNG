@@ -242,13 +242,22 @@ bool inituploader(JNIEnv *env) {
 static int getNightscoutCalibrationOverrideForItem(SensorGlucoseData *sens,const char *sensorname,int autoMgdl,int rawCurrent,long long timestampMillis,bool primaryIsResolved) {
     if(primaryIsResolved)
         return autoMgdl;
-    if(nightscoutcalibrationclass==nullptr)
+    // inituploader runs on the primary-uploader host only, so the class member it
+    // fills is unset on a standalone watch; the load-time global always exists.
+    jclass calibrationclass=nightscoutcalibrationclass;
+    if(calibrationclass==nullptr)
+        calibrationclass=JNINightscoutCalibration;
+    if(calibrationclass==nullptr)  {
+        LOGAR("calibration override: NightscoutCalibration class not loaded");
         return 0;
+        }
     auto env=getenv();
-    if(env==nullptr)
+    if(env==nullptr)  {
+        LOGAR("calibration override: no JNI env");
         return 0;
+        }
     const static jmethodID nightscoutCalibrationOverride = env->GetStaticMethodID(
-        nightscoutcalibrationclass,
+        calibrationclass,
         "getNightscoutCalibrationOverride",
         "(Ljava/lang/String;IIIJ)I"
     );
@@ -262,7 +271,7 @@ static int getNightscoutCalibrationOverrideForItem(SensorGlucoseData *sens,const
     const auto *info=sens->getinfo();
     const int viewMode=info?info->viewMode:0;
     const int overrideValue=env->CallStaticIntMethod(
-        nightscoutcalibrationclass,
+        calibrationclass,
         nightscoutCalibrationOverride,
         jsensor,
         viewMode,
