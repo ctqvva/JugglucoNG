@@ -538,7 +538,7 @@ androidComponents {
             task.androidHome.set(watchFaceSdkDirectory.map { dir ->
                 dir.asFile.absolutePath
             })
-            if (signing.storeFile != null) {
+            if (signing.storeFile != null && signing.storeFile.exists()) {
                 task.keystoreFile.fileValue(signing.storeFile)
             }
             task.keystorePassword.set(signing.storePassword)

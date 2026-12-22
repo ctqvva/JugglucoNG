@@ -106,7 +106,7 @@
                 <!-- Measured-at time (the provider's title, with the
                      reading's age appended when it is minutes old),
                      so staleness is visible at a glance, ambient too. -->
-                <PartText x="10" y="74" width="280" height="28" alpha="255">
+                <PartText x="0" y="74" width="390" height="28" alpha="255">
                     <Variant mode="AMBIENT" target="alpha" value="140" />
                     <Text align="CENTER" ellipsis="TRUE">
                         <Font family="ibm_plex_sans_light" size="23"
@@ -130,7 +130,7 @@
                     <Variant mode="AMBIENT" target="alpha" value="165" />
                     <Image resource="[COMPLICATION.MONOCHROMATIC_IMAGE]" />
                 </PartImage>
-                <PartText x="10" y="74" width="280" height="28" alpha="255">
+                <PartText x="0" y="74" width="390" height="28" alpha="255">
                     <Variant mode="AMBIENT" target="alpha" value="140" />
                     <Text align="CENTER" ellipsis="TRUE">
                         <Font family="ibm_plex_sans_light" size="23"
