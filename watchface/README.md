@@ -1,7 +1,7 @@
 # JugglucoNG watch face for Wear OS
 
 A watch face in [Watch Face Format](https://developer.android.com/training/wearables/wff)
-(WFF v2), because the legacy code-drawn Juggluco watch face does not
+(WFF v4), because the legacy code-drawn Juggluco watch face does not
 appear in the watch-face picker on Wear OS 6 — verified on a Xiaomi
 Watch 5, where the Wear OS app and its complications work but the old
 face cannot be selected.
