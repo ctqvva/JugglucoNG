@@ -25,7 +25,7 @@ import tk.glucodata.data.journal.JournalIntensity
 
 class HealthConnectActivityRibbonTests {
     @Test fun onlyChartRoutesRequestActivityRefresh() {
-        for (route in listOf("dashboard", "journal", "settings/journal/history")) {
+        for (route in listOf("dashboard", "journal", "history", "settings/journal/history")) {
             assertTrue(activityChartRouteVisible(route))
         }
         for (route in listOf(null, "settings", "stats", "sensors", "settings/journal")) {
