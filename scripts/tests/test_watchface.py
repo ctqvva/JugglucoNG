@@ -243,7 +243,10 @@ class WatchFacePackageTests(unittest.TestCase):
         self.assertIn("watchfacepush.glucose", (WATCHFACE / "build.sh").read_text())
         self.assertIn("validator-push-cli", gradle)
         self.assertIn("default_watchface.apk", gradle)
-        self.assertIn("default_wf_token", gradle)
+        self.assertIn("TOKEN_XML_OUTPUT", gradle)
+        self.assertIn(
+            "default_wf_token", (WATCHFACE / "build.sh").read_text()
+        )
         self.assertIn("androidx.wear.watchfacepush:watchfacepush", gradle)
         wear_manifest = (ROOT / "Common/src/wear/AndroidManifest.xml").read_text()
         self.assertIn("com.google.wear.permission.PUSH_WATCH_FACES", wear_manifest)

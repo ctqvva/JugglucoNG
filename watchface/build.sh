@@ -27,6 +27,10 @@
 #                   TOKEN_OUTPUT (and echoed). A validation failure
 #                   fails the build.
 #   TOKEN_OUTPUT    File to write the validation token to.
+#   TOKEN_XML_OUTPUT
+#                   File to write the token to as the
+#                   default_wf_token string resource (the Gradle
+#                   build points this into the generated res dir).
 #   KEYSTORE_FILE / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD
 #                   Signing key for the face. The Gradle build passes
 #                   the app's signing config so face updates install
@@ -131,6 +135,15 @@ if [ -n "${VALIDATOR_JAR:-}" ]; then
   if [ -n "${TOKEN_OUTPUT:-}" ]; then
     mkdir -p "$(dirname "$TOKEN_OUTPUT")"
     printf '%s' "$TOKEN" > "$TOKEN_OUTPUT"
+  fi
+  if [ -n "${TOKEN_XML_OUTPUT:-}" ]; then
+    mkdir -p "$(dirname "$TOKEN_XML_OUTPUT")"
+    cat > "$TOKEN_XML_OUTPUT" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="default_wf_token" translatable="false">$TOKEN</string>
+</resources>
+EOF
   fi
   echo "validation token: $TOKEN"
 fi
