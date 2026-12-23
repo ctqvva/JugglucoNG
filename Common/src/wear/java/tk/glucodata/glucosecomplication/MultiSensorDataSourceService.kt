@@ -152,6 +152,20 @@ internal fun multiSensorText(values: List<MultiSensorValue>, arrows: Boolean): S
         value.text + arrow
     }
 
+/** Captions must describe the rendered lanes, whose deadlines drive the timeline. */
+internal fun multiSensorSummary(
+    values: List<MultiSensorValue>,
+    arrows: Boolean,
+    limit: Int,
+    label: (MultiSensorValue) -> String,
+): Pair<String, String> {
+    val visible = values.take(limit)
+    val hidden = values.size - visible.size
+    val suffix = if (hidden > 0) " · +$hidden" else ""
+    return (multiSensorText(visible, arrows) + suffix) to
+        (visible.joinToString("; ") { "${label(it)}: ${it.text}" } + suffix)
+}
+
 abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataSourceService() {
     protected abstract val showArrows: Boolean
     protected open val previewSensorCount = 2
@@ -201,13 +215,11 @@ abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataS
         range: TimeRange,
         preview: Boolean,
     ): ComplicationData? {
-        val text = multiSensorText(values, showArrows).ifBlank { Applic.app.getString(R.string.novalue) }
-        val description = PlainComplicationText.Builder(
-            values.joinToString("; ") {
-                val label = if (preview) it.sensorId else tk.glucodata.SensorDisplayName.resolve(it.sensorId)
-                "$label: ${it.text}"
-            }.ifBlank { text },
-        ).build()
+        val (visibleText, visibleDescription) = multiSensorSummary(values, showArrows, renderedSensorLimit) {
+            if (preview) it.sensorId else tk.glucodata.SensorDisplayName.resolve(it.sensorId)
+        }
+        val text = visibleText.ifBlank { Applic.app.getString(R.string.novalue) }
+        val description = PlainComplicationText.Builder(visibleDescription.ifBlank { text }).build()
         val tap = GlucoseComplicationData.tapAction()
         return when (type) {
             ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(

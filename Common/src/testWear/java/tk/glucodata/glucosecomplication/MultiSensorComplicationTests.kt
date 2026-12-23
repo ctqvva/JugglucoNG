@@ -10,6 +10,20 @@ class MultiSensorComplicationTests {
     private fun reading(sensor: String, time: Long = now, value: Float = 101f, rate: Float = 0f) =
         GlucoseComplicationData.Reading(value, value.toString(), false, time, rate, 0, sensor)
 
+    @Test fun cappedHeaderSummaryNeverExposesUnrenderedReadingsPastTheirDeadlines() {
+        val values = (1..5).map { MultiSensorValue("$it", reading("$it", value = 100f + it), 0,
+            expiresAt = now + it) }
+        val (text, description) = multiSensorSummary(values, false, 3) { it.sensorId }
+        assertEquals("101.0 · 102.0 · 103.0 · +2", text)
+        assertEquals("1: 101.0; 2: 102.0; 3: 103.0 · +2", description)
+        val after = multiSensorSummary(multiSensorAt(values, now + 2), false, 3) { it.sensorId }
+        assertEquals("— · — · 103.0 · +2", after.first)
+        assertEquals("1: —; 2: —; 3: 103.0 · +2", after.second)
+        val unlimited = multiSensorSummary(values, false, Int.MAX_VALUE) { it.sensorId }
+        assertEquals(multiSensorText(values, false), unlimited.first)
+        assertEquals("1: 101.0; 2: 102.0; 3: 103.0; 4: 104.0; 5: 105.0", unlimited.second)
+    }
+
     @Test fun resolvesEachSensorInSelectionOrder() {
         val calls = mutableListOf<String>()
         val values = multiSensorValues(listOf("second", "first"), mapOf("second" to 42), now, 60_000L) {
