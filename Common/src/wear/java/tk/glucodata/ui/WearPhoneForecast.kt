@@ -103,6 +103,23 @@ internal object WearPhoneForecast {
             }
     }
 
+    /** One-shot request for a chart already holding a validated sensor anchor. */
+    suspend fun requestForChart(context: Context, anchor: WearForecastAnchor): WearForecastLines? {
+        if (!anchor.isFresh(System.currentTimeMillis(), Notify.glucosetimeout)) return null
+        val peer = reachablePhoneId(context) ?: return null
+        return request(peer, anchor)?.takeIf { anchor.isFresh(System.currentTimeMillis(), Notify.glucosetimeout) }
+    }
+
+    private suspend fun reachablePhoneId(context: Context): String? = try {
+        Wearable.getCapabilityClient(context)
+            .getCapability(WearForecast.CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
+            .singleOrNull()?.id
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
     private suspend fun request(peer: String, anchor: WearForecastAnchor): WearForecastLines? {
         val sender = MessageSender.getMessageSender() ?: return null
         val data = try {
@@ -128,16 +145,7 @@ internal object WearPhoneForecast {
             client.removeListener(listener, WearForecast.CAPABILITY)
         }
     }.conflate().map {
-        try {
-            val nodes = Wearable.getCapabilityClient(context)
-                .getCapability(WearForecast.CAPABILITY, CapabilityClient.FILTER_REACHABLE).await().nodes
-            // A watch has one paired phone. An ambiguous route should use local data.
-            nodes.singleOrNull()?.id
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
+        reachablePhoneId(context)
     }.catch { emit(null) }.distinctUntilChanged()
 
     fun projectLane(
