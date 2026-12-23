@@ -1648,6 +1648,68 @@ class AiDexAlgorithmRuntimeTests {
         }
     }
 
+    @Test fun upgradeReplacesCollidingImportedBootstrapEntriesWithGenuineSensorValues() {
+        val dao = HistoryDatabase.getInstance(Applic.app).historyDao()
+        runBlocking { dao.deleteAllDeletedReadings() }
+        HistoryRepositoryAccess.register(tk.glucodata.data.MobileHistoryRepositoryBridge)
+        try {
+            val genuineAutoCollision = sample(1, 105f, raw = 104f).copy(origin = AiDexSourceSample.BOOTSTRAP)
+            val genuineRawCollision = sample(2, 112f, raw = 98f).copy(origin = AiDexSourceSample.BOOTSTRAP)
+            runBlocking {
+                dao.insertAll(
+                    listOf(
+                        tk.glucodata.data.HistoryReading(
+                            timestamp = genuineAutoCollision.timestampMs,
+                            sensorSerial = serial,
+                            value = genuineAutoCollision.factoryMgDl,
+                            rawValue = genuineAutoCollision.rawMgDl,
+                            rate = null,
+                        ),
+                        tk.glucodata.data.HistoryReading(
+                            timestamp = genuineRawCollision.timestampMs,
+                            sensorSerial = serial,
+                            value = genuineRawCollision.factoryMgDl,
+                            rawValue = genuineRawCollision.rawMgDl,
+                            rate = null,
+                        ),
+                    )
+                )
+            }
+            // Legacy display-based bootstrap() wrote imported values into the journal
+            // on the exact same minutes as genuine sensor readings (one with different
+            // factory glucose, one with identical factory glucose but different raw).
+            runtime.record(
+                listOf(
+                    genuineAutoCollision.copy(factoryMgDl = 150f, rawMgDl = 150f),
+                    genuineRawCollision.copy(factoryMgDl = 112f, rawMgDl = 112f),
+                )
+            )
+            driver.dataptr = 1L
+            NativeInputs.glucoseHistory = LongArray(0)
+            runtime.close()
+            installRuntime { driver.dataptr }
+            executor.runNext()
+
+            assertFalse(runtime.failed)
+            assertFalse(runtime.controller.needsReplay())
+            // Both colliding legacy BOOTSTRAP entries were pruned and re-bootstrapped from
+            // sensor-only history, so reconcileStock() kept the genuine Room readings intact.
+            val journal = runtime.controller.journal.snapshot().associateBy { it.minute }
+            assertEquals(105f, journal[genuineAutoCollision.minute]!!.factoryMgDl, 0f)
+            assertEquals(104f, journal[genuineAutoCollision.minute]!!.rawMgDl, 0f)
+            assertEquals(112f, journal[genuineRawCollision.minute]!!.factoryMgDl, 0f)
+            assertEquals(98f, journal[genuineRawCollision.minute]!!.rawMgDl, 0f)
+            val stored = HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false)!!.associateBy { it.timestamp }
+            assertEquals(105f, stored[genuineAutoCollision.timestampMs]!!.value, 0f)
+            assertEquals(104f, stored[genuineAutoCollision.timestampMs]!!.rawValue, 0f)
+            assertEquals(112f, stored[genuineRawCollision.timestampMs]!!.value, 0f)
+            assertEquals(98f, stored[genuineRawCollision.timestampMs]!!.rawValue, 0f)
+        } finally {
+            driver.dataptr = 0L
+            runBlocking { dao.deleteAllDeletedReadings() }
+        }
+    }
+
     @Test fun stockRepairFailsClosedWithoutFullReplayWhenRoomReadFails() {
         val held = sample(1, 105f)
         runtime.record(listOf(held))

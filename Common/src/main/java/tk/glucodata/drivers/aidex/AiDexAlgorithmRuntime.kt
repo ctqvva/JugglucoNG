@@ -358,17 +358,32 @@ internal class AiDexAlgorithmRuntime(
                 values[time / 60_000L] = Triple(time, data[i + 1] / 10f, data[i + 2] / 10f)
             }
         }
-        room?.forEach { values[it.timestamp / 60_000L] = Triple(it.timestamp, it.value, it.rawValue) }
+        room?.forEach { point ->
+            val minute = point.timestamp / 60_000L
+            val nativeRaw = values[minute]?.third?.takeIf { it.isFinite() && it > 0f } ?: 0f
+            val raw = point.rawValue.takeIf { it.isFinite() && it > 0f } ?: nativeRaw
+            values[minute] = Triple(point.timestamp, point.value, raw)
+        }
+        fun bootstrapMatchesSensorHistory(sample: AiDexSourceSample): Boolean {
+            val backed = values[sample.minute] ?: return false
+            val (_, factory, raw) = backed
+            if (!factory.isFinite() || factory !in 1f..1022f) return false
+            if (kotlin.math.abs(sample.factoryMgDl - factory) > STOCK_TOLERANCE_MGDL) return false
+            val expectedRaw = raw.takeIf { it.isFinite() && it in 0f..6553.5f } ?: 0f
+            val sampleRaw = sample.rawMgDl.takeIf { it.isFinite() && it > 0f } ?: 0f
+            return kotlin.math.abs(sampleRaw - expectedRaw) <= STOCK_TOLERANCE_MGDL
+        }
         // Older builds bootstrapped through the display query, which mixed
         // imported and unknown-source Room rows into this sensor's journal as
-        // BOOTSTRAP entries. Drop any BOOTSTRAP entry not backed by this
-        // sensor's own Room or native history before reconcileStock() runs, so
-        // an upgrade never copies those rows into Room under this sensor ID.
+        // BOOTSTRAP entries. Drop any BOOTSTRAP entry whose minute and values
+        // are not backed by this sensor's own Room or native history before
+        // reconcileStock() runs, so an upgrade never copies or overwrites
+        // genuine sensor readings with imported values.
         if (room != null) {
             if (native != null) {
-                val pruned = controller.pruneBootstrapMinutesNotIn(values.keys)
+                val pruned = controller.pruneBootstrapEntries { !bootstrapMatchesSensorHistory(it) }
                 if (pruned > 0) Log.i("AiDexAlgorithm", "Pruned $pruned non-sensor bootstrap minute(s) from journal for $serial")
-            } else if (controller.journal.snapshot().any { it.origin == AiDexSourceSample.BOOTSTRAP && it.minute !in values }) {
+            } else if (controller.journal.snapshot().any { it.origin == AiDexSourceSample.BOOTSTRAP && !bootstrapMatchesSensorHistory(it) }) {
                 Log.w("AiDexAlgorithm", "Bootstrap could not verify native history for $serial")
                 failed = true
                 roomRepairNeeded = true
