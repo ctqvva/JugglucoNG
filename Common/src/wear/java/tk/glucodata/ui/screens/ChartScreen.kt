@@ -40,6 +40,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
@@ -238,6 +242,8 @@ internal fun InteractiveWearChartPanel(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val journal by WearJournalSync.journal.collectAsStateWithLifecycle()
+    val journalSettings = remember(context) { WearJournalChartSettings(context) }
+    val showJournal by journalSettings.visible.collectAsStateWithLifecycle(journalSettings.current())
     val phoneForecast by produceState<WearPhoneForecast.Delivery?>(null, context, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
@@ -347,6 +353,9 @@ internal fun InteractiveWearChartPanel(
     ) {
             WearChart(
                 data = data,
+                journalEntries = remember(journal, showJournal, viewportStart, viewportEnd) {
+                    visibleJournalEntries(journal, showJournal, viewportStart, viewportEnd)
+                },
                 viewportStart = viewportStart,
                 viewportEnd = viewportEnd,
                 lineColor = lineColor,
@@ -600,6 +609,7 @@ private fun pointAtLive(
 @Composable
 internal fun WearChart(
     data: WearChartData,
+    journalEntries: List<WearJournalSync.Entry> = emptyList(),
     onGestureOwnership: ((Boolean) -> Unit)? = null,
     viewportStart: Long = data.start,
     viewportEnd: Long = data.end,
@@ -627,6 +637,27 @@ internal fun WearChart(
     onReset: (() -> Unit)? = null,
     modifier: Modifier,
 ) {
+    val context = LocalContext.current
+    val locale = LocalConfiguration.current.locales[0]
+    val markerLabels = remember(journalEntries, context, locale) {
+        val number = java.text.NumberFormat.getNumberInstance(locale).apply {
+            maximumFractionDigits = 3
+            isGroupingUsed = false
+        }
+        journalEntries.map { entry ->
+            val amount = entry.amount.takeIf { it.isFinite() && it > 0f }?.let { number.format(it.toDouble()) }
+            when (entry.type) {
+                WearJournalSync.TYPE_INSULIN -> amount?.let { context.getString(R.string.unit_insulin_value, it) }
+                    ?: context.getString(R.string.journal_type_insulin)
+                WearJournalSync.TYPE_CARBS -> amount?.let { context.getString(R.string.unit_carbs_value, it) }
+                    ?: context.getString(R.string.journal_type_food)
+                WearJournalSync.TYPE_FINGERSTICK -> context.getString(R.string.journal_type_fingerstick)
+                WearJournalSync.TYPE_ACTIVITY -> context.getString(R.string.journal_type_activity)
+                else -> context.getString(R.string.journal_type_note)
+            }
+        }
+    }
+    val markerBackground = MaterialTheme.colorScheme.background
     val selectedState = rememberUpdatedState(selected)
     val viewportPoints = remember(data.points, viewportStart, viewportEnd) {
         data.points.filter { it.timestamp in viewportStart..viewportEnd }
@@ -771,7 +802,22 @@ internal fun WearChart(
             val valueRange = (maxValue - minValue).coerceAtLeast(0.1f)
             val timeRange = (viewportEnd - viewportStart).toFloat().coerceAtLeast(1f)
             val plotTop = 8.dp.toPx()
-            val plotBottom = (size.height - 10.dp.toPx()).coerceAtLeast(plotTop + 1f)
+            val markerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 10.sp.toPx()
+                textAlign = android.graphics.Paint.Align.CENTER
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            }
+            val rowHeight = (markerPaint.fontMetrics.descent - markerPaint.fontMetrics.ascent) + 1.dp.toPx()
+            val markerPlacements = layoutJournalMarkers(
+                journalEntries.map { it.timestampMs },
+                markerLabels.map { markerPaint.measureText(it) },
+                viewportStart, viewportEnd, size.width, 4.dp.toPx(),
+                // A larger font or a small round screen should not crowd out the trace.
+                maxRows = ((size.height * 0.25f - 5.dp.toPx()) / rowHeight).toInt().coerceIn(0, 2),
+            )
+            val markerRows = markerPlacements.mapNotNull { it.row }.maxOrNull()?.plus(1) ?: 0
+            val markerSpace = if (markerPlacements.isEmpty()) 0f else 5.dp.toPx() + markerRows * rowHeight
+            val plotBottom = (size.height - 10.dp.toPx() - markerSpace).coerceAtLeast(plotTop + 1f)
             val plotHeight = plotBottom - plotTop
             fun x(time: Long) = ((time - viewportStart).toFloat() / timeRange) * size.width
             fun y(value: Float) = plotBottom - ((value - minValue) / valueRange) * plotHeight
@@ -908,6 +954,31 @@ internal fun WearChart(
                     textPaint.textAlign = android.graphics.Paint.Align.CENTER
                     drawContext.canvas.nativeCanvas.drawText(text, lineX, size.height - 2.dp.toPx(), textPaint)
                 }
+                // A separate event strip avoids placing dose/carbs on the glucose axis.
+                if (markerPlacements.isNotEmpty()) {
+                    // Mask grid/background only. Measured curves are drawn afterward and
+                    // remain visible even if an extreme reading extends below the plot.
+                    drawRect(
+                        markerBackground,
+                        Offset(0f, plotBottom),
+                        Size(size.width, markerSpace),
+                    )
+                }
+                markerPlacements.forEachIndexed { index, placement ->
+                    // Keep the journal palette recognizable against dark watch surfaces.
+                    val tone = lerp(journalMarkerColor(journalEntries[index].type), labelColor, 0.35f)
+                    drawLine(
+                        tone,
+                        Offset(placement.anchorX, plotBottom + 1.dp.toPx()),
+                        Offset(placement.anchorX, plotBottom + 4.dp.toPx()),
+                        2.dp.toPx(),
+                    )
+                    placement.row?.let { row ->
+                        markerPaint.color = tone.toArgb()
+                        val baseline = plotBottom + 5.dp.toPx() + rowHeight * row - markerPaint.fontMetrics.ascent
+                        drawContext.canvas.nativeCanvas.drawText(markerLabels[index], placement.labelX, baseline, markerPaint)
+                    }
+                }
                 predictionSecondaryPath?.let {
                     drawPath(
                         it,
@@ -932,7 +1003,7 @@ internal fun WearChart(
                 calibrationDrops.forEach { drawPath(it, selectionColor) }
                 selectedState.value?.takeIf { it.timestamp in viewportStart..viewportEnd }?.let {
                     val sx = x(it.timestamp)
-                    drawLine(selectedLineColor, Offset(sx, 0f), Offset(sx, size.height), 1.dp.toPx())
+                    drawLine(selectedLineColor, Offset(sx, 0f), Offset(sx, if (markerPlacements.isEmpty()) size.height else plotBottom), 1.dp.toPx())
                     drawCircle(selectionColor, 4.dp.toPx(), Offset(sx, y(it.value)))
                 }
             }

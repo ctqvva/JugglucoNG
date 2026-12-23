@@ -1624,6 +1624,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_friend_request_rejected_message">Demande de partage refusée.</string>
     <string name="mq_friend_request_remark_format">Message : %1$s</string>
     <string name="journal_title">Journal</string>
+    <string name="wear_journal_on_chart">Journal sur le graphique</string>
     <string name="journal_gate_desc">Activer un journal centré sur le tableau de bord avec marqueurs de courbe, actions rapides et plages d\'action de l\'insuline</string>
     <string name="predictive_simulation_title">Simulation prédictive</string>
     <string name="predictive_simulation_summary">Projeter la glycémie avec la tendance, les glucides du journal, les courbes d\'insuline et l\'activité</string>

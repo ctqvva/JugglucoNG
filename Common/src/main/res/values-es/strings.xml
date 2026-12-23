@@ -2149,6 +2149,7 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
      <string name="mq_sms_show_action">Mostrar opciones</string>
      <string name="mq_sms_hide_action">Ocultar opciones</string>
      <string name="journal_title">Diario</string>
+     <string name="wear_journal_on_chart">Diario en el gráfico</string>
      <string name="journal_gate_desc">Mostrar acciones del diario en gráficos y filas de lecturas</string>
      <string name="predictive_simulation_title">Simulación predictiva</string>
      <string name="predictive_simulation_summary">Proyectar glucosa con tendencia, carbohidratos del diario, curvas de insulina y actividad</string>
