@@ -453,9 +453,11 @@ public:
     if (!info)
       return;
     info->wearduration2 = static_cast<uint16_t>(days * 24 * 60);
-    // The roster keeps its own lifetime, 14.5 days while unset, and Clone's
-    // live stream stops there (update()). At stdMaxDaysSI * 2 and beyond it
-    // would mean Sibionics.
+    // The roster keeps its own lifetime, 14.5 days while unset. Clone's live
+    // stream reads the record's own end as well (update()), so a longer
+    // activated lifetime is not cut off at the roster default. Writing it
+    // into the roster instead is not an option: at stdMaxDaysSI * 2 and
+    // beyond halfdays would mean Sibionics.
     if (hist->isManagedLibre3())
       getsensor(hist->sensorIndex)->halfdays = static_cast<uint8_t>(
           std::min(2 * (days + 1), stdMaxDaysSI * 2 - 1));
@@ -2054,18 +2056,32 @@ public:
     int did = 2;
     for (int i = last(); i >= firstsensor; i--) {
       auto &sensor = sensorlist()[i];
-      if (sensor.maxtime() < now)
-        break;
-      if (!sensor.finished) {
-        if (SensorGlucoseData *hist = getSensorData(i)) {
-          alignMirrorRemoteBase(hist, i);
-          if (hist->error())
-            continue;
-          int subdid = (hist->*proc)(pass, connect, ind, i, otheralso);
-          if (!subdid)
-            return 0;
-          did |= subdid;
-        }
+      if (sensor.finished)
+        continue;
+      if (SensorGlucoseData *hist = getSensorData(i)) {
+        // The roster end is only a default (14.5 days while unset): a
+        // direct-stream sensor whose activated lifetime is longer, such as
+        // a 28-day iCan, carries the real end in its own record
+        // (wearduration2, via getmaxtime()). Gating on the roster alone
+        // stopped Clone's live values at day 14.5 while the sensor kept
+        // running on the sending phone. Take the later end, and skip an
+        // expired sensor instead of breaking, so a newer short-lived entry
+        // cannot stop live updates for an older long-lived one. The record
+        // end is taken before getmaxtime()'s rolling custom-calibration
+        // extension (now + 7 days after expiry): that extension keeps an
+        // expired record alive for history backfill, and must not keep it
+        // eligible for live sending indefinitely.
+        const uint32_t effectiveEnd =
+            std::max(sensor.maxtime(), hist->getmaxtime(false));
+        if (effectiveEnd < now)
+          continue;
+        alignMirrorRemoteBase(hist, i);
+        if (hist->error())
+          continue;
+        int subdid = (hist->*proc)(pass, connect, ind, i, otheralso);
+        if (!subdid)
+          return 0;
+        did |= subdid;
       }
     }
     return did;
