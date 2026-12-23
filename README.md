@@ -17,7 +17,7 @@ Glucy (formerly JugglucoNG) is an open-source continuous glucose monitoring app 
 [![Download Glucy 1.3.3-Alpha for Android](docs/assets/download-android.svg?version=1.3.3-Alpha)][download-phone] [![Nightly builds](docs/assets/download-nightly.svg)](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true)
 <!-- download-info:end -->
 
-[Add to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Add Glucy to Obtainium" width="240"></a>
 
 <sub>Android 8.0 or newer · [Release notes][download-release] · [Wear OS][download-wear] · [Phone DUB][download-phone-dub] · [Wear OS DUB][download-wear-dub]</sub>
 
