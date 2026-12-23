@@ -46,6 +46,7 @@ import kotlinx.coroutines.withContext
 import tk.glucodata.BuildConfig
 import tk.glucodata.BleErrorHistory
 import tk.glucodata.Natives
+import tk.glucodata.WearLogTail
 import tk.glucodata.R
 import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
@@ -59,7 +60,7 @@ import java.util.Locale
 import tk.glucodata.ui.symbols.Symbols
 
 enum class LogType {
-    TRACE, LOGCAT, BLE_ERRORS
+    TRACE, LOGCAT, BLE_ERRORS, WATCH
 }
 
 private const val LOG_TAIL_BYTES = 50L * 1024L
@@ -69,6 +70,7 @@ private fun LogType.fileName(): String? = when (this) {
     LogType.TRACE -> "logs/trace.log"
     LogType.LOGCAT -> "logs/logcat.txt"
     LogType.BLE_ERRORS -> null
+    LogType.WATCH -> null
 }
 
 private fun LogType.exportName(): String {
@@ -77,6 +79,7 @@ private fun LogType.exportName(): String {
         LogType.TRACE -> "juggluco-trace-$stamp.log"
         LogType.LOGCAT -> "juggluco-logcat-$stamp.txt"
         LogType.BLE_ERRORS -> "juggluco-ble-errors-$stamp.txt"
+        LogType.WATCH -> "juggluco-watch-trace-$stamp.log"
     }
 }
 
@@ -180,6 +183,11 @@ fun DebugSettingsScreen(navController: NavController) {
                 File(context.filesDir, requireNotNull(type.fileName()))
             )
             LogType.BLE_ERRORS -> DebugLogExportSource.TextContent(bleErrorHistoryText())
+            LogType.WATCH -> DebugLogExportSource.TextContent(
+                (WearLogTail.state.value as? WearLogTail.State.Received)
+                    ?.let { it.text + "\n" }
+                    .orEmpty()
+            )
         }
         return source.takeUnless(DebugLogExportSource::isEmpty)
     }
@@ -198,9 +206,37 @@ fun DebugSettingsScreen(navController: NavController) {
         isRecording = when (logType) {
             LogType.TRACE -> Natives.islogging()
             LogType.LOGCAT -> Natives.islogcat()
-            LogType.BLE_ERRORS -> false
+            LogType.BLE_ERRORS, LogType.WATCH -> false
         }
         loading = true
+        // The watch's tail is not a file here: entering the tab asks the watch
+        // once, and the console shows whatever came back (or the request's
+        // failure). Never on a timer — every ask wakes the watch's radio.
+        if (logType == LogType.WATCH) {
+            WearLogTail.request()
+            var lastSnapshot = snapshot
+            while (isActive) {
+                when (val received = WearLogTail.state.value) {
+                    is WearLogTail.State.Received -> {
+                        val next = LogSnapshot(
+                            lines = (if (received.truncated) listOf(truncationNotice) else emptyList()) +
+                                received.text.lines(),
+                            bytes = received.bytes.toLong(),
+                            stamp = 1L,
+                            truncated = received.truncated,
+                        )
+                        if (next != lastSnapshot) {
+                            lastSnapshot = next
+                            snapshot = next
+                        }
+                    }
+                    else -> if (snapshot.lines.isNotEmpty()) snapshot = LogSnapshot()
+                }
+                loading = WearLogTail.state.value is WearLogTail.State.Requesting
+                delay(500L)
+            }
+            return@LaunchedEffect
+        }
         var lastStamp = -1L
         var lastBytes = -1L
         while (isActive) {
@@ -336,16 +372,19 @@ fun DebugSettingsScreen(navController: NavController) {
                         }
                     }
                     IconButtonTooltip(stringResource(R.string.clear)) {
-                        IconButton(onClick = {
-                            when (logType) {
-                                LogType.TRACE -> Natives.zeroLog()
-                                LogType.LOGCAT -> Natives.zeroLogcat()
-                                LogType.BLE_ERRORS -> BleErrorHistory.clear()
+                        // Nothing here can be cleared: the log lives on the watch.
+                        if (logType != LogType.WATCH) {
+                            IconButton(onClick = {
+                                when (logType) {
+                                    LogType.TRACE -> Natives.zeroLog()
+                                    LogType.LOGCAT -> Natives.zeroLogcat()
+                                    LogType.BLE_ERRORS -> BleErrorHistory.clear()
+                                    LogType.WATCH -> {}
+                                }
+                                snapshot = LogSnapshot()
+                            }, shapes = IconButtonDefaults.shapes()) {
+                                Icon(Symbols.DeleteFilled, contentDescription = stringResource(R.string.clear))
                             }
-                            snapshot = LogSnapshot()
-                        },
-                        shapes = IconButtonDefaults.shapes()) {
-                            Icon(Symbols.DeleteFilled, contentDescription = stringResource(R.string.clear))
                         }
                     }
                 },
@@ -368,7 +407,8 @@ fun DebugSettingsScreen(navController: NavController) {
                 )
             }
 
-            AnimatedVisibility(visible = logType != LogType.BLE_ERRORS) {
+            // The watch logs on its own; this switch is the phone's recorder.
+            AnimatedVisibility(visible = logType != LogType.BLE_ERRORS && logType != LogType.WATCH) {
                 MasterSwitchCard(
                     title = stringResource(R.string.debug_record_title),
                     subtitle = stringResource(
@@ -394,6 +434,7 @@ fun DebugSettingsScreen(navController: NavController) {
                 LogType.TRACE to stringResource(R.string.trace_log),
                 LogType.LOGCAT to stringResource(R.string.logcat),
                 LogType.BLE_ERRORS to stringResource(R.string.ble_error_history),
+                LogType.WATCH to stringResource(R.string.watch_log_tab),
             )
             val logTypes = remember(bleErrorsAvailable) {
                 LogType.entries.filter { it != LogType.BLE_ERRORS || bleErrorsAvailable }
@@ -414,6 +455,19 @@ fun DebugSettingsScreen(navController: NavController) {
                 unselectedContentColor = MaterialTheme.colorScheme.onSurface
             )
 
+            if (logType == LogType.WATCH) {
+                OutlinedButton(
+                    onClick = { WearLogTail.request() },
+                    modifier = Modifier.fillMaxWidth(),
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = ButtonDefaults.ContentPadding,
+                ) {
+                    Icon(Symbols.RefreshFilled, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.refresh))
+                }
+            }
+
             LogStatsRow(
                 recording = isRecording,
                 bytes = snapshot.bytes,
@@ -421,10 +475,19 @@ fun DebugSettingsScreen(navController: NavController) {
                 truncated = snapshot.truncated
             )
 
+            val watchEmptyHint = if (logType == LogType.WATCH) {
+                when (WearLogTail.state.value) {
+                    is WearLogTail.State.NoAnswer -> stringResource(R.string.watch_log_no_answer)
+                    is WearLogTail.State.Requesting -> null
+                    else -> stringResource(R.string.watch_log_hint)
+                }
+            } else null
+
             LogConsole(
                 lines = snapshot.lines,
                 loading = loading,
                 recording = isRecording,
+                emptyHint = watchEmptyHint,
                 modifier = Modifier.weight(1f)
             )
 
@@ -580,7 +643,8 @@ private fun LogConsole(
     lines: List<String>,
     loading: Boolean,
     recording: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    emptyHint: String? = null
 ) {
     val listState = rememberLazyListState()
     // derivedStateOf { } is remembered without keys, so read the list through an updated
@@ -606,7 +670,7 @@ private fun LogConsole(
         when {
             loading -> CenteredHint(stringResource(R.string.debug_loading))
             lines.isEmpty() -> CenteredHint(
-                stringResource(
+                emptyHint ?: stringResource(
                     if (recording) R.string.log_enabled_waiting else R.string.log_unchecked
                 )
             )

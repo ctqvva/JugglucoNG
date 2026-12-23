@@ -565,6 +565,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="ble_error_history">BLE error history</string>
     <string name="log_enabled_waiting">Log enabled. Waiting for entries…</string>
     <string name="log_unchecked">Log unchecked. Enable to start.</string>
+    <string name="watch_log_tab">Watch log</string>
+    <string name="watch_log_hint">Tail of the watch\'s trace.log, fetched on request over the watch link. The watch must be reachable.</string>
+    <string name="watch_log_no_answer">The watch did not answer. Check that it is in range and the app is running.</string>
     <string name="error_reading_file">"Error reading file: "</string>
     <string name="error_saving_file">"Error saving file: "</string>
     <string name="debug_howto_title">How to report a bug</string>

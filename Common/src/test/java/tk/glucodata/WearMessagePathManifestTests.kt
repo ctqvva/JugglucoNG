@@ -194,6 +194,8 @@ class WearMessagePathManifestTests {
             "SYNC2_JOURNAL_CMD" to "/sync2/journal/cmd",
             "SYNC2_JOURNAL_DATA" to "/sync2/journal",
             "SYNC2_JOURNAL_REQ" to "/sync2/journal/req",
+            "SYNC2_LOGTAIL" to "/sync2/logtail",
+            "SYNC2_LOGTAIL_REQ" to "/sync2/logtail/req",
             "SYNC2_OWN" to "/sync2/own",
             "SYNC2_REMOVE" to "/sync2/remove",
             "SYNC2_REQ" to "/sync2/req",

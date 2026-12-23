@@ -168,6 +168,13 @@ class MessageReceiver: WearableListenerService() {
             WearMessagePath.SYNC2_JOURNAL_CMD -> {
                 if (!isWearable) WearJournalSync.onCommand(data)
             }
+            WearMessagePath.SYNC2_LOGTAIL_REQ -> {
+                // The watch serves its own trace.log tail; the phone is the one asking.
+                if (isWearable) WearLogTail.onRequest(messageEvent.sourceNodeId, data)
+            }
+            WearMessagePath.SYNC2_LOGTAIL -> {
+                if (!isWearable) WearLogTail.onPart(messageEvent.sourceNodeId, data)
+            }
             WearMessagePath.SENSOR_HANDOFF -> {
                 if (isWearable) {
                     // Persist the identity only. Do NOT flip the watch into

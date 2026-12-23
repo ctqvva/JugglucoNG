@@ -364,6 +364,9 @@
     <string name="ble_error_history">История ошибок BLE</string>
     <string name="log_enabled_waiting">Лог включен. Ожидание записей…</string>
     <string name="log_unchecked">Лог выключен. Включите для начала.</string>
+    <string name="watch_log_tab">Лог часов</string>
+    <string name="watch_log_hint">Хвост trace.log часов, получаемый по запросу через ссылку с часами. Часы должны быть в зоне связи.</string>
+    <string name="watch_log_no_answer">Часы не ответили. Проверьте, что они в зоне связи и приложение запущено.</string>
     <string name="error_reading_file">"Ошибка чтения файла: "</string>
     <string name="error_saving_file">"Ошибка сохранения файла: "</string>
 

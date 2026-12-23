@@ -620,11 +620,15 @@ companion object {
         return targets.all { node -> sender.nameSendMessageResult(node.id, messagePath, data, timeoutSeconds = timeoutSeconds) }
     }
 
-    internal fun sendHistoryRepairTo(nodeId: String, path: WearMessagePath, data: ByteArray): Boolean {
+    internal fun sendHistoryRepairTo(nodeId: String, path: WearMessagePath, data: ByteArray): Boolean =
+        sendToNodeAwait(nodeId, path, data, timeoutSeconds = 5L)
+
+    /** Ordered send to one node; the same lane discipline the history repair uses. */
+    internal fun sendToNodeAwait(nodeId: String, path: WearMessagePath, data: ByteArray, timeoutSeconds: Long): Boolean {
         if (!outgoingAllowed()) return false
         val sender = messagesender ?: return false
         if (sender.nodes?.any { it.id == nodeId } != true) return false
-        return sender.nameSendMessageResult(nodeId, path, data, timeoutSeconds = 5L)
+        return sender.nameSendMessageResult(nodeId, path, data, timeoutSeconds = timeoutSeconds)
     }
 
     @Keep

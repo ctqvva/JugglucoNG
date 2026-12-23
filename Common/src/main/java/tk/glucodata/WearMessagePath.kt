@@ -42,6 +42,8 @@ enum class WearMessagePath(val wire: String) {
     SYNC2_JOURNAL_DATA("/sync2/journal"),
     SYNC2_JOURNAL_CMD("/sync2/journal/cmd"),
     SYNC2_JOURNAL_REQ("/sync2/journal/req"),
+    SYNC2_LOGTAIL("/sync2/logtail"),
+    SYNC2_LOGTAIL_REQ("/sync2/logtail/req"),
     SYNC2_OWN("/sync2/own"),
     SYNC2_REMOVE("/sync2/remove"),
     SYNC2_REQ("/sync2/req"),
