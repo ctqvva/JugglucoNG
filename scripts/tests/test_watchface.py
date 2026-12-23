@@ -388,15 +388,19 @@ class WatchFacePackageTests(unittest.TestCase):
                     self.assertLessEqual((px - 225)**2 + (py - 225)**2, 225**2, slot_id)
             self.assertGreaterEqual(h, 46)
             if slot_id in ("3", "4"):
-                self.assertGreaterEqual(w, 140)
-                self.assertGreater(y, int(slots["9"].get("y")))
+                self.assertGreaterEqual(w, 120)
+                self.assertGreaterEqual(y, int(slots["9"].get("y")) + int(slots["9"].get("height")) + 4)
+                self.assertGreaterEqual(y + h, 400)
                 self.assertIn("RANGED_VALUE", slot.get("supportedTypes"))
                 self.assertIn("GOAL_PROGRESS", slot.get("supportedTypes"))
             else:
                 self.assertEqual(slot.find("DefaultProviderPolicy").get("defaultSystemProvider"), "EMPTY")
                 self.assertLess(y, int(slots["5"].get("y")))
                 self.assertLessEqual(y + h, int(slots["5"].get("y")))
-                self.assertLessEqual(w / h, 1.4)
+                self.assertLessEqual(w / h, 1.5)
+                # The editor's visible outline must clear the time glyphs.
+                self.assertTrue(x + w <= 140 or x >= 310)
+                self.assertGreaterEqual(y, 70)
                 self.assertTrue(x + w <= int(slots["6"].get("x")) or x >= int(slots["6"].get("x")) + int(slots["6"].get("width")))
         self.assertEqual(slots["6"].find("DefaultProviderPolicy").get("defaultSystemProvider"), "DAY_AND_DATE")
         self.assertNotIn("[DAY_OF_WEEK_S]", ET.tostring(face, encoding="unicode"))
