@@ -110,19 +110,7 @@ fun JournalScreen(
                 return@ScalingLazyColumn
             }
             item {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 8.dp),
-                ) {
-                    Button(
-                        onClick = onAddInsulin,
-                        label = { Text(stringResource(R.string.wear_journal_insulin)) },
-                    )
-                    Button(
-                        onClick = onAddCarbs,
-                        label = { Text(stringResource(R.string.wear_journal_carbs)) },
-                    )
-                }
+                JournalTypeButtons(onAddInsulin, onAddCarbs)
             }
             if (!activity.isEmpty) {
                 item { JournalActivityBlock(activity) }
@@ -141,6 +129,62 @@ fun JournalScreen(
                     entry = entry,
                     time = timeFormat.format(Date(entry.timestampMs)),
                     onDelete = { WearJournalSync.sendDelete(entry.id, entry.timestampMs) },
+                )
+            }
+        }
+    }
+}
+
+/** Shared journal entry actions; the dashboard opens only this chooser, not the full journal. */
+@Composable
+private fun JournalTypeButtons(onAddInsulin: () -> Unit, onAddCarbs: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(bottom = 8.dp),
+    ) {
+        Button(
+            onClick = onAddInsulin,
+            label = { Text(stringResource(R.string.wear_journal_insulin)) },
+        )
+        Button(
+            onClick = onAddCarbs,
+            label = { Text(stringResource(R.string.wear_journal_carbs)) },
+        )
+    }
+}
+
+@Composable
+fun JournalTypeChooser(
+    timestampMs: Long,
+    onAddInsulin: () -> Unit,
+    onAddCarbs: () -> Unit,
+) {
+    val journal by WearJournalSync.journal.collectAsState()
+    val context = LocalContext.current
+    ScreenScaffold(timeText = { TimeText() }) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            tk.glucodata.ui.WearSectionTitle(stringResource(R.string.wear_journal_add))
+            if (timestampMs > 0) {
+                Text(
+                    text = DateFormat.getTimeFormat(context).format(Date(timestampMs)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            if (journal.enabled) {
+                JournalTypeButtons(onAddInsulin, onAddCarbs)
+            } else {
+                Text(
+                    text = stringResource(R.string.wear_journal_disabled),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
