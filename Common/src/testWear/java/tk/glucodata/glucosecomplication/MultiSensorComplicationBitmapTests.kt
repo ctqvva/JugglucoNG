@@ -104,8 +104,8 @@ class MultiSensorComplicationBitmapTests {
             tk.glucodata.data.prediction.GlucosePredictionPoint(now + 1_200_000L, 8f, .6f))
         val image = ComplicationRenderer.bundledChartBitmap(
             listOf(ComplicationRenderer.SparkSeries(points, forecast = forecast)), now, true)!!
-        assertEquals(354, image.width)
-        assertEquals(100, image.height)
+        assertEquals(BUNDLED_CHART_WIDTH, image.width)
+        assertEquals(BUNDLED_CHART_HEIGHT, image.height)
         val actual = ComplicationRenderer.bundledChartBitmap(
             listOf(ComplicationRenderer.SparkSeries(points)), now, true)!!
         assertFalse("forecast extends real history with a distinct path", actual.sameAs(image))
