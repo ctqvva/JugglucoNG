@@ -5,12 +5,29 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import tk.glucodata.drivers.aidex.AiDexDriver
 import tk.glucodata.settings.SettingsRegistry
 
 enum class SensorHandoffUiState {
     NONE,
     HANDING_TO_WATCH,
     STREAMING_FROM_WATCH,
+}
+
+/**
+ * A take-back that left the phone in broadcast-only still has to open GATT
+ * once advertisements stop. Fresh broadcasts mean the sensor is still audible,
+ * so stealing the link is unnecessary.
+ */
+internal fun shouldTakeAiDexGattAfterBroadcastOnly(
+    broadcastOnly: Boolean,
+    lastReadingAtMs: Long,
+    nowMs: Long,
+    staleAfterMs: Long,
+): Boolean {
+    if (!broadcastOnly) return false
+    if (lastReadingAtMs <= 0L) return true
+    return nowMs - lastReadingAtMs >= staleAfterMs
 }
 
 internal fun resolveSensorHandoffUiState(
@@ -491,8 +508,7 @@ object SensorOwnershipRuntime {
                     resume(target, "requested on phone")
                 } else if (!holdsSensor(target)) {
                     findGatt(target)?.let { gatt ->
-                        gatt.setPause(false)
-                        gatt.connectDevice(RESUME_DELAY_MS)
+                        takeLocalLink(gatt)
                     }
                 }
                 UiRefreshBus.requestStatusRefresh()
@@ -875,7 +891,7 @@ object SensorOwnershipRuntime {
         assignedSensors.forEach { serial ->
             releaseState.resume(serial)
             findGatt(serial)?.let { gatt ->
-                gatt.setPause(false)
+                takeLocalLink(gatt)
             }
         }
         Applic.setbluetooth(context, true)
@@ -895,8 +911,16 @@ object SensorOwnershipRuntime {
         Log.i(LOG_ID, "standing down from $serial: the other device is reading it")
         val gatt = findGatt(serial) ?: return
         runCatching {
-            gatt.setPause(true)
-            gatt.disconnect()
+            val aidex = gatt as? AiDexDriver
+            if (aidex != null) {
+                // setPause(true) sets stop, and a broadcast scan that then times
+                // out never schedules the next one. Yielding GATT must keep
+                // advertisement reception so a later take-back still has data.
+                aidex.setBroadcastOnlyConnection(true)
+            } else {
+                gatt.setPause(true)
+                gatt.disconnect()
+            }
         }.onFailure { Log.stack(LOG_ID, "release($serial)", it) }
     }
 
@@ -913,9 +937,25 @@ object SensorOwnershipRuntime {
         }
         Log.i(LOG_ID, "taking $serial back: $reason")
         runCatching {
-            gatt.setPause(false)
-            gatt.connectDevice(RESUME_DELAY_MS)
+            takeLocalLink(gatt)
         }.onFailure { Log.stack(LOG_ID, "resume($serial)", it) }
+    }
+
+    /**
+     * Re-open a local link after ownership returns here.
+     *
+     * [SuperGattCallback.connectDevice] refuses GATT while AiDEX is
+     * broadcast-only, which is how a take-back after a takeover rejection left
+     * neither device reading the sensor.
+     */
+    private fun takeLocalLink(gatt: SuperGattCallback) {
+        gatt.setPause(false)
+        val aidex = gatt as? AiDexDriver
+        if (aidex != null && aidex.broadcastOnlyConnection) {
+            aidex.setBroadcastOnlyConnection(false)
+        } else {
+            gatt.connectDevice(RESUME_DELAY_MS)
+        }
     }
 
     /**
@@ -944,6 +984,22 @@ object SensorOwnershipRuntime {
         if (gatt.pauseRequested()) return
         // Already linked: reconnect() would only tear down a working connection.
         if (gatt.hasLocallyConnectedGatt()) return
+        val aidex = gatt as? AiDexDriver
+        if (aidex != null && aidex.broadcastOnlyConnection) {
+            if (shouldTakeAiDexGattAfterBroadcastOnly(
+                    broadcastOnly = true,
+                    lastReadingAtMs = gatt.charcha[0],
+                    nowMs = System.currentTimeMillis(),
+                    staleAfterMs = perReadingOwnershipFreshMs(),
+                )
+            ) {
+                Log.i(LOG_ID, "taking $serial over GATT: broadcasts are stale")
+                runCatching {
+                    aidex.setBroadcastOnlyConnection(false)
+                }.onFailure { Log.stack(LOG_ID, "nudge($serial)", it) }
+            }
+            return
+        }
         runCatching {
             gatt.reconnect(System.currentTimeMillis())
         }.onFailure { Log.stack(LOG_ID, "nudge($serial)", it) }

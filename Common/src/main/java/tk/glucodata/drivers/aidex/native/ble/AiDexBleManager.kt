@@ -5563,6 +5563,9 @@ class AiDexBleManager(
             }
             keyExchange.reset()
             softDisconnect()
+            // Same as setBroadcastOnlyConnection(true): the scan loop must survive
+            // the pause that softDisconnect uses to drop GATT.
+            _isPaused = false
             constatstatusstr = "Unpaired — Broadcast Only"
             // The ACK runs on the handler. Release reads the mode on the IO thread, so the
             // write and that read share this lock.
@@ -6355,6 +6358,14 @@ class AiDexBleManager(
 
     override val broadcastOnlyConnection: Boolean get() = reconnect.isBroadcastOnlyMode
 
+    /**
+     * Broadcast-only has no GATT, so ownership has to follow recent local
+     * readings the same way a connect-per-reading sensor does. Otherwise a
+     * device that is catching advertisements still announces owns=false, and
+     * the peer treats the sensor as unread.
+     */
+    override fun connectsPerReading(): Boolean = reconnect.isBroadcastOnlyMode
+
     override fun isVendorPaired(): Boolean = persistedPairKey != null
 
     override fun isVendorConnected(): Boolean = phase == Phase.STREAMING && mBluetoothGatt != null
@@ -6516,6 +6527,9 @@ class AiDexBleManager(
         if (enabled) {
             // Disconnect GATT, start broadcast scanning
             softDisconnect()
+            // softDisconnect sets _isPaused, which would freeze the scan loop
+            // after the first timeout. Broadcast-only still has to keep listening.
+            _isPaused = false
             constatstatusstr = "Broadcast Only"
             stop = false
             UiRefreshBus.requestStatusRefresh()
@@ -6916,9 +6930,16 @@ class AiDexBleManager(
         return true
     }
 
+    /**
+     * User pause goes through [softDisconnect] and sets [_isPaused].
+     * Broadcast-only after a yield or unpair clears that pause so scans continue.
+     */
+    private fun broadcastScansBlocked(): Boolean =
+        if (reconnect.isBroadcastOnlyMode) _isPaused else stop
+
     internal fun handleBroadcastScanAlarm(reason: String) {
         handler.post {
-            if (stop) return@post
+            if (broadcastScansBlocked()) return@post
             if (broadcastScanActive && !recoverAlarmScanIfStale("alarm-$reason")) {
                 Log.d(TAG, "Broadcast alarm ignored — scan already active for $SerialNumber")
                 return@post
@@ -7065,7 +7086,7 @@ class AiDexBleManager(
 
         // Schedule next scan if this session is intentionally staying on broadcasts.
         val keepContinuousScanning = shouldContinueBroadcastScanning()
-        if ((continuousMode || keepContinuousScanning) && keepContinuousScanning && !stop) {
+        if ((continuousMode || keepContinuousScanning) && keepContinuousScanning && !broadcastScansBlocked()) {
             scheduleBroadcastScan("post-$reason")
         } else if (!continuousMode && !found && shouldContinueAssistScanning()) {
             broadcastScanContinuousMode = false
@@ -7104,7 +7125,7 @@ class AiDexBleManager(
      * back to the legacy fixed 60s / 15s-retry cadence to reacquire phase.
      */
     private fun scheduleBroadcastScan(reason: String) {
-        if (!shouldContinueBroadcastScanning() || stop) return
+        if (!shouldContinueBroadcastScanning() || broadcastScansBlocked()) return
 
         val now = System.currentTimeMillis()
         val phaseLocked = isPhaseLocked()
