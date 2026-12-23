@@ -80,8 +80,14 @@ internal data class JournalMarkerPlacement(val anchor: Offset, val chip: Rect?)
  * both control points at the midpoint in X, with endpoint Y values; predictions
  * are straight. Looking only at reading dots misses the curve between them.
  */
-internal data class JournalTraceSegment(val start: Offset, val end: Offset, val curved: Boolean) {
+internal data class JournalTraceSegment(
+    val start: Offset,
+    val end: Offset,
+    val curved: Boolean,
+    val quadraticControl: Offset? = null,
+) {
     fun intersects(rect: Rect): Boolean {
+        quadraticControl?.let { return quadraticIntersects(rect, start, it, end) }
         if (minOf(start.x, end.x) > rect.right || maxOf(start.x, end.x) < rect.left ||
             minOf(start.y, end.y) > rect.bottom || maxOf(start.y, end.y) < rect.top
         ) return false
@@ -109,6 +115,27 @@ internal data class JournalTraceSegment(val start: Offset, val end: Offset, val 
         val a = y(parameter(minOf(leftFraction, rightFraction), lower = true))
         val b = y(parameter(maxOf(leftFraction, rightFraction), lower = false))
         return minOf(a, b) <= rect.bottom && maxOf(a, b) >= rect.top
+    }
+
+    /**
+     * A smoothed forecast can turn in Y. Reject its control hull when clear,
+     * and subdivide only the hulls near the candidate (de Casteljau). The
+     * final small hull is conservative, so even tangencies keep a label off.
+     */
+    private fun quadraticIntersects(rect: Rect, a: Offset, control: Offset, b: Offset, depth: Int = 0): Boolean {
+        val left = minOf(a.x, control.x, b.x)
+        val right = maxOf(a.x, control.x, b.x)
+        val top = minOf(a.y, control.y, b.y)
+        val bottom = maxOf(a.y, control.y, b.y)
+        if (left > rect.right || right < rect.left || top > rect.bottom || bottom < rect.top) return false
+        if (rect.contains(a) || rect.contains(b) || depth >= 10 ||
+            (right - left <= 0.5f && bottom - top <= 0.5f)
+        ) return true
+        val firstControl = (a + control) / 2f
+        val secondControl = (control + b) / 2f
+        val middle = (firstControl + secondControl) / 2f
+        return quadraticIntersects(rect, a, firstControl, middle, depth + 1) ||
+            quadraticIntersects(rect, middle, secondControl, b, depth + 1)
     }
 }
 

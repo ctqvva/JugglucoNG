@@ -103,6 +103,24 @@ class WearJournalMarkerTests {
     }
 
     @Test
+    fun smoothedQuadraticForecastMayCrossBetweenEndpointHeights() {
+        val forecast = JournalTraceSegment(
+            Offset(0f, 30f),
+            Offset(100f, 30f),
+            curved = false,
+            quadraticControl = Offset(50f, 100f),
+        )
+        val crossed = Rect(45f, 62f, 55f, 68f)
+        assertFalse(crossed.contains(forecast.start))
+        assertFalse(crossed.contains(forecast.end))
+        assertTrue(forecast.intersects(crossed))
+        assertFalse(forecast.copy(quadraticControl = null).intersects(crossed))
+        // Inside the broad control hull, but above the drawn apex.
+        assertFalse(forecast.intersects(Rect(45f, 90f, 55f, 96f)))
+        assertTrue(forecast.intersects(Rect(49f, 65f, 51f, 66f))) // tangent at apex
+    }
+
+    @Test
     fun tinyViewportKeepsDotsWithoutCrowdingChart() {
         val anchors = listOf(Offset(0f, 14f), Offset(50f, 14f))
         val placements = layoutJournalMarkers(anchors, listOf(20f, 20f), 12f, Rect(0f, 0f, 100f, 4f), 4f)
