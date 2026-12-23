@@ -11,7 +11,7 @@
 
 ## İndir
 
-[Güncel sürümü indir](../../README.md#download) · [Gecelik derlemeler](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [Obtainium'a ekle](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+[Güncel sürümü indir](../../README.md#download) · [Gecelik derlemeler](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [Obtainium'a ekle](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
 <sub>Android 8.0 veya üzeri</sub>
 
@@ -27,16 +27,16 @@
 | Telefon DUB | Kendi verilerini tutan ikinci telefon uygulaması |
 | Wear OS DUB | Saatte buna karşılık gelen ayrı uygulama |
 
-Standart ve DUB kurulumlarını kendilerine uygun APK ile güncelleyin. Saat APK'ları saatin üzerine kurulur. [Gecelik derlemeler](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true), main dalındaki son değişikliklerden üretilen test sürümleridir; standart telefon için adı `-phone.apk` ile biten dosyayı seçin.
+Standart ve DUB kurulumlarını kendilerine uygun APK ile güncelleyin. Saat APK'ları saatin üzerine kurulur. [Gecelik derlemeler](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true), main dalındaki son değişikliklerden üretilen test sürümleridir; standart telefon için adı `-phone.apk` ile biten dosyayı seçin.
 
-Eski sürümler için [tüm sürümlere](https://github.com/ctqvva/JugglucoNG/releases) göz atın.
+Eski sürümler için [tüm sürümlere](https://github.com/ctqvva/Glucy/releases) göz atın.
 
 ## APK doğrulama
 
 AppVerifier veya benzeri araçlarla resmi APK'ların özgünlüğünü doğrulamak için şu SHA-256 imza sertifikası parmak izini kullanın:
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-Telefon derlemeleri için [APK başına sağlama toplamları](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json) da mevcuttur.
+Telefon derlemeleri için [APK başına sağlama toplamları](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json) da mevcuttur.
 </details>
 
 ![Glucy ana ekranı, istatistikler, sensör yönetimi ve ayarlar](../screenshots/glucy-screens.png)
@@ -96,7 +96,7 @@ Derleme yardımcıları [scripts/](../../scripts/README.md), geliştirici araçl
 
 ## Sürüm geçmişi
 
-Her Alpha derlemesinin değişiklik günlüğü için [Sürümler sayfasına](https://github.com/ctqvva/JugglucoNG/releases) bakın.
+Her Alpha derlemesinin değişiklik günlüğü için [Sürümler sayfasına](https://github.com/ctqvva/Glucy/releases) bakın.
 
 ## Lisans ve katkıda bulunanlar
 

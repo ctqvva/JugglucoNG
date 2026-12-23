@@ -49,10 +49,12 @@ def published_apk_url(release, repo, suffix):
     names = {f'{prefix}-{tag}{suffix}.apk' for prefix in ('Glucy', 'JugglucoNG')}
     matches = [a for a in release['assets'] if a.get('name') in names]
     if len(matches) == 1:
+        from official_repo import NAMES
         asset = matches[0]
-        url = f'https://github.com/{repo}/releases/download/{tag}/{asset["name"]}'
-        if (asset.get('state') == 'uploaded' and asset.get('size', 0) > 0
-                and asset.get('browser_download_url') == url):
+        repositories = NAMES if repo in NAMES else (repo,)
+        urls = {f'https://github.com/{name}/releases/download/{tag}/{asset["name"]}' for name in repositories}
+        url = asset.get('browser_download_url')
+        if (asset.get('state') == 'uploaded' and asset.get('size', 0) > 0 and url in urls):
             return url
     raise ValueError(f'Missing or invalid download asset for {tag}{suffix}')
 

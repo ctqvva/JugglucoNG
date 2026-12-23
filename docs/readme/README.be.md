@@ -11,9 +11,9 @@
 
 ## Спампаваць
 
-**[Спампаваць актуальную версію](../../README.md#download)** · [Начныя зборкі](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [Дадаць Glucy ў Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+**[Спампаваць актуальную версію](../../README.md#download)** · [Начныя зборкі](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [Дадаць Glucy ў Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
-Android 8.0 або навейшая версія · [Нататкі да выпускаў](https://github.com/ctqvva/JugglucoNG/releases)
+Android 8.0 або навейшая версія · [Нататкі да выпускаў](https://github.com/ctqvva/Glucy/releases)
 
 <details>
 <summary>Усталяванне і іншыя версіі</summary>
@@ -25,14 +25,14 @@ Android 8.0 або навейшая версія · [Нататкі да вып�
 - **Phone DUB** — другая праграма на тэлефоне з уласнымі данымі.
 - **Wear OS DUB** — адпаведная асобная праграма на гадзінніку Wear OS.
 
-Стандартныя версіі і DUB абнаўляюцца адпаведнымі APK. APK для гадзінніка ўсталёўваюцца на гадзіннік. [Начныя зборкі](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) — тэставыя зборкі апошніх змен асноўнай галіны; для стандартнага тэлефона выберыце файл, назва якога заканчваецца на `-phone.apk`. Старыя версіі даступныя ў раздзеле [ўсе выпускі](https://github.com/ctqvva/JugglucoNG/releases).
+Стандартныя версіі і DUB абнаўляюцца адпаведнымі APK. APK для гадзінніка ўсталёўваюцца на гадзіннік. [Начныя зборкі](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) — тэставыя зборкі апошніх змен асноўнай галіны; для стандартнага тэлефона выберыце файл, назва якога заканчваецца на `-phone.apk`. Старыя версіі даступныя ў раздзеле [ўсе выпускі](https://github.com/ctqvva/Glucy/releases).
 
 ## Праверка APK
 
 Для праверкі сапраўднасці афіцыйных APK з дапамогай AppVerifier ці аналагічных інструментаў выкарыстоўвайце наступны адбітак сертыфіката подпісу SHA-256:
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-Для тэлефонных зборак таксама даступныя [кантрольныя сумы асобных APK](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json).
+Для тэлефонных зборак таксама даступныя [кантрольныя сумы асобных APK](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json).
 </details>
 
 ![Галоўны экран, статыстыка, кіраванне сэнсарамі і налады Glucy](../screenshots/glucy-screens.png)
@@ -92,7 +92,7 @@ git submodule update --init
 
 ## Гісторыя версій
 
-Спіс змен кожнай Alpha-зборкі даступны на [старонцы выпускаў](https://github.com/ctqvva/JugglucoNG/releases).
+Спіс змен кожнай Alpha-зборкі даступны на [старонцы выпускаў](https://github.com/ctqvva/Glucy/releases).
 
 ## Ліцэнзія і аўтары
 

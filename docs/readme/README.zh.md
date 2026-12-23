@@ -11,7 +11,7 @@
 
 ## 下载
 
-[下载最新版本](../../README.md#download) · [每日构建](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [添加到 Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+[下载最新版本](../../README.md#download) · [每日构建](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [添加到 Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
 <sub>适用于 Android 8.0 或更高版本</sub>
 
@@ -27,16 +27,16 @@
 | 手机 DUB | 独立保存数据的第二个手机应用 |
 | Wear OS DUB | 手表上与之对应的独立应用 |
 
-请使用对应的 APK 更新标准版和 DUB 版。手表 APK 应在手表上安装。[每日构建](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true)是基于 main 分支近期变更的测试版本；普通手机版请选择文件名以 `-phone.apk` 结尾的文件。
+请使用对应的 APK 更新标准版和 DUB 版。手表 APK 应在手表上安装。[每日构建](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true)是基于 main 分支近期变更的测试版本；普通手机版请选择文件名以 `-phone.apk` 结尾的文件。
 
-旧版本可在[所有发布版本](https://github.com/ctqvva/JugglucoNG/releases)中查找。
+旧版本可在[所有发布版本](https://github.com/ctqvva/Glucy/releases)中查找。
 
 ## 验证 APK
 
 使用 AppVerifier 等工具验证官方 APK 的真实性时，请使用以下签名证书 SHA-256 指纹：
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-手机版还提供[各 APK 的校验和](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json)。
+手机版还提供[各 APK 的校验和](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json)。
 </details>
 
 ![Glucy 的仪表盘、统计、传感器管理和设置](../screenshots/glucy-screens.png)
@@ -96,7 +96,7 @@ git submodule update --init
 
 ## 版本历史
 
-各 Alpha 版本的更新日志见[发布页面](https://github.com/ctqvva/JugglucoNG/releases)。
+各 Alpha 版本的更新日志见[发布页面](https://github.com/ctqvva/Glucy/releases)。
 
 ## 许可证与致谢
 

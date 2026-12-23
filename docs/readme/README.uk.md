@@ -11,9 +11,9 @@
 
 ## Завантаження
 
-**[Завантажити актуальну версію](../../README.md#download)** · [Нічні збірки](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [Додати Glucy до Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+**[Завантажити актуальну версію](../../README.md#download)** · [Нічні збірки](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [Додати Glucy до Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
-Android 8.0 чи новіший · [Примітки до випусків](https://github.com/ctqvva/JugglucoNG/releases)
+Android 8.0 чи новіший · [Примітки до випусків](https://github.com/ctqvva/Glucy/releases)
 
 <details>
 <summary>Встановлення та інші версії</summary>
@@ -25,14 +25,14 @@ Android 8.0 чи новіший · [Примітки до випусків](http
 - **Phone DUB** — другий застосунок на телефоні з власними даними.
 - **Wear OS DUB** — відповідний окремий застосунок на годиннику Wear OS.
 
-Стандартні версії та DUB оновлюються відповідними APK. APK для годинників встановлюються на годинник. [Нічні збірки](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) — тестові збірки останніх змін головної гілки; для стандартного телефона виберіть файл, назва якого закінчується на `-phone.apk`. Старіші версії дивіться у [всіх випусках](https://github.com/ctqvva/JugglucoNG/releases).
+Стандартні версії та DUB оновлюються відповідними APK. APK для годинників встановлюються на годинник. [Нічні збірки](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) — тестові збірки останніх змін головної гілки; для стандартного телефона виберіть файл, назва якого закінчується на `-phone.apk`. Старіші версії дивіться у [всіх випусках](https://github.com/ctqvva/Glucy/releases).
 
 ## Перевірка APK
 
 Для перевірки справжності офіційних APK за допомогою AppVerifier або подібних інструментів використовуйте такий відбиток сертифіката підпису SHA-256:
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-Для телефонних збірок також доступні [контрольні суми окремих APK](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json).
+Для телефонних збірок також доступні [контрольні суми окремих APK](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json).
 </details>
 
 ![Головний екран, статистика, керування сенсорами й налаштування Glucy](../screenshots/glucy-screens.png)
@@ -92,7 +92,7 @@ git submodule update --init
 
 ## Історія версій
 
-Перелік змін кожної Alpha-збірки доступний на [сторінці випусків](https://github.com/ctqvva/JugglucoNG/releases).
+Перелік змін кожної Alpha-збірки доступний на [сторінці випусків](https://github.com/ctqvva/Glucy/releases).
 
 ## Ліцензія та автори
 

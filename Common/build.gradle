@@ -123,7 +123,7 @@ android {
         // be compared against a release tag. The in-app updater needs the bare number.
         buildConfigField 'String', 'BASE_VERSION_NAME', "\"$appVersionName\""
         // GitHub repo the in-app updater reads releases from. Forks change it here.
-        buildConfigField 'String', 'UPDATE_REPO', '"ctqvva/JugglucoNG"'
+        buildConfigField 'String', 'UPDATE_REPO', '"ctqvva/Glucy"'
         // Backup for the above, tried only when GitHub itself cannot be reached. A SourceForge
         // project files URL; empty disables the fallback. Forks change or clear it here.
         buildConfigField 'String', 'UPDATE_BACKUP_SOURCE', '"https://sourceforge.net/projects/jugglucong/files/"'

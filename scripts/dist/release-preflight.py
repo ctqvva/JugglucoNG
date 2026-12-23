@@ -7,6 +7,7 @@ import sys
 import urllib.request
 from dist import version
 from nightly import is_nightly
+import official_repo
 
 
 def api(path):
@@ -18,7 +19,7 @@ def main():
     name, code = version()
     if tag != name:
         raise ValueError('Release tag must exactly equal appVersionName on main')
-    repo = os.environ['GITHUB_REPOSITORY']
+    repo = official_repo.require_context()
     # Listing tags is paginated by gh, and any existing ref (even without a release) is forbidden.
     refs = json.loads(subprocess.check_output(['gh', 'api', '--paginate', '--slurp', f'repos/{repo}/git/matching-refs/tags/'], text=True))
     if any(ref['ref'] == 'refs/tags/' + tag for page in refs for ref in page):

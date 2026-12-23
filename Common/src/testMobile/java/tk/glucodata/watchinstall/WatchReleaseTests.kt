@@ -78,10 +78,25 @@ class WatchReleaseTests {
         }
     }
 
+    @Test fun forkReleaseOnlyAcceptsItsConfiguredRepository() {
+        val official = release("Glucy-1.2", "Glucy-1.2-wear")
+        val fork = "example/GlucyFork"
+        fun match(json: String, repository: String) = WatchRelease.match(JSONArray("[$json]"), hash, "1.2", pkg, repository)
+        val forkRelease = official.replace("ctqvva/JugglucoNG", fork)
+        assertNotNull(match(forkRelease, fork))
+        assertNull(match(official, fork))
+        assertNull(match(official.replace("ctqvva/JugglucoNG", "ctqvva/Glucy"), fork))
+        assertNull(match(forkRelease, "ctqvva/Glucy"))
+        assertNotNull(match(official, "ctqvva/Glucy"))
+        assertNotNull(match(official.replace("ctqvva/JugglucoNG", "ctqvva/Glucy"), "ctqvva/JugglucoNG"))
+    }
+
     @Test fun rejectsOtherBuildsAndMissingOrRedirectedAssets() {
         val named = release("JugglucoNG-1.2", "JugglucoNG-1.2-wear")
         fun match(json: String) = WatchRelease.match(JSONArray("[$json]"), hash, "1.2", pkg)
         assertNotNull(match(named))
+        assertNotNull(match(named.replace("ctqvva/JugglucoNG", "ctqvva/Glucy")))
+        assertNull(match(named.replace("ctqvva/JugglucoNG", "other/Glucy")))
         assertNull(match(named.replace("github.com", "example.org")))
         assertNull(match(named.replace(wearHash, "")))
         assertNull(match(named.replace("1.2", "1.3")))

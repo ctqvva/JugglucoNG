@@ -11,7 +11,7 @@
 
 ## Soo dejinta
 
-[Soo deji nooca ugu dambeeya](../../README.md#download) · [Noocyada tijaabada ee habeenlaha ah](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [Ku dar Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+[Soo deji nooca ugu dambeeya](../../README.md#download) · [Noocyada tijaabada ee habeenlaha ah](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [Ku dar Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
 <sub>Android 8.0 ama ka cusub</sub>
 
@@ -27,16 +27,16 @@ Ka fur faylka APK ee aad soo dejisay taleefankaaga. Haddii Android ku weydiiyo o
 | DUB ee taleefanka | Ab labaad oo taleefanka ah oo leh xog u gaar ah |
 | Wear OS DUB | Abka gaarka ah ee u dhigma ee saacadda Wear OS |
 
-Ku cusboonaysii nooca caadiga ah iyo DUB APK-yada u dhigma. APK-yada saacadda waxaa lagu rakibaa saacadda lafteeda. [Noocyada habeenlaha ah](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) waa noocyo tijaabo ah oo laga sameeyay isbeddelladii ugu dambeeyay ee laanta main; taleefanka caadiga ah u dooro faylka magaciisu ku dhammaado `-phone.apk`.
+Ku cusboonaysii nooca caadiga ah iyo DUB APK-yada u dhigma. APK-yada saacadda waxaa lagu rakibaa saacadda lafteeda. [Noocyada habeenlaha ah](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) waa noocyo tijaabo ah oo laga sameeyay isbeddelladii ugu dambeeyay ee laanta main; taleefanka caadiga ah u dooro faylka magaciisu ku dhammaado `-phone.apk`.
 
-Ka eeg [dhammaan noocyada la sii daayay](https://github.com/ctqvva/JugglucoNG/releases) noocyadii hore.
+Ka eeg [dhammaan noocyada la sii daayay](https://github.com/ctqvva/Glucy/releases) noocyadii hore.
 
 ## Xaqiijinta APK
 
 Si aad AppVerifier ama qalab la mid ah ugu xaqiijiso in APK-yada rasmiga ahi yihiin kuwii asalka ahaa, isticmaal faraha SHA-256 ee shahaadada saxeexa ee soo socda:
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-[Qiimayaasha hubinta ee APK kasta](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json) ayaa sidoo kale loo heli karaa noocyada taleefanka.
+[Qiimayaasha hubinta ee APK kasta](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json) ayaa sidoo kale loo heli karaa noocyada taleefanka.
 </details>
 
 ![Shaashadda guud, tirakoobka, maaraynta dareemayaasha iyo dejimaha Glucy](../screenshots/glucy-screens.png)
@@ -96,7 +96,7 @@ Qalabka caawiya dhisidda wuxuu ku jiraa [scripts/](../../scripts/README.md), qal
 
 ## Taariikhda noocyada
 
-Ka eeg [bogga noocyada la sii daayay](https://github.com/ctqvva/JugglucoNG/releases) diiwaanka isbeddellada ee nooc kasta oo Alpha ah.
+Ka eeg [bogga noocyada la sii daayay](https://github.com/ctqvva/Glucy/releases) diiwaanka isbeddellada ee nooc kasta oo Alpha ah.
 
 ## Shatiga iyo mahadnaqa
 

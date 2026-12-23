@@ -13,11 +13,13 @@ import subprocess
 
 import request
 
-REPOSITORY = 'ctqvva/JugglucoNG'
+import official_repo
+
+REPOSITORY = official_repo.LEGACY_NAME
 
 
 def api(path, method=None, payload=None, paginate=False):
-    args = ['gh', 'api', f'repos/{REPOSITORY}/{path}']
+    args = ['gh', 'api', f'repos/{official_repo.name()}/{path}']
     if paginate:
         args += ['--paginate', '--slurp']
     if method:
@@ -26,7 +28,8 @@ def api(path, method=None, payload=None, paginate=False):
 
 
 def reply(event):
-    if os.environ.get('GITHUB_REPOSITORY') != REPOSITORY or os.environ.get('GITHUB_REF') != 'refs/heads/main':
+    official_repo.require_context()
+    if os.environ.get('GITHUB_REF') != 'refs/heads/main':
         raise ValueError('Build replies require the official main controller')
     if os.environ.get('GITHUB_EVENT_NAME') != 'issue_comment':
         raise ValueError('Build replies require an issue/PR comment request')
@@ -38,7 +41,7 @@ def reply(event):
         raise ValueError('Invalid request/run identity')
     pr = request.requested_pr('issue_comment', event)
     sha = os.environ['SOURCE_SHA'] if pr else os.environ['GITHUB_SHA']
-    head_repo = os.environ['HEAD_REPO'] if pr else REPOSITORY
+    head_repo = os.environ['HEAD_REPO'] if pr else official_repo.name()
     if not re.fullmatch(r'[0-9a-f]{40}', sha) or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', head_repo):
         raise ValueError('Invalid build source identity')
     source = f'pr{pr}' if pr else 'main'
@@ -50,7 +53,7 @@ def reply(event):
     artifact = artifacts[0]
     if type(artifact['id']) is not int or artifact['id'] <= 0:
         raise ValueError('Invalid artifact identity')
-    url = f'https://github.com/{REPOSITORY}/actions/runs/{run}'
+    url = f'https://github.com/{official_repo.name()}/actions/runs/{run}'
     marker = f'<!-- build-dist-reply:{comment}:{run} -->'
     body = (f'{marker}\n'
             f'Your `/build-dist {target}` test build is ready.\n\n'

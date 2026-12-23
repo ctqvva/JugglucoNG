@@ -11,7 +11,7 @@
 
 ## Nedladdning
 
-[Ladda ner aktuell version](../../README.md#download) · [Nightly-versioner](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [Lägg till Glucy i Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+[Ladda ner aktuell version](../../README.md#download) · [Nightly-versioner](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [Lägg till Glucy i Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
 Android 8.0 eller senare. I nedladdningsavsnittet finns även versionsinformation samt Wear OS- och DUB-varianterna.
 
@@ -27,16 +27,16 @@ Android 8.0 eller senare. I nedladdningsavsnittet finns även versionsinformatio
 | Telefon DUB | En andra telefonapp med egna data |
 | Wear OS DUB | Motsvarande separata app på en Wear OS-klocka |
 
-Standard- och DUB-installationer uppdateras med respektive APK. APK-filer för klockor installeras direkt på klockan. [Nightly-versioner](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) är testversioner med de senaste ändringarna från huvudgrenen; välj filen som slutar på `-phone.apk` för standardappen på telefonen.
+Standard- och DUB-installationer uppdateras med respektive APK. APK-filer för klockor installeras direkt på klockan. [Nightly-versioner](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) är testversioner med de senaste ändringarna från huvudgrenen; välj filen som slutar på `-phone.apk` för standardappen på telefonen.
 
-Se [alla utgåvor](https://github.com/ctqvva/JugglucoNG/releases) för äldre versioner.
+Se [alla utgåvor](https://github.com/ctqvva/Glucy/releases) för äldre versioner.
 
 ### Verifiering av APK-filer
 
 För att kontrollera att officiella APK-filer är äkta med AppVerifier eller liknande verktyg, använd följande SHA-256-fingeravtryck för signeringscertifikatet:
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-[Kontrollsummor för enskilda APK-filer](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json) finns också för telefonversionerna.
+[Kontrollsummor för enskilda APK-filer](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json) finns också för telefonversionerna.
 </details>
 
 ![Glucy: översikt, statistik, sensorhantering och inställningar](../screenshots/glucy-screens.png)
@@ -96,7 +96,7 @@ Bygghjälpmedel finns i [scripts/](../../scripts/README.md), utvecklingsverktyg 
 
 ## Versionshistorik
 
-Se [utgåvesidan](https://github.com/ctqvva/JugglucoNG/releases) för ändringsloggen för varje Alpha-version.
+Se [utgåvesidan](https://github.com/ctqvva/Glucy/releases) för ändringsloggen för varje Alpha-version.
 
 ## Licens och medverkande
 

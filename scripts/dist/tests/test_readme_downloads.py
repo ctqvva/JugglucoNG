@@ -30,6 +30,7 @@ PAGES = [[OLDER_RELEASE, PREVIEW]]
 README = ('# Original header\n' + helper.INFO_START + '\nold version\n' + helper.INFO_END
           + '\nUnrelated explanation\n' + helper.START + '\nold links\n' + helper.END + '\nUnrelated footer\n')
 BUTTON = (helper.ROOT / helper.BUTTON_PATH).read_text()
+ENV = {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'GITHUB_REPOSITORY': helper.REPO}
 
 
 def encoded(text):
@@ -42,6 +43,11 @@ def remote_responses(readme=README, button=BUTTON):
 
 
 class Downloads(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict('os.environ', ENV, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_manual_download_includes_previews_but_excludes_drafts_and_nightlies(self):
         items = [OLDER_RELEASE, PREVIEW, release('1.2.3-Alpha', prerelease=True, published_at='2026-10-07T00:00:00Z'),
                  release('1.2.5-Alpha', draft=True, published_at='2026-10-15T00:00:00Z'),
@@ -120,13 +126,23 @@ class Downloads(unittest.TestCase):
         self.assertNotIn('download-update-channel', updated)
         self.assertEqual(helper.rewrite(updated, PREVIEW), updated)
 
+    def test_renamed_repo_uses_canonical_urls_and_obtainium_source(self):
+        value = release('1.3.4-Alpha', prefix='Glucy')
+        for asset in value['assets']:
+            asset['browser_download_url'] = asset['browser_download_url'].replace('ctqvva/JugglucoNG', 'ctqvva/Glucy')
+        with patch.dict('os.environ', dict(ENV, GITHUB_REPOSITORY='ctqvva/Glucy'), clear=True):
+            updated = helper.rewrite(README, value)
+            self.assertIn('https://github.com/ctqvva/Glucy/releases/download/1.3.4-Alpha/Glucy-1.3.4-Alpha.apk', updated)
+            self.assertIn('obtainium://add/https://github.com/ctqvva/Glucy', updated)
+            self.assertNotIn('ctqvva/JugglucoNG', updated)
+
     def test_bad_markers_never_truncate_readme(self):
         for value in ['plain README', README + helper.START, helper.END + helper.START]:
             with self.subTest(value=value), self.assertRaises(ValueError):
                 helper.rewrite(value, PREVIEW)
 
     def test_remote_update_publishes_readme_and_version_button_at_one_current_head(self):
-        with patch.dict('os.environ', {}, clear=True), patch.object(helper, 'api', side_effect=remote_responses()) as api, \
+        with patch.dict('os.environ', ENV, clear=True), patch.object(helper, 'api', side_effect=remote_responses()) as api, \
              patch.object(helper, 'ensure_ci') as ci:
             helper.update()
             ci.assert_called_once()
@@ -146,7 +162,7 @@ class Downloads(unittest.TestCase):
     def test_refresh_works_when_only_a_preview_has_been_published(self):
         replies = remote_responses()
         replies[1] = [[PREVIEW]]
-        with patch.dict('os.environ', {}, clear=True), patch.object(helper, 'api', side_effect=replies) as api, \
+        with patch.dict('os.environ', ENV, clear=True), patch.object(helper, 'api', side_effect=replies) as api, \
              patch.object(helper, 'ensure_ci'):
             helper.update()
         files = {f['path']: f['content'] for f in api.call_args_list[5].args[1]['tree']}
@@ -155,7 +171,7 @@ class Downloads(unittest.TestCase):
     def test_concurrent_main_update_is_rejected_without_force_or_ci_dispatch(self):
         replies = remote_responses()
         replies[-1] = CalledProcessError(1, ['gh', 'api'])
-        with patch.dict('os.environ', {}, clear=True), patch.object(helper, 'api', side_effect=replies) as api, \
+        with patch.dict('os.environ', ENV, clear=True), patch.object(helper, 'api', side_effect=replies) as api, \
              patch.object(helper, 'ensure_ci') as ci:
             with self.assertRaises(CalledProcessError):
                 helper.update()
@@ -181,7 +197,7 @@ class Downloads(unittest.TestCase):
 
     def test_invalid_button_marker_never_writes_either_file(self):
         for svg in ['<svg/>', BUTTON + BUTTON]:
-            with patch.dict('os.environ', {}, clear=True), \
+            with patch.dict('os.environ', ENV, clear=True), \
                  patch.object(helper, 'api', side_effect=remote_responses(button=svg)) as api:
                 with self.assertRaises(ValueError):
                     helper.update()
@@ -193,19 +209,19 @@ class Downloads(unittest.TestCase):
         # whichever version the real checkout's button currently advertises.
         button = helper.rewrite_button(BUTTON, PREVIEW['tag_name'])
         replies = remote_responses(readme=updated, button=button)[:4]
-        with patch.dict('os.environ', {}, clear=True), patch.object(helper, 'api', side_effect=replies) as api, \
+        with patch.dict('os.environ', ENV, clear=True), patch.object(helper, 'api', side_effect=replies) as api, \
              patch.object(helper, 'ensure_ci') as ci:
             helper.update()
             self.assertEqual(api.call_count, 4)
             ci.assert_called_once()
-        with patch.dict('os.environ', {'TAG': '1.2.3-Alpha'}, clear=True), patch.object(helper, 'api', side_effect=replies) as api, patch.object(helper, 'ensure_ci'):
+        with patch.dict('os.environ', dict(ENV, TAG='1.2.3-Alpha'), clear=True), patch.object(helper, 'api', side_effect=replies) as api, patch.object(helper, 'ensure_ci'):
             helper.update()
             self.assertEqual(api.call_count, 4)
 
     def test_matching_readme_with_stale_button_still_commits(self):
         updated = helper.rewrite(README, PREVIEW)
         stale_button = helper.rewrite_button(BUTTON, OLDER_RELEASE['tag_name'])
-        with patch.dict('os.environ', {}, clear=True), \
+        with patch.dict('os.environ', ENV, clear=True), \
              patch.object(helper, 'api', side_effect=remote_responses(readme=updated, button=stale_button)) as api, \
              patch.object(helper, 'ensure_ci') as ci:
             helper.update()

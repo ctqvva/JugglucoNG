@@ -11,9 +11,9 @@
 
 ## Stiahnuť
 
-**[Stiahnuť aktuálnu verziu](../../README.md#download)** · [Nočné zostavy](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [Pridať Glucy do Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+**[Stiahnuť aktuálnu verziu](../../README.md#download)** · [Nočné zostavy](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [Pridať Glucy do Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
-Android 8.0 alebo novší · [Poznámky k vydaniam](https://github.com/ctqvva/JugglucoNG/releases)
+Android 8.0 alebo novší · [Poznámky k vydaniam](https://github.com/ctqvva/Glucy/releases)
 
 <details>
 <summary>Inštalácia a ďalšie verzie</summary>
@@ -25,14 +25,14 @@ Otvorte stiahnutý súbor APK v telefóne. Ak to Android vyžiada, povoľte inš
 - **Phone DUB** — druhá aplikácia pre telefón s vlastnými údajmi.
 - **Wear OS DUB** — zodpovedajúca samostatná aplikácia pre hodinky Wear OS.
 
-Štandardné verzie aj DUB sa aktualizujú zodpovedajúcim APK. APK pre hodinky sa inštalujú do hodiniek. [Nočné zostavy](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) sú testovacie zostavy posledných zmien hlavnej vetvy; pre štandardný telefón vyberte súbor s koncovkou `-phone.apk`. Staršie verzie nájdete medzi [všetkými vydaniami](https://github.com/ctqvva/JugglucoNG/releases).
+Štandardné verzie aj DUB sa aktualizujú zodpovedajúcim APK. APK pre hodinky sa inštalujú do hodiniek. [Nočné zostavy](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) sú testovacie zostavy posledných zmien hlavnej vetvy; pre štandardný telefón vyberte súbor s koncovkou `-phone.apk`. Staršie verzie nájdete medzi [všetkými vydaniami](https://github.com/ctqvva/Glucy/releases).
 
 ## Overenie APK
 
 Na overenie pravosti oficiálnych APK pomocou AppVerifier alebo podobných nástrojov použite nasledujúci odtlačok podpisového certifikátu SHA-256:
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-Pre zostavy na telefón sú k dispozícii aj [kontrolné súčty jednotlivých APK](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json).
+Pre zostavy na telefón sú k dispozícii aj [kontrolné súčty jednotlivých APK](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json).
 </details>
 
 ![Hlavná obrazovka, štatistiky, správa senzorov a nastavenia Glucy](../screenshots/glucy-screens.png)
@@ -92,7 +92,7 @@ Pomocné skripty zostavenia sú v [scripts/](../../scripts/README.md), vývojár
 
 ## História verzií
 
-Zoznam zmien každej zostavy Alpha nájdete na [stránke vydaní](https://github.com/ctqvva/JugglucoNG/releases).
+Zoznam zmien každej zostavy Alpha nájdete na [stránke vydaní](https://github.com/ctqvva/Glucy/releases).
 
 ## Licencia a autori
 

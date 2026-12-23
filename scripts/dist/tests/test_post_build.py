@@ -15,7 +15,7 @@ spec.loader.exec_module(poster)
 SHA = 'a' * 40
 EVENT = {'issue': {'number': 572, 'pull_request': {'url': 'https://api.github.com/repos/ctqvva/JugglucoNG/pulls/572'}},
          'comment': {'id': 123, 'user': {'id': 65550090}, 'body': '/build-dist phone'}}
-ENV = {'GITHUB_REPOSITORY': poster.REPOSITORY, 'GITHUB_REF': 'refs/heads/main',
+ENV = {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'GITHUB_REPOSITORY': poster.REPOSITORY, 'GITHUB_REF': 'refs/heads/main',
        'GITHUB_EVENT_NAME': 'issue_comment', 'GITHUB_RUN_ID': '456',
        'GITHUB_SHA': 'b' * 40, 'SOURCE_SHA': SHA, 'HEAD_REPO': 'JetFoxy/JugglucoNG', 'TARGET': 'phone'}
 ARTIFACT = {'id': 789, 'name': f'distribution-pr572-phone-{SHA}', 'expired': False,

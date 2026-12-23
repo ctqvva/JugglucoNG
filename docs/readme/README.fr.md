@@ -11,7 +11,7 @@
 
 ## Téléchargement
 
-[Télécharger la version actuelle](../../README.md#download) · [Versions nightly](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [Ajouter Glucy à Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+[Télécharger la version actuelle](../../README.md#download) · [Versions nightly](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [Ajouter Glucy à Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
 Android 8.0 ou version ultérieure. La section de téléchargement contient aussi les notes de version et les variantes Wear OS et DUB.
 
@@ -27,16 +27,16 @@ Ouvrez l'APK téléchargé sur le téléphone. Si Android le demande, autorisez 
 | Téléphone DUB | Deuxième application pour téléphone, avec ses propres données |
 | Wear OS DUB | Application distincte correspondante sur une montre Wear OS |
 
-Les installations standard et DUB se mettent à jour avec leurs APK respectifs. Les APK pour montre s'installent sur la montre. Les [nightly](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) sont des versions de test issues des modifications récentes de la branche principale ; choisissez le fichier se terminant par `-phone.apk` pour l'application standard sur téléphone.
+Les installations standard et DUB se mettent à jour avec leurs APK respectifs. Les APK pour montre s'installent sur la montre. Les [nightly](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) sont des versions de test issues des modifications récentes de la branche principale ; choisissez le fichier se terminant par `-phone.apk` pour l'application standard sur téléphone.
 
-Consultez [toutes les versions](https://github.com/ctqvva/JugglucoNG/releases) pour les anciennes versions.
+Consultez [toutes les versions](https://github.com/ctqvva/Glucy/releases) pour les anciennes versions.
 
 ### Vérification des APK
 
 Pour vérifier l'authenticité des APK officiels avec AppVerifier ou un outil similaire, utilisez l'empreinte SHA-256 suivante du certificat de signature :
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-Les [sommes de contrôle des APK individuels](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json) sont aussi disponibles pour les versions téléphone.
+Les [sommes de contrôle des APK individuels](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json) sont aussi disponibles pour les versions téléphone.
 </details>
 
 ![Glucy : tableau de bord, statistiques, gestion des capteurs et paramètres](../screenshots/glucy-screens.png)
@@ -96,7 +96,7 @@ Les assistants de compilation se trouvent dans [scripts/](../../scripts/README.m
 
 ## Historique des versions
 
-Consultez la [page des versions](https://github.com/ctqvva/JugglucoNG/releases) pour le journal des modifications de chaque compilation Alpha.
+Consultez la [page des versions](https://github.com/ctqvva/Glucy/releases) pour le journal des modifications de chaque compilation Alpha.
 
 ## Licence et crédits
 
