@@ -62,7 +62,9 @@ def rewrite(readme, release):
     tag = release['tag_name']
     info = (f'[![Download Glucy {tag} for Android]({BUTTON_PATH}?version={tag})][download-phone] '
             '[![Nightly builds](docs/assets/download-nightly.svg)]'
-            f'(https://github.com/{REPO}/releases?q=nightly-&expanded=true)')
+            f'(https://github.com/{REPO}/releases?q=nightly-&expanded=true) '
+            '[![Add Glucy to Obtainium](docs/assets/download-obtainium.svg)]'
+            f'(https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/{REPO})')
     readme = replace_region(readme, INFO_START, INFO_END, info)
     return replace_region(readme, START, END, links(release))
 

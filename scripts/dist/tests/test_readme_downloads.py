@@ -63,6 +63,11 @@ class Downloads(unittest.TestCase):
             self.assertNotIn('download-update-channel', text)
             self.assertIn('Download Glucy 1.2.4-Alpha for Android', text)
             self.assertIn('[![Nightly builds]', text)
+            row = text.split(helper.INFO_START, 1)[1].split(helper.INFO_END, 1)[0].strip()
+            self.assertEqual(len(row.splitlines()), 1)
+            self.assertIn('[![Add Glucy to Obtainium](docs/assets/download-obtainium.svg)]'
+                          '(https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/'
+                          'https://github.com/ctqvva/JugglucoNG)', row)
         phone = '[download-phone]: https://github.com/ctqvva/JugglucoNG/releases/download/1.2.4-Alpha/JugglucoNG-1.2.4-Alpha.apk'
         self.assertIn(phone, before)
         self.assertIn(phone, after)
