@@ -240,10 +240,10 @@ internal fun InteractiveWearChartPanel(
     LaunchedEffect(Unit) { WearGlucoseStore.start() }
     val storeSnapshot by WearGlucoseStore.snapshot.collectAsState()
     val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val journal by WearJournalSync.journal.collectAsStateWithLifecycle()
     val journalSettings = remember(context) { WearJournalChartSettings(context) }
     val showJournal by journalSettings.visible.collectAsStateWithLifecycle(journalSettings.current())
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val journal by WearJournalSync.journal.collectAsStateWithLifecycle()
     val phoneForecast by produceState<WearPhoneForecast.Delivery?>(null, context, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
@@ -948,12 +948,6 @@ internal fun WearChart(
                 }
                 drawLine(lowAlarmColor, Offset(0f, y(data.thresholds.veryLow)), Offset(size.width, y(data.thresholds.veryLow)), 1.dp.toPx(), pathEffect = alarmDash)
                 drawLine(lowAlarmColor, Offset(0f, y(data.thresholds.veryHigh)), Offset(size.width, y(data.thresholds.veryHigh)), 1.dp.toPx(), pathEffect = alarmDash)
-                quarterLabels.forEach { (timestamp, text) ->
-                    val lineX = x(timestamp)
-                    drawLine(gridColor, Offset(lineX, 0f), Offset(lineX, size.height), 1f)
-                    textPaint.textAlign = android.graphics.Paint.Align.CENTER
-                    drawContext.canvas.nativeCanvas.drawText(text, lineX, size.height - 2.dp.toPx(), textPaint)
-                }
                 // A separate event strip avoids placing dose/carbs on the glucose axis.
                 if (markerPlacements.isNotEmpty()) {
                     // Mask grid/background only. Measured curves are drawn afterward and
@@ -978,6 +972,12 @@ internal fun WearChart(
                         val baseline = plotBottom + 5.dp.toPx() + rowHeight * row - markerPaint.fontMetrics.ascent
                         drawContext.canvas.nativeCanvas.drawText(markerLabels[index], placement.labelX, baseline, markerPaint)
                     }
+                }
+                quarterLabels.forEach { (timestamp, text) ->
+                    val lineX = x(timestamp)
+                    drawLine(gridColor, Offset(lineX, 0f), Offset(lineX, if (markerPlacements.isEmpty()) size.height else plotBottom), 1f)
+                    textPaint.textAlign = android.graphics.Paint.Align.CENTER
+                    drawContext.canvas.nativeCanvas.drawText(text, lineX, size.height - 2.dp.toPx(), textPaint)
                 }
                 predictionSecondaryPath?.let {
                     drawPath(
