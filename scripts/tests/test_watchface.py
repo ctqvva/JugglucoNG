@@ -431,6 +431,26 @@ class WatchFacePackageTests(unittest.TestCase):
         self.assertEqual(slots["6"].find("DefaultProviderPolicy").get("defaultSystemProvider"), "DAY_AND_DATE")
         self.assertNotIn("[DAY_OF_WEEK_S]", ET.tostring(face, encoding="unicode"))
 
+    def test_wide_custom_slots_support_native_photo_small_image_and_multiline_text(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slots = {s.get("slotId"): s for s in face.iter("ComplicationSlot")}
+        for slot_id in ("3", "4"):
+            slot = slots[slot_id]
+            small = slot.find("Complication[@type='SMALL_IMAGE']/Condition")
+            self.assertEqual(small.find("Expressions/Expression").text, "[COMPLICATION.IMAGE_STYLE] == 1")
+            photo = small.find("Compare/PartImage")
+            self.assertEqual((photo.get("x"), photo.get("y")), ("0", "0"))
+            self.assertEqual((photo.get("width"), photo.get("height")), (slot.get("width"), slot.get("height")))
+            icon = small.find("Default/PartImage")
+            self.assertEqual((icon.get("x"), icon.get("y"), icon.get("width"), icon.get("height")), ("35", "4", "58", "58"))
+            long_text = slot.find("Complication[@type='LONG_TEXT']/Condition/Default/PartText/Text")
+            self.assertEqual(long_text.get("maxLines"), "3")
+            self.assertEqual(long_text.get("isAutoSize"), "TRUE")
+            self.assertEqual(long_text.find("Font").get("size"), "34")
+            short_text = slot.find("Complication[@type='SHORT_TEXT']/Condition/Default/PartText/Text")
+            self.assertIsNone(short_text.get("maxLines"))
+            self.assertIsNone(short_text.get("isAutoSize"))
+
     def test_slot_tap_bounds_do_not_overlap(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
         slots = list(face.iter("ComplicationSlot"))

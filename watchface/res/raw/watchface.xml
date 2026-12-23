@@ -155,7 +155,7 @@
                     </Compare>
                     <Default>
                         <PartText x="0" y="0" width="128" height="66">
-                            <Text align="CENTER" ellipsis="TRUE">
+                            <Text align="CENTER" ellipsis="TRUE" maxLines="3" isAutoSize="TRUE">
                                 <Font family="ibm_plex_sans_bold" size="34" color="#ffffffff">
                                     <Template><![CDATA[%s]]><Parameter expression="[COMPLICATION.TEXT]" /></Template>
                                 </Font>
@@ -170,9 +170,21 @@
                 </PartImage>
             </Complication>
             <Complication type="SMALL_IMAGE">
-                <PartImage x="35" y="4" width="58" height="58">
-                    <Image resource="[COMPLICATION.SMALL_IMAGE]" />
-                </PartImage>
+                <Condition>
+                    <Expressions>
+                        <Expression name="photoStyle"><![CDATA[[COMPLICATION.IMAGE_STYLE] == 1]]></Expression>
+                    </Expressions>
+                    <Compare expression="photoStyle">
+                        <PartImage x="0" y="0" width="128" height="66">
+                            <Image resource="[COMPLICATION.SMALL_IMAGE]" />
+                        </PartImage>
+                    </Compare>
+                    <Default>
+                        <PartImage x="35" y="4" width="58" height="58">
+                            <Image resource="[COMPLICATION.SMALL_IMAGE]" />
+                        </PartImage>
+                    </Default>
+                </Condition>
             </Complication>
             <Complication type="RANGED_VALUE">
                 <Condition>
@@ -303,7 +315,7 @@
                     </Compare>
                     <Default>
                         <PartText x="0" y="0" width="128" height="66">
-                            <Text align="CENTER" ellipsis="TRUE">
+                            <Text align="CENTER" ellipsis="TRUE" maxLines="3" isAutoSize="TRUE">
                                 <Font family="ibm_plex_sans_bold" size="34" color="#ffffffff">
                                     <Template><![CDATA[%s]]><Parameter expression="[COMPLICATION.TEXT]" /></Template>
                                 </Font>
@@ -318,9 +330,21 @@
                 </PartImage>
             </Complication>
             <Complication type="SMALL_IMAGE">
-                <PartImage x="35" y="4" width="58" height="58">
-                    <Image resource="[COMPLICATION.SMALL_IMAGE]" />
-                </PartImage>
+                <Condition>
+                    <Expressions>
+                        <Expression name="photoStyle"><![CDATA[[COMPLICATION.IMAGE_STYLE] == 1]]></Expression>
+                    </Expressions>
+                    <Compare expression="photoStyle">
+                        <PartImage x="0" y="0" width="128" height="66">
+                            <Image resource="[COMPLICATION.SMALL_IMAGE]" />
+                        </PartImage>
+                    </Compare>
+                    <Default>
+                        <PartImage x="35" y="4" width="58" height="58">
+                            <Image resource="[COMPLICATION.SMALL_IMAGE]" />
+                        </PartImage>
+                    </Default>
+                </Condition>
             </Complication>
             <Complication type="RANGED_VALUE">
                 <Condition>
