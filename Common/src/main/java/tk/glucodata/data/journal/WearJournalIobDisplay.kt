@@ -15,7 +15,8 @@ import tk.glucodata.WearJournalSync
  * activity horizon, older active entries may be missing, so the totals are unavailable (empty).
  *
  * Rules, mirroring the phone (`JournalCobState`, `JournalIobAccess.formatUnits`):
- * - a value that would render as zero (below 0.05, or not finite) is `null` and is not shown;
+ * - by default zero-sized values are hidden; optional persistent readouts may show confirmed zero;
+ * - unknown, truncated, disabled, or pending totals never become zero;
  * - whole numbers print without a decimal, everything else with one;
  * - COB is `null` when [WearJournalIob.cobGrams] cannot state it (a counted carb entry without
  *   absorption minutes), which hides it rather than showing 0;
@@ -36,17 +37,29 @@ data class WearJournalIobDisplay(
             journal: WearJournalSync.Journal,
             atMillis: Long,
             locale: Locale = Locale.getDefault(),
+            showKnownZeros: Boolean = false,
         ): WearJournalIobDisplay {
             // A full served list may be missing an older, still-active dose or meal: show nothing
             // rather than a silently low total.
-            if (WearJournalIob.isPossiblyTruncated(journal, atMillis)) {
+            if (!journal.enabled || WearJournalIob.isPossiblyTruncated(journal, atMillis)) {
                 return WearJournalIobDisplay(iob = null, eiob = null, cob = null)
             }
             val insulin = WearJournalIob.compute(journal, atMillis)
+            fun display(value: Float): String? = format(value, locale)
+                ?: "0".takeIf { showKnownZeros && value.isFinite() && value in 0f..<MIN_SHOWN }
+            // The compact dashboard/complication readouts must not imply a
+            // confirmed zero while a dose or meal is still waiting for the phone.
+            // Keep the existing journal-only default visibility behavior.
+            val pendingInsulin = showKnownZeros && journal.entries.any {
+                it.pending && it.type == WearJournalSync.TYPE_INSULIN
+            }
+            val pendingCarbs = showKnownZeros && journal.entries.any {
+                it.pending && it.type == WearJournalSync.TYPE_CARBS
+            }
             return WearJournalIobDisplay(
-                iob = format(insulin.iobUnits, locale),
-                eiob = format(insulin.eiobUnits, locale),
-                cob = WearJournalIob.cobGrams(journal, atMillis)?.let { format(it, locale) },
+                iob = if (pendingInsulin) null else display(insulin.iobUnits),
+                eiob = if (pendingInsulin) null else display(insulin.eiobUnits),
+                cob = if (pendingCarbs) null else WearJournalIob.cobGrams(journal, atMillis)?.let(::display),
             )
         }
 

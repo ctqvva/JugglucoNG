@@ -85,8 +85,11 @@ fun JournalScreen(
             tick++
         }
     }
-    val activity = remember(journal, tick) {
-        WearJournalIobDisplay.of(journal, System.currentTimeMillis())
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val activity = remember(journal, tick, locale) {
+        WearJournalIobDisplay.of(journal, System.currentTimeMillis(), locale,
+            showKnownZeros = journal.entries.any { !it.pending &&
+                it.type in WearJournalSync.TYPE_INSULIN..WearJournalSync.TYPE_CARBS })
     }
 
     ScreenScaffold(timeText = { TimeText() }) {
@@ -153,44 +156,6 @@ private fun JournalTypeButtons(onAddInsulin: () -> Unit, onAddCarbs: () -> Unit)
     }
 }
 
-@Composable
-fun JournalTypeChooser(
-    timestampMs: Long,
-    onAddInsulin: () -> Unit,
-    onAddCarbs: () -> Unit,
-) {
-    val journal by WearJournalSync.journal.collectAsState()
-    val context = LocalContext.current
-    ScreenScaffold(timeText = { TimeText() }) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            tk.glucodata.ui.WearSectionTitle(stringResource(R.string.wear_journal_add))
-            if (timestampMs > 0) {
-                Text(
-                    text = DateFormat.getTimeFormat(context).format(Date(timestampMs)),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-            }
-            if (journal.enabled) {
-                JournalTypeButtons(onAddInsulin, onAddCarbs)
-            } else {
-                Text(
-                    text = stringResource(R.string.wear_journal_disabled),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-    }
-}
-
 /**
  * Journal-derived IOB / eIOB / COB, in the screen's ordinary text colours: no risk tint (#500).
  * Pending watch-only entries are not counted; their rows say "Waiting for the phone".
@@ -205,9 +170,8 @@ private fun JournalActivityBlock(activity: WearJournalIobDisplay) {
             stringResource(R.string.journal_metric_eiob, it)
         },
     ).joinToString(" · ")
-    val cobLine = activity.cob?.let {
-        stringResource(R.string.wear_journal_cob, stringResource(R.string.unit_carbs_value, it))
-    }
+    val cobLine = stringResource(R.string.wear_journal_cob,
+        activity.cob?.let { stringResource(R.string.unit_carbs_value, it) } ?: "—")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(bottom = 8.dp),
@@ -221,9 +185,7 @@ private fun JournalActivityBlock(activity: WearJournalIobDisplay) {
         if (insulinLine.isNotEmpty()) {
             Text(text = insulinLine, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
-        if (cobLine != null) {
-            Text(text = cobLine, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-        }
+        Text(text = cobLine, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
     }
 }
 

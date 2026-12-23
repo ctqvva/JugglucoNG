@@ -6,7 +6,6 @@ import org.junit.Test
 class WearJournalNavigationTests {
     @Test fun eitherJournalTypePreservesSelectedReadingTimestamp() {
         val time = 1798010000000L
-        assertEquals("journaltype?reading=$time", journalTypeRoute(time))
         assertEquals("journalentry?insulin=1&reading=$time", journalEntryRoute(true, time))
         assertEquals("journalentry?insulin=0&reading=$time", journalEntryRoute(false, time))
     }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
@@ -28,9 +30,11 @@ import tk.glucodata.R
 @Composable
 fun ReadingActionChooser(
     hasCalibration: Boolean,
-    onAddJournal: () -> Unit,
+    onAddCarbs: () -> Unit,
+    onAddInsulin: () -> Unit,
     onCalibrate: () -> Unit,
 ) {
+    val journal by tk.glucodata.WearJournalSync.journal.collectAsState()
     ScreenScaffold(timeText = { TimeText() }) {
         Column(
             modifier = Modifier
@@ -41,11 +45,6 @@ fun ReadingActionChooser(
         ) {
             tk.glucodata.ui.WearSectionTitle(stringResource(R.string.wear_reading_actions_title))
             Button(
-                onClick = onAddJournal,
-                label = { Text(stringResource(R.string.wear_journal_add)) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(
                 onClick = onCalibrate,
                 label = {
                     Text(
@@ -55,8 +54,20 @@ fun ReadingActionChooser(
                         ),
                     )
                 },
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
+            if (journal.enabled) {
+                Button(
+                    onClick = onAddCarbs,
+                    label = { Text(stringResource(R.string.wear_journal_carbs)) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+                Button(
+                    onClick = onAddInsulin,
+                    label = { Text(stringResource(R.string.wear_journal_insulin)) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+            }
         }
     }
 }

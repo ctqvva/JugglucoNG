@@ -55,6 +55,20 @@ class WearJournalIobDisplayTests {
     }
 
     @Test
+    fun explicitKnownZeroDoesNotInventMissingCobOrPendingTotals() {
+        val known = WearJournalIobDisplay.of(journal(insulin(0, 2f)), now, Locale.US, showKnownZeros = true)
+        assertEquals("2", known.iob)
+        assertEquals("0", known.cob)
+        val unknown = WearJournalIobDisplay.of(journal(insulin(0, 2f), carbs(0, 20f, null)),
+            now, Locale.US, showKnownZeros = true)
+        assertNull(unknown.cob)
+        val pending = WearJournalIobDisplay.of(journal(insulin(0, 1f, pending = true),
+            carbs(0, 20f, null, pending = true)), now, Locale.US, showKnownZeros = true)
+        assertTrue(pending.isEmpty)
+        assertTrue(WearJournalIobDisplay.of(WearJournalSync.Journal(), now, Locale.US, true).isEmpty)
+    }
+
+    @Test
     fun valuesBelowOneUseOneDecimalAndHalfCountsAsFraction() {
         val d = display(journal(carbs(0, 0.5f, 60)))
         assertEquals("0.5", d.cob)

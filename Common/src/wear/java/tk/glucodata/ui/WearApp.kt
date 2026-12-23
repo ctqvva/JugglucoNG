@@ -32,12 +32,8 @@ object WearRoutes {
     const val EXCHANGE = "exchange"
     const val JOURNAL = "journal"
     const val JOURNAL_ENTRY = "journalentry"
-    const val JOURNAL_TYPE = "journaltype"
     const val READING_ACTIONS = "readingactions"
 }
-
-internal fun journalTypeRoute(timestampMs: Long): String =
-    "${WearRoutes.JOURNAL_TYPE}?reading=$timestampMs"
 
 internal fun journalEntryRoute(isInsulin: Boolean, timestampMs: Long): String =
     "${WearRoutes.JOURNAL_ENTRY}?insulin=${if (isInsulin) 1 else 0}&reading=$timestampMs"
@@ -56,7 +52,7 @@ private fun calibrateRouteFor(point: tk.glucodata.GlucosePoint): String {
 }
 
 /**
- * With the journal enabled a reading tap offers the same two choices the phone
+ * With the journal enabled a reading tap offers the direct actions the phone
  * does; with it off it calibrates directly, against that reading's timeframe.
  */
 private fun readingTapRouteFor(point: tk.glucodata.GlucosePoint): String {
@@ -109,7 +105,7 @@ private fun WearNavContent(navController: androidx.navigation.NavHostController)
                     onOpenJournal = { navController.navigate(WearRoutes.JOURNAL) },
                     onCalibrateReading = { point -> navController.navigate(readingTapRouteFor(point)) },
                     onAddJournalAt = { point ->
-                        navController.navigate(journalTypeRoute(point.timestamp))
+                        navController.navigate(readingTapRouteFor(point))
                     },
                 )
             }
@@ -165,24 +161,6 @@ private fun WearNavContent(navController: androidx.navigation.NavHostController)
                 )
             }
             composable(
-                route = "${WearRoutes.JOURNAL_TYPE}?reading={reading}",
-                arguments = listOf(androidx.navigation.navArgument("reading") { defaultValue = "0" }),
-            ) { entry ->
-                val timestamp = entry.arguments?.getString("reading")?.toLongOrNull() ?: 0L
-                fun openEntry(isInsulin: Boolean) {
-                    navController.navigate(journalEntryRoute(isInsulin, timestamp)) {
-                        // Save or cancel returns to the originating dashboard/reading action,
-                        // not to a redundant second chooser.
-                        popUpTo(entry.destination.id) { inclusive = true }
-                    }
-                }
-                tk.glucodata.ui.screens.JournalTypeChooser(
-                    timestampMs = timestamp,
-                    onAddInsulin = { openEntry(true) },
-                    onAddCarbs = { openEntry(false) },
-                )
-            }
-            composable(
                 route = "${WearRoutes.JOURNAL_ENTRY}?insulin={insulin}&reading={reading}",
                 arguments = listOf(
                     androidx.navigation.navArgument("insulin") { defaultValue = "1" },
@@ -210,8 +188,15 @@ private fun WearNavContent(navController: androidx.navigation.NavHostController)
                 val reading = entry.arguments?.getString("reading") ?: "0"
                 tk.glucodata.ui.screens.ReadingActionChooser(
                     hasCalibration = (ts.toLongOrNull() ?: 0L) > 0L,
-                    onAddJournal = {
-                        navController.navigate(journalTypeRoute(reading.toLongOrNull() ?: 0L))
+                    onAddCarbs = {
+                        navController.navigate(journalEntryRoute(false, reading.toLongOrNull() ?: 0L)) {
+                            popUpTo(entry.destination.id) { inclusive = true }
+                        }
+                    },
+                    onAddInsulin = {
+                        navController.navigate(journalEntryRoute(true, reading.toLongOrNull() ?: 0L)) {
+                            popUpTo(entry.destination.id) { inclusive = true }
+                        }
                     },
                     onCalibrate = {
                         navController.navigate(
