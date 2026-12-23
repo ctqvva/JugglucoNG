@@ -94,8 +94,12 @@ internal fun journalComplicationBitmap(rows: List<Pair<String, String>>, plex: T
     val canvas = Canvas(image)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     val boldFace = Typeface.create(plex, Typeface.BOLD)
-    val rowHeight = if (rows.size == 3) 44f else 56f
+    val rowHeight = if (rows.size == 3) 39f else 52f
     val top = (height - rowHeight * rows.size) / 2f
+    // A restrained tonal surface, inset from all four edges. Individual
+    // labels are deliberately quieter than the numeric values.
+    paint.color = 0x98232a2e.toInt()
+    canvas.drawRoundRect(6f, top - 3f, 250f, height - top + 3f, 19f, 19f, paint)
     rows.forEachIndexed { index, (label, amount) ->
         val center = top + rowHeight * (index + 0.5f)
         fun draw(text: String, x: Float, maxWidth: Float, size: Float, color: Int, bold: Boolean, align: Paint.Align) {
@@ -108,8 +112,8 @@ internal fun journalComplicationBitmap(rows: List<Pair<String, String>>, plex: T
             val baseline = center - (paint.ascent() + paint.descent()) / 2f
             canvas.drawText(text, x, baseline, paint)
         }
-        draw(label, 12f, 90f, if (rows.size == 3) 30f else 34f, 0xffb0bec5.toInt(), false, Paint.Align.LEFT)
-        draw(amount, 244f, 134f, if (rows.size == 3) 40f else 46f, 0xffffffff.toInt(), true, Paint.Align.RIGHT)
+        draw(label, 20f, 80f, if (rows.size == 3) 24f else 27f, 0xffaeb9c1.toInt(), false, Paint.Align.LEFT)
+        draw(amount, 236f, 126f, if (rows.size == 3) 34f else 39f, 0xfff5f6f7.toInt(), true, Paint.Align.RIGHT)
     }
     return image
 }
@@ -177,19 +181,25 @@ abstract class JournalComplicationDataSourceService internal constructor(
         val validity = validUntilMillis?.let { TimeRange.before(Instant.ofEpochMilli(it)) } ?: TimeRange.ALWAYS
         if (metrics.size > 1) {
             val rows = metrics.zip(formatted).map { (metric, amount) -> context.getString(metric.titleResource) to amount }
-            // PHOTO_IMAGE alone is not offered by every watch's picker for
-            // small customizable slots. SMALL_IMAGE PHOTO keeps the bitmap
-            // layout; LONG_TEXT provides a standard text-only alternative.
-            if (type == ComplicationType.LONG_TEXT) {
-                val text = PlainComplicationText.Builder(rows.joinToString("\n") { (label, amount) -> "$label $amount" }).build()
-                return LongTextComplicationData.Builder(text, description)
-                    .setTapAction(tap).setValidTimeRange(validity).build()
-            }
-            if (type != ComplicationType.PHOTO_IMAGE && type != ComplicationType.SMALL_IMAGE) return null
+            // The picker can choose LONG_TEXT even on a slot that accepts
+            // images. Provide both a readable generic fallback (explicit
+            // separators, since WFF can flatten line breaks) and the bitmap.
+            if (type !in setOf(ComplicationType.PHOTO_IMAGE, ComplicationType.SMALL_IMAGE, ComplicationType.LONG_TEXT)) return null
             val icon = Icon.createWithBitmap(journalComplicationBitmap(rows, context.resources.getFont(R.font.ibm_plex_sans_var)))
+            val small = SmallImage.Builder(icon, SmallImageType.PHOTO).build()
             return when (type) {
+                ComplicationType.LONG_TEXT -> {
+                    val text = PlainComplicationText.Builder(rows.joinToString(" · ") { (label, amount) -> "$label $amount" }).build()
+                    // Stable, language-neutral acronym title lets our bundled
+                    // face select the associated bitmap instead of flat text.
+                    val title = PlainComplicationText.Builder(context.getString(
+                        if (rows.size == 3) R.string.wear_complication_all_totals else R.string.wear_complication_insulin_totals,
+                    )).build()
+                    LongTextComplicationData.Builder(text, description)
+                        .setTitle(title).setSmallImage(small).setTapAction(tap).setValidTimeRange(validity).build()
+                }
                 ComplicationType.SMALL_IMAGE -> SmallImageComplicationData.Builder(
-                    SmallImage.Builder(icon, SmallImageType.PHOTO).build(), description,
+                    small, description,
                 ).setTapAction(tap).setValidTimeRange(validity).build()
                 ComplicationType.PHOTO_IMAGE -> PhotoImageComplicationData.Builder(icon, description)
                     .setTapAction(tap).setValidTimeRange(validity).build()

@@ -235,7 +235,6 @@ internal fun InteractiveWearChartPanel(
     /** Tapping the scrub chip acts on the reading it is showing. */
     onSelectedReadingClick: ((GlucosePoint) -> Unit)? = null,
     headlineTopPadding: androidx.compose.ui.unit.Dp = 3.dp,
-    chartTopPadding: Dp = 24.dp,
 ) {
     var rangeIndex by remember { mutableIntStateOf(initialRangeIndex.coerceIn(CHART_RANGES.indices)) }
     LaunchedEffect(Unit) { WearGlucoseStore.start() }
@@ -393,7 +392,7 @@ internal fun InteractiveWearChartPanel(
                 },
                 onReset = { resetViewport() },
                 onGestureOwnership = onGestureOwnership,
-                modifier = Modifier.fillMaxSize().padding(top = chartTopPadding, bottom = 8.dp),
+                modifier = Modifier.fillMaxSize().padding(top = 24.dp, bottom = 8.dp),
             )
             // The selected reading's time takes the range chip's place: same
             // pill, same spot, so the swap costs no layout and the bottom is

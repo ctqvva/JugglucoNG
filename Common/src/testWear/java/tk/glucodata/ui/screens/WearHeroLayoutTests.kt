@@ -1,14 +1,14 @@
 package tk.glucodata.ui.screens
 
 import org.junit.Assert.*
-import androidx.compose.ui.unit.dp
 import org.junit.Test
 
 class WearHeroLayoutTests {
-    @Test fun journalHeaderReservesOnlyItsMeasuredSpace() {
-        assertEquals(24.dp, wearDashboardChartTopPadding(62.dp, false))
-        assertEquals(24.dp, wearDashboardChartTopPadding(15.dp, true))
-        assertEquals(64.dp, wearDashboardChartTopPadding(62.dp, true))
+    @Test fun journalUsesActualSpareSideSpaceWithoutCrowdingHero() {
+        assertTrue(heroJournalFitsSides(203, 91, 56, 32, 29, 45, 21, 15, 3))
+        assertFalse(heroJournalFitsSides(203, 150, 40, 32, 29, 45, 21, 15, 3))
+        assertFalse(heroJournalFitsSides(203, 91, 56, 40, 29, 45, 21, 15, 3))
+        assertFalse(heroJournalFitsSides(203, 91, 40, 32, 29, 45, 21, 15, 3))
     }
 
     @Test fun ordinaryTwoSensorWatchFitsBothReadingsInline() {

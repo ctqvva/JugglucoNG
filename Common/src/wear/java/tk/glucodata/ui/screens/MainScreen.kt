@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -42,7 +43,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
@@ -247,7 +247,6 @@ fun MainScreen(
                         // way the hero and the rows act on theirs.
                         onSelectedReadingClick = onCalibrateReading,
                         headlineTopPadding = heroBottom,
-                        chartTopPadding = wearDashboardChartTopPadding(heroBottom, journalActivity != null),
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (newestReading != null && status.isFresh) {
@@ -264,19 +263,20 @@ fun MainScreen(
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            HeroCard(
-                                point = newestReading,
-                                isMmol = isMmol,
-                                viewMode = viewMode,
-                                stale = status.isStale,
-                                deltaText = if (showDelta && status.isFresh) deltaText else "",
-                                sensorId = storeSnapshot.sensorId,
-                                velocity = velocities[newestReading.timestamp] ?: 0f,
-                                peers = peerReadings,
-                                onClick = { onCalibrateReading(newestReading) },
-                                onPeerClick = { tk.glucodata.ui.WearSensorSelection.makePrimary(it) },
-                            )
-                            journalActivity?.let { HeroJournalTotals(it) }
+                            HeroWithJournalTotals(journalActivity) {
+                                HeroCard(
+                                    point = newestReading,
+                                    isMmol = isMmol,
+                                    viewMode = viewMode,
+                                    stale = status.isStale,
+                                    deltaText = if (showDelta && status.isFresh) deltaText else "",
+                                    sensorId = storeSnapshot.sensorId,
+                                    velocity = velocities[newestReading.timestamp] ?: 0f,
+                                    peers = peerReadings,
+                                    onClick = { onCalibrateReading(newestReading) },
+                                    onPeerClick = { tk.glucodata.ui.WearSensorSelection.makePrimary(it) },
+                                )
+                            }
                         }
                     } else {
                         Column(
@@ -690,62 +690,141 @@ internal fun HeroCard(
     }
 }
 
-/** Reserve only the measured journal header, and keep the original full-bleed
- * chart when the user has no visible journal totals. */
-internal fun wearDashboardChartTopPadding(heroBottom: Dp, hasJournalTotals: Boolean): Dp =
-    if (hasJournalTotals) maxOf(24.dp, heroBottom + 2.dp) else 24.dp
+private fun journalTotalLabels(activity: WearJournalIobDisplay) = listOfNotNull(
+    activity.iob?.let { Triple(R.string.wear_complication_iob_short, it, R.string.unit_insulin_value) },
+    activity.eiob?.let { Triple(R.string.wear_complication_eiob_short, it, R.string.unit_insulin_value) },
+    activity.cob?.let { Triple(R.string.wear_complication_cob_short, it, R.string.unit_carbs_value) },
+)
+
+/** Fit only in the actual side gutters and never grow the hero to fit them. */
+internal fun heroJournalFitsSides(
+    width: Int, heroWidth: Int, heroHeight: Int,
+    leftWidth: Int, rightWidth: Int, leftHeight: Int, rightHeight: Int,
+    edge: Int, gap: Int,
+): Boolean {
+    val gutter = (width - heroWidth) / 2 - edge - gap
+    return gutter >= maxOf(leftWidth, rightWidth) && maxOf(leftHeight, rightHeight) <= heroHeight
+}
+
+@Composable
+private fun HeroWithJournalTotals(activity: WearJournalIobDisplay?, hero: @Composable () -> Unit) {
+    val labels = activity?.let(::journalTotalLabels).orEmpty()
+    if (labels.isEmpty()) {
+        hero()
+        return
+    }
+    // Place around the measured value, not around an assumed text width. On a
+    // single-sensor face the side shoulders frequently have room. A wide
+    // multisensor/delta/large-font hero falls back to compact chips below it.
+    Layout(content = {
+        hero()
+        labels.forEach { (label, value, unit) -> JournalTotalChip(label, value, unit) }
+    }, modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val primary = measurables.first().measure(loose)
+        val chips = measurables.drop(1).map { it.measure(loose) }
+        val width = constraints.maxWidth
+        val edge = 15.dp.roundToPx()
+        val gap = 3.dp.roundToPx()
+        val left = chips.take(if (chips.size > 1) (chips.size + 1) / 2 else 0)
+        val right = chips.drop(left.size)
+        fun stackWidth(stack: List<androidx.compose.ui.layout.Placeable>) = stack.maxOfOrNull { it.width } ?: 0
+        fun stackHeight(stack: List<androidx.compose.ui.layout.Placeable>) =
+            stack.sumOf { it.height } + gap * (stack.size - 1).coerceAtLeast(0)
+        val fits = heroJournalFitsSides(
+            width, primary.width, primary.height, stackWidth(left), stackWidth(right),
+            stackHeight(left), stackHeight(right), edge, gap,
+        )
+        if (fits) {
+            layout(width, primary.height) {
+                val heroX = (width - primary.width) / 2
+                primary.placeRelative(heroX, 0)
+                fun placeStack(stack: List<androidx.compose.ui.layout.Placeable>, centerX: Int) {
+                    var y = (primary.height - stackHeight(stack)) / 2
+                    stack.forEach { chip ->
+                        chip.placeRelative(centerX - chip.width / 2, y)
+                        y += chip.height + gap
+                    }
+                }
+                placeStack(left, (edge + heroX - gap) / 2)
+                placeStack(right, (heroX + primary.width + gap + width - edge) / 2)
+            }
+        } else {
+            // Wrap on an unusually narrow screen or large system font instead
+            // of squeezing labels, and leave the chart's canvas unchanged.
+            val rows = mutableListOf<MutableList<androidx.compose.ui.layout.Placeable>>()
+            val available = (width - 2 * edge).coerceAtLeast(1)
+            fun rowWidth(row: List<androidx.compose.ui.layout.Placeable>) =
+                row.sumOf { it.width } + gap * (row.size - 1).coerceAtLeast(0)
+            chips.forEach { chip ->
+                val row = rows.lastOrNull()
+                if (row == null || rowWidth(row) + gap + chip.width > available) rows.add(mutableListOf(chip))
+                else row.add(chip)
+            }
+            val totalHeight = primary.height + gap + rows.sumOf { row -> row.maxOf { it.height } } +
+                gap * (rows.size - 1).coerceAtLeast(0)
+            layout(width, totalHeight.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                primary.placeRelative((width - primary.width) / 2, 0)
+                var y = primary.height + gap
+                rows.forEach { row ->
+                    var x = (width - rowWidth(row)) / 2
+                    row.forEach { chip ->
+                        chip.placeRelative(x, y)
+                        x += chip.width + gap
+                    }
+                    y += row.maxOf { it.height } + gap
+                }
+            }
+        }
+    }
+}
 
 /** Journal-derived context only; neither range colour nor a dosing recommendation. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroJournalTotals(activity: WearJournalIobDisplay) {
-    val labels = listOfNotNull(
-        activity.iob?.let { Triple(R.string.wear_complication_iob_short, it, R.string.unit_insulin_value) },
-        activity.eiob?.let { Triple(R.string.wear_complication_eiob_short, it, R.string.unit_insulin_value) },
-        activity.cob?.let { Triple(R.string.wear_complication_cob_short, it, R.string.unit_carbs_value) },
-    )
-    if (labels.isEmpty()) return
-    val scheme = MaterialTheme.colorScheme
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp),
     ) {
-        labels.forEach { (label, value, unit) ->
-            // The smaller caption sits above its own amount; cells wrap naturally
-            // at narrow widths instead of spreading over the entire chart.
-            val amount = stringResource(unit, value)
-            val ink = buildAnnotatedString {
-                append(amount)
-                val start = amount.indexOf(value)
-                if (start >= 0) {
-                    addStyle(SpanStyle(color = scheme.onSurface, fontWeight = FontWeight.SemiBold),
-                        start, start + value.length)
-                }
-            }
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(scheme.surfaceContainerHigh.copy(alpha = 0.24f))
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
-            ) {
-                Text(
-                    text = stringResource(label),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 8.sp, lineHeight = 9.sp, fontWeight = FontWeight.Normal,
-                    ),
-                    color = scheme.onSurfaceVariant.copy(alpha = 0.77f),
-                    maxLines = 1,
-                )
-                Text(
-                    text = ink,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
+        journalTotalLabels(activity).forEach { (label, value, unit) -> JournalTotalChip(label, value, unit) }
+    }
+}
+
+@Composable
+private fun JournalTotalChip(label: Int, value: String, unit: Int) {
+    val scheme = MaterialTheme.colorScheme
+    val amount = stringResource(unit, value)
+    val ink = buildAnnotatedString {
+        append(amount)
+        val start = amount.indexOf(value)
+        if (start >= 0) {
+            addStyle(SpanStyle(color = scheme.onSurface, fontWeight = FontWeight.SemiBold),
+                start, start + value.length)
         }
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(scheme.surfaceContainerHigh.copy(alpha = 0.24f))
+            .padding(horizontal = 3.dp, vertical = 1.dp),
+    ) {
+        Text(
+            text = stringResource(label),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 8.sp, lineHeight = 9.sp, fontWeight = FontWeight.Normal,
+            ),
+            color = scheme.onSurfaceVariant.copy(alpha = 0.77f),
+            maxLines = 1,
+        )
+        Text(
+            text = ink,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 

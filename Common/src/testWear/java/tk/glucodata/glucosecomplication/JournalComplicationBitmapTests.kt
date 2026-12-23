@@ -23,17 +23,18 @@ class JournalComplicationBitmapTests {
             val bitmap = journalComplicationBitmap(rows, Typeface.DEFAULT)
             assertEquals(256, bitmap.width)
             assertEquals(132, bitmap.height)
-            val rowHeight = if (rows.size == 3) 44 else 56
+            val rowHeight = if (rows.size == 3) 39 else 52
             val top = (bitmap.height - rowHeight * rows.size) / 2
             rows.indices.forEach { index ->
                 val y = top + rowHeight * index
                 fun hasInk(xs: IntRange) = (y until y + rowHeight).any { row ->
-                    xs.any { x -> Color.alpha(bitmap.getPixel(x, row)) > 100 }
+                    xs.any { x -> Color.red(bitmap.getPixel(x, row)) > 135 }
                 }
-                assertTrue("metric label should be visible", hasInk(12..102))
-                assertTrue("amount should be visible", hasInk(110..244))
-                assertFalse("label and amount must not run into each other", hasInk(103..108))
+                assertTrue("metric label should be visible", hasInk(20..100))
+                assertTrue("amount should be visible", hasInk(110..236))
+                assertFalse("label and amount must not run into each other", hasInk(101..108))
             }
+            assertTrue("card has a mild shaded backing", Color.alpha(bitmap.getPixel(128, 65)) in 100..180)
             assertEquals(Color.TRANSPARENT, bitmap.getPixel(0, 0))
             assertEquals(Color.TRANSPARENT, bitmap.getPixel(255, 131))
             bitmap.recycle()
