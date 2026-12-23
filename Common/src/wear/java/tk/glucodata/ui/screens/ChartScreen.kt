@@ -235,6 +235,7 @@ internal fun InteractiveWearChartPanel(
     /** Tapping the scrub chip acts on the reading it is showing. */
     onSelectedReadingClick: ((GlucosePoint) -> Unit)? = null,
     headlineTopPadding: androidx.compose.ui.unit.Dp = 3.dp,
+    chartTopPadding: Dp = 24.dp,
 ) {
     var rangeIndex by remember { mutableIntStateOf(initialRangeIndex.coerceIn(CHART_RANGES.indices)) }
     LaunchedEffect(Unit) { WearGlucoseStore.start() }
@@ -329,7 +330,6 @@ internal fun InteractiveWearChartPanel(
     val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.13f)
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     val targetColor = Color(GlucoseRangeColors.inRange(true))
-    val alarmColor = MaterialTheme.colorScheme.error
     val selectionColor = MaterialTheme.colorScheme.primary
 
     Box(
@@ -365,7 +365,6 @@ internal fun InteractiveWearChartPanel(
                 showSecondary = showSecondary,
                 peerNeutralColor = labelColor,
                 targetColor = targetColor,
-                alarmColor = alarmColor,
                 gridColor = gridColor,
                 labelColor = labelColor,
                 selected = selected,
@@ -394,7 +393,7 @@ internal fun InteractiveWearChartPanel(
                 },
                 onReset = { resetViewport() },
                 onGestureOwnership = onGestureOwnership,
-                modifier = Modifier.fillMaxSize().padding(top = 24.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxSize().padding(top = chartTopPadding, bottom = 8.dp),
             )
             // The selected reading's time takes the range chip's place: same
             // pill, same spot, so the swap costs no layout and the bottom is
@@ -623,7 +622,6 @@ internal fun WearChart(
     /** What peer colours are toned down toward, as the phone tones its peers. */
     peerNeutralColor: Color = Color.Gray,
     targetColor: Color,
-    alarmColor: Color,
     gridColor: Color,
     labelColor: Color,
     selected: GlucosePoint?,
@@ -903,7 +901,6 @@ internal fun WearChart(
             val predictionSecondaryPath =
                 if (showSecondary) forecastPath(forecastFor(!primaryRaw)) else null
             val predictionDash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))
-            val alarmDash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx()))
             val calibrationDrops = data.calibrations.mapNotNull { mark ->
                 if (mark.timestamp !in viewportStart..viewportEnd) return@mapNotNull null
                 val center = Offset(x(mark.timestamp), y(mark.value))
@@ -927,7 +924,6 @@ internal fun WearChart(
             }
             val yLabelTexts = yLabels.map { value -> value to formatWearGlucose(value, data.isMmol) }
             val bandColor = targetColor.copy(alpha = 0.06f)
-            val lowAlarmColor = alarmColor.copy(alpha = 0.56f)
             val selectedLineColor = selectionColor.copy(alpha = 0.6f)
             val quarterTimes = longArrayOf(
                 viewportStart + (viewportEnd - viewportStart) / 4,
@@ -944,8 +940,6 @@ internal fun WearChart(
                     textPaint.textAlign = android.graphics.Paint.Align.LEFT
                     drawContext.canvas.nativeCanvas.drawText(text, 14.dp.toPx(), lineY - 2.dp.toPx(), textPaint)
                 }
-                drawLine(lowAlarmColor, Offset(0f, y(data.thresholds.veryLow)), Offset(size.width, y(data.thresholds.veryLow)), 1.dp.toPx(), pathEffect = alarmDash)
-                drawLine(lowAlarmColor, Offset(0f, y(data.thresholds.veryHigh)), Offset(size.width, y(data.thresholds.veryHigh)), 1.dp.toPx(), pathEffect = alarmDash)
                 // Compact event dots and amounts inside the plot, independent of glucose y.
                 // The exact timestamp remains at the dot even when the label flips at an edge.
                 markerPlacements.forEachIndexed { index, placement ->

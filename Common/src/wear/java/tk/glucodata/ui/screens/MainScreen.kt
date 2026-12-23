@@ -42,6 +42,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
@@ -246,6 +247,7 @@ fun MainScreen(
                         // way the hero and the rows act on theirs.
                         onSelectedReadingClick = onCalibrateReading,
                         headlineTopPadding = heroBottom,
+                        chartTopPadding = wearDashboardChartTopPadding(heroBottom, journalActivity != null),
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (newestReading != null && status.isFresh) {
@@ -688,43 +690,61 @@ internal fun HeroCard(
     }
 }
 
+/** Reserve only the measured journal header, and keep the original full-bleed
+ * chart when the user has no visible journal totals. */
+internal fun wearDashboardChartTopPadding(heroBottom: Dp, hasJournalTotals: Boolean): Dp =
+    if (hasJournalTotals) maxOf(24.dp, heroBottom + 2.dp) else 24.dp
+
 /** Journal-derived context only; neither range colour nor a dosing recommendation. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroJournalTotals(activity: WearJournalIobDisplay) {
     val labels = listOfNotNull(
-        activity.iob?.let { it to stringResource(R.string.wear_journal_iob, stringResource(R.string.unit_insulin_value, it)) },
-        activity.eiob?.let { it to stringResource(R.string.journal_metric_eiob, it) },
-        activity.cob?.let { it to stringResource(R.string.wear_journal_cob, stringResource(R.string.unit_carbs_value, it)) },
+        activity.iob?.let { Triple(R.string.wear_complication_iob_short, it, R.string.unit_insulin_value) },
+        activity.eiob?.let { Triple(R.string.wear_complication_eiob_short, it, R.string.unit_insulin_value) },
+        activity.cob?.let { Triple(R.string.wear_complication_cob_short, it, R.string.unit_carbs_value) },
     )
     if (labels.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp),
     ) {
-        labels.forEach { (value, label) ->
-            // Preserve each localized format, including where it puts the unit.
-            // Only the amount gets stronger ink; labels and units stay secondary.
+        labels.forEach { (label, value, unit) ->
+            // The smaller caption sits above its own amount; cells wrap naturally
+            // at narrow widths instead of spreading over the entire chart.
+            val amount = stringResource(unit, value)
             val ink = buildAnnotatedString {
-                append(label)
-                val start = label.indexOf(value)
+                append(amount)
+                val start = amount.indexOf(value)
                 if (start >= 0) {
                     addStyle(SpanStyle(color = scheme.onSurface, fontWeight = FontWeight.SemiBold),
                         start, start + value.length)
                 }
             }
-            Text(
-                text = ink,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 13.sp),
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(50))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(scheme.surfaceContainerHigh.copy(alpha = 0.24f))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = stringResource(label),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 8.sp, lineHeight = 9.sp, fontWeight = FontWeight.Normal,
+                    ),
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.77f),
+                    maxLines = 1,
+                )
+                Text(
+                    text = ink,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
