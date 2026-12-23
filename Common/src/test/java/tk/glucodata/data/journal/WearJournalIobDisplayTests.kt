@@ -102,6 +102,34 @@ class WearJournalIobDisplayTests {
     }
 
     @Test
+    fun contextualReadoutHidesInactiveTreatmentsButKeepsEffectiveZeroForActiveInsulin() {
+        val active = WearJournalIobDisplay.activeOnly(journal(insulin(0, 2f)), now, Locale.US)
+        assertEquals("2", active.iob)
+        assertEquals("0", active.eiob)
+        assertNull(active.cob)
+        val meal = WearJournalIobDisplay.activeOnly(journal(carbs(0, 20f, 120)), now, Locale.US)
+        assertNull(meal.iob)
+        assertNull(meal.eiob)
+        assertEquals("20", meal.cob)
+        val expired = WearJournalIobDisplay.activeOnly(journal(insulin(600, 4f), carbs(600, 20f, 120)), now, Locale.US)
+        assertTrue(expired.isEmpty)
+    }
+
+    @Test
+    fun contextualReadoutNeverShowsPartialPendingOrUnknownTotals() {
+        val mixed = journal(insulin(0, 3f), insulin(1, 2f, pending = true), carbs(0, 20f, 120))
+        val pending = WearJournalIobDisplay.activeOnly(mixed, now, Locale.US)
+        assertNull(pending.iob)
+        assertNull(pending.eiob)
+        assertEquals("20", pending.cob)
+        val unknown = WearJournalIobDisplay.activeOnly(journal(insulin(0, 3f, withCurve = false), carbs(0, 20f, 120)), now, Locale.US)
+        assertNull(unknown.iob)
+        assertNull(unknown.eiob)
+        assertEquals("20", unknown.cob)
+        assertTrue(WearJournalIobDisplay.activeOnly(mixed.copy(hasPendingDeletion = true), now, Locale.US).isEmpty)
+    }
+
+    @Test
     fun valuesBelowOneUseOneDecimalAndHalfCountsAsFraction() {
         val d = display(journal(carbs(0, 0.5f, 60)))
         assertEquals("0.5", d.cob)

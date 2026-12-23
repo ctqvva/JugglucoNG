@@ -74,6 +74,27 @@ data class WearJournalIobDisplay(
             )
         }
 
+        /**
+         * A chart/dashboard readout is contextual, like the phone's: hide
+         * inactive treatments and keep eIOB 0 only while insulin is still on
+         * board. Reuse the strict availability checks for persistent slots;
+         * missing, truncated or pending totals must not become partial values.
+         */
+        fun activeOnly(
+            journal: WearJournalSync.Journal,
+            atMillis: Long,
+            locale: Locale = Locale.getDefault(),
+        ): WearJournalIobDisplay {
+            val result = of(journal, atMillis, locale, showKnownZeros = true)
+            val insulinActive = result.iob?.let { it != "0" } == true ||
+                result.eiob?.let { it != "0" } == true
+            return result.copy(
+                iob = result.iob.takeIf { insulinActive },
+                eiob = result.eiob.takeIf { insulinActive },
+                cob = result.cob?.takeUnless { it == "0" },
+            )
+        }
+
         /** The phone's rule: hidden below 0.05, no decimal on a whole number, else one decimal. */
         fun format(value: Float, locale: Locale): String? {
             if (!value.isFinite() || value < MIN_SHOWN) return null

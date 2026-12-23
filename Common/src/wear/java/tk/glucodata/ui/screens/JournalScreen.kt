@@ -87,9 +87,7 @@ fun JournalScreen(
     }
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val activity = remember(journal, tick, locale) {
-        WearJournalIobDisplay.of(journal, System.currentTimeMillis(), locale,
-            showKnownZeros = journal.entries.any { !it.pending &&
-                it.type in WearJournalSync.TYPE_INSULIN..WearJournalSync.TYPE_CARBS })
+        WearJournalIobDisplay.activeOnly(journal, System.currentTimeMillis(), locale)
     }
 
     ScreenScaffold(timeText = { TimeText() }) {
@@ -170,8 +168,9 @@ private fun JournalActivityBlock(activity: WearJournalIobDisplay) {
             stringResource(R.string.journal_metric_eiob, it)
         },
     ).joinToString(" · ")
-    val cobLine = stringResource(R.string.wear_journal_cob,
-        activity.cob?.let { stringResource(R.string.unit_carbs_value, it) } ?: "—")
+    val cobLine = activity.cob?.let {
+        stringResource(R.string.wear_journal_cob, stringResource(R.string.unit_carbs_value, it))
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.padding(bottom = 8.dp),
@@ -185,7 +184,9 @@ private fun JournalActivityBlock(activity: WearJournalIobDisplay) {
         if (insulinLine.isNotEmpty()) {
             Text(text = insulinLine, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
-        Text(text = cobLine, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+        cobLine?.let {
+            Text(text = it, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+        }
     }
 }
 
