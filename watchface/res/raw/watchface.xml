@@ -64,10 +64,9 @@
             </Complication>
         </ComplicationSlot>
 
-        <!-- Glucose chart (JugglucoNG complication). Taller than the
-             first version so the trace, its target-range band and the
-             out-of-range colouring stay legible. -->
-        <ComplicationSlot x="48" y="204" width="354" height="144"
+        <!-- Glucose chart uses the full round-face width for the range shading.
+             The provider keeps the trace and endpoints inside the curved bezel. -->
+        <ComplicationSlot x="0" y="204" width="450" height="144"
             slotId="9" isCustomizable="FALSE" displayName="chart_slot_label"
             supportedTypes="PHOTO_IMAGE EMPTY">
             <Variant mode="AMBIENT" target="alpha" value="0" />
@@ -76,14 +75,14 @@
                 primaryProviderType="PHOTO_IMAGE"
                 defaultSystemProvider="EMPTY"
                 defaultSystemProviderType="PHOTO_IMAGE" />
-            <BoundingBox x="0" y="0" width="354" height="144" outlinePadding="2.0" />
+            <BoundingBox x="0" y="0" width="450" height="144" outlinePadding="2.0" />
             <Complication type="PHOTO_IMAGE">
-                <PartImage x="0" y="0" width="354" height="144">
+                <PartImage x="0" y="0" width="450" height="144">
                     <Image resource="[COMPLICATION.PHOTO_IMAGE]" />
                 </PartImage>
             </Complication>
             <Complication type="EMPTY">
-                <PartText x="0" y="54" width="354" height="36">
+                <PartText x="0" y="54" width="450" height="36">
                     <Text align="CENTER">
                         <Font family="ibm_plex_sans_light" size="24" color="#ffb0bec5">--</Font>
                     </Text>

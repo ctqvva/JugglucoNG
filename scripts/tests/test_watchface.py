@@ -240,6 +240,21 @@ class WatchFacePackageTests(unittest.TestCase):
         self.assertIn(f'BUNDLED_CHART_HEIGHT = {slot.get("height")}', provider)
         self.assertEqual(slot.get("supportedTypes"), "PHOTO_IMAGE EMPTY")
 
+    def test_chart_spans_round_face_but_trace_is_bezel_safe(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slot = next(s for s in face.iter("ComplicationSlot") if s.get("slotId") == "9")
+        x, y, w, h = (int(slot.get(k)) for k in ("x", "y", "width", "height"))
+        self.assertEqual((x, w), (0, 450))
+        self.assertEqual((y, h), (204, 144))
+        provider = (ROOT / "Common/src/wear/java/tk/glucodata/glucosecomplication/BundledFaceChartDataSourceService.kt").read_text()
+        match = re.search(r"BUNDLED_CHART_PLOT_INSET_X = ([0-9.]+)f", provider)
+        self.assertIsNotNone(match)
+        inset = float(match.group(1))
+        # A 3px trace has a ~4px endpoint radius; keep its entire circle in the dial.
+        for px in (x + inset, x + w - inset):
+            for py in (y, y + h):
+                self.assertLessEqual((px - 225)**2 + (py - 225)**2, (225 - 5)**2)
+
     def test_provider_data_expires_with_the_reading(self):
         data = (
             ROOT

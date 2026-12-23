@@ -39,7 +39,11 @@ import tk.glucodata.ui.WearPrediction
 import tk.glucodata.ui.WearSensorSelection
 import java.time.Instant
 
-internal const val BUNDLED_CHART_WIDTH = 354
+internal const val BUNDLED_CHART_WIDTH = 450
+internal const val BUNDLED_CHART_WINDOW_MS = 120L * 60L * 1000L
+// Absolute slot y=204..348 on the 450px round dial. Its bottom corners at
+// x=44 and x=406 are ~6px inside the bezel, even before vertical plot padding.
+internal const val BUNDLED_CHART_PLOT_INSET_X = 44f
 internal const val BUNDLED_CHART_HEIGHT = 144
 
 /** Forecasts are only overlays on confirmed, recent plotted data, never readings. */
@@ -77,9 +81,8 @@ class BundledFaceChartDataSourceService : SuspendingTimelineComplicationDataSour
             .setTapAction(GlucoseComplicationData.tapAction()).setValidTimeRange(range).build()
 
     override fun getPreviewData(type: ComplicationType): ComplicationData? =
-        if (type == ComplicationType.PHOTO_IMAGE) ComplicationRenderer.chartBitmap(
-            BUNDLED_CHART_WIDTH, BUNDLED_CHART_HEIGHT, ComplicationRenderer.isMmol(),
-            inset = false, allowSynthetic = true, selectedSensors = WearSensorSelection.selected(),
+        if (type == ComplicationType.PHOTO_IMAGE) ComplicationRenderer.bundledChartFallbackBitmap(
+            ComplicationRenderer.isMmol(), WearSensorSelection.selected(), allowSynthetic = true,
         )?.let { data(it) } else null
 
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationDataTimeline? = coroutineScope {
@@ -112,10 +115,7 @@ class BundledFaceChartDataSourceService : SuspendingTimelineComplicationDataSour
         val allowForecasts = journal == WearJournalSync.cached() && WearPrediction.isEnabled()
         val actual = lanes.map { it.copy(series = it.series.copy(forecast = emptyList())) }
         val actualBitmap = ComplicationRenderer.bundledChartBitmap(actual.map { it.series }, now, isMmol)
-            ?: (if (selected.isEmpty()) ComplicationRenderer.chartBitmap(
-                BUNDLED_CHART_WIDTH, BUNDLED_CHART_HEIGHT, isMmol, inset = false,
-                allowSynthetic = false, selectedSensors = selected,
-            ) else null) ?: return@coroutineScope null
+            ?: (if (selected.isEmpty()) ComplicationRenderer.bundledChartFallbackBitmap(isMmol, selected, now = now) else null) ?: return@coroutineScope null
         val default = data(actualBitmap)
         if (!allowForecasts) return@coroutineScope ComplicationDataTimeline(default, emptyList())
         val deadlines = lanes.mapNotNull { it.expiresAt }.filter { it > at }.distinct().sorted()
@@ -143,7 +143,7 @@ class BundledFaceChartDataSourceService : SuspendingTimelineComplicationDataSour
             WearGlucoseStore.calibrate(history, sensor, raw, isMmol),
             DataSmoothing.graphSmoothingMinutes(context), DataSmoothing.graphCollapseMinutes(context),
         ), raw)
-        val shown = chart.filter { it.timestamp >= now - ComplicationRenderer.SPARK_WINDOW_MS }.mapNotNull {
+        val shown = chart.filter { it.timestamp >= now - BUNDLED_CHART_WINDOW_MS }.mapNotNull {
             val value = if (raw) it.rawValue else it.value
             if (value.isFinite() && value > 0f) GlucosePoint(it.timestamp, value, value) else null
         }

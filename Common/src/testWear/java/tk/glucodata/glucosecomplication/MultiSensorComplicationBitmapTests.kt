@@ -113,6 +113,47 @@ class MultiSensorComplicationBitmapTests {
         actual.recycle()
     }
 
+    @Test fun bundledChartUsesTwoHoursAndFullWidthSubtleBandWithSafeTrace() {
+        val now = 16_000_000L
+        fun point(minutesAgo: Long, value: Float) = tk.glucodata.GlucosePoint(now - minutesAgo * 60_000L, value, value)
+        // The middle of this wide span is within target; actual low/high
+        // thresholds must not be changed by clipped/out-of-window samples.
+        val points = listOf(point(110, 4f), point(60, 13f), point(0, 6f))
+        val image = ComplicationRenderer.bundledChartBitmap(
+            listOf(ComplicationRenderer.SparkSeries(points)), now, true,
+        )!!
+        val withoutOlder = ComplicationRenderer.bundledChartBitmap(
+            listOf(ComplicationRenderer.SparkSeries(points.drop(1))), now, true,
+        )!!
+        val outsideWindow = ComplicationRenderer.bundledChartBitmap(
+            listOf(ComplicationRenderer.SparkSeries(listOf(point(121, 30f)) + points)), now, true,
+        )!!
+        assertEquals(120L * 60_000L, BUNDLED_CHART_WINDOW_MS)
+        assertEquals(90L * 60_000L, ComplicationRenderer.SPARK_WINDOW_MS)
+        assertEquals(450, image.width)
+        assertFalse("110-minute sample must remain on the 2h chart", image.sameAs(withoutOlder))
+        assertTrue("out-of-window sample must not alter fitted range", image.sameAs(outsideWindow))
+
+        val edgeAlphas = (0 until image.height).map { y -> android.graphics.Color.alpha(image.getPixel(0, y)) }
+        assertTrue("the full-width band is visible but subtle", edgeAlphas.any { it in 8..15 })
+        assertTrue("range band must not turn into a solid green slab", edgeAlphas.all { it <= 15 })
+        assertEquals(edgeAlphas, (0 until image.height).map { y ->
+            android.graphics.Color.alpha(image.getPixel(image.width - 1, y))
+        })
+        val opaqueBounds = Rect()
+        for (y in 0 until image.height) for (x in 0 until image.width) {
+            if (android.graphics.Color.alpha(image.getPixel(x, y)) > 80) {
+                opaqueBounds.union(x, y, x + 1, y + 1)
+            }
+        }
+        assertFalse("measured trace must be visible", opaqueBounds.isEmpty)
+        assertTrue(opaqueBounds.left >= BUNDLED_CHART_PLOT_INSET_X - 5)
+        assertTrue(opaqueBounds.right <= image.width - BUNDLED_CHART_PLOT_INSET_X + 5)
+        image.recycle()
+        withoutOlder.recycle()
+        outsideWindow.recycle()
+    }
+
     @Test fun bundledForecastRejectsWrongBaselineAndExpiredData() {
         val now = 10_000_000L
         val latest = tk.glucodata.GlucosePoint(now, 6f, 6f)
