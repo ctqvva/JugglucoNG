@@ -27,6 +27,7 @@ const val KEY_SENSOR_SELECTION = "dashboard_multi_sensor_selection_order"
 const val KEY_SENSOR_COLORS = "sensor_color_overrides_argb"
 const val KEY_SENSOR_DISPLAY_NAMES = "sensor_display_names"
 const val KEY_OWNERSHIP_FRESH_MINUTES = "sensor_ownership_fresh_minutes"
+const val KEY_AUTO_SWITCH_TAKEOVER_MINUTES = "wear_auto_switch_takeover_minutes"
 
 // The defaults, declared once (plan §2.4). Before this, prediction-horizon 120 lived in four files
 // and carb-absorption 35 in five, all agreeing only by hand.
@@ -47,6 +48,8 @@ const val DEFAULT_PREDICTION_ANALYSIS = false
 const val DEFAULT_PREDICTION_ADAPTIVE = false
 /** The old compiled-in value of [tk.glucodata.SensorOwnershipRuntime]'s per-reading freshness. */
 const val DEFAULT_OWNERSHIP_FRESH_MINUTES = 5
+/** The old compiled-in auto-switch silence timeout: two 5-minute heartbeats plus one minute. */
+const val DEFAULT_AUTO_SWITCH_TAKEOVER_MINUTES = 11
 
 /** Where a setting belongs and who may write it. */
 enum class SettingScope { PHONE, WATCH, MIRRORED }
@@ -247,9 +250,20 @@ object SettingsRegistry {
         SettingScope.MIRRORED, SettingBackup.INCLUDED, minValue = 1f, maxValue = 30f,
     )
 
+    /**
+     * How many minutes of silence after losing the phone before the watch takes
+     * the sensor under automatic switching. Both ends arbitrate with it, so it
+     * is mirrored, not phone-only.
+     */
+    val AUTO_SWITCH_TAKEOVER_MINUTES = SettingDefinition(
+        KEY_AUTO_SWITCH_TAKEOVER_MINUTES, SettingType.INT, DEFAULT_AUTO_SWITCH_TAKEOVER_MINUTES,
+        SettingScope.MIRRORED, SettingBackup.INCLUDED, minValue = 1f, maxValue = 30f,
+    )
+
     val definitions: List<SettingDefinition> = listOf(
         DELTA_INTERVAL_MINUTES,
         OWNERSHIP_FRESH_MINUTES,
+        AUTO_SWITCH_TAKEOVER_MINUTES,
         SMOOTHING_MINUTES,
         SMOOTHING_GRAPH_ONLY,
         SMOOTHING_COLLAPSE_CHUNKS,

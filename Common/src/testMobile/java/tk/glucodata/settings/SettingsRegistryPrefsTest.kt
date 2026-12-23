@@ -74,4 +74,32 @@ class SettingsRegistryPrefsTest {
         prefs.edit().putInt(KEY_OWNERSHIP_FRESH_MINUTES, 99).commit()
         assertEquals(30, SettingsRegistry.OWNERSHIP_FRESH_MINUTES.readIntClamped(context))
     }
+
+    @Test
+    fun theAutoSwitchTakeoverDefaultIsTheOldCompiledInElevenMinutes() {
+        SettingsRegistry.AUTO_SWITCH_TAKEOVER_MINUTES.prefs(context)!!.edit()
+            .remove(KEY_AUTO_SWITCH_TAKEOVER_MINUTES).commit()
+
+        assertEquals(
+            DEFAULT_AUTO_SWITCH_TAKEOVER_MINUTES,
+            SettingsRegistry.AUTO_SWITCH_TAKEOVER_MINUTES.readInt(context),
+        )
+        assertEquals(
+            DEFAULT_AUTO_SWITCH_TAKEOVER_MINUTES * 60_000L,
+            tk.glucodata.SensorOwnershipRuntime.autoSwitchPeerSilentAfterMs(),
+        )
+        assertEquals(
+            5L * 60_000L,
+            tk.glucodata.SensorOwnershipRuntime.autoSwitchHeartbeatMs(),
+        )
+    }
+
+    @Test
+    fun theAutoSwitchTakeoverRangeClampsBothWays() {
+        val prefs = SettingsRegistry.AUTO_SWITCH_TAKEOVER_MINUTES.prefs(context)!!
+        prefs.edit().putInt(KEY_AUTO_SWITCH_TAKEOVER_MINUTES, 0).commit()
+        assertEquals(1, SettingsRegistry.AUTO_SWITCH_TAKEOVER_MINUTES.readIntClamped(context))
+        prefs.edit().putInt(KEY_AUTO_SWITCH_TAKEOVER_MINUTES, 99).commit()
+        assertEquals(30, SettingsRegistry.AUTO_SWITCH_TAKEOVER_MINUTES.readIntClamped(context))
+    }
 }

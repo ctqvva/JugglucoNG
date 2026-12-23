@@ -84,6 +84,7 @@ import tk.glucodata.AutoSensorSwitch
 import tk.glucodata.WearToggleSync
 import tk.glucodata.WearPrefsSync
 import tk.glucodata.MessageSender
+import tk.glucodata.settings.KEY_AUTO_SWITCH_TAKEOVER_MINUTES
 import tk.glucodata.settings.KEY_OWNERSHIP_FRESH_MINUTES
 import tk.glucodata.settings.SettingsRegistry
 import tk.glucodata.GoogleServices
@@ -434,6 +435,9 @@ fun WearOsConfigScreen(navController: NavController) {
     var ownershipFreshMinutes by rememberSaveable {
         mutableStateOf(SettingsRegistry.OWNERSHIP_FRESH_MINUTES.readIntClamped(context))
     }
+    var autoSwitchTakeoverMinutes by rememberSaveable {
+        mutableStateOf(SettingsRegistry.AUTO_SWITCH_TAKEOVER_MINUTES.readIntClamped(context))
+    }
     var refreshingNodes by remember { mutableStateOf(false) }
     var syncStatus by remember { mutableStateOf(WatchInterop.getWearSyncStatus()) }
     val claimRevision by WearSensorClaimStatus.revision.collectAsStateWithLifecycle()
@@ -595,6 +599,15 @@ fun WearOsConfigScreen(navController: NavController) {
         if (prefs.getInt(KEY_OWNERSHIP_FRESH_MINUTES, -1) == ownershipFreshMinutes) return
         prefs.edit()
             .putInt(KEY_OWNERSHIP_FRESH_MINUTES, ownershipFreshMinutes)
+            .apply()
+        MessageSender.scope.launch { WearPrefsSync.push() }
+    }
+
+    fun persistAutoSwitchTakeoverMinutes() {
+        val prefs = SettingsRegistry.AUTO_SWITCH_TAKEOVER_MINUTES.prefs(context) ?: return
+        if (prefs.getInt(KEY_AUTO_SWITCH_TAKEOVER_MINUTES, -1) == autoSwitchTakeoverMinutes) return
+        prefs.edit()
+            .putInt(KEY_AUTO_SWITCH_TAKEOVER_MINUTES, autoSwitchTakeoverMinutes)
             .apply()
         MessageSender.scope.launch { WearPrefsSync.push() }
     }
@@ -814,6 +827,21 @@ fun WearOsConfigScreen(navController: NavController) {
                     )
                     Text(
                         text = stringResource(R.string.wear_ownership_fresh_minutes_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SettingsSlider(
+                        title = stringResource(R.string.wear_auto_switch_takeover_minutes),
+                        searchAnchor = SettingsSearchAnchors.forRow(R.string.wear_auto_switch_takeover_minutes),
+                        valueText = stringResource(R.string.minutes_short_format, autoSwitchTakeoverMinutes),
+                        value = autoSwitchTakeoverMinutes.toFloat(),
+                        onValueChange = { autoSwitchTakeoverMinutes = it.roundToInt() },
+                        onValueChangeFinished = { persistAutoSwitchTakeoverMinutes() },
+                        range = 1f..30f,
+                        steps = 28,
+                    )
+                    Text(
+                        text = stringResource(R.string.wear_auto_switch_takeover_minutes_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

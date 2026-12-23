@@ -628,4 +628,12 @@ class SensorOwnershipPolicyTests {
             ),
         )
     }
+
+    @Test
+    fun autoSwitchHeartbeatKeepsTheOldElevenMinutePairAndShortensWithTheTimeout() {
+        assertEquals(5L * 60_000L, autoSwitchHeartbeatMs(11L * 60_000L))
+        assertEquals(5L * 60_000L, autoSwitchHeartbeatMs(30L * 60_000L))
+        assertEquals(2L * 60_000L, autoSwitchHeartbeatMs(5L * 60_000L))
+        assertEquals(60_000L, autoSwitchHeartbeatMs(1L * 60_000L))
+    }
 }

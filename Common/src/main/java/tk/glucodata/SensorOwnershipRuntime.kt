@@ -19,6 +19,19 @@ enum class SensorHandoffUiState {
  * once advertisements stop. Fresh broadcasts mean the sensor is still audible,
  * so stealing the link is unnecessary.
  */
+/**
+ * Heartbeat for automatic switching, derived from the takeover timeout so two
+ * missed announcements plus a minute of slack still fit inside that timeout.
+ */
+internal fun autoSwitchHeartbeatMs(
+    silentAfterMs: Long,
+    defaultHeartbeatMs: Long = 5L * 60_000L,
+    minHeartbeatMs: Long = 60_000L,
+): Long {
+    val derived = ((silentAfterMs - 60_000L) / 2L).coerceAtLeast(minHeartbeatMs)
+    return minOf(defaultHeartbeatMs, derived)
+}
+
 internal fun shouldTakeAiDexGattAfterBroadcastOnly(
     broadcastOnly: Boolean,
     lastReadingAtMs: Long,
@@ -257,7 +270,6 @@ object SensorOwnershipRuntime {
      * The user opted into the extra traffic by turning the switch on.
      */
     private const val AUTO_SWITCH_HEARTBEAT_MS = 5L * 60_000L
-    private const val AUTO_SWITCH_PEER_SILENT_AFTER_MS = 2L * AUTO_SWITCH_HEARTBEAT_MS + 60_000L
 
     /** How long discovery must find no peer before that counts as it leaving. */
     private const val PEER_UNDISCOVERABLE_GRACE_MS = 30_000L
@@ -297,7 +309,24 @@ object SensorOwnershipRuntime {
      * copy follows at its next prefs sync.
      */
     internal fun perReadingOwnershipFreshMs(): Long =
-        SettingsRegistry.OWNERSHIP_FRESH_MINUTES.readIntClamped(Applic.app) * 60_000L    /**
+        SettingsRegistry.OWNERSHIP_FRESH_MINUTES.readIntClamped(Applic.app) * 60_000L
+
+    /**
+     * How long automatic switching waits without a peer report before the watch
+     * may take the sensor. Default is the old compiled-in 11 minutes.
+     */
+    internal fun autoSwitchPeerSilentAfterMs(): Long =
+        SettingsRegistry.AUTO_SWITCH_TAKEOVER_MINUTES.readIntClamped(Applic.app) * 60_000L
+
+    /**
+     * Heartbeat used while automatic switching is on. Kept at or below the old
+     * 5-minute cadence, and shortened when the takeover timeout itself is
+     * shorter than two heartbeats plus a minute of slack.
+     */
+    internal fun autoSwitchHeartbeatMs(): Long =
+        autoSwitchHeartbeatMs(autoSwitchPeerSilentAfterMs())
+
+    /**
      * How long a connected sensor that has stopped delivering readings still
      * counts as ours. Long, because handing over is the bigger disruption: this
      * is for a link that is up and dead, not for a slow minute.
@@ -463,7 +492,7 @@ object SensorOwnershipRuntime {
         // whatever its last report said; saying otherwise is what "it kept
         // trying to receive data from the watch" looked like on screen.
         val peerGone = peerGone(autoSwitch)
-        val silentAfter = if (autoSwitch) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
+        val silentAfter = if (autoSwitch) autoSwitchPeerSilentAfterMs() else PEER_SILENT_AFTER_MS
         return resolveSensorHandoffUiState(
             companionEnabled = companionEnabled,
             releasedLocally = releaseState.isReleased(target),
@@ -637,7 +666,7 @@ object SensorOwnershipRuntime {
         if (!MessageSender.outgoingAllowed()) return
         val now = System.currentTimeMillis()
         val autoSwitch = autoSwitchEnabled()
-        val heartbeat = if (autoSwitch) AUTO_SWITCH_HEARTBEAT_MS else ANNOUNCE_HEARTBEAT_MS
+        val heartbeat = if (autoSwitch) autoSwitchHeartbeatMs() else ANNOUNCE_HEARTBEAT_MS
         // At most one blocking send per pass: an unreachable peer costs the send
         // its full timeout, and doing that once per sensor would starve the tick
         // this runs on.
@@ -756,7 +785,7 @@ object SensorOwnershipRuntime {
         // report at once instead of waiting out the silence timeout.
         val peerGone = peerGone(autoSwitch)
         val peerSilentAfterMs =
-            if (autoSwitch) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
+            if (autoSwitch) autoSwitchPeerSilentAfterMs() else PEER_SILENT_AFTER_MS
         sensors().forEach { serial ->
             val id = key(serial)
             val peer = if (companionEnabled && !peerGone) confirmedPeerReportFor(serial, now) else null
@@ -1062,7 +1091,7 @@ object SensorOwnershipRuntime {
         val target = serial?.trim()?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return false
         val peer = peerReportFor(target) ?: return false
         val now = System.currentTimeMillis()
-        val silentAfter = if (autoSwitchEnabled()) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
+        val silentAfter = if (autoSwitchEnabled()) autoSwitchPeerSilentAfterMs() else PEER_SILENT_AFTER_MS
         if (now - peer.receivedAtMs > silentAfter) return false
         // Inside the stand-down grace the peer still counts as reading it, the
         // same as arbitration treats it (read-only: no window is consumed here).

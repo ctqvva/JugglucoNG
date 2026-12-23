@@ -570,8 +570,8 @@ companion object {
         }
     }
 
-    // Watch → phone: relay a fingerstick calibration (mg/dL) to the side that
-    // owns the BLE connection in companion mode.
+    // Relay vendor fingerstick calibration (mg/dL) to the peer that owns the
+    // sensor GATT link (watch → phone or phone → watch).
     @JvmStatic
     public fun sendcalibrate(glucoseMgDl: Int) {
         val sender = messagesender ?: return

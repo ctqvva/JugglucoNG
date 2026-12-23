@@ -13,7 +13,9 @@ import tk.glucodata.Applic
 import tk.glucodata.BleErrorEvent
 import tk.glucodata.BleErrorHistory
 import tk.glucodata.Libre2GattCallback
+import tk.glucodata.MessageSender
 import tk.glucodata.MultiSensorSelection
+import tk.glucodata.VendorCalibrationRelay
 import tk.glucodata.NativeSensorTermination
 import tk.glucodata.persistedBleErrorStillRelevant
 import tk.glucodata.SensorBluetooth
@@ -28,6 +30,7 @@ import tk.glucodata.Natives
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.bluediag
 import tk.glucodata.drivers.ManagedBluetoothSensorDriver
+import tk.glucodata.drivers.ManagedCalibration
 import tk.glucodata.drivers.ManagedSensorCalibrationSource
 import tk.glucodata.drivers.ManagedSensorIdentityRegistry
 import tk.glucodata.drivers.ManagedSensorMaintenanceDriver
@@ -92,6 +95,8 @@ data class SensorInfo(
     val isVendorPaired: Boolean = false,  // AiDex: has saved vendor pairing keys
     val vendorCalibrations: List<VendorCalibrationInfo> = emptyList(),  // Vendor calibration records/events
     val isVendorConnected: Boolean = false,  // AiDex: vendor BLE stack actively connected
+    /** Local GATT or relay to the watch while it owns the sensor link. */
+    val canApplyVendorCalibration: Boolean = false,
     val batteryMillivolts: Int = 0,  // Sensor battery voltage in mV (0 = not yet received)
     val batteryPercent: Int = -1,  // Sensor battery percentage (-1 = not yet received)
     val isSensorExpired: Boolean = false,  // AiDex: sensor has reported itself as expired
@@ -535,6 +540,13 @@ class SensorViewModel : ViewModel() {
             isVendorPaired = snapshot.isVendorPaired,
             vendorCalibrations = vendorCalibrations,
             isVendorConnected = snapshot.isVendorConnected,
+            canApplyVendorCalibration = VendorCalibrationRelay.canApplyVendorCalibration(
+                supportsManualCalibration = snapshot.supportsManualCalibration,
+                localVendorConnected = snapshot.isVendorConnected,
+                handoffUiState = handoffUiState,
+                wearTransportAvailable = MessageSender.isWearTransportAvailable(),
+                hasMessageSender = MessageSender.getMessageSender() != null,
+            ),
             batteryMillivolts = snapshot.batteryMillivolts,
             batteryPercent = snapshot.batteryPercent,
             isSensorExpired = snapshot.isSensorExpired,
@@ -1650,24 +1662,42 @@ class SensorViewModel : ViewModel() {
      * @param glucoseMgDl glucose in mg/dL (integer)
      */
     fun calibrateAiDexSensor(serial: String, glucoseMgDl: Int) {
-        val gatt = findGatt(serial)
-        if (gatt is tk.glucodata.drivers.aidex.AiDexDriver) {
-            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                val success = gatt.calibrateSensor(glucoseMgDl)
-                android.util.Log.i("SensorVM", "AiDex calibrateSensor($glucoseMgDl mg/dL) result: $success")
-            }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val success = sendVendorFingerstickCalibration(serial, glucoseMgDl)
+            android.util.Log.i("SensorVM", "AiDex vendor calibrate result: $success")
+            refreshSensors()
         }
     }
 
     fun calibrateManagedSensor(serial: String, glucoseMgDl: Int) {
-        val gatt = findGatt(serial)
-        if (gatt is ManagedSensorMaintenanceDriver) {
-            viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                val success = gatt.calibrateSensor(glucoseMgDl)
-                android.util.Log.i("SensorVM", "Managed calibrateSensor($serial, $glucoseMgDl mg/dL) result: $success")
-                refreshSensors()
-            }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val success = sendVendorFingerstickCalibration(serial, glucoseMgDl)
+            android.util.Log.i("SensorVM", "Managed vendor calibrate($serial) result: $success")
+            refreshSensors()
         }
+    }
+
+    private suspend fun sendVendorFingerstickCalibration(serial: String, glucoseMgDl: Int): Boolean {
+        val info = _sensors.value.find { it.serial == serial }
+        val gatt = findGatt(serial)
+        val localConnected = gatt != null && ManagedCalibration.isLocalVendorConnected(gatt)
+        if (gatt is ManagedSensorMaintenanceDriver && localConnected) {
+            return gatt.calibrateSensor(glucoseMgDl)
+        }
+        val supportsManualCalibration = info?.supportsManualCalibration == true ||
+            (gatt as? ManagedBluetoothSensorDriver)?.supportsManualCalibration() == true
+        if (!localConnected &&
+            VendorCalibrationRelay.canRelayToPeer(
+                supportsManualCalibration = supportsManualCalibration,
+                localVendorConnected = false,
+                handoffUiState = SensorOwnershipRuntime.handoffUiState(serial),
+                wearTransportAvailable = MessageSender.isWearTransportAvailable(),
+                hasMessageSender = MessageSender.getMessageSender() != null,
+            )
+        ) {
+            return VendorCalibrationRelay.relayToPeer(glucoseMgDl)
+        }
+        return false
     }
 
     fun fetchMqBootstrap(serial: String, qrCode: String?) {

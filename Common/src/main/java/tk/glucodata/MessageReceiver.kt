@@ -195,12 +195,13 @@ class MessageReceiver: WearableListenerService() {
                 }
             }
             WearMessagePath.CALIBRATE -> {
-                // Watch-relayed fingerstick calibration; applied to the local
-                // driver that owns the BLE connection.
+                // Peer-relayed vendor fingerstick calibration; applied to the
+                // local driver that owns the BLE connection.
                 if (data != null && data.size >= 4) {
                     val mgdl = java.nio.ByteBuffer.wrap(data).int
                     MessageSender.scope.launch {
-                        tk.glucodata.drivers.ManagedCalibration.applyFingerstickCalibration(mgdl)
+                        val ok = tk.glucodata.drivers.ManagedCalibration.applyFingerstickCalibration(mgdl)
+                        Log.i(LOG_ID, "peer vendor calibration applied=$ok")
                     }
                 }
             }

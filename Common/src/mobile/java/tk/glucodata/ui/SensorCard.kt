@@ -2009,7 +2009,8 @@ fun SensorCard(
             val glucoseMgDl = inputValue?.let {
                 (if (isMmol) tk.glucodata.ui.util.GlucoseFormatter.mmolToMg(it) else it).toInt()
             }
-            val canCalibrate = sensor.isVendorConnected && glucoseMgDl != null && glucoseMgDl in 30..500
+            val canCalibrate =
+                sensor.canApplyVendorCalibration && glucoseMgDl != null && glucoseMgDl in 30..500
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3133,8 +3134,7 @@ fun SensorCard(
             // AiDex: Calibration history list, then Calibrate button, then Reset | Pair/Unpair row
             if (sensor.isAidex) {
 
-                // Full-width Calibrate button — disabled when vendor BLE is not connected
-                val canCalibrate = sensor.isVendorConnected
+                val canCalibrate = sensor.canApplyVendorCalibration
                 FilledTonalButton(
                     onClick = { showSensorCalibrateDialog = true },
                     enabled = canCalibrate,
@@ -3519,7 +3519,7 @@ fun SensorCard(
             if (sensor.isMedtrum && sensor.supportsManualCalibration) {
                 FilledTonalButton(
                     onClick = { showSensorCalibrateDialog = true },
-                    enabled = sensor.isVendorConnected,
+                    enabled = sensor.canApplyVendorCalibration,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 8.dp),
@@ -3539,7 +3539,7 @@ fun SensorCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (sensor.isVendorConnected) {
+                        text = if (sensor.canApplyVendorCalibration) {
                             stringResource(R.string.calibrate_action)
                         } else {
                             stringResource(R.string.calibrate_connect_first)
@@ -3552,7 +3552,7 @@ fun SensorCard(
 
             if (sensor.isAnytime && sensor.supportsManualCalibration) {
                 val warmupComplete = AnytimeCalibrationPolicy.canAcceptManualCalibration(sensor.sensorAgeHours)
-                val canCalibrate = sensor.isVendorConnected && warmupComplete
+                val canCalibrate = sensor.canApplyVendorCalibration && warmupComplete
                 FilledTonalButton(
                     onClick = { showSensorCalibrateDialog = true },
                     enabled = canCalibrate,
@@ -3576,7 +3576,7 @@ fun SensorCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = when {
-                            !sensor.isVendorConnected -> stringResource(R.string.calibrate_connect_first)
+                            !sensor.canApplyVendorCalibration -> stringResource(R.string.calibrate_connect_first)
                             !warmupComplete -> stringResource(R.string.calibrate_after_24h)
                             else -> stringResource(R.string.calibrate_action)
                         },

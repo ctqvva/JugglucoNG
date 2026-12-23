@@ -2036,6 +2036,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_ownership_fresh_section">Sensor ownership</string>
     <string name="wear_ownership_fresh_minutes">Freshness of the newest reading</string>
     <string name="wear_ownership_fresh_minutes_desc">How many minutes a device still counts as reading a sensor after its newest reading. Lower hands a sensor that stopped delivering to the other device sooner; higher waits out radio hiccups.</string>
+    <string name="wear_auto_switch_takeover_minutes">Minutes without the phone before takeover</string>
+    <string name="wear_auto_switch_takeover_minutes_desc">How many minutes the watch waits after it stops hearing the phone before it takes the sensor. The default is 11 minutes.</string>
     <string name="wear_direct_sensor_on_watch">Direct sensor on watch</string>
     <string name="wear_direct_sensor_watch_desc">The watch scans the sensor and takes over Bluetooth after its first accepted reading.</string>
     <string name="wear_direct_sensor_phone_desc">Companion mode: phone scans and sends readings.</string>
