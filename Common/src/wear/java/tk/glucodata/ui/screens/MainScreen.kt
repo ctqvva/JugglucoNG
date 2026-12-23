@@ -722,7 +722,7 @@ private fun HeroJournalTotals(activity: WearJournalIobDisplay) {
                 maxLines = 1,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(scheme.surfaceContainerHigh.copy(alpha = 0.96f))
+                    .background(scheme.surfaceContainerHigh.copy(alpha = 0.24f))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }

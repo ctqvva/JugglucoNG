@@ -57,4 +57,6 @@
     <string name="wear_complication_iob_short" translatable="false">IOB</string>
     <string name="wear_complication_eiob_short" translatable="false">eIOB</string>
     <string name="wear_complication_cob_short" translatable="false">COB</string>
+    <string name="wear_complication_insulin_totals" translatable="false">IOB · eIOB</string>
+    <string name="wear_complication_all_totals" translatable="false">IOB · eIOB · COB</string>
 </resources>

@@ -87,6 +87,23 @@ class JournalComplicationTests {
         assertEquals("0", journalComplicationValue(JournalComplicationMetric.COB, served, now, Locale.US)?.value)
     }
 
+    @Test fun combinedMetricsShareExpiryWhileUnknownRemainsDistinctFromZero() {
+        val metrics = JournalComplicationMetric.entries
+        val served = snapshot(insulin(), carbs(minutes = null), servedAt = now - minute)
+        val combined = journalComplicationValues(metrics, served, now, Locale.US)
+        assertEquals(served.servedAtMillis + JOURNAL_COMPLICATION_FRESH_MS, combined.validUntilMillis)
+        assertEquals(journalComplicationValue(JournalComplicationMetric.IOB, served, now, Locale.US), combined.values[0])
+        assertEquals(journalComplicationValue(JournalComplicationMetric.EIOB, served, now, Locale.US), combined.values[1])
+        assertNull(combined.values[2])
+        val stale = journalComplicationValues(metrics, served, combined.validUntilMillis!!, Locale.US)
+        assertTrue(stale.values.all { it == null })
+        assertNull(stale.validUntilMillis)
+        val zeros = journalComplicationValues(metrics, snapshot(), now, Locale.US)
+        assertEquals(listOf("0", "0", "0"), zeros.values.map { it?.value })
+        val pending = journalComplicationValues(metrics, snapshot(insulin(pending = true)), now, Locale.US)
+        assertTrue(pending.values.all { it == null })
+    }
+
     @Test fun providerRequestsShareOneFiveMinuteWindowOnlyAfterSend() = runBlocking {
         val throttle = JournalComplicationRequestThrottle()
         var elapsed = 1_000L

@@ -3,11 +3,17 @@ package tk.glucodata.glucosecomplication
 import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.os.SystemClock
 import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationType
 import androidx.wear.watchface.complications.data.LongTextComplicationData
 import androidx.wear.watchface.complications.data.PlainComplicationText
+import androidx.wear.watchface.complications.data.PhotoImageComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
 import androidx.wear.watchface.complications.data.TimeRange
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
@@ -45,22 +51,67 @@ internal const val JOURNAL_COMPLICATION_REQUEST_MS = 5 * 60_000L
 
 internal data class JournalComplicationValue(val value: String, val validUntilMillis: Long)
 
+/** One coherent, verified snapshot for all requested metrics. */
+internal data class JournalComplicationSnapshotValues(
+    val values: List<JournalComplicationValue?>,
+    val validUntilMillis: Long?,
+)
+
+internal fun journalComplicationValues(
+    metrics: List<JournalComplicationMetric>,
+    snapshot: WearJournalSync.ComplicationSnapshot?,
+    nowMillis: Long,
+    locale: Locale,
+): JournalComplicationSnapshotValues {
+    val unavailable = JournalComplicationSnapshotValues(List(metrics.size) { null }, null)
+    if (snapshot == null || !snapshot.journal.enabled || snapshot.journal.entries.any { it.pending }) return unavailable
+    val age = nowMillis - snapshot.servedAtMillis
+    if (age !in 0L until JOURNAL_COMPLICATION_FRESH_MS) return unavailable
+    val display = WearJournalIobDisplay.of(snapshot.journal, nowMillis, locale, showKnownZeros = true)
+    val expires = snapshot.servedAtMillis + JOURNAL_COMPLICATION_FRESH_MS
+    val values = metrics.map { metric -> metric.value(display)?.let { JournalComplicationValue(it, expires) } }
+    return JournalComplicationSnapshotValues(values, expires.takeIf { values.any { it != null } })
+}
+
 /** A valid-time range is anchored to the last actual phone serve, never the request time. */
 internal fun journalComplicationValue(
     metric: JournalComplicationMetric,
     snapshot: WearJournalSync.ComplicationSnapshot?,
     nowMillis: Long,
     locale: Locale,
-): JournalComplicationValue? {
-    if (snapshot == null || !snapshot.journal.enabled || snapshot.journal.entries.any { it.pending }) return null
-    val age = nowMillis - snapshot.servedAtMillis
-    if (age !in 0L until JOURNAL_COMPLICATION_FRESH_MS) return null
-    val display = WearJournalIobDisplay.of(snapshot.journal, nowMillis, locale, showKnownZeros = true)
-    val value = metric.value(display) ?: return null
-    return JournalComplicationValue(value, snapshot.servedAtMillis + JOURNAL_COMPLICATION_FRESH_MS)
+): JournalComplicationValue? = journalComplicationValues(listOf(metric), snapshot, nowMillis, locale).values.single()
+
+/** Transparent, native-aspect readout for the wider photo-image slots.
+ * Keep metric names explicit: IOB and eIOB share the same unit but are not interchangeable. */
+internal fun journalComplicationBitmap(rows: List<Pair<String, String>>, plex: Typeface): Bitmap {
+    require(rows.size in 2..3)
+    val width = 256
+    val height = 132
+    val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(image)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val boldFace = Typeface.create(plex, Typeface.BOLD)
+    val rowHeight = if (rows.size == 3) 44f else 56f
+    val top = (height - rowHeight * rows.size) / 2f
+    rows.forEachIndexed { index, (label, amount) ->
+        val center = top + rowHeight * (index + 0.5f)
+        fun draw(text: String, x: Float, maxWidth: Float, size: Float, color: Int, bold: Boolean, align: Paint.Align) {
+            paint.typeface = if (bold) boldFace else plex
+            paint.textSize = size
+            paint.color = color
+            paint.textAlign = align
+            val measured = paint.measureText(text)
+            if (measured > maxWidth) paint.textSize *= maxWidth / measured
+            val baseline = center - (paint.ascent() + paint.descent()) / 2f
+            canvas.drawText(text, x, baseline, paint)
+        }
+        draw(label, 12f, 90f, if (rows.size == 3) 30f else 34f, 0xffb0bec5.toInt(), false, Paint.Align.LEFT)
+        draw(amount, 244f, 134f, if (rows.size == 3) 40f else 46f, 0xffffffff.toInt(), true, Paint.Align.RIGHT)
+    }
+    return image
 }
 
-/** The three optional providers share one request window, with no background polling loop. */
+/** The optional providers share one request window, with no background polling loop. */
 internal class JournalComplicationRequestThrottle {
     private val inFlight = Mutex()
     private var lastRequestAt: Long? = null
@@ -86,7 +137,7 @@ internal class JournalComplicationRequestThrottle {
  * No risk colouring or glucose-derived calculation is applied here.
  */
 abstract class JournalComplicationDataSourceService internal constructor(
-    private val metric: JournalComplicationMetric,
+    private vararg val metrics: JournalComplicationMetric,
 ) : SuspendingComplicationDataSourceService() {
     private fun localizedContext(): Context {
         val locale = runCatching { util.getlocale() }.getOrNull() ?: resources.configuration.locales[0]
@@ -95,7 +146,7 @@ abstract class JournalComplicationDataSourceService internal constructor(
 
     override fun getPreviewData(type: ComplicationType): ComplicationData? {
         val context = localizedContext()
-        return build(context, type, WearJournalIobDisplay.format(metric.previewValue, context.resources.configuration.locales[0]), null)
+        return build(context, type, metrics.map { WearJournalIobDisplay.format(it.previewValue, context.resources.configuration.locales[0]) }, null)
     }
 
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
@@ -105,24 +156,39 @@ abstract class JournalComplicationDataSourceService internal constructor(
             requestThrottle.request(SystemClock::elapsedRealtime, WearJournalSync::requestComplicationSync)
         }
         val context = localizedContext()
-        val value = journalComplicationValue(metric, snapshot, now, context.resources.configuration.locales[0])
-        return build(context, request.complicationType, value?.value, value?.validUntilMillis)
+        val values = journalComplicationValues(metrics.toList(), snapshot, now, context.resources.configuration.locales[0])
+        return build(context, request.complicationType, values.values.map { it?.value }, values.validUntilMillis)
     }
 
-    private fun build(context: Context, type: ComplicationType, value: String?, validUntilMillis: Long?): ComplicationData? {
-        val title = PlainComplicationText.Builder(context.getString(metric.titleResource)).build()
-        val formatted = value?.let { context.getString(metric.unitResource, it) } ?: "—"
-        val text = PlainComplicationText.Builder(formatted).build()
+    private fun build(context: Context, type: ComplicationType, values: List<String?>, validUntilMillis: Long?): ComplicationData? {
+        val formatted = metrics.zip(values).map { (metric, value) ->
+            value?.let { context.getString(metric.unitResource, it) } ?: "—"
+        }
         val description = PlainComplicationText.Builder(
-            "${context.getString(R.string.journal_title)}: ${context.getString(metric.labelResource)}, ${if (value == null) context.getString(R.string.novalue) else formatted}",
+            metrics.zip(values).zip(formatted).joinToString("; ") { (pair, amount) ->
+                val (metric, value) = pair
+                "${context.getString(metric.labelResource)}: ${if (value == null) context.getString(R.string.novalue) else amount}"
+            },
         ).build()
         val tap = GlucoseComplicationData.tapAction()
         val validity = validUntilMillis?.let { TimeRange.before(Instant.ofEpochMilli(it)) } ?: TimeRange.ALWAYS
+        if (metrics.size > 1) {
+            if (type != ComplicationType.PHOTO_IMAGE) return null
+            val rows = metrics.zip(formatted).map { (metric, amount) -> context.getString(metric.titleResource) to amount }
+            return PhotoImageComplicationData.Builder(Icon.createWithBitmap(journalComplicationBitmap(rows, context.resources.getFont(R.font.ibm_plex_sans_var))), description)
+                .setTapAction(tap).setValidTimeRange(validity).build()
+        }
+        val metric = metrics.single()
+        val text = PlainComplicationText.Builder(formatted.single()).build()
+        // Grams distinguish COB on its own; distinguish the two insulin measures explicitly.
+        val title = PlainComplicationText.Builder(context.getString(metric.titleResource)).build()
         return when (type) {
             ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(text, description)
-                .setTitle(title).setTapAction(tap).setValidTimeRange(validity).build()
+                .apply { if (metric != JournalComplicationMetric.COB) setTitle(title) }
+                .setTapAction(tap).setValidTimeRange(validity).build()
             ComplicationType.LONG_TEXT -> LongTextComplicationData.Builder(text, description)
-                .setTitle(title).setTapAction(tap).setValidTimeRange(validity).build()
+                .apply { if (metric != JournalComplicationMetric.COB) setTitle(title) }
+                .setTapAction(tap).setValidTimeRange(validity).build()
             else -> null
         }
     }
@@ -137,6 +203,8 @@ abstract class JournalComplicationDataSourceService internal constructor(
                 JournalIobDataSourceService::class.java,
                 JournalEffectiveIobDataSourceService::class.java,
                 JournalCobDataSourceService::class.java,
+                JournalInsulinTotalsDataSourceService::class.java,
+                JournalAllTotalsDataSourceService::class.java,
             ).forEach { provider ->
                 runCatching {
                     ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, provider)).requestUpdateAll()
@@ -149,3 +217,10 @@ abstract class JournalComplicationDataSourceService internal constructor(
 class JournalIobDataSourceService : JournalComplicationDataSourceService(JournalComplicationMetric.IOB)
 class JournalEffectiveIobDataSourceService : JournalComplicationDataSourceService(JournalComplicationMetric.EIOB)
 class JournalCobDataSourceService : JournalComplicationDataSourceService(JournalComplicationMetric.COB)
+
+class JournalInsulinTotalsDataSourceService : JournalComplicationDataSourceService(
+    JournalComplicationMetric.IOB, JournalComplicationMetric.EIOB,
+)
+class JournalAllTotalsDataSourceService : JournalComplicationDataSourceService(
+    JournalComplicationMetric.IOB, JournalComplicationMetric.EIOB, JournalComplicationMetric.COB,
+)
