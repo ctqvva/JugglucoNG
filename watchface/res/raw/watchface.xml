@@ -134,7 +134,16 @@
             </Complication>
             <Complication type="LONG_TEXT">
                 <Condition>
-                    <Expressions><Expression name="hasTitle"><![CDATA[[COMPLICATION.TITLE] != ""]]></Expression></Expressions>
+                    <Expressions>
+                        <!-- Our combined journal providers attach this title only with their native image. -->
+                        <Expression name="combinedJournal"><![CDATA[([COMPLICATION.TITLE] == "IOB · eIOB" || [COMPLICATION.TITLE] == "IOB · eIOB · COB")]]></Expression>
+                        <Expression name="hasTitle"><![CDATA[[COMPLICATION.TITLE] != "" && [COMPLICATION.TITLE] != "IOB · eIOB" && [COMPLICATION.TITLE] != "IOB · eIOB · COB"]]></Expression>
+                    </Expressions>
+                    <Compare expression="combinedJournal">
+                        <PartImage x="0" y="0" width="128" height="66">
+                            <Image resource="[COMPLICATION.SMALL_IMAGE]" />
+                        </PartImage>
+                    </Compare>
                     <Compare expression="hasTitle">
                         <Group name="metadata2" x="0" y="0" width="128" height="66">
                             <PartText x="0" y="0" width="128" height="42">
@@ -294,7 +303,16 @@
             </Complication>
             <Complication type="LONG_TEXT">
                 <Condition>
-                    <Expressions><Expression name="hasTitle"><![CDATA[[COMPLICATION.TITLE] != ""]]></Expression></Expressions>
+                    <Expressions>
+                        <!-- Our combined journal providers attach this title only with their native image. -->
+                        <Expression name="combinedJournal"><![CDATA[([COMPLICATION.TITLE] == "IOB · eIOB" || [COMPLICATION.TITLE] == "IOB · eIOB · COB")]]></Expression>
+                        <Expression name="hasTitle"><![CDATA[[COMPLICATION.TITLE] != "" && [COMPLICATION.TITLE] != "IOB · eIOB" && [COMPLICATION.TITLE] != "IOB · eIOB · COB"]]></Expression>
+                    </Expressions>
+                    <Compare expression="combinedJournal">
+                        <PartImage x="0" y="0" width="128" height="66">
+                            <Image resource="[COMPLICATION.SMALL_IMAGE]" />
+                        </PartImage>
+                    </Compare>
                     <Compare expression="hasTitle">
                         <Group name="metadata4" x="0" y="0" width="128" height="66">
                             <PartText x="0" y="0" width="128" height="42">

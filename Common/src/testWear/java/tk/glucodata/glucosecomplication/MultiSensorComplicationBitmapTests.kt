@@ -113,12 +113,12 @@ class MultiSensorComplicationBitmapTests {
         actual.recycle()
     }
 
-    @Test fun bundledChartUsesTwoHoursAndFullWidthSubtleBandWithSafeTrace() {
+    @Test fun bundledChartUsesThreeHoursAndFullWidthSubtleBandWithSafeTrace() {
         val now = 16_000_000L
         fun point(minutesAgo: Long, value: Float) = tk.glucodata.GlucosePoint(now - minutesAgo * 60_000L, value, value)
         // The middle of this wide span is within target; actual low/high
         // thresholds must not be changed by clipped/out-of-window samples.
-        val points = listOf(point(110, 4f), point(60, 13f), point(0, 6f))
+        val points = listOf(point(170, 4f), point(60, 13f), point(0, 6f))
         val image = ComplicationRenderer.bundledChartBitmap(
             listOf(ComplicationRenderer.SparkSeries(points)), now, true,
         )!!
@@ -126,12 +126,12 @@ class MultiSensorComplicationBitmapTests {
             listOf(ComplicationRenderer.SparkSeries(points.drop(1))), now, true,
         )!!
         val outsideWindow = ComplicationRenderer.bundledChartBitmap(
-            listOf(ComplicationRenderer.SparkSeries(listOf(point(121, 30f)) + points)), now, true,
+            listOf(ComplicationRenderer.SparkSeries(listOf(point(181, 30f)) + points)), now, true,
         )!!
-        assertEquals(120L * 60_000L, BUNDLED_CHART_WINDOW_MS)
+        assertEquals(180L * 60_000L, BUNDLED_CHART_WINDOW_MS)
         assertEquals(90L * 60_000L, ComplicationRenderer.SPARK_WINDOW_MS)
         assertEquals(450, image.width)
-        assertFalse("110-minute sample must remain on the 2h chart", image.sameAs(withoutOlder))
+        assertFalse("170-minute sample must remain on the 3h chart", image.sameAs(withoutOlder))
         assertTrue("out-of-window sample must not alter fitted range", image.sameAs(outsideWindow))
 
         val edgeAlphas = (0 until image.height).map { y -> android.graphics.Color.alpha(image.getPixel(0, y)) }

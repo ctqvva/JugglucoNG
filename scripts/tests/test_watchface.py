@@ -451,6 +451,27 @@ class WatchFacePackageTests(unittest.TestCase):
             self.assertIsNone(short_text.get("maxLines"))
             self.assertIsNone(short_text.get("isAutoSize"))
 
+    def test_combined_journal_long_text_uses_native_image_only_for_exact_titles(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slots = {s.get("slotId"): s for s in face.iter("ComplicationSlot")}
+        for slot_id in ("3", "4"):
+            slot = slots[slot_id]
+            long_text = slot.find("Complication[@type='LONG_TEXT']/Condition")
+            expression = long_text.find("Expressions/Expression[@name='combinedJournal']")
+            self.assertEqual(expression.text, '([COMPLICATION.TITLE] == "IOB · eIOB" || [COMPLICATION.TITLE] == "IOB · eIOB · COB")')
+            # Mutually exclusive even if the renderer activates every matching Compare.
+            titled = long_text.find("Expressions/Expression[@name='hasTitle']")
+            self.assertEqual(titled.text, '[COMPLICATION.TITLE] != "" && [COMPLICATION.TITLE] != "IOB · eIOB" && [COMPLICATION.TITLE] != "IOB · eIOB · COB"')
+            self.assertEqual([x.get("expression") for x in long_text.findall("Compare")], ["combinedJournal", "hasTitle"])
+            image = long_text.find("Compare[@expression='combinedJournal']/PartImage")
+            self.assertEqual((image.get("x"), image.get("y"), image.get("width"), image.get("height")),
+                             ("0", "0", slot.get("width"), slot.get("height")))
+            self.assertEqual(image.find("Image").get("resource"), "[COMPLICATION.SMALL_IMAGE]")
+            self.assertIsNotNone(long_text.find("Compare[@expression='hasTitle']/Group/PartText"))
+            self.assertIsNotNone(long_text.find("Default/PartText"))
+        for slot_id in ("7", "8"):
+            self.assertIsNone(slots[slot_id].find(".//Expression[@name='combinedJournal']"))
+
     def test_slot_tap_bounds_do_not_overlap(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
         slots = list(face.iter("ComplicationSlot"))

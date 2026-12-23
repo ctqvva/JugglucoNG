@@ -40,7 +40,7 @@ import tk.glucodata.ui.WearSensorSelection
 import java.time.Instant
 
 internal const val BUNDLED_CHART_WIDTH = 450
-internal const val BUNDLED_CHART_WINDOW_MS = 120L * 60L * 1000L
+internal const val BUNDLED_CHART_WINDOW_MS = 180L * 60L * 1000L
 // Absolute slot y=204..348 on the 450px round dial. Its bottom corners at
 // x=44 and x=406 are ~6px inside the bezel, even before vertical plot padding.
 internal const val BUNDLED_CHART_PLOT_INSET_X = 44f
