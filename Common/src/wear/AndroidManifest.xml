@@ -269,6 +269,7 @@
         <service
             android:name=".glucosecomplication.JournalIobDataSourceService"
             android:exported="true"
+            android:icon="@drawable/journal_complication_icon"
             android:label="@string/notification_show_iob_title"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter>
@@ -282,6 +283,7 @@
         <service
             android:name=".glucosecomplication.JournalEffectiveIobDataSourceService"
             android:exported="true"
+            android:icon="@drawable/journal_complication_icon"
             android:label="@string/journal_eiob_display_title"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter>
@@ -295,6 +297,7 @@
         <service
             android:name=".glucosecomplication.JournalCobDataSourceService"
             android:exported="true"
+            android:icon="@drawable/journal_complication_icon"
             android:label="@string/notification_show_cob_title"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter>
