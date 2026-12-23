@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -636,6 +638,8 @@ internal fun WearChart(
 ) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
+    val journalChipSurface = MaterialTheme.colorScheme.surfaceContainerHigh
+    val journalChipInk = MaterialTheme.colorScheme.onSurface
     val markerLabels = remember(journalEntries, context, locale) {
         val number = java.text.NumberFormat.getNumberInstance(locale).apply {
             maximumFractionDigits = 3
@@ -799,23 +803,47 @@ internal fun WearChart(
             val timeRange = (viewportEnd - viewportStart).toFloat().coerceAtLeast(1f)
             val plotTop = 8.dp.toPx()
             val markerPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = 10.sp.toPx()
+                textSize = 9.sp.toPx()
                 textAlign = android.graphics.Paint.Align.CENTER
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             }
-            val rowHeight = (markerPaint.fontMetrics.descent - markerPaint.fontMetrics.ascent) + 1.dp.toPx()
             // Journal labels overlay the plot: they never affect its geometry or the data range.
             val plotBottom = (size.height - 10.dp.toPx()).coerceAtLeast(plotTop + 1f)
-            val markerLanes = journalMarkerLaneCenters(plotTop, plotBottom, rowHeight, 8.dp.toPx())
-            val markerPlacements = layoutJournalMarkers(
-                journalEntries.map { it.timestampMs },
-                markerLabels.map { markerPaint.measureText(it) },
-                viewportStart, viewportEnd, size.width, 4.dp.toPx(),
-                maxRows = markerLanes.size,
-            )
             val plotHeight = plotBottom - plotTop
             fun x(time: Long) = ((time - viewportStart).toFloat() / timeRange) * size.width
             fun y(value: Float) = plotBottom - ((value - minValue) / valueRange) * plotHeight
+
+            val markerHeight = (markerPaint.fontMetrics.descent - markerPaint.fontMetrics.ascent) + 3.dp.toPx()
+            val markerEdge = 12.dp.toPx()
+            val markerAnchors = journalEntries.map { entry ->
+                Offset(x(entry.timestampMs), journalEventY(entry, plotTop, plotBottom, 4.dp.toPx()))
+            }
+            val traceObstacles = buildList {
+                // Use the actually visible measured/forecast lanes without
+                // stretching or repositioning the plot for treatment labels.
+                viewportPoints.forEach { point -> add(Offset(x(point.timestamp), y(primaryValue(point)))) }
+                if (showSecondary) viewportPoints.forEach { point ->
+                    val value = if (primaryRaw) point.value else plausibleRawValue(point, data.isMmol)
+                    value?.takeIf { it.isFinite() }?.let { add(Offset(x(point.timestamp), y(it))) }
+                }
+                viewportPeers.forEach { peer -> peer.points.forEach { point ->
+                    val value = if (peer.useRaw) plausibleRawValue(point, data.isMmol) else point.value
+                    value?.takeIf { it.isFinite() }?.let { add(Offset(x(point.timestamp), y(it))) }
+                } }
+                drawnForecasts.forEach { lane -> lane.forEach { point ->
+                    if (point.timestamp in viewportStart..viewportEnd && point.value.isFinite()) {
+                        add(Offset(x(point.timestamp), y(point.value)))
+                    }
+                } }
+            }
+            val markerPlacements = layoutJournalMarkers(
+                markerAnchors,
+                markerLabels.map { markerPaint.measureText(it) + 9.dp.toPx() },
+                markerHeight,
+                Rect(markerEdge, plotTop, (size.width - markerEdge).coerceAtLeast(markerEdge), plotBottom),
+                4.dp.toPx(),
+                traceObstacles,
+            )
 
             fun buildCurve(raw: Boolean, series: List<GlucosePoint> = viewportPoints): Path {
                 val curve = Path()
@@ -939,23 +967,6 @@ internal fun WearChart(
                     textPaint.textAlign = android.graphics.Paint.Align.LEFT
                     drawContext.canvas.nativeCanvas.drawText(text, 14.dp.toPx(), lineY - 2.dp.toPx(), textPaint)
                 }
-                // Compact event dots and amounts inside the plot, independent of glucose y.
-                // The exact timestamp remains at the dot even when the label flips at an edge.
-                markerPlacements.forEachIndexed { index, placement ->
-                    val tone = lerp(journalMarkerColor(journalEntries[index].type), labelColor, 0.35f)
-                    val centerY = if (placement.row == null) {
-                        (plotBottom - 8.dp.toPx()).coerceAtLeast(plotTop)
-                    } else {
-                        markerLanes[placement.row]
-                    }
-                    drawCircle(tone, 1.8.dp.toPx(), Offset(placement.anchorX, centerY))
-                    placement.row?.let {
-                        markerPaint.color = tone.toArgb()
-                        val metrics = markerPaint.fontMetrics
-                        val baseline = centerY - (metrics.ascent + metrics.descent) / 2f
-                        drawContext.canvas.nativeCanvas.drawText(markerLabels[index], placement.labelX, baseline, markerPaint)
-                    }
-                }
                 quarterLabels.forEach { (timestamp, text) ->
                     val lineX = x(timestamp)
                     drawLine(gridColor, Offset(lineX, 0f), Offset(lineX, size.height), 1f)
@@ -982,6 +993,26 @@ internal fun WearChart(
                     val stroke = Stroke(2.6.dp.toPx())
                     if (curveBrush != null) drawPath(curve, curveBrush, style = stroke)
                     else drawPath(curve, lineColor, style = stroke)
+                }
+                // Phone-style event dots retain their exact recorded time;
+                // a short stem connects a neutral label to the actual anchor.
+                markerPlacements.forEachIndexed { index, placement ->
+                    val tone = journalMarkerColor(journalEntries[index].type)
+                    val anchor = placement.anchor
+                    placement.chip?.let { chip ->
+                        val end = Offset(anchor.x.coerceIn(chip.left, chip.right), anchor.y.coerceIn(chip.top, chip.bottom))
+                        drawLine(tone.copy(alpha = 0.55f), anchor, end, strokeWidth = 0.8.dp.toPx())
+                        val topLeft = Offset(chip.left, chip.top)
+                        val chipSize = Size(chip.width, chip.height)
+                        val corner = CornerRadius(chip.height / 2f)
+                        drawRoundRect(journalChipSurface.copy(alpha = 0.9f), topLeft, chipSize, corner)
+                        drawRoundRect(tone.copy(alpha = 0.35f), topLeft, chipSize, corner, style = Stroke(0.7.dp.toPx()))
+                        markerPaint.color = journalChipInk.toArgb()
+                        val metrics = markerPaint.fontMetrics
+                        val baseline = chip.center.y - (metrics.ascent + metrics.descent) / 2f
+                        drawContext.canvas.nativeCanvas.drawText(markerLabels[index], chip.center.x, baseline, markerPaint)
+                    }
+                    drawCircle(tone, 2.2.dp.toPx(), anchor)
                 }
                 calibrationDrops.forEach { drawPath(it, selectionColor) }
                 selectedState.value?.takeIf { it.timestamp in viewportStart..viewportEnd }?.let {

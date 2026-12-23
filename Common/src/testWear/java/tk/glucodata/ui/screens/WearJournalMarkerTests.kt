@@ -1,6 +1,8 @@
 package tk.glucodata.ui.screens
 
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,58 +36,56 @@ class WearJournalMarkerTests {
     }
 
     @Test
-    fun denseLabelsKeepAllTimeAnchorsAndAvoidOverlap() {
-        val rows = layoutJournalMarkers(
-            listOf(100, 110, 115, 200, 300),
-            listOf(30f, 30f, 30f, 30f, 30f),
-            start = 100, end = 300, width = 100f, gap = 4f,
-        )
-        assertEquals(listOf(0f, 5f, 7.5f, 50f, 100f), rows.map { it.anchorX })
-        assertEquals(listOf(0, 1, null, 0, 1), rows.map { it.row })
-        assertEquals(19f, rows.first().labelX, 0f)
-        assertEquals(81f, rows.last().labelX, 0f)
+    fun usesPhoneCarbHeightAndInsulinRailWithoutChangingEventTimes() {
+        val top = 8f
+        val bottom = 104f
+        val meal10 = entry(100, WearJournalSync.TYPE_CARBS).copy(amount = 10f)
+        val meal15 = meal10.copy(timestampMs = 200, amount = 15f)
+        val insulin = entry(203).copy(amount = 7.5f)
+        assertEquals(bottom - (0.18f + 10f / 80f * 0.62f) * 96f, journalEventY(meal10, top, bottom, 4f), 0.001f)
+        assertTrue(journalEventY(meal15, top, bottom, 4f) < journalEventY(meal10, top, bottom, 4f))
+        assertEquals(100f, journalEventY(insulin, top, bottom, 4f), 0f)
+        assertEquals(100L, meal10.timestampMs)
+        assertEquals(200L, meal15.timestampMs)
+        assertEquals(203L, insulin.timestampMs)
     }
 
     @Test
-    fun insulinAndCarbsTwoMinutesApartBothFitSmallWatch() {
-        val threeHours = 3 * 60 * 60_000L
-        val insulin = 80 * 60_000L
-        val carbs = insulin + 2 * 60_000L
-        // The small dashboard uses the original full 96dp plot (top 8, bottom 104).
-        val plotTop = 8f
-        val plotBottom = 104f
-        val centers = journalMarkerLaneCenters(plotTop, plotBottom, rowHeight = 12f, bottomClearance = 8f)
+    fun adjacentInsulinAndCarbsUseDifferentAnchorsAndNonOverlappingPills() {
+        val anchors = listOf(Offset(79f, 100f), Offset(81f, 76f))
         val placements = layoutJournalMarkers(
-            listOf(insulin, carbs), listOf(14f, 20f),
-            start = 0, end = threeHours, width = 160f, gap = 4f, maxRows = centers.size,
+            anchors, listOf(26f, 30f), 12f, Rect(8f, 8f, 152f, 104f), 4f,
         )
-        assertEquals(listOf(90f, 78f), centers)
-        assertEquals(96f, plotBottom - plotTop, 0f)
-        assertEquals(2, placements.size)
-        assertEquals(listOf(0, 1), placements.map { it.row })
-        assertEquals(160f * 80f / 180f, placements[0].anchorX, 0.01f)
-        assertEquals(160f * 82f / 180f, placements[1].anchorX, 0.01f)
-
-        // Same exact timestamp near the right edge still shows both amounts on
-        // distinct rows to the left of their dots, without altering event time.
-        val nearEnd = threeHours - 60_000L
-        val sameTime = layoutJournalMarkers(
-            listOf(nearEnd, nearEnd), listOf(14f, 20f),
-            start = 0, end = threeHours, width = 160f, gap = 4f, maxRows = centers.size,
-        )
-        assertEquals(listOf(0, 1), sameTime.map { it.row })
-        assertEquals(sameTime[0].anchorX, sameTime[1].anchorX, 0f)
-        assertTrue(sameTime.all { it.labelX < it.anchorX })
+        assertEquals(anchors, placements.map { it.anchor })
+        val a = requireNotNull(placements[0].chip)
+        val b = requireNotNull(placements[1].chip)
+        assertFalse(a.overlaps(b))
+        assertTrue(a.top < anchors[0].y)
+        assertTrue(b.top < anchors[1].y || b.bottom > anchors[1].y)
     }
 
     @Test
-    fun tinyViewportKeepsTicksWithoutCrowdingChart() {
-        val rows = layoutJournalMarkers(
-            listOf(100, 200), listOf(20f, 20f),
-            start = 100, end = 300, width = 100f, gap = 4f, maxRows = 0,
-        )
-        assertEquals(listOf(0f, 50f), rows.map { it.anchorX })
-        assertTrue(rows.all { it.row == null })
+    fun flipNearEdgeAndAvoidGlucoseTraceOrOtherLabels() {
+        val anchors = listOf(Offset(145f, 72f), Offset(148f, 72f), Offset(145f, 72f))
+        val trace = listOf(Offset(125f, 56f), Offset(115f, 56f))
+        val placements = layoutJournalMarkers(anchors, listOf(28f, 28f, 28f), 12f, Rect(8f, 8f, 152f, 104f), 4f, trace)
+        assertEquals(anchors, placements.map { it.anchor })
+        val labels = placements.mapNotNull { it.chip }
+        assertTrue(labels.isNotEmpty())
+        labels.forEachIndexed { index, label ->
+            assertTrue(label.left >= 8f && label.right <= 152f)
+            assertFalse(trace.any { label.contains(it) })
+            assertFalse(anchors.any { label.contains(it) })
+            assertFalse(labels.drop(index + 1).any { it.overlaps(label) })
+        }
+    }
+
+    @Test
+    fun tinyViewportKeepsDotsWithoutCrowdingChart() {
+        val anchors = listOf(Offset(0f, 14f), Offset(50f, 14f))
+        val placements = layoutJournalMarkers(anchors, listOf(20f, 20f), 12f, Rect(0f, 0f, 100f, 4f), 4f)
+        assertEquals(anchors, placements.map { it.anchor })
+        assertTrue(placements.all { it.chip == null })
     }
 
     @Test

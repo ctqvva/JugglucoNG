@@ -3,6 +3,8 @@ package tk.glucodata.ui.screens
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -53,56 +55,64 @@ internal fun journalMarkerColor(type: Int): Color = when (type) {
     else -> Color(0xFF79639A)
 }
 
-/** Overlay lane centers inside the existing plot, above bottom controls. */
-internal fun journalMarkerLaneCenters(
-    plotTop: Float,
-    plotBottom: Float,
-    rowHeight: Float,
-    bottomClearance: Float,
-): List<Float> {
-    if (rowHeight <= 0f || plotBottom <= plotTop) return emptyList()
-    val bottom = (plotBottom - bottomClearance).coerceAtLeast(plotTop)
-    val rows = ((bottom - plotTop) / rowHeight).toInt().coerceIn(0, 2)
-    return List(rows) { bottom - rowHeight * (it + 0.5f) }
+/** Mirror the phone's treatment marker height policy without inventing glucose
+ * values. Insulin, and entries without a known chart value, sit on a low rail.
+ * The watch does not currently receive activity intensity or fingerstick value. */
+internal fun journalEventY(
+    entry: WearJournalSync.Entry, plotTop: Float, plotBottom: Float, edge: Float,
+): Float {
+    val height = (plotBottom - plotTop).coerceAtLeast(0f)
+    val rail = (plotBottom - edge).coerceAtLeast(plotTop)
+    val fraction = when (entry.type) {
+        WearJournalSync.TYPE_CARBS -> entry.amount.takeIf { it.isFinite() && it >= 0f }
+            ?.let { 0.18f + (it / 80f).coerceIn(0f, 1f) * 0.62f }
+        WearJournalSync.TYPE_ACTIVITY -> 0.42f // phone's default when intensity is unknown
+        WearJournalSync.TYPE_NOTE -> 0.32f
+        else -> null
+    }
+    return fraction?.let { (plotBottom - it * height).coerceIn((plotTop + edge).coerceAtMost(rail), rail) } ?: rail
 }
 
-internal data class JournalMarkerPlacement(val anchorX: Float, val labelX: Float, val row: Int?)
+internal data class JournalMarkerPlacement(val anchor: Offset, val chip: Rect?)
 
-/**
- * Overlay two small label lanes on the unchanged plot. A dot is always at the exact
- * event time; put its amount beside it instead of drawing a separate axis strip.
- * At dense zoom levels the dots remain even when a label cannot fit.
- */
+/** The anchor never moves with the label. Prefer a short diagonal stem and a
+ * compact pill above the event, flip or stagger it only to avoid collisions.
+ * Dense entries retain their actual event dots even if a pill will not fit. */
 internal fun layoutJournalMarkers(
-    timestamps: List<Long>,
-    labelWidths: List<Float>,
-    start: Long,
-    end: Long,
-    width: Float,
+    anchors: List<Offset>,
+    widths: List<Float>,
+    chipHeight: Float,
+    plot: Rect,
     gap: Float,
-    maxRows: Int = 2,
+    trace: List<Offset> = emptyList(),
+    excluded: List<Rect> = emptyList(),
 ): List<JournalMarkerPlacement> {
-    if (end <= start || width <= 0f) return emptyList()
-    val occupied = List(maxRows.coerceIn(0, 2)) { mutableListOf<ClosedFloatingPointRange<Float>>() }
-    return timestamps.zip(labelWidths).map { (time, labelWidth) ->
-        val anchor = ((time - start).toDouble() / (end - start) * width).toFloat().coerceIn(0f, width)
-        // Prefer text to the right of its dot, flipping at the right edge.
-        val starts = listOf(anchor + gap, anchor - gap - labelWidth)
-            .filter { it >= 0f && it + labelWidth <= width }
-        var result: JournalMarkerPlacement? = null
-        // Try the preferred side in either lane before flipping the label.
-        for (startX in starts) {
-            val endX = startX + labelWidth
-            val span = minOf(startX, anchor)..maxOf(endX, anchor)
-            val row = occupied.indexOfFirst { spans ->
-                spans.none { span.start < it.endInclusive + gap && span.endInclusive + gap > it.start }
+    val occupied = excluded.toMutableList()
+    return anchors.zip(widths).map { (anchor, width) ->
+        if (width > plot.width || chipHeight > plot.height || width <= 0f || chipHeight <= 0f) {
+            JournalMarkerPlacement(anchor, null)
+        } else {
+            // The candidates near the event are preferred; left and right
+            // flip at the edge, with a second lane only when needed.
+            val lefts = listOf(anchor.x + gap, anchor.x - gap - width, anchor.x - width / 2f)
+                .map { it.coerceIn(plot.left, plot.right - width) }.distinct()
+            val tops = listOf(
+                anchor.y - gap - chipHeight,
+                anchor.y + gap,
+                anchor.y - 2 * gap - 2 * chipHeight,
+                anchor.y + 2 * gap + chipHeight,
+            ).map { it.coerceIn(plot.top, plot.bottom - chipHeight) }.distinct()
+            val chip = tops.asSequence().flatMap { top ->
+                lefts.asSequence().map { left -> Rect(left, top, left + width, top + chipHeight) }
+            }.firstOrNull { candidate ->
+                val padded = Rect(candidate.left - gap / 2, candidate.top - gap / 2,
+                    candidate.right + gap / 2, candidate.bottom + gap / 2)
+                occupied.none { it.overlaps(padded) } &&
+                    anchors.none { padded.contains(it) } &&
+                    trace.none { padded.contains(it) }
             }
-            if (row >= 0) {
-                occupied[row].add(span)
-                result = JournalMarkerPlacement(anchor, startX + labelWidth / 2f, row)
-                break
-            }
+            if (chip != null) occupied.add(chip)
+            JournalMarkerPlacement(anchor, chip)
         }
-        result ?: JournalMarkerPlacement(anchor, anchor, null)
     }
 }
