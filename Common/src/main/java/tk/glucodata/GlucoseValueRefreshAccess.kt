@@ -3,7 +3,7 @@ package tk.glucodata
 /**
  * The watch's glucose-complication value view (direction.md §4, category S).
  *
- * The shared contract is one method. The phone copy was two lines whose `updateall` did
+ * The phone copy was two lines whose `updateall` did
  * nothing, so per the ruling on #465 the phone registers nothing and the class is deleted
  * rather than kept as an empty shell; the shared callers are on paths the phone runs
  * and simply have nothing to refresh there, which is what the no-op did.
@@ -15,6 +15,9 @@ package tk.glucodata
 interface GlucoseValueRefresh {
     /** Redraws every live complication value view. */
     fun updateAll()
+
+    /** Journal edits/serves affect only the journal-derived complications. */
+    fun updateJournal() {}
 }
 
 object GlucoseValueRefreshAccess {

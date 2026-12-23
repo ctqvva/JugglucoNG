@@ -219,6 +219,7 @@ object WearJournalSync {
             return
         }
         val journal = runCatching { decode(data) }.getOrNull() ?: return
+        val servedAtMillis = System.currentTimeMillis()
         store(data)
         cached = journal
         // What a serve proves, out of the queue, before what is left goes out again: a serve is
@@ -228,6 +229,8 @@ object WearJournalSync {
         // Publish, do not assign: the served journal is what the phone holds, and what the screen
         // shows is that plus whatever is still only on the watch.
         publish()
+        complicationServe = ComplicationSnapshot(journal, servedAtMillis)
+        refreshJournalComplications()
         Log.i(
             LOG_ID,
             "journal received: enabled=${journal.enabled} entries=${journal.entries.size} " +
@@ -495,6 +498,7 @@ object WearJournalSync {
         )
         synchronized(outboxLock) { storeOutbox(outbox() + item) }
         flushPending()
+        refreshJournalComplications()
         return true
     }
 
@@ -513,6 +517,7 @@ object WearJournalSync {
         )
         synchronized(outboxLock) { storeOutbox(outbox() + item) }
         flushPending()
+        refreshJournalComplications()
         return true
     }
 
@@ -540,6 +545,24 @@ object WearJournalSync {
             buffer.putShort(identity.size.toShort()).put(identity)
         }
         return MessageSender.sendSyncMessage(WearMessagePath.SYNC2_JOURNAL_CMD, buffer.array())
+    }
+
+    /**
+     * A watch-face value may remain visible without the app open. It must come
+     * from an actual phone serve, not an untimed persisted cache. On process
+     * restart the selected provider will ask for a new snapshot.
+     * Pending adds and deletes cannot be represented as a confirmed total.
+     */
+    internal data class ComplicationSnapshot(val journal: Journal, val servedAtMillis: Long)
+
+    @Volatile private var complicationServe: ComplicationSnapshot? = null
+
+    internal fun complicationSnapshot(): ComplicationSnapshot? = synchronized(outboxLock) {
+        complicationServe?.takeIf { outbox().isEmpty() }
+    }
+
+    private fun refreshJournalComplications() {
+        runCatching { GlucoseValueRefreshAccess.get()?.updateJournal() }
     }
 
     @Volatile private var cached: Journal? = null
