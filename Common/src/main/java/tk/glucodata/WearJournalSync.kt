@@ -149,6 +149,10 @@ object WearJournalSync {
          * has not been updated, and the two APKs are updated separately.
          */
         val identityEcho: Boolean = false,
+        /** Local decoding metadata; not an additional wire field. */
+        val wireVersion: Int = VERSION,
+        /** Local optimistic list omits deleted rows until the phone confirms them. */
+        val hasPendingDeletion: Boolean = false,
     )
 
     // ---------------------------------------------------------------- phone
@@ -207,6 +211,16 @@ object WearJournalSync {
         // Opening the screen is also the moment to push whatever the watch has been holding.
         flushPending()
         Log.i(LOG_ID, "journal requested sent=$sent pending=${outbox().size}")
+    }
+
+    /** Watch: a configured complication needs a fresh serve, including at cold start. */
+    internal suspend fun requestComplicationSync(): Boolean {
+        if (!Applic.isWearable) return false
+        val data = ByteBuffer.allocate(9)
+            .put(VERSION.toByte())
+            .putLong(System.currentTimeMillis() - HISTORY_MS)
+            .array()
+        return MessageSender.getMessageSender()?.sendJournalComplicationRequest(data) == true
     }
 
     /** Watch: the phone served the journal. */
@@ -394,7 +408,12 @@ object WearJournalSync {
      */
     private fun publish() {
         val served = cached ?: cached()
-        val stillPending = outbox().filter { it.command == CMD_ADD }
+        _journal.value = displayJournal(served, outbox())
+    }
+
+    /** Project the persisted outbox into screen state, including after process restart. */
+    internal fun displayJournal(served: Journal, queued: List<Pending>): Journal {
+        val stillPending = queued.filter { it.command == CMD_ADD }
         val pendingEntries = stillPending.map { item ->
             Entry(
                 timestampMs = item.timestampMs,
@@ -411,12 +430,12 @@ object WearJournalSync {
         // A queued delete hides its row straight away, because the serve that proves it has not
         // arrived yet. It reappears if that serve still lists it.
         val deleting = stillPending.map { it.entryId }.toSet() +
-            outbox().filter { it.command == CMD_DELETE }.map { it.entryId }
+            queued.filter { it.command == CMD_DELETE }.map { it.entryId }
         val merged = (
             served.entries.filterNot { it.id in deleting && it.id > 0L } +
                 pendingEntries.filterNot { it.entryIdentity in confirmed }
             ).sortedByDescending { it.timestampMs }
-        _journal.value = served.copy(entries = merged)
+        return served.copy(entries = merged, hasPendingDeletion = queued.any { it.command == CMD_DELETE })
     }
 
     /**
@@ -578,7 +597,7 @@ object WearJournalSync {
      */
     @JvmStatic
     val journal: kotlinx.coroutines.flow.StateFlow<Journal> by lazy {
-        _journal.value = cached()
+        synchronized(outboxLock) { publish() }
         @Suppress("UNCHECKED_CAST")
         (_journal as kotlinx.coroutines.flow.StateFlow<Journal>)
     }
@@ -690,6 +709,7 @@ object WearJournalSync {
             withIdentity.sortedByDescending { it.timestampMs },
             presets,
             identityEcho = buffer.position() > identityBlockStart,
+            wireVersion = version,
         )
     }
 

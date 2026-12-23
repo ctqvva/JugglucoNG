@@ -41,8 +41,19 @@ data class WearJournalIobDisplay(
         ): WearJournalIobDisplay {
             // A full served list may be missing an older, still-active dose or meal: show nothing
             // rather than a silently low total.
-            if (!journal.enabled || WearJournalIob.isPossiblyTruncated(journal, atMillis)) {
+            if (!journal.enabled || journal.hasPendingDeletion || WearJournalIob.isPossiblyTruncated(journal, atMillis)) {
                 return WearJournalIobDisplay(iob = null, eiob = null, cob = null)
+            }
+            // v1/v2 never carried per-dose curves. In v3 an empty curve is
+            // intentional for a served non-counting preset, but without that
+            // evidence (e.g. archived preset) it cannot establish a total.
+            val unknownInsulin = showKnownZeros && journal.entries.any { entry ->
+                entry.type == WearJournalSync.TYPE_INSULIN && !entry.pending &&
+                    entry.timestampMs <= atMillis && entry.amount.isFinite() && entry.amount > 0f &&
+                    entry.curveMinutes.size < 2 &&
+                    (journal.wireVersion < 3 || journal.presets.none {
+                        it.id == entry.presetId && it.curveMinutes.size < 2
+                    })
             }
             val insulin = WearJournalIob.compute(journal, atMillis)
             fun display(value: Float): String? = format(value, locale)
@@ -57,8 +68,8 @@ data class WearJournalIobDisplay(
                 it.pending && it.type == WearJournalSync.TYPE_CARBS
             }
             return WearJournalIobDisplay(
-                iob = if (pendingInsulin) null else display(insulin.iobUnits),
-                eiob = if (pendingInsulin) null else display(insulin.eiobUnits),
+                iob = if (pendingInsulin || unknownInsulin) null else display(insulin.iobUnits),
+                eiob = if (pendingInsulin || unknownInsulin) null else display(insulin.eiobUnits),
                 cob = if (pendingCarbs) null else WearJournalIob.cobGrams(journal, atMillis)?.let(::display),
             )
         }

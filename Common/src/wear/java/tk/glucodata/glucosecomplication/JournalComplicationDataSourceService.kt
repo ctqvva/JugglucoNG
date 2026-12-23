@@ -15,6 +15,7 @@ import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
 import java.time.Instant
 import java.util.Locale
+import kotlinx.coroutines.sync.Mutex
 import tk.glucodata.Applic
 import tk.glucodata.R
 import tk.glucodata.WearJournalSync
@@ -61,13 +62,21 @@ internal fun journalComplicationValue(
 
 /** The three optional providers share one request window, with no background polling loop. */
 internal class JournalComplicationRequestThrottle {
+    private val inFlight = Mutex()
     private var lastRequestAt: Long? = null
 
-    @Synchronized
-    fun claim(nowElapsedMillis: Long): Boolean {
-        if (lastRequestAt?.let { nowElapsedMillis - it in 0L until JOURNAL_COMPLICATION_REQUEST_MS } == true) return false
-        lastRequestAt = nowElapsedMillis
-        return true
+    /** Do not consume the window until a real transport send succeeds. */
+    suspend fun request(nowElapsedMillis: () -> Long, send: suspend () -> Boolean): Boolean {
+        if (!inFlight.tryLock()) return false
+        try {
+            val now = nowElapsedMillis()
+            if (lastRequestAt?.let { now - it in 0L until JOURNAL_COMPLICATION_REQUEST_MS } == true) return false
+            if (!send()) return false
+            lastRequestAt = nowElapsedMillis()
+            return true
+        } finally {
+            inFlight.unlock()
+        }
     }
 }
 
@@ -93,9 +102,7 @@ abstract class JournalComplicationDataSourceService internal constructor(
         val now = System.currentTimeMillis()
         val snapshot = WearJournalSync.complicationSnapshot()
         if (snapshot == null || now - snapshot.servedAtMillis !in 0L until JOURNAL_COMPLICATION_REQUEST_MS) {
-            if (requestThrottle.claim(SystemClock.elapsedRealtime())) {
-                runCatching { WearJournalSync.requestSync() }
-            }
+            requestThrottle.request(SystemClock::elapsedRealtime, WearJournalSync::requestComplicationSync)
         }
         val context = localizedContext()
         val value = journalComplicationValue(metric, snapshot, now, context.resources.configuration.locales[0])

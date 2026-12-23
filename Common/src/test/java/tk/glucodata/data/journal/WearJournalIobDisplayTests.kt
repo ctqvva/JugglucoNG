@@ -69,6 +69,39 @@ class WearJournalIobDisplayTests {
     }
 
     @Test
+    fun currentNonCountingPresetCanShowKnownZeroButMissingPresetCannot() {
+        val missing = insulin(0, 3f, withCurve = false).copy(presetId = 7L)
+        val unmodelled = journal(missing, carbs(0, 10f, 120))
+        val unknown = WearJournalIobDisplay.of(unmodelled, now, Locale.US, showKnownZeros = true)
+        assertNull(unknown.iob)
+        assertNull(unknown.eiob)
+        assertEquals("10", unknown.cob)
+        val excluded = unmodelled.copy(presets = listOf(WearJournalSync.Preset(7L, Float.NaN, "Excluded")))
+        val known = WearJournalIobDisplay.of(excluded, now, Locale.US, showKnownZeros = true)
+        assertEquals("0", known.iob)
+        assertEquals("0", known.eiob)
+    }
+
+    @Test
+    fun deletedTreatmentCannotProduceZeroUntilConfirmedEvenAfterRestoringOutbox() {
+        val dose = insulin(0, 4f)
+        val meal = carbs(0, 20f, 120)
+        val served = journal(dose, meal)
+        val deletion = WearJournalSync.Pending("delete", WearJournalSync.CMD_DELETE,
+            dose.timestampMs, dose.id, WearJournalSync.TYPE_NOTE, Float.NaN, 0)
+        val restored = WearJournalSync.decodeOutbox(WearJournalSync.encodeOutbox(listOf(deletion)))
+        val optimistic = WearJournalSync.displayJournal(served, restored)
+        assertEquals(listOf(meal), optimistic.entries)
+        assertTrue(optimistic.hasPendingDeletion)
+        assertTrue(WearJournalIobDisplay.of(optimistic, now, Locale.US, showKnownZeros = true).isEmpty)
+        val confirmed = WearJournalSync.displayJournal(journal(meal), emptyList())
+        assertFalse(confirmed.hasPendingDeletion)
+        val known = WearJournalIobDisplay.of(confirmed, now, Locale.US, showKnownZeros = true)
+        assertEquals("0", known.iob)
+        assertEquals("20", known.cob)
+    }
+
+    @Test
     fun valuesBelowOneUseOneDecimalAndHalfCountsAsFraction() {
         val d = display(journal(carbs(0, 0.5f, 60)))
         assertEquals("0.5", d.cob)

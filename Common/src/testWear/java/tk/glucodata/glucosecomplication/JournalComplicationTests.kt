@@ -1,6 +1,9 @@
 package tk.glucodata.glucosecomplication
 
 import java.util.Locale
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Test
 import tk.glucodata.WearJournalSync
@@ -76,11 +79,37 @@ class JournalComplicationTests {
         }
     }
 
-    @Test fun providerRequestsShareOneFiveMinuteWindow() {
+    @Test fun missingLegacyInsulinCurveCannotBecomeZeroInComplication() {
+        val legacy = snapshot(insulin().copy(curveMinutes = IntArray(0), curveActivity = FloatArray(0)))
+        val served = legacy.copy(journal = legacy.journal.copy(wireVersion = 2))
+        assertNull(journalComplicationValue(JournalComplicationMetric.IOB, served, now, Locale.US))
+        assertNull(journalComplicationValue(JournalComplicationMetric.EIOB, served, now, Locale.US))
+        assertEquals("0", journalComplicationValue(JournalComplicationMetric.COB, served, now, Locale.US)?.value)
+    }
+
+    @Test fun providerRequestsShareOneFiveMinuteWindowOnlyAfterSend() = runBlocking {
         val throttle = JournalComplicationRequestThrottle()
-        assertTrue(throttle.claim(1_000L))
-        assertFalse(throttle.claim(1_000L))
-        assertFalse(throttle.claim(1_000L + JOURNAL_COMPLICATION_REQUEST_MS - 1))
-        assertTrue(throttle.claim(1_000L + JOURNAL_COMPLICATION_REQUEST_MS))
+        var elapsed = 1_000L
+        assertFalse(throttle.request({ elapsed }) { false })
+        // A dropped request did not consume the window.
+        assertTrue(throttle.request({ elapsed }) { elapsed += 2_000; true })
+        val sent = elapsed
+        assertFalse(throttle.request({ sent }) { error("duplicate send") })
+        assertFalse(throttle.request({ sent + JOURNAL_COMPLICATION_REQUEST_MS - 1 }) { error("early send") })
+        elapsed = sent + JOURNAL_COMPLICATION_REQUEST_MS
+        assertTrue(throttle.request({ elapsed }) { true })
+    }
+
+    @Test fun concurrentProvidersDoNotDuplicateDiscovery() = runBlocking {
+        val throttle = JournalComplicationRequestThrottle()
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val first = async {
+            throttle.request({ 1_000L }) { started.complete(Unit); finish.await(); true }
+        }
+        started.await()
+        assertFalse(throttle.request({ 1_000L }) { error("duplicate discovery") })
+        finish.complete(Unit)
+        assertTrue(first.await())
     }
 }
