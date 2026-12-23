@@ -735,8 +735,8 @@ internal fun peerReadings(
 }
 
 /**
- * Compact per-peer chips: the tinted value (and second lane when the
- * peer's mode has one), a small arrow. The phone's hero has the same strip,
+ * Compact per-peer chips: the tinted value (and second lane when the peer's
+ * mode has one) and a small arrow. The phone's hero has the same strip,
  * and tapping a chip there makes that sensor the primary; here too.
  */
 @Composable
