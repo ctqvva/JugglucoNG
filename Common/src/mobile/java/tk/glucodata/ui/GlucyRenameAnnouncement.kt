@@ -2,6 +2,7 @@ package tk.glucodata.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -23,7 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tk.glucodata.R
 import tk.glucodata.brand.GlucyRenameAnnouncement
-import tk.glucodata.ui.components.GlucyBadge
+import tk.glucodata.ui.components.GlucyLockup
 import tk.glucodata.ui.symbols.Symbols
 
 /** Returns a dismissal action while the one-time upgrade notice is eligible. */
@@ -55,22 +56,28 @@ internal fun DashboardGlucyRenameAnnouncement(
         onDismiss = onDismiss,
         elevated = true,
         header = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.jugglucong_legacy_icon),
-                    contentDescription = null,
-                    modifier = Modifier.size(48.dp),
-                )
-                Icon(
-                    Symbols.ArrowForwardFilled,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp),
-                )
-                GlucyBadge(size = 48.dp, fullColor = true)
+            BoxWithConstraints {
+                val showTransition = maxWidth >= 200.dp
+                val badgeSize = if (maxWidth >= 240.dp) 48.dp else 40.dp
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showTransition) {
+                        Image(
+                            painter = painterResource(R.drawable.jugglucong_legacy_icon),
+                            contentDescription = null,
+                            modifier = Modifier.size(badgeSize),
+                        )
+                        Icon(
+                            Symbols.ArrowForwardFilled,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    GlucyLockup(badgeSize = badgeSize, fullColorBadge = true)
+                }
             }
         },
     ) {

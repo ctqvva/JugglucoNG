@@ -145,6 +145,11 @@ fun AppUpdatesSettingsItem(
             stringResource(R.string.app_updates_state_available, state.available!!.versionName)
         state.checking -> stringResource(R.string.app_updates_state_checking)
         !state.autoCheckEnabled -> stringResource(R.string.app_updates_state_off)
+        state.error != null -> stringResource(R.string.app_updates_error_title)
+        state.lastCheckAtMillis == 0L -> stringResource(
+            R.string.app_updates_last_checked,
+            stringResource(R.string.app_updates_never_checked),
+        )
         else -> stringResource(R.string.app_updates_state_up_to_date, state.installedVersionName)
     }
 

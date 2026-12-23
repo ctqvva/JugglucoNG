@@ -1118,7 +1118,10 @@ fun ExpressiveSettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 TextButton(
-                    onClick = { uriHandler.openUri("https://$GLUCY_WEBSITE_HOST/") },
+                    onClick = {
+                        runCatching { uriHandler.openUri("https://$GLUCY_WEBSITE_HOST/") }
+                            .onFailure { Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show() }
+                    },
                     shapes = ButtonDefaults.shapes(),
                     contentPadding = ButtonDefaults.TextButtonContentPadding,
                 ) {
