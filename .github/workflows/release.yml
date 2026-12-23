@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    if: github.repository == 'ctqvva/JugglucoNG' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1103477332' && github.repository_owner_id == '3178592' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

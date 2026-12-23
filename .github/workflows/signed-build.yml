@@ -13,7 +13,7 @@ permissions:
   contents: read
 jobs:
   build:
-    if: github.repository == 'ctqvva/JugglucoNG' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1103477332' && github.repository_owner_id == '3178592' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     environment: production-signing

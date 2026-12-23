@@ -10,7 +10,9 @@ import urllib.request
 import zipfile
 import dist
 
-REPO = 'ctqvva/JugglucoNG'
+import official_repo
+
+REPO = official_repo.LEGACY_NAME
 
 
 def write_inventory(data):
@@ -78,7 +80,7 @@ def audit_and_restore(apk=None):
 def rebaseline(tag):
     if tag != dist.version()[0]:
         raise ValueError('Baseline tag must equal current appVersionName; run after publishing that release')
-    request = urllib.request.Request(f'https://api.github.com/repos/{REPO}/releases/tags/{tag}',
+    request = urllib.request.Request(f'https://api.github.com/repositories/{official_repo.REPOSITORY_ID}/releases/tags/{tag}',
                                      headers={'User-Agent': 'JugglucoNG-build'})
     with urllib.request.urlopen(request, timeout=60) as response:
         release = json.load(response)

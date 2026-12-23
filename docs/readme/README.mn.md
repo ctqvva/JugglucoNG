@@ -11,7 +11,7 @@
 
 ## Татах
 
-[Хамгийн сүүлийн хувилбарыг татах](../../README.md#download) · [Шөнийн туршилтын хувилбарууд](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [Obtainium-д нэмэх](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+[Хамгийн сүүлийн хувилбарыг татах](../../README.md#download) · [Шөнийн туршилтын хувилбарууд](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [Obtainium-д нэмэх](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
 <sub>Android 8.0 буюу түүнээс дээш хувилбар</sub>
 
@@ -27,16 +27,16 @@
 | Утасны DUB | Өөрийн өгөгдөлтэй хоёр дахь утасны апп |
 | Wear OS DUB | Wear OS цаг дээрх харгалзах тусдаа апп |
 
-Стандарт болон DUB суулгалтыг тус бүрд нь тохирох APK-аар шинэчилнэ. Цагны APK-г цаг дээр суулгана. [Шөнийн туршилтын хувилбарууд](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) нь main салааны сүүлийн өөрчлөлтүүдийг агуулсан туршилтын хувилбарууд юм; стандарт утасны хувилбарт `-phone.apk`-аар төгссөн файлыг сонгоно.
+Стандарт болон DUB суулгалтыг тус бүрд нь тохирох APK-аар шинэчилнэ. Цагны APK-г цаг дээр суулгана. [Шөнийн туршилтын хувилбарууд](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) нь main салааны сүүлийн өөрчлөлтүүдийг агуулсан туршилтын хувилбарууд юм; стандарт утасны хувилбарт `-phone.apk`-аар төгссөн файлыг сонгоно.
 
-Өмнөх хувилбаруудыг [бүх хувилбарын жагсаалтаас](https://github.com/ctqvva/JugglucoNG/releases) олно.
+Өмнөх хувилбаруудыг [бүх хувилбарын жагсаалтаас](https://github.com/ctqvva/Glucy/releases) олно.
 
 ## APK баталгаажуулалт
 
 AppVerifier болон түүнтэй адил хэрэгслээр албан ёсны APK-ийн жинхэнэ эсэхийг шалгахдаа гарын үсгийн гэрчилгээний дараах SHA-256 хурууны хээг ашиглана:
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-Утасны хувилбаруудад [APK бүрийн хяналтын нийлбэр](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json) мөн бий.
+Утасны хувилбаруудад [APK бүрийн хяналтын нийлбэр](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json) мөн бий.
 </details>
 
 ![Glucy-ийн үндсэн дэлгэц, статистик, мэдрэгчийн удирдлага болон тохиргоо](../screenshots/glucy-screens.png)
@@ -96,7 +96,7 @@ git submodule update --init
 
 ## Хувилбарын түүх
 
-Alpha хувилбар бүрийн өөрчлөлтийн жагсаалтыг [хувилбаруудын хуудаснаас](https://github.com/ctqvva/JugglucoNG/releases) үзнэ үү.
+Alpha хувилбар бүрийн өөрчлөлтийн жагсаалтыг [хувилбаруудын хуудаснаас](https://github.com/ctqvva/Glucy/releases) үзнэ үү.
 
 ## Лиценз ба талархал
 

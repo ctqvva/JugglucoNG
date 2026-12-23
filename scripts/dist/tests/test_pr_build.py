@@ -24,7 +24,7 @@ request = module('request')
 SHA = 'e' * 40
 EXPECTED = {'pr_number': '547', 'source_sha': SHA, 'head_repo': 'JetFoxy/JugglucoNG'}
 PR = {'state': 'open', 'merged': False, 'mergeable': True,
-      'base': {'ref': 'main', 'repo': {'full_name': pr_build.REPOSITORY}},
+      'base': {'ref': 'main', 'repo': {'full_name': pr_build.REPOSITORY, 'id': 1103477332, 'owner': {'id': 3178592}}},
       'head': {'sha': SHA, 'repo': {'full_name': EXPECTED['head_repo']}}}
 
 
@@ -48,10 +48,17 @@ class PrSnapshot(unittest.TestCase):
         with patch.object(pr_build, 'api', return_value=PR):
             self.assertEqual(pr_build.snapshot(547), EXPECTED)
 
+    def test_renamed_base_retains_immutable_identity(self):
+        pr = copy.deepcopy(PR)
+        pr['base']['repo']['full_name'] = 'ctqvva/Glucy'
+        with patch.object(pr_build, 'api', return_value=pr):
+            self.assertEqual(pr_build.snapshot(547), EXPECTED)
+
     def test_closed_wrong_base_conflict_deleted_fork_and_invalid_sha_rejected(self):
         for mutate in [lambda p: p.update(state='closed'), lambda p: p.update(merged=True),
                        lambda p: p['base'].update(ref='develop'),
-                       lambda p: p['base']['repo'].update(full_name='evil/JugglucoNG'),
+                       lambda p: p['base']['repo'].update(id=123),
+                       lambda p: p['base']['repo']['owner'].update(id=123),
                        lambda p: p.update(mergeable=False), lambda p: p['head'].update(repo=None),
                        lambda p: p['head'].update(sha='main;echo secret')]:
             pr = copy.deepcopy(PR)
@@ -68,9 +75,9 @@ class PrSnapshot(unittest.TestCase):
 
     def test_controller_rejects_branch_tag_and_foreign_repo(self):
         for repo, ref in [(pr_build.REPOSITORY, 'refs/heads/pr'), (pr_build.REPOSITORY, 'refs/tags/main'), ('evil/repo', 'refs/heads/main')]:
-            with patch.dict(os.environ, {'GITHUB_REPOSITORY': repo, 'GITHUB_REF': ref}), self.assertRaises(ValueError):
+            with patch.dict(os.environ, {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'GITHUB_REPOSITORY': repo, 'GITHUB_REF': ref}), self.assertRaises(ValueError):
                 pr_build.trusted_context()
-        with patch.dict(os.environ, {'GITHUB_REPOSITORY': pr_build.REPOSITORY, 'GITHUB_REF': 'refs/heads/main'}):
+        with patch.dict(os.environ, {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'GITHUB_REPOSITORY': pr_build.REPOSITORY, 'GITHUB_REF': 'refs/heads/main'}):
             pr_build.trusted_context()
 
     def test_missing_wrong_reviewer_environment_and_rejection_fail(self):
@@ -87,7 +94,7 @@ class PrSnapshot(unittest.TestCase):
                 pr_build.check_approval()
 
     def test_no_restore_or_verification_before_owner_approval(self):
-        env = {'GITHUB_REPOSITORY': pr_build.REPOSITORY, 'GITHUB_REF': 'refs/heads/main',
+        env = {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'GITHUB_REPOSITORY': pr_build.REPOSITORY, 'GITHUB_REF': 'refs/heads/main',
                'GITHUB_RUN_ID': '123', **{k.upper(): v for k, v in EXPECTED.items()}}
         for command in ['restore', 'verify']:
             with patch.dict(os.environ, env), patch.object(sys, 'argv', ['pr-build.py', command]), \

@@ -11,7 +11,7 @@
 
 ## Downloaden
 
-[Download de huidige versie](../../README.md#download) · [Nightly-builds](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [Glucy toevoegen aan Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+[Download de huidige versie](../../README.md#download) · [Nightly-builds](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [Glucy toevoegen aan Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
 Android 8.0 of hoger. In het downloadgedeelte vind je ook de release-opmerkingen en de Wear OS- en DUB-varianten.
 
@@ -27,16 +27,16 @@ Open de gedownloade APK op je telefoon. Geef indien Android daarom vraagt toeste
 | Telefoon DUB | Een tweede telefoonapp met eigen gegevens |
 | Wear OS DUB | De bijbehorende aparte app op een Wear OS-horloge |
 
-Standaard- en DUB-installaties worden met hun bijbehorende APK bijgewerkt. APK's voor het horloge installeer je op het horloge zelf. [Nightlies](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) zijn testversies met recente wijzigingen uit de hoofdbranch; kies voor de standaardapp op de telefoon het bestand dat eindigt op `-phone.apk`.
+Standaard- en DUB-installaties worden met hun bijbehorende APK bijgewerkt. APK's voor het horloge installeer je op het horloge zelf. [Nightlies](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) zijn testversies met recente wijzigingen uit de hoofdbranch; kies voor de standaardapp op de telefoon het bestand dat eindigt op `-phone.apk`.
 
-Bekijk [alle releases](https://github.com/ctqvva/JugglucoNG/releases) voor oudere versies.
+Bekijk [alle releases](https://github.com/ctqvva/Glucy/releases) voor oudere versies.
 
 ### APK's verifiëren
 
 Gebruik de volgende SHA-256-vingerafdruk van het ondertekeningscertificaat om met AppVerifier of vergelijkbare tools de echtheid van officiële APK's te verifiëren:
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-Voor telefoonbuilds zijn ook [controlesommen van afzonderlijke APK's](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json) beschikbaar.
+Voor telefoonbuilds zijn ook [controlesommen van afzonderlijke APK's](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json) beschikbaar.
 </details>
 
 ![Glucy: dashboard, statistieken, sensorbeheer en instellingen](../screenshots/glucy-screens.png)
@@ -96,7 +96,7 @@ Bouwscripts staan in [scripts/](../../scripts/README.md), ontwikkelaarstools in 
 
 ## Versiegeschiedenis
 
-Zie de [releases-pagina](https://github.com/ctqvva/JugglucoNG/releases) voor de wijzigingen in elke Alpha-build.
+Zie de [releases-pagina](https://github.com/ctqvva/Glucy/releases) voor de wijzigingen in elke Alpha-build.
 
 ## Licentie en erkenning
 

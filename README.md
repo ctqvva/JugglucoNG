@@ -12,7 +12,7 @@
 ## Download
 
 <!-- download-info:start -->
-[![Download Glucy 1.3.3-Alpha for Android](docs/assets/download-android.svg?version=1.3.3-Alpha)][download-phone] [![Nightly builds](docs/assets/download-nightly.svg)](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) [![Add Glucy to Obtainium](docs/assets/download-obtainium.svg)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+[![Download Glucy 1.3.3-Alpha for Android](docs/assets/download-android.svg?version=1.3.3-Alpha)][download-phone] [![Nightly builds](docs/assets/download-nightly.svg)](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) [![Add Glucy to Obtainium](docs/assets/download-obtainium.svg)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 <!-- download-info:end -->
 
 <sub>Android 8.0 or newer · [Release notes][download-release] · [Wear OS][download-wear] · [Phone DUB][download-phone-dub] · [Wear OS DUB][download-wear-dub]</sub>
@@ -32,26 +32,26 @@ the matching APK updates your existing installation.
 | [Wear OS DUB][download-wear-dub] | The matching separate app on a Wear OS watch |
 
 Standard and DUB installations update with their matching APK. Watch APKs are
-installed on the watch. [Nightlies](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true)
+installed on the watch. [Nightlies](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true)
 are test builds from recent main changes; choose the file ending in `-phone.apk`
 for a standard phone.
 
-Browse [all releases](https://github.com/ctqvva/JugglucoNG/releases) for older versions.
+Browse [all releases](https://github.com/ctqvva/Glucy/releases) for older versions.
 
 ## APK verification
 
 To verify the authenticity of official APKs using AppVerifier or similar tools, use the following signing certificate SHA-256 fingerprint:
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-[Individual APK checksums](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json) are also available for phone builds.
+[Individual APK checksums](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json) are also available for phone builds.
 </details>
 
 <!-- download-links:start -->
-[download-phone]: https://github.com/ctqvva/JugglucoNG/releases/download/1.3.3-Alpha/JugglucoNG-1.3.3-Alpha.apk
-[download-wear]: https://github.com/ctqvva/JugglucoNG/releases/download/1.3.3-Alpha/JugglucoNG-1.3.3-Alpha-wear.apk
-[download-phone-dub]: https://github.com/ctqvva/JugglucoNG/releases/download/1.3.3-Alpha/JugglucoNG-1.3.3-Alpha-dub.apk
-[download-wear-dub]: https://github.com/ctqvva/JugglucoNG/releases/download/1.3.3-Alpha/JugglucoNG-1.3.3-Alpha-wear-dub.apk
-[download-release]: https://github.com/ctqvva/JugglucoNG/releases/tag/1.3.3-Alpha
+[download-phone]: https://github.com/ctqvva/Glucy/releases/download/1.3.3-Alpha/JugglucoNG-1.3.3-Alpha.apk
+[download-wear]: https://github.com/ctqvva/Glucy/releases/download/1.3.3-Alpha/JugglucoNG-1.3.3-Alpha-wear.apk
+[download-phone-dub]: https://github.com/ctqvva/Glucy/releases/download/1.3.3-Alpha/JugglucoNG-1.3.3-Alpha-dub.apk
+[download-wear-dub]: https://github.com/ctqvva/Glucy/releases/download/1.3.3-Alpha/JugglucoNG-1.3.3-Alpha-wear-dub.apk
+[download-release]: https://github.com/ctqvva/Glucy/releases/tag/1.3.3-Alpha
 <!-- download-links:end -->
 
 ![Glucy dashboard, statistics, sensor management and settings](docs/screenshots/glucy-screens.png)
@@ -111,7 +111,7 @@ Build helpers live in [scripts/](scripts/README.md), developer tools in `tools/`
 
 ## Version history
 
-See the [Releases page](https://github.com/ctqvva/JugglucoNG/releases) for the changelog of each Alpha build.
+See the [Releases page](https://github.com/ctqvva/Glucy/releases) for the changelog of each Alpha build.
 
 ## License and credits
 

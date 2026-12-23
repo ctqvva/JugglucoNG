@@ -11,9 +11,9 @@
 
 ## Letöltés
 
-**[Aktuális verzió letöltése](../../README.md#download)** · [Éjszakai buildek](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [Glucy hozzáadása az Obtainiumhoz](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+**[Aktuális verzió letöltése](../../README.md#download)** · [Éjszakai buildek](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [Glucy hozzáadása az Obtainiumhoz](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
-Android 8.0 vagy újabb · [Kiadási megjegyzések](https://github.com/ctqvva/JugglucoNG/releases)
+Android 8.0 vagy újabb · [Kiadási megjegyzések](https://github.com/ctqvva/Glucy/releases)
 
 <details>
 <summary>Telepítés és egyéb verziók</summary>
@@ -25,14 +25,14 @@ Nyissa meg a letöltött APK-t a telefonon. Ha az Android engedélyt kér, enged
 - **Phone DUB** — második telefonos alkalmazás saját adatokkal.
 - **Wear OS DUB** — a megfelelő különálló alkalmazás Wear OS órára.
 
-A szokásos és a DUB-változatok a hozzájuk tartozó APK-val frissíthetők. Az órához való APK-t az órára kell telepíteni. Az [éjszakai buildek](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) a fő ág legfrissebb változásainak tesztverziói; a szokásos telefonos alkalmazáshoz a `-phone.apk` végződésű fájlt válassza. A régebbi verziók az [összes kiadás](https://github.com/ctqvva/JugglucoNG/releases) között találhatók.
+A szokásos és a DUB-változatok a hozzájuk tartozó APK-val frissíthetők. Az órához való APK-t az órára kell telepíteni. Az [éjszakai buildek](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) a fő ág legfrissebb változásainak tesztverziói; a szokásos telefonos alkalmazáshoz a `-phone.apk` végződésű fájlt válassza. A régebbi verziók az [összes kiadás](https://github.com/ctqvva/Glucy/releases) között találhatók.
 
 ## Az APK ellenőrzése
 
 A hivatalos APK-k hitelességének AppVerifierrel vagy hasonló eszközzel történő ellenőrzéséhez használja az aláíró tanúsítvány következő SHA-256-ujjlenyomatát:
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-A telefonra készült buildekhez az [egyes APK-k ellenőrzőösszegei](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json) is elérhetők.
+A telefonra készült buildekhez az [egyes APK-k ellenőrzőösszegei](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json) is elérhetők.
 </details>
 
 ![A Glucy kezdőképernyője, statisztikái, szenzorkezelése és beállításai](../screenshots/glucy-screens.png)
@@ -92,7 +92,7 @@ A buildet segítő szkriptek a [scripts/](../../scripts/README.md), a fejlesztő
 
 ## Verzióelőzmények
 
-Az egyes Alpha-buildek változáslistáját a [kiadások oldalán](https://github.com/ctqvva/JugglucoNG/releases) találja.
+Az egyes Alpha-buildek változáslistáját a [kiadások oldalán](https://github.com/ctqvva/Glucy/releases) találja.
 
 ## Licenc és közreműködők
 

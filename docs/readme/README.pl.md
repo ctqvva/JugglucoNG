@@ -11,9 +11,9 @@
 
 ## Pobieranie
 
-**[Pobierz aktualną wersję](../../README.md#download)** · [Kompilacje nocne](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) · [Dodaj Glucy do Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/JugglucoNG)
+**[Pobierz aktualną wersję](../../README.md#download)** · [Kompilacje nocne](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) · [Dodaj Glucy do Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/ctqvva/Glucy)
 
-Android 8.0 lub nowszy · [Informacje o wydaniach](https://github.com/ctqvva/JugglucoNG/releases)
+Android 8.0 lub nowszy · [Informacje o wydaniach](https://github.com/ctqvva/Glucy/releases)
 
 <details>
 <summary>Instalacja i pozostałe wersje</summary>
@@ -25,14 +25,14 @@ Otwórz pobrany plik APK na telefonie. Jeśli Android o to poprosi, zezwól na i
 - **Phone DUB** — druga aplikacja na telefon z własnymi danymi.
 - **Wear OS DUB** — odpowiadająca jej osobna aplikacja na zegarek Wear OS.
 
-Wersje standardowe i DUB aktualizuje się za pomocą odpowiednich APK. Pliki APK dla zegarków instaluje się na zegarku. [Kompilacje nocne](https://github.com/ctqvva/JugglucoNG/releases?q=nightly-&expanded=true) to testowe kompilacje najnowszych zmian głównej gałęzi; dla standardowego telefonu wybierz plik z końcówką `-phone.apk`. Starsze wersje znajdziesz na stronie [wszystkich wydań](https://github.com/ctqvva/JugglucoNG/releases).
+Wersje standardowe i DUB aktualizuje się za pomocą odpowiednich APK. Pliki APK dla zegarków instaluje się na zegarku. [Kompilacje nocne](https://github.com/ctqvva/Glucy/releases?q=nightly-&expanded=true) to testowe kompilacje najnowszych zmian głównej gałęzi; dla standardowego telefonu wybierz plik z końcówką `-phone.apk`. Starsze wersje znajdziesz na stronie [wszystkich wydań](https://github.com/ctqvva/Glucy/releases).
 
 ## Weryfikacja APK
 
 Aby zweryfikować autentyczność oficjalnych plików APK przy użyciu AppVerifier lub podobnych narzędzi, użyj następującego odcisku certyfikatu podpisu SHA-256:
 `271de68a9057913f7030ae8959e43ebdb92007bd04bfe11b67c9ca4a072eff7e`
 
-Dla wersji telefonicznych dostępne są również [sumy kontrolne poszczególnych APK](https://github.com/ctqvva/JugglucoNG/releases/latest/download/update-manifest.json).
+Dla wersji telefonicznych dostępne są również [sumy kontrolne poszczególnych APK](https://github.com/ctqvva/Glucy/releases/latest/download/update-manifest.json).
 </details>
 
 ![Ekran główny, statystyki, zarządzanie sensorami i ustawienia Glucy](../screenshots/glucy-screens.png)
@@ -92,7 +92,7 @@ Skrypty pomocnicze kompilacji znajdują się w [scripts/](../../scripts/README.m
 
 ## Historia wersji
 
-Listę zmian każdej kompilacji Alpha można znaleźć na [stronie wydań](https://github.com/ctqvva/JugglucoNG/releases).
+Listę zmian każdej kompilacji Alpha można znaleźć na [stronie wydań](https://github.com/ctqvva/Glucy/releases).
 
 ## Licencja i autorzy
 

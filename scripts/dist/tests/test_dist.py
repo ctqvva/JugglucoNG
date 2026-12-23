@@ -236,7 +236,8 @@ release = module('release-preflight')
 class ReleasePreflight(unittest.TestCase):
     def run_preflight(self, tag='1.2.3-Alpha', refs=None, releases=None, previous_code=1022):
         from io import BytesIO
-        with patch.dict('os.environ', {'TAG': tag, 'GITHUB_REPOSITORY': 'ctqvva/JugglucoNG'}), \
+        with patch.dict('os.environ', {'TAG': tag, 'GITHUB_REPOSITORY': 'ctqvva/JugglucoNG',
+                                   'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592'}), \
              patch.object(release, 'version', return_value=('1.2.3-Alpha', 1023)), \
              patch.object(release.subprocess, 'check_output', side_effect=[json.dumps([refs or []]), json.dumps([releases or []])]), \
              patch.object(release.urllib.request, 'urlopen', return_value=BytesIO(json.dumps({'versionCode': previous_code}).encode())):

@@ -46,7 +46,9 @@ internal object WatchRelease {
             val sha = file.optString("digest").takeIf(digest::matches) ?: continue
             val tag = release.getString("tag_name")
             val url = file.getString("browser_download_url")
-            if (url != "https://github.com/${BuildConfig.UPDATE_REPO}/releases/download/$tag/$wear") continue
+            // The same official repository retains legacy download redirects after its rename.
+            if (url != "https://github.com/ctqvva/Glucy/releases/download/$tag/$wear" &&
+                url != "https://github.com/ctqvva/JugglucoNG/releases/download/$tag/$wear") continue
             val bytes = file.getLong("size")
             if (bytes <= 0L) continue
             return AvailableUpdate(version, BuildConfig.VERSION_CODE + 1_000_000, tag, "", 0L,

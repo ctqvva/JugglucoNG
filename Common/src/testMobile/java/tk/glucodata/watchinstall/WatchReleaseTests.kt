@@ -82,6 +82,8 @@ class WatchReleaseTests {
         val named = release("JugglucoNG-1.2", "JugglucoNG-1.2-wear")
         fun match(json: String) = WatchRelease.match(JSONArray("[$json]"), hash, "1.2", pkg)
         assertNotNull(match(named))
+        assertNotNull(match(named.replace("ctqvva/JugglucoNG", "ctqvva/Glucy")))
+        assertNull(match(named.replace("ctqvva/JugglucoNG", "other/Glucy")))
         assertNull(match(named.replace("github.com", "example.org")))
         assertNull(match(named.replace(wearHash, "")))
         assertNull(match(named.replace("1.2", "1.3")))
