@@ -96,10 +96,19 @@ internal fun journalComplicationBitmap(rows: List<Pair<String, String>>, plex: T
     val boldFace = Typeface.create(plex, Typeface.BOLD)
     val rowHeight = if (rows.size == 3) 39f else 52f
     val top = (height - rowHeight * rows.size) / 2f
-    // A restrained tonal surface, inset from all four edges. Individual
-    // labels are deliberately quieter than the numeric values.
-    paint.color = 0x98232a2e.toInt()
-    canvas.drawRoundRect(6f, top - 3f, 250f, height - top + 3f, 19f, 19f, paint)
+    val labelSize = if (rows.size == 3) 24f else 27f
+    val amountSize = if (rows.size == 3) 34f else 39f
+    // Keep the label/amount columns together as one centered group instead
+    // of pinning them to opposite edges of the slot. No tile/background.
+    paint.typeface = plex
+    paint.textSize = labelSize
+    val labelWidth = rows.maxOf { paint.measureText(it.first) }.coerceAtMost(80f)
+    paint.typeface = boldFace
+    paint.textSize = amountSize
+    val amountWidth = rows.maxOf { paint.measureText(it.second) }.coerceAtMost(126f)
+    val gap = 12f
+    val left = (width - labelWidth - gap - amountWidth) / 2f
+    val amountRight = left + labelWidth + gap + amountWidth
     rows.forEachIndexed { index, (label, amount) ->
         val center = top + rowHeight * (index + 0.5f)
         fun draw(text: String, x: Float, maxWidth: Float, size: Float, color: Int, bold: Boolean, align: Paint.Align) {
@@ -112,8 +121,8 @@ internal fun journalComplicationBitmap(rows: List<Pair<String, String>>, plex: T
             val baseline = center - (paint.ascent() + paint.descent()) / 2f
             canvas.drawText(text, x, baseline, paint)
         }
-        draw(label, 20f, 80f, if (rows.size == 3) 24f else 27f, 0xffaeb9c1.toInt(), false, Paint.Align.LEFT)
-        draw(amount, 236f, 126f, if (rows.size == 3) 34f else 39f, 0xfff5f6f7.toInt(), true, Paint.Align.RIGHT)
+        draw(label, left + labelWidth, labelWidth, labelSize, 0xffaeb9c1.toInt(), false, Paint.Align.RIGHT)
+        draw(amount, amountRight, amountWidth, amountSize, 0xfff5f6f7.toInt(), true, Paint.Align.RIGHT)
     }
     return image
 }

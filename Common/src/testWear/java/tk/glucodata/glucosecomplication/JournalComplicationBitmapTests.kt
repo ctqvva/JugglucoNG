@@ -27,14 +27,18 @@ class JournalComplicationBitmapTests {
             val top = (bitmap.height - rowHeight * rows.size) / 2
             rows.indices.forEach { index ->
                 val y = top + rowHeight * index
-                fun hasInk(xs: IntRange) = (y until y + rowHeight).any { row ->
-                    xs.any { x -> Color.red(bitmap.getPixel(x, row)) > 135 }
+                val labelXs = (0 until bitmap.width).filter { x ->
+                    (y until y + rowHeight).any { row -> bitmap.getPixel(x, row) == 0xffaeb9c1.toInt() }
                 }
-                assertTrue("metric label should be visible", hasInk(20..100))
-                assertTrue("amount should be visible", hasInk(110..236))
-                assertFalse("label and amount must not run into each other", hasInk(101..108))
+                val amountXs = (0 until bitmap.width).filter { x ->
+                    (y until y + rowHeight).any { row -> bitmap.getPixel(x, row) == 0xfff5f6f7.toInt() }
+                }
+                assertTrue("metric label should be visible", labelXs.isNotEmpty())
+                assertTrue("amount should be visible", amountXs.isNotEmpty())
+                assertTrue("label and amount must not run into each other", labelXs.last() < amountXs.first())
+                assertTrue("label and amount should form a compact group", amountXs.first() - labelXs.last() < 90)
             }
-            assertTrue("card has a mild shaded backing", Color.alpha(bitmap.getPixel(128, 65)) in 100..180)
+            assertEquals("no backing tile", Color.TRANSPARENT, bitmap.getPixel(128, 0))
             assertEquals(Color.TRANSPARENT, bitmap.getPixel(0, 0))
             assertEquals(Color.TRANSPARENT, bitmap.getPixel(255, 131))
             bitmap.recycle()

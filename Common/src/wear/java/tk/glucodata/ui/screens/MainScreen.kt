@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -696,15 +698,32 @@ private fun journalTotalLabels(activity: WearJournalIobDisplay) = listOfNotNull(
     activity.cob?.let { Triple(R.string.wear_complication_cob_short, it, R.string.unit_carbs_value) },
 )
 
-/** Fit only in the actual side gutters and never grow the hero to fit them. */
-internal fun heroJournalFitsSides(
-    width: Int, heroWidth: Int, heroHeight: Int,
-    leftWidth: Int, rightWidth: Int, leftHeight: Int, rightHeight: Int,
-    edge: Int, gap: Int,
-): Boolean {
-    val gutter = (width - heroWidth) / 2 - edge - gap
-    return gutter >= maxOf(leftWidth, rightWidth) && maxOf(leftHeight, rightHeight) <= heroHeight
+/** Local layout to actual screen coordinates, including ScalingLazyColumn's
+ * translation and scale. The full chip rectangle must fit the round bezel. */
+internal data class HeroJournalScreen(
+    val originX: Float, val originY: Float, val scaleX: Float, val scaleY: Float,
+    val width: Int, val height: Int, val round: Boolean,
+) {
+    fun contains(x: Int, y: Int, w: Int, h: Int, margin: Int): Boolean {
+        val x0 = originX + x * scaleX
+        val x1 = originX + (x + w) * scaleX
+        val y0 = originY + y * scaleY
+        val y1 = originY + (y + h) * scaleY
+        val inset = margin * maxOf(scaleX, scaleY)
+        if (!round) return x0 >= inset && y0 >= inset && x1 <= width - inset && y1 <= height - inset
+        val dx = maxOf(kotlin.math.abs(x0 - width / 2f), kotlin.math.abs(x1 - width / 2f))
+        val dy = maxOf(kotlin.math.abs(y0 - height / 2f), kotlin.math.abs(y1 - height / 2f))
+        val r = minOf(width, height) / 2f - inset
+        return r > 0 && dx * dx + dy * dy <= r * r
+    }
 }
+
+/** Find the first safe position, moving downward rather than pushing the chart
+ * away. If the stack won't fit next to the hero, use the centered fallback. */
+internal fun heroJournalSideY(
+    screen: HeroJournalScreen, x: Int, width: Int, height: Int,
+    preferredY: Int, maxY: Int, margin: Int,
+): Int? = (preferredY..maxY).firstOrNull { y -> screen.contains(x, y, width, height, margin) }
 
 @Composable
 private fun HeroWithJournalTotals(activity: WearJournalIobDisplay?, hero: @Composable () -> Unit) {
@@ -716,10 +735,24 @@ private fun HeroWithJournalTotals(activity: WearJournalIobDisplay?, hero: @Compo
     // Place around the measured value, not around an assumed text width. On a
     // single-sensor face the side shoulders frequently have room. A wide
     // multisensor/delta/large-font hero falls back to compact chips below it.
+    val round = androidx.compose.ui.platform.LocalConfiguration.current.isScreenRound
+    var screen by remember(round) { mutableStateOf<HeroJournalScreen?>(null) }
     Layout(content = {
         hero()
         labels.forEach { (label, value, unit) -> JournalTotalChip(label, value, unit) }
-    }, modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
+    }, modifier = Modifier.fillMaxWidth().onGloballyPositioned { coords ->
+        val origin = coords.localToRoot(Offset.Zero)
+        val corner = coords.localToRoot(Offset(coords.size.width.toFloat(), coords.size.height.toFloat()))
+        val root = coords.findRootCoordinates().size
+        if (coords.size.width > 0 && coords.size.height > 0 && root.width > 0 && root.height > 0) {
+            screen = HeroJournalScreen(
+                origin.x, origin.y,
+                (corner.x - origin.x) / coords.size.width,
+                (corner.y - origin.y) / coords.size.height,
+                root.width, root.height, round,
+            )
+        }
+    }) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val primary = measurables.first().measure(loose)
         val chips = measurables.drop(1).map { it.measure(loose) }
@@ -731,23 +764,34 @@ private fun HeroWithJournalTotals(activity: WearJournalIobDisplay?, hero: @Compo
         fun stackWidth(stack: List<androidx.compose.ui.layout.Placeable>) = stack.maxOfOrNull { it.width } ?: 0
         fun stackHeight(stack: List<androidx.compose.ui.layout.Placeable>) =
             stack.sumOf { it.height } + gap * (stack.size - 1).coerceAtLeast(0)
-        val fits = heroJournalFitsSides(
-            width, primary.width, primary.height, stackWidth(left), stackWidth(right),
-            stackHeight(left), stackHeight(right), edge, gap,
-        )
-        if (fits) {
-            layout(width, primary.height) {
-                val heroX = (width - primary.width) / 2
-                primary.placeRelative(heroX, 0)
-                fun placeStack(stack: List<androidx.compose.ui.layout.Placeable>, centerX: Int) {
-                    var y = (primary.height - stackHeight(stack)) / 2
+        val heroX = (width - primary.width) / 2
+        val leftX = heroX - gap - stackWidth(left)
+        val rightX = heroX + primary.width + gap
+        // Every stack is next to the reading, not centered in a rectangular
+        // gutter that doesn't really exist near the upper round edge.
+        fun yFor(stack: List<androidx.compose.ui.layout.Placeable>, x: Int): Int? {
+            if (stack.isEmpty()) return 0
+            if (x < 0 || x + stackWidth(stack) > width) return null
+            val h = stackHeight(stack)
+            val preferred = ((primary.height - h) / 2).coerceAtLeast(0)
+            val last = primary.height + 16.dp.roundToPx() - h
+            return screen?.let { heroJournalSideY(it, x, stackWidth(stack), h, preferred, last, 4.dp.roundToPx()) }
+        }
+        val leftY = yFor(left, leftX)
+        val rightY = yFor(right, rightX)
+        if (leftY != null && rightY != null) {
+            val totalHeight = maxOf(primary.height, leftY + stackHeight(left), rightY + stackHeight(right))
+            layout(width, totalHeight.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                primary.place(heroX, 0)
+                fun placeStack(stack: List<androidx.compose.ui.layout.Placeable>, centerX: Int, startY: Int) {
+                    var y = startY
                     stack.forEach { chip ->
-                        chip.placeRelative(centerX - chip.width / 2, y)
+                        chip.place(centerX - chip.width / 2, y)
                         y += chip.height + gap
                     }
                 }
-                placeStack(left, (edge + heroX - gap) / 2)
-                placeStack(right, (heroX + primary.width + gap + width - edge) / 2)
+                placeStack(left, leftX + stackWidth(left) / 2, leftY)
+                placeStack(right, rightX + stackWidth(right) / 2, rightY)
             }
         } else {
             // Wrap on an unusually narrow screen or large system font instead

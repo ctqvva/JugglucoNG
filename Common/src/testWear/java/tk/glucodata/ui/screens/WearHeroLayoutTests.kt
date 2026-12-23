@@ -4,11 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WearHeroLayoutTests {
-    @Test fun journalUsesActualSpareSideSpaceWithoutCrowdingHero() {
-        assertTrue(heroJournalFitsSides(203, 91, 56, 32, 29, 45, 21, 15, 3))
-        assertFalse(heroJournalFitsSides(203, 150, 40, 32, 29, 45, 21, 15, 3))
-        assertFalse(heroJournalFitsSides(203, 91, 56, 40, 29, 45, 21, 15, 3))
-        assertFalse(heroJournalFitsSides(203, 91, 40, 32, 29, 45, 21, 15, 3))
+    @Test fun journalChecksTheRoundBezelAndMovesOnlyTheChips() {
+        val screen = HeroJournalScreen(0f, 20f, 1f, 1f, 203, 203, true)
+        assertFalse(screen.contains(21, 0, 32, 45, 4))
+        val y = heroJournalSideY(screen, 21, 32, 45, 5, 28, 4)
+        assertNotNull(y)
+        assertTrue(y!! > 5)
+        assertTrue(screen.contains(21, y, 32, 45, 4))
+        assertNull(heroJournalSideY(screen, 2, 32, 45, 5, 28, 4))
+        val scaled = HeroJournalScreen(0f, 40f, 2f, 2f, 406, 406, true)
+        assertEquals(y, heroJournalSideY(scaled, 21, 32, 45, 5, 28, 4))
+        val square = screen.copy(round = false)
+        assertEquals(5, heroJournalSideY(square, 21, 32, 45, 5, 28, 4))
     }
 
     @Test fun ordinaryTwoSensorWatchFitsBothReadingsInline() {
