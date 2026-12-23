@@ -266,6 +266,23 @@
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
                 android:value="300" />
         </service>
+        <!-- The bundled WFF header has a wide slot, not a round complication. -->
+        <service
+            android:name=".glucosecomplication.BundledFaceValueDataSourceService"
+            android:exported="true"
+            android:icon="@drawable/valuearrow"
+            android:label="@string/watch_face_name"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="LARGE_IMAGE" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
   <service
             android:name=".glucosecomplication.NumberDataSourceService"
             android:exported="true"

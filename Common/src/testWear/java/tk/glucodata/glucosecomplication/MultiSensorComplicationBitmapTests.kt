@@ -36,6 +36,46 @@ class MultiSensorComplicationBitmapTests {
         image.recycle()
     }
 
+    @Test fun bundledHeaderUsesEachLaneAndMeasuredTimeWithoutBorrowingPeerReading() {
+        val first = row("one", "5,6", 5.6f, firstColor).copy(expiresAt = 2_000L)
+        val second = row("two", "7,8", 7.8f, secondColor).copy(expiresAt = 3_000L)
+        val values = listOf(first, second)
+        val seen = mutableListOf<String?>()
+        val font = android.graphics.Typeface.DEFAULT
+        val image = bundledFaceHeaderBitmap(values, font) { reading ->
+            seen.add(reading?.sensorId)
+            reading?.let { "12:34" }
+        }
+        assertEquals(listOf("one", "two"), seen)
+        assertEquals(390, image.width)
+        assertEquals(104, image.height)
+        val primary = image.ink(SensorVisuals.blendArgb(base, firstColor, SensorVisuals.PRIMARY_TEXT_BLEND))
+        val peer = image.ink(SensorVisuals.blendArgb(base, secondColor, SensorVisuals.PEER_TEXT_BLEND))
+        assertTrue(primary.right < image.width / 2)
+        assertTrue(peer.left > image.width / 2)
+        image.recycle()
+        seen.clear()
+        val expired = bundledFaceHeaderBitmap(multiSensorAt(values, 2_000L), font) { reading ->
+            seen.add(reading?.sensorId)
+            reading?.let { "12:34" }
+        }
+        assertEquals(listOf(null, "two"), seen)
+        expired.recycle()
+    }
+
+    @Test fun singleBundledHeaderKeepsFullWidthWhitePrimaryAndOneTimestamp() {
+        val seen = mutableListOf<String?>()
+        val image = bundledFaceHeaderBitmap(listOf(row("one", "248", 248f, firstColor)), android.graphics.Typeface.DEFAULT) { reading ->
+            seen.add(reading?.sensorId)
+            "12:34"
+        }
+        assertEquals(listOf("one"), seen)
+        val ink = image.ink(0xffffffff.toInt())
+        assertTrue(ink.left < image.width / 2)
+        assertTrue(ink.right > 300)
+        image.recycle()
+    }
+
     private fun Bitmap.ink(color: Int): Rect = Rect().also { bounds ->
         for (y in 0 until height) for (x in 0 until width) {
             if (getPixel(x, y) == color) bounds.union(x, y, x + 1, y + 1)

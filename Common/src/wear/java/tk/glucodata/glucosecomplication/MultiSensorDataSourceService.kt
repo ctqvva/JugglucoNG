@@ -154,10 +154,12 @@ internal fun multiSensorText(values: List<MultiSensorValue>, arrows: Boolean): S
 
 abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataSourceService() {
     protected abstract val showArrows: Boolean
+    protected open val previewSensorCount = 2
+    internal open fun photoBitmap(values: List<MultiSensorValue>): Bitmap = multiSensorBitmap(values, showArrows)
 
     override fun getPreviewData(type: ComplicationType): ComplicationData? {
         val now = System.currentTimeMillis()
-        val values = liveValues().takeIf { it.size >= 2 } ?: previewValues(now)
+        val values = liveValues().takeIf { it.size >= previewSensorCount } ?: previewValues(now)
         return build(type, values, TimeRange.ALWAYS, preview = true)
     }
 
@@ -215,7 +217,7 @@ abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataS
                 description,
             ).setTapAction(tap).setValidTimeRange(range).build()
             ComplicationType.PHOTO_IMAGE -> PhotoImageComplicationData.Builder(
-                Icon.createWithBitmap(multiSensorBitmap(values, showArrows)), description,
+                Icon.createWithBitmap(photoBitmap(values)), description,
             ).setTapAction(tap).setValidTimeRange(range).build()
             else -> null
         }
@@ -227,7 +229,7 @@ abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataS
 
     private fun previewValues(now: Long): List<MultiSensorValue> {
         val mmol = ComplicationRenderer.isMmol()
-        return listOf(101f to 0.4f, 126f to -1.2f).mapIndexed { index, (mgdl, rate) ->
+        return listOf(101f to 0.4f, 126f to -1.2f).take(previewSensorCount).mapIndexed { index, (mgdl, rate) ->
             val value = if (mmol) mgdl / 18.0182f else mgdl
             MultiSensorValue(
                 "${index + 1}",
@@ -280,7 +282,7 @@ class MultiSensorDataSourceService : MultiSensorComplicationBase() {
     companion object {
         @JvmStatic
         fun update() {
-            listOf(MultiSensorDataSourceService::class.java, MultiSensorArrowDataSourceService::class.java).forEach {
+            listOf(MultiSensorDataSourceService::class.java, MultiSensorArrowDataSourceService::class.java, BundledFaceValueDataSourceService::class.java).forEach {
                 ComplicationDataSourceUpdateRequester.create(Applic.app, ComponentName(Applic.app, it)).requestUpdateAll()
             }
         }

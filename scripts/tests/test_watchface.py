@@ -157,7 +157,7 @@ class WatchFacePackageTests(unittest.TestCase):
         }
         self.assertEqual(
             customizable,
-            {"1": "FALSE", "2": "FALSE", "3": "TRUE", "4": "TRUE"},
+            {"5": "FALSE", "2": "FALSE", "3": "TRUE", "4": "TRUE"},
         )
 
     def test_slots_use_only_wff_types_and_render_each(self):
@@ -219,34 +219,17 @@ class WatchFacePackageTests(unittest.TestCase):
                 f"{service} does not offer {provider_type}",
             )
 
-    def test_glucose_slot_renders_value_and_arrow(self):
+    def test_glucose_slot_uses_wide_multisensor_provider(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
-        slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
-        )
-        short = next(
-            c for c in slot.findall("Complication") if c.get("type") == "SHORT_TEXT"
-        )
-        xml = ET.tostring(short, encoding="unicode")
-        self.assertIn("[COMPLICATION.TEXT]", xml)
-        # The trend arrow arrives as an image, not in the text; a face
-        # rendering only the text shows a value with no arrow.
-        self.assertIn("[COMPLICATION.MONOCHROMATIC_IMAGE]", xml)
-
-    def test_glucose_slot_renders_measured_at_title(self):
-        face = parse(WATCHFACE / "res/raw/watchface.xml")
-        slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
-        )
-        for type_ in ("SHORT_TEXT", "LONG_TEXT"):
-            comp = next(c for c in slot.findall("Complication") if c.get("type") == type_)
-            # Without the title a several-minute-old reading looks like
-            # one that just arrived.
-            self.assertIn(
-                "[COMPLICATION.TITLE]",
-                ET.tostring(comp, encoding="unicode"),
-                type_,
-            )
+        slot = next(s for s in face.iter("ComplicationSlot") if s.get("slotId") == "5")
+        policy = slot.find("DefaultProviderPolicy")
+        self.assertTrue(policy.get("primaryProvider").endswith("BundledFaceValueDataSourceService"))
+        self.assertEqual(policy.get("primaryProviderType"), "PHOTO_IMAGE")
+        photo = next(c for c in slot.findall("Complication") if c.get("type") == "PHOTO_IMAGE")
+        image = photo.find("PartImage")
+        self.assertEqual(image.find("Image").get("resource"), "[COMPLICATION.PHOTO_IMAGE]")
+        self.assertEqual(image.get("width"), slot.get("width"))
+        self.assertEqual(image.get("height"), slot.get("height"))
 
     def test_chart_slot_long_text_renders_text(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
@@ -426,41 +409,19 @@ class WatchFacePackageTests(unittest.TestCase):
         # so the reading wins the glance.
         clock = next(face.iter("TimeText")).find("Font")
         self.assertEqual(clock.get("family"), "ibm_plex_sans_light")
-        slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
-        )
-        short = next(
-            c for c in slot.findall("Complication") if c.get("type") == "SHORT_TEXT"
-        )
-        value_font = short.find("PartText/Text/Font")
-        self.assertEqual(value_font.get("family"), "ibm_plex_sans_bold")
-        self.assertGreater(
-            float(value_font.get("size")), float(clock.get("size"))
-        )
-        # A three-digit mg/dL value fits its box clear of the arrow:
-        # the arrow starts after the value box ends.
-        value_box = short.find("PartText")
-        arrow_box = short.find("PartImage")
-        self.assertLessEqual(
-            int(value_box.get("x")) + int(value_box.get("width")),
-            int(arrow_box.get("x")),
-        )
-        self.assertGreaterEqual(int(value_box.get("width")), 260)
+        header = (ROOT / "Common/src/wear/java/tk/glucodata/glucosecomplication/BundledFaceValueDataSourceService.kt").read_text()
+        self.assertIn("R.font.ibm_plex_sans_var", header)
+        self.assertIn("Typeface.create(plex, 700, false)", header)
+        self.assertIn("Typeface.create(plex, 300, false)", header)
 
     def test_ambient_dims_value_and_arrow(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
-        slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
-        )
-        short = next(
-            c for c in slot.findall("Complication") if c.get("type") == "SHORT_TEXT"
-        )
-        for part in (short.find("PartText"), short.find("PartImage")):
-            variant = part.find("Variant")
-            self.assertIsNotNone(variant, part.tag)
-            self.assertEqual(variant.get("mode"), "AMBIENT")
-            self.assertLess(int(variant.get("value")), 255, part.tag)
-            self.assertGreater(int(variant.get("value")), 0, part.tag)
+        slot = next(s for s in face.iter("ComplicationSlot") if s.get("slotId") == "5")
+        photo = next(c for c in slot.findall("Complication") if c.get("type") == "PHOTO_IMAGE")
+        variant = photo.find("PartImage/Variant")
+        self.assertEqual(variant.get("mode"), "AMBIENT")
+        self.assertLess(int(variant.get("value")), 255)
+        self.assertGreater(int(variant.get("value")), 0)
         clock_variant = next(face.iter("TimeText")).find("Variant")
         self.assertLess(int(clock_variant.get("value")), 255)
 
