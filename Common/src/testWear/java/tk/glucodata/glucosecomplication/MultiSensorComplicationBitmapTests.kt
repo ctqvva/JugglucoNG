@@ -48,10 +48,11 @@ class MultiSensorComplicationBitmapTests {
         val peerColor = SensorVisuals.blendArgb(base, secondColor, SensorVisuals.PEER_TEXT_BLEND)
         val primary = image.ink(primaryColor)
         val peer = image.ink(peerColor)
-        assertTrue(primary.right < image.width / 2)
-        assertTrue(peer.left > image.width / 2)
+        assertTrue(primary.right < image.width * .56f)
+        assertTrue(peer.left > image.width * .56f)
+        assertTrue("primary reading should be visibly larger", primary.height() > peer.height() * 1.15f)
         // The entire readout is on one line; there is no separate timestamp.
-        assertTrue(primary.top > 5 && primary.bottom < image.height - 5)
+        assertTrue(primary.top > 0 && primary.bottom < image.height)
         val expired = bundledFaceHeaderBitmap(multiSensorAt(values, 2_000L), font, "No value")
         assertEquals(peer, expired.ink(peerColor))
         assertTrue(expired.ink(primaryColor).height() < primary.height())
@@ -92,6 +93,35 @@ class MultiSensorComplicationBitmapTests {
         assertTrue("overflow indicator ink must be visible", marker)
         withOverflow.recycle()
         withoutOverflow.recycle()
+    }
+
+    @Test fun bundledChartUsesActualWideBitmapAndDashedFuture() {
+        val now = 10_000_000L
+        val points = listOf(tk.glucodata.GlucosePoint(now - 3_600_000L, 7f, 7f),
+            tk.glucodata.GlucosePoint(now, 6f, 6f))
+        val forecast = listOf(tk.glucodata.data.prediction.GlucosePredictionPoint(now, 6f, 1f),
+            tk.glucodata.data.prediction.GlucosePredictionPoint(now + 600_000L, 7f, .8f),
+            tk.glucodata.data.prediction.GlucosePredictionPoint(now + 1_200_000L, 8f, .6f))
+        val image = ComplicationRenderer.bundledChartBitmap(
+            listOf(ComplicationRenderer.SparkSeries(points, forecast = forecast)), now, true)!!
+        assertEquals(354, image.width)
+        assertEquals(100, image.height)
+        val actual = ComplicationRenderer.bundledChartBitmap(
+            listOf(ComplicationRenderer.SparkSeries(points)), now, true)!!
+        assertFalse("forecast extends real history with a distinct path", actual.sameAs(image))
+        image.recycle()
+        actual.recycle()
+    }
+
+    @Test fun bundledForecastRejectsWrongBaselineAndExpiredData() {
+        val now = 10_000_000L
+        val latest = tk.glucodata.GlucosePoint(now, 6f, 6f)
+        val points = listOf(tk.glucodata.data.prediction.GlucosePredictionPoint(now, 6f, 1f),
+            tk.glucodata.data.prediction.GlucosePredictionPoint(now + 300_000L, 7f, .8f))
+        assertEquals(points, matchingBundledForecast(latest, points, now, 60_000L, true))
+        assertTrue(matchingBundledForecast(latest, points, now + 60_001L, 60_000L, true).isEmpty())
+        assertTrue(matchingBundledForecast(latest, listOf(points[0].copy(value = 8f), points[1]), now, 60_000L, true).isEmpty())
+        assertTrue(matchingBundledForecast(latest, listOf(points[0].copy(timestamp = now - 60_000L), points[1]), now, 60_000L, true).isEmpty())
     }
 
     @Config(sdk = [26, 27], application = android.app.Application::class)

@@ -398,7 +398,11 @@ internal object ComplicationRenderer {
     private val sparkCacheLock = Any()
     private var sparkGeneration = 0L
 
-    internal data class SparkSeries(val points: List<GlucosePoint>, val peerColor: Int? = null)
+    internal data class SparkSeries(
+        val points: List<GlucosePoint>,
+        val peerColor: Int? = null,
+        val forecast: List<tk.glucodata.data.prediction.GlucosePredictionPoint> = emptyList(),
+    )
 
     fun invalidateSparkCache() = synchronized(sparkCacheLock) {
         sparkCache.clear()
@@ -712,8 +716,29 @@ internal object ComplicationRenderer {
         from: Long,
         to: Long,
         bandBleed: FloatArray = FloatArray(4),
+        strokeWidth: Float? = null,
     ) {
         drawSparkSeries(canvas, width, height, listOf(SparkSeries(points)), isMmol, from, to, bandBleed)
+    }
+
+    /** Match the fixed WFF viewport instead of stretching the generic square photo. */
+    internal fun bundledChartBitmap(series: List<SparkSeries>, now: Long, isMmol: Boolean): Bitmap? {
+        if (series.none { it.points.size >= 2 }) return null
+        val width = BUNDLED_CHART_WIDTH
+        val height = BUNDLED_CHART_HEIGHT
+        val from = now - SPARK_WINDOW_MS
+        val futureLimit = now + SPARK_WINDOW_MS / 4
+        val visible = series.map { lane ->
+            lane.copy(forecast = lane.forecast.filter { it.timestamp <= futureLimit })
+        }
+        val end = maxOf(now, visible.maxOfOrNull { it.forecast.lastOrNull()?.timestamp ?: now } ?: now)
+        val (bmp, canvas) = bitmap(width, height)
+        canvas.save()
+        canvas.translate(0f, 4f)
+        drawSparkSeries(canvas, width.toFloat(), height - 8f, visible, isMmol, from, end,
+            bandBleed = floatArrayOf(0f, 4f, 0f, 4f), strokeWidth = 3f)
+        canvas.restore()
+        return bmp
     }
 
     private fun drawSparkSeries(
@@ -725,6 +750,7 @@ internal object ComplicationRenderer {
         from: Long,
         to: Long,
         bandBleed: FloatArray = FloatArray(4),
+        strokeWidth: Float? = null,
     ) {
         val points = series.flatMap { it.points }
         if (points.size < 2 || width <= 0f || height <= 0f) return
@@ -735,8 +761,9 @@ internal object ComplicationRenderer {
         // data, but never to a span narrower than MIN_SPAN, or a calm hour of
         // readings is amplified into a mountain range. This is what made the
         // complication look nothing like the chart in the app.
-        var minValue = points.minOf { it.value }
-        var maxValue = points.maxOf { it.value }
+        val forecasts = series.flatMap { it.forecast }
+        var minValue = minOf(points.minOf { it.value }, forecasts.minOfOrNull { it.value } ?: Float.MAX_VALUE)
+        var maxValue = maxOf(points.maxOf { it.value }, forecasts.maxOfOrNull { it.value } ?: -Float.MAX_VALUE)
         val minSpan = if (isMmol) 3f else 54f
         if (maxValue - minValue < minSpan) {
             val mid = (maxValue + minValue) / 2f
@@ -800,7 +827,7 @@ internal object ComplicationRenderer {
         paint.style = Paint.Style.STROKE
         // ~1.3% of the width, as the app strokes it. At 6% the trace was a
         // chunky ribbon rather than a line.
-        paint.strokeWidth = (width * 0.014f).coerceIn(1.5f, 6f)
+        paint.strokeWidth = strokeWidth ?: (width * 0.014f).coerceIn(1.5f, 6f)
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeJoin = Paint.Join.ROUND
         // Explicitly, before any shader: the band fill above left its own colour
@@ -848,6 +875,23 @@ internal object ComplicationRenderer {
             val newest = lane.points.last()
             paint.style = Paint.Style.FILL
             canvas.drawCircle(x(newest.timestamp), y(newest.value), paint.strokeWidth * 1.35f, paint)
+            // Forecasts remain visually distinct from measured history. Start
+            // from the exact plotted sample, with no solid or synthetic link.
+            if (lane.forecast.size >= 2) {
+                val forecast = Path().apply {
+                    moveTo(x(newest.timestamp), y(newest.value))
+                    lane.forecast.drop(1).forEach { lineTo(x(it.timestamp), y(it.value)) }
+                }
+                paint.style = Paint.Style.STROKE
+                paint.shader = null
+                paint.color = lane.peerColor ?: neutral()
+                paint.alpha = 165
+                paint.strokeWidth *= .8f
+                paint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f, 4f), 0f)
+                canvas.drawPath(forecast, paint)
+                paint.pathEffect = null
+                paint.alpha = 255
+            }
         }
         paint.shader = null
     }

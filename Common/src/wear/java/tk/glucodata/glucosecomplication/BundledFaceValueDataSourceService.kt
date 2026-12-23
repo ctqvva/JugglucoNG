@@ -84,21 +84,23 @@ internal fun bundledFaceHeaderBitmap(
     // count instead of squeezing all values into illegible columns.
     val visible = values.take(BUNDLED_FACE_HEADER_MAX_LANES)
     val hiddenCount = values.size - visible.size
-    val cell = width.toFloat() / visible.size
+    val primaryWidth = width * if (visible.size == 2) .56f else .42f
+    val peerWidth = (width - primaryWidth) / (visible.size - 1)
     visible.forEachIndexed { index, value ->
-        val x = cell * index
+        val cell = if (index == 0) primaryWidth else peerWidth
+        val x = if (index == 0) 0f else primaryWidth + peerWidth * (index - 1)
         val ink = SensorVisuals.blendArgb(0xffe3e2de.toInt(), value.colorArgb,
             if (index == 0) SensorVisuals.PRIMARY_TEXT_BLEND else SensorVisuals.PEER_TEXT_BLEND)
         val reading = value.reading
         val rate = reading?.rate?.takeIf { it.isFinite() }
-        val arrow = if (rate == null) 0f else (cell * .24f).coerceAtMost(40f)
+        val arrow = if (rate == null) 0f else (cell * .24f).coerceAtMost(if (index == 0) 49f else 34f)
         val gap = if (rate == null) 0f else 8f
         val hasOverflow = hiddenCount > 0 && index == visible.lastIndex
         val markerWidth = if (hasOverflow) 28f else 0f
         val textWidth = cell - arrow - gap - markerWidth - 10f
         val valueText = reading?.text ?: missingText
         val font = if (reading == null) light else bold
-        val size = if (reading == null) 24f else 55f
+        val size = if (reading == null) 24f else if (index == 0) 66f else 45f
         paint.typeface = font
         paint.textSize = size
         val measured = paint.measureText(valueText).coerceAtMost(textWidth)

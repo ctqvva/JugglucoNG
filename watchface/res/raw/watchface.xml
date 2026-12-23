@@ -68,11 +68,11 @@
              first version so the trace, its target-range band and the
              out-of-range colouring stay legible. -->
         <ComplicationSlot x="48" y="204" width="354" height="100"
-            slotId="2" isCustomizable="FALSE" displayName="chart_slot_label"
-            supportedTypes="PHOTO_IMAGE SMALL_IMAGE LONG_TEXT EMPTY">
+            slotId="9" isCustomizable="FALSE" displayName="chart_slot_label"
+            supportedTypes="PHOTO_IMAGE EMPTY">
             <Variant mode="AMBIENT" target="alpha" value="0" />
             <DefaultProviderPolicy
-                primaryProvider="tk.glucodata.ng/tk.glucodata.glucosecomplication.ChartDataSourceService"
+                primaryProvider="tk.glucodata.ng/tk.glucodata.glucosecomplication.BundledFaceChartDataSourceService"
                 primaryProviderType="PHOTO_IMAGE"
                 defaultSystemProvider="EMPTY"
                 defaultSystemProviderType="PHOTO_IMAGE" />
@@ -80,26 +80,6 @@
             <Complication type="PHOTO_IMAGE">
                 <PartImage x="0" y="0" width="354" height="100">
                     <Image resource="[COMPLICATION.PHOTO_IMAGE]" />
-                </PartImage>
-            </Complication>
-            <Complication type="SMALL_IMAGE">
-                <PartImage x="0" y="0" width="354" height="100">
-                    <Image resource="[COMPLICATION.SMALL_IMAGE]" />
-                </PartImage>
-            </Complication>
-            <Complication type="LONG_TEXT">
-                <!-- A LONG_TEXT complication may carry no image at all;
-                     rendering only the image would leave the slot blank. -->
-                <PartText x="0" y="28" width="240" height="44">
-                    <Text align="CENTER" ellipsis="TRUE">
-                        <Font family="ibm_plex_sans_bold" size="32"
-                            color="#ffffffff">
-                            <Template><![CDATA[%s]]><Parameter expression="[COMPLICATION.TEXT]" /></Template>
-                        </Font>
-                    </Text>
-                </PartText>
-                <PartImage x="248" y="8" width="102" height="84">
-                    <Image resource="[COMPLICATION.SMALL_IMAGE]" />
                 </PartImage>
             </Complication>
             <Complication type="EMPTY">

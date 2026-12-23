@@ -106,7 +106,7 @@ class WatchFacePackageTests(unittest.TestCase):
             self.assertTrue(template.findall("Parameter"), "WFF requires a Parameter in every Template")
         for slot in face.iter("ComplicationSlot"):
             empty = next(c for c in slot.findall("Complication") if c.get("type") == "EMPTY")
-            self.assertEqual(["--"] if slot.get("slotId") in {"2", "5"} else [], [f.text for f in empty.iter("Font")])
+            self.assertEqual(["--"] if slot.get("slotId") in {"9", "5"} else [], [f.text for f in empty.iter("Font")])
 
     def test_validator_parser_requires_explicit_success(self):
         token = "A" * 43 + "=:MS4xLjA="
@@ -157,7 +157,7 @@ class WatchFacePackageTests(unittest.TestCase):
         }
         self.assertEqual(
             customizable,
-            {"5": "FALSE", "2": "FALSE", "6": "FALSE", "3": "TRUE", "4": "TRUE", "7": "TRUE", "8": "TRUE"},
+            {"5": "FALSE", "9": "FALSE", "6": "FALSE", "3": "TRUE", "4": "TRUE", "7": "TRUE", "8": "TRUE"},
         )
 
     def test_slots_use_only_wff_types_and_render_each(self):
@@ -231,19 +231,14 @@ class WatchFacePackageTests(unittest.TestCase):
         self.assertEqual(image.get("width"), slot.get("width"))
         self.assertEqual(image.get("height"), slot.get("height"))
 
-    def test_chart_slot_long_text_renders_text(self):
+    def test_chart_slot_matches_native_bitmap_dimensions_and_fixed_provider(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
-        slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "2"
-        )
-        long_text = next(
-            c for c in slot.findall("Complication") if c.get("type") == "LONG_TEXT"
-        )
-        # LONG_TEXT may carry no image; rendering only SMALL_IMAGE
-        # would leave a valid text complication blank in this slot.
-        self.assertIn(
-            "[COMPLICATION.TEXT]", ET.tostring(long_text, encoding="unicode")
-        )
+        slot = next(s for s in face.iter("ComplicationSlot") if s.get("slotId") == "9")
+        self.assertTrue(slot.find("DefaultProviderPolicy").get("primaryProvider").endswith("BundledFaceChartDataSourceService"))
+        provider = (ROOT / "Common/src/wear/java/tk/glucodata/glucosecomplication/BundledFaceChartDataSourceService.kt").read_text()
+        self.assertIn(f'BUNDLED_CHART_WIDTH = {slot.get("width")}', provider)
+        self.assertIn(f'BUNDLED_CHART_HEIGHT = {slot.get("height")}', provider)
+        self.assertEqual(slot.get("supportedTypes"), "PHOTO_IMAGE EMPTY")
 
     def test_provider_data_expires_with_the_reading(self):
         data = (
@@ -315,7 +310,7 @@ class WatchFacePackageTests(unittest.TestCase):
     def test_chart_slot_renders_photo_image(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
         slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "2"
+            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "9"
         )
         photo = next(
             c for c in slot.findall("Complication") if c.get("type") == "PHOTO_IMAGE"

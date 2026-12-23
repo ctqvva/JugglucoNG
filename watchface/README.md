@@ -40,9 +40,10 @@ with no manual complication picking:
   visible in the chart and is indicated by an overflow count. Each displayed
   reading expires independently; a missing reading shows the existing
   localized “No value” label instead of a stale number.
-- **Chart slot** — `ChartDataSourceService` as `PHOTO_IMAGE` (the
-  wear manifest lists the type by its legacy name `LARGE_IMAGE`),
-  drawn with its target-range band and out-of-range colouring.
+- **Chart slot** — `BundledFaceChartDataSourceService` renders directly at
+  the wide slot aspect, with the existing target-range band and out-of-range
+  colouring. When enabled, matching fresh predictions for the displayed
+  sensor lanes extend their traces as dashed lines; they expire independently.
 - **Date** — the system day/date source uses the device's regional formatting.
 - **Optional slots** — four customizable complications; the original two keep
   their battery and step-count defaults and selections. Two smaller slots

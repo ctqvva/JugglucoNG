@@ -155,6 +155,7 @@ class ChartDataSourceService : ChartComplicationBase() {
         fun update() {
             ComplicationRenderer.invalidateSparkCache()
             runCatching { updateRequester.requestUpdateAll() }
+            BundledFaceChartDataSourceService.update()
             ChartValueDataSourceService.update()
             ChartValueArrowDataSourceService.update()
             ChartFullDataSourceService.update()
