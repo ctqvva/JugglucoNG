@@ -67,6 +67,20 @@ internal class AiDexSampleJournal(private val file: File) {
         changed.size
     }
 
+    fun removeIf(predicate: (AiDexSourceSample) -> Boolean): Int = synchronized(lock) {
+        load()
+        val kept = TreeMap<Long, AiDexSourceSample>()
+        var removed = 0
+        samples.forEach { (minute, sample) ->
+            if (predicate(sample)) removed++ else kept[minute] = sample
+        }
+        if (removed == 0) return@synchronized 0
+        if (file.exists()) compact(kept.values)
+        samples.clear()
+        samples.putAll(kept)
+        removed
+    }
+
     fun bytes(): ByteArray = synchronized(lock) { load(); file.takeIf { it.exists() }?.readBytes() ?: ByteArray(0) }
 
     private fun load() {
@@ -109,10 +123,10 @@ internal class AiDexSampleJournal(private val file: File) {
         runCatching { quarantineListener?.invoke(moved, error) }
     }
 
-    private fun compact() {
+    private fun compact(entries: Collection<AiDexSourceSample> = samples.values) {
         val staging = File(file.parentFile, file.name + ".tmp")
         FileOutputStream(staging).use { stream ->
-            samples.values.forEach { stream.write(encode(it)) }
+            entries.forEach { stream.write(encode(it)) }
             stream.flush()
             stream.fd.sync()
         }
