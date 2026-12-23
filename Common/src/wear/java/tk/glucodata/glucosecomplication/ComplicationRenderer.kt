@@ -402,6 +402,7 @@ internal object ComplicationRenderer {
         val points: List<GlucosePoint>,
         val peerColor: Int? = null,
         val forecast: List<tk.glucodata.data.prediction.GlucosePredictionPoint> = emptyList(),
+        val palette: tk.glucodata.ui.WearTracePalette? = null,
     )
 
     fun invalidateSparkCache() = synchronized(sparkCacheLock) {
@@ -909,18 +910,16 @@ internal object ComplicationRenderer {
         // a limit already shows.
         val veryLow = threshold(Natives::alarmverylow, GlucoseRangeColors.defaultVeryLow(isMmol))
         val veryHigh = threshold(Natives::alarmveryhigh, GlucoseRangeColors.defaultVeryHigh(isMmol))
-        val stops = tk.glucodata.ui.GlucoseChartBands.verticalStops(
-            veryHigh = androidx.compose.ui.graphics.Color(GlucoseRangeColors.veryHigh(DARK)),
-            high = androidx.compose.ui.graphics.Color(GlucoseRangeColors.high(DARK)),
-            inRange = androidx.compose.ui.graphics.Color(neutral()),
-            low = androidx.compose.ui.graphics.Color(GlucoseRangeColors.low(DARK)),
-            veryLow = androidx.compose.ui.graphics.Color(GlucoseRangeColors.veryLow(DARK)),
-            yVeryHigh = y(veryHigh),
-            yHigh = y(high),
-            yLow = y(low),
-            yVeryLow = y(veryLow),
-            chartHeightPx = height,
-            fadePx = height * 0.06f,
+        fun stopsFor(palette: tk.glucodata.ui.WearTracePalette) =
+            tk.glucodata.ui.GlucoseChartBands.verticalStops(
+                veryHigh = palette.veryHigh, high = palette.high, inRange = palette.inRange,
+                low = palette.low, veryLow = palette.veryLow,
+                yVeryHigh = y(veryHigh), yHigh = y(high), yLow = y(low), yVeryLow = y(veryLow),
+                chartHeightPx = height, fadePx = height * 0.06f,
+            )
+        val defaultPalette = tk.glucodata.ui.wearTracePalette(
+            androidx.compose.ui.graphics.Color(neutral()), androidx.compose.ui.graphics.Color(neutral()),
+            null, false,
         )
 
         paint.style = Paint.Style.STROKE
@@ -937,24 +936,28 @@ internal object ComplicationRenderer {
         // LinearGradient needs strictly ascending positions; equal ones arise
         // whenever two thresholds land on the same pixel, which off-canvas
         // limits routinely do.
-        val ascending = ArrayList<Pair<Float, Int>>(stops.size)
-        stops.forEach { (position, color) ->
-            val last = ascending.lastOrNull()?.first
-            if (last == null || position > last) ascending += position to color.toArgb()
-        }
-        val gradient = if (ascending.size >= 2) {
-            runCatching {
-                android.graphics.LinearGradient(
-                    0f, 0f, 0f, height,
-                    IntArray(ascending.size) { ascending[it].second },
-                    FloatArray(ascending.size) { ascending[it].first },
-                    android.graphics.Shader.TileMode.CLAMP,
-                )
-            }.getOrNull()
-        } else {
-            null
-        }
+        fun gradientFor(palette: tk.glucodata.ui.WearTracePalette): android.graphics.LinearGradient? {
+            val stops = stopsFor(palette)
+            val ascending = ArrayList<Pair<Float, Int>>(stops.size)
+            stops.forEach { (position, color) ->
+                val last = ascending.lastOrNull()?.first
+                if (last == null || position > last) ascending += position to color.toArgb()
+            }
+            return if (ascending.size >= 2) {
+                runCatching {
+                    android.graphics.LinearGradient(
+                        0f, 0f, 0f, height,
+                        IntArray(ascending.size) { ascending[it].second },
+                        FloatArray(ascending.size) { ascending[it].first },
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+                }.getOrNull()
+            } else {
+                null
+            }
 
+        }
+        val gradient = gradientFor(defaultPalette)
         val primaryStroke = paint.strokeWidth
         // Peers first, on the same axis; their stable sensor tints distinguish
         // their traces even when the primary passes through an alarm band.
@@ -962,8 +965,9 @@ internal object ComplicationRenderer {
             if (lane.points.size < 2) return@forEach
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = if (lane.peerColor == null) primaryStroke else primaryStroke * 0.78f
-            paint.color = lane.peerColor ?: neutral()
-            paint.shader = if (lane.peerColor == null) gradient else null
+            paint.color = lane.palette?.inRange?.toArgb() ?: lane.peerColor ?: neutral()
+            paint.shader = lane.palette?.let(::gradientFor) ?: if (lane.peerColor == null) gradient else null
+            if (paint.shader != null) paint.alpha = 255
             val trace = Path()
             lane.points.forEachIndexed { index, point ->
                 val px = x(point.timestamp)

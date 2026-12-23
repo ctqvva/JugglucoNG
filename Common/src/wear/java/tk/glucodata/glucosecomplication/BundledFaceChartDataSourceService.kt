@@ -1,6 +1,7 @@
 package tk.glucodata.glucosecomplication
 
 import android.graphics.Bitmap
+import androidx.compose.ui.graphics.toArgb
 import android.graphics.drawable.Icon
 import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationType
@@ -106,7 +107,7 @@ class BundledFaceChartDataSourceService : SuspendingTimelineComplicationDataSour
         // and forecast the visible header lanes without unbounded RPCs/bitmaps.
         val lanes = selected.mapIndexed { index, sensor -> async(Dispatchers.IO) {
             try {
-                loadLane(sensor, index, colors, isMmol, now)
+                loadLane(sensor, index, colors, isMmol, now, selected.size > 1)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -142,7 +143,7 @@ class BundledFaceChartDataSourceService : SuspendingTimelineComplicationDataSour
         ComplicationDataTimeline(default, entries)
     }
 
-    private suspend fun loadLane(sensor: String, index: Int, colors: Map<String, Int>, isMmol: Boolean, now: Long): ChartLane? {
+    private suspend fun loadLane(sensor: String, index: Int, colors: Map<String, Int>, isMmol: Boolean, now: Long, multiSensor: Boolean): ChartLane? {
         val mode = CurrentDisplaySource.resolveViewModeForSensor(sensor)
         val raw = mode == 1 || mode == 3
         val history = NotificationHistorySource.getDisplayHistory(now - 3 * 3_600_000L, isMmol, sensor)
@@ -159,8 +160,15 @@ class BundledFaceChartDataSourceService : SuspendingTimelineComplicationDataSour
         }
         if (shown.size < 2) return null
         val latest = shown.last()
-        val tint = if (index == 0) null else SensorVisuals.blendArgb(
-            WearSensorSelection.colorOf(sensor, colors) ?: 0xffe3e2de.toInt(), 0xffe3e2de.toInt(), .46f)
+        val picked = SensorVisuals.colorOverrideArgb(sensor)
+        val identity = picked ?: WearSensorSelection.colorOf(sensor, colors)
+            .takeIf { multiSensor || index > 0 }
+        val palette = tk.glucodata.ui.wearTracePalette(
+            androidx.compose.ui.graphics.Color(0xffe3e2de.toInt()),
+            androidx.compose.ui.graphics.Color(0xffa9a9a9.toInt()),
+            identity?.let { androidx.compose.ui.graphics.Color(it) }, picked != null, peer = index > 0,
+        )
+        val tint = if (index == 0) null else palette.inRange.toArgb()
         val eligible = index < BUNDLED_FACE_HEADER_MAX_LANES && WearPrediction.isEnabled() &&
             now - latest.timestamp in 0..Notify.glucosetimeout && chart.lastOrNull()?.timestamp == latest.timestamp
         val readsLocally = SensorOwnershipRuntime.readsLocally(sensor)
@@ -177,7 +185,7 @@ class BundledFaceChartDataSourceService : SuspendingTimelineComplicationDataSour
         ) { WearPrediction.forecast(chart, isMmol, raw) }
         val forecast = matchingBundledForecast(latest, projection, at, Notify.glucosetimeout, isMmol)
         val expires = (latest.timestamp + Notify.glucosetimeout).takeIf { forecast.isNotEmpty() }
-        return ChartLane(sensor, mode, ComplicationRenderer.SparkSeries(shown, tint, forecast), expires, readsLocally)
+        return ChartLane(sensor, mode, ComplicationRenderer.SparkSeries(shown, tint, forecast, palette), expires, readsLocally)
     }
 
     companion object {
