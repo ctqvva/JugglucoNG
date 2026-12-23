@@ -209,17 +209,24 @@ These changes have not yet been retested against the physical patch. Until they
 are, the driver remains experimental and the K/B caveat above still applies.
 
 A later report showed the patch connecting but the start/end date landing a month
-early. Flash memory can contain factory/pre-activation samples, so a start taken
-from the raw flash count is not trusted beyond the patch's rated 15 days. The
-start policy now:
+early. The vendor SDK reads the `0x09`/`0x0A` position and count fields
+little-endian; parsing them big-endian inflated the sample count (wrong start) and
+made `expectedFrameLength` wait for a ~51 KB page, so real replies and all later
+frames stayed buffered. The parser now matches the SDK, and the flash count is
+still not trusted beyond the patch's rated 15 days.
 
-* discards any estimate older than `now - 15 days`;
-* keeps the later of the flash and live-index estimates, so a small live index
-  corrects an inflated flash count;
-* falls back to registration (or today) instead of displaying a stale month-old
-  date;
-* sets the expected end to start + 15 days, matching the vendor's patch lifetime.
+The 15-day clamp itself caused a follow-up bug: once a patch outlives its rating,
+`now - 15 days` creeps past the real start, and clamping the date to "today" made
+the sensor look brand new every day ("продляется на новый срок"). The start policy
+now:
 
-The logs now print `Flash window start=... total=...` and `Live index corrected
-the sensor start to ...`; a fresh hardware log will show whether the controller's
-count or the live index is the reliable anchor.
+* keeps the **live-index estimate unconditionally** (the index counts minutes of
+  actual wear, so it stays honest even past the rating);
+* discards flash-derived estimates older than `now - 15 days`;
+* keeps the later-wins rule for flash estimates so a small live index corrects an
+  inflated flash count;
+* sets the expected end to start + 15 days from the real start — a patch that
+  outlives its rating simply shows an end date in the past instead of renewing.
+
+The logs print `Flash window start=... total=...`, `Live index corrected the
+sensor start to ...`, and per-frame `RX <len> bytes cmd=0x..` lines.

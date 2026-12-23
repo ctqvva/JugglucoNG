@@ -15,6 +15,12 @@ object ZikiStartPolicy {
     /**
      * Returns [candidateMs] when it should replace the stored start, or null when
      * it is implausible or older than the estimate already stored.
+     *
+     * A candidate derived from the live index is authoritative: the index counts
+     * minutes of actual wear, so it may legitimately sit outside the rated 15-day
+     * window when a patch outlives its rating, and it always replaces an earlier
+     * (e.g. inflated flash-derived) estimate. Flash-derived candidates still obey
+     * the lifetime window and the later-wins rule.
      */
     fun selectStartMs(
         storedStartMs: Long,
@@ -23,10 +29,7 @@ object ZikiStartPolicy {
         fromLiveIndex: Boolean = false,
     ): Long? {
         if (candidateMs <= 0L) return null
-        val earliest = if (nowMs > 0L) nowMs - LIFETIME_MS else 0L
-        if (candidateMs < earliest) return null
-        // The live index counts the active session, so it is authoritative even
-        // when an earlier flash estimate is already stored.
+        if (!fromLiveIndex && nowMs > 0L && candidateMs < nowMs - LIFETIME_MS) return null
         if (!fromLiveIndex &&
             storedStartMs > 0L &&
             candidateMs <= storedStartMs + HOUR_MS

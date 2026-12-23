@@ -68,13 +68,10 @@ object ZikiPersistence {
         val stored = prefs(context).getLong(KEY_START_MS, 0L).takeIf { it > 0L }
         val registered = registeredAtMs(context)
         val candidate = stored ?: registered
-        val now = System.currentTimeMillis()
-        val earliest = now - ZikiStartPolicy.lifetimeMs()
-        if (candidate >= earliest) return candidate
-        // A stored/first-registration date older than one patch lifetime cannot be
-        // the active sensor's start. Prefer registration when it is still plausible,
-        // otherwise today; the next flash/live estimate can refine it.
-        return registered.takeIf { it in earliest..now } ?: now
+        if (candidate > 0L) return candidate
+        // Nothing learned yet: registration is the best first guess, and the next
+        // flash/live estimate replaces it.
+        return registered
     }
 
     /** Next flash index to fetch. Zero means "from the beginning". */

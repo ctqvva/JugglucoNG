@@ -40,6 +40,14 @@ class ZikiStartPolicyTests {
     }
 
     @Test
+    fun aLiveEstimateSurvivesTheRatedLifetimeWindow() {
+        // A patch that outlives its rating keeps its real (old) start date; the
+        // 15-day floor only guards flash-derived candidates.
+        val liveStart = now - 16 * day
+        assertEquals(liveStart, ZikiStartPolicy.selectStartMs(0L, liveStart, now, fromLiveIndex = true))
+    }
+
+    @Test
     fun anOlderEstimateDoesNotMoveTheStartBackwards() {
         val stored = now - 5 * day
         assertNull(ZikiStartPolicy.selectStartMs(stored, now - 10 * day, now))
@@ -52,12 +60,7 @@ class ZikiStartPolicyTests {
     }
 
     @Test
-    fun anImplausibleLiveEstimateIsStillRejected() {
-        assertNull(ZikiStartPolicy.selectStartMs(now - 2 * day, now - 16 * day, now, fromLiveIndex = true))
-    }
-
-    @Test
-    fun aCandidateOlderThanTheRatedLifetimeIsRejected() {
+    fun aFlashCandidateOlderThanTheRatedLifetimeIsRejected() {
         assertNull(ZikiStartPolicy.selectStartMs(0L, now - 16 * day, now))
     }
 }
