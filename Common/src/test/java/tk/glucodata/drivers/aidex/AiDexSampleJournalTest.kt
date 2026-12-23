@@ -112,4 +112,41 @@ class AiDexSampleJournalTest {
         assertEquals(listOf(sample(0, factory = 101f)), AiDexSampleJournal(file).snapshot())
         assertTrue(file.length() < 44 * 260)
     }
+
+    @Test fun `removeIf compacts removed entries across reloads including empty journal`() {
+        val file = File(temporary.newFolder(), "source.bin")
+        val journal = AiDexSampleJournal(file)
+        val bootstrapImport = sample(0, AiDexSourceSample.BOOTSTRAP, 130f)
+        val directLive = sample(1, AiDexSourceSample.LIVE, 105f)
+        journal.appendAll(listOf(bootstrapImport, directLive))
+
+        assertEquals(1, journal.removeIf { it.origin == AiDexSourceSample.BOOTSTRAP })
+        assertEquals(listOf(directLive), AiDexSampleJournal(file).snapshot())
+
+        assertEquals(1, journal.removeIf { true })
+        assertEquals(emptyList<AiDexSourceSample>(), AiDexSampleJournal(file).snapshot())
+    }
+
+    @Test fun `removeIf keeps in-memory cache intact when compaction fails`() {
+        val folder = temporary.newFolder()
+        val file = File(folder, "source.bin")
+        val journal = AiDexSampleJournal(file)
+        val bootstrapImport = sample(0, AiDexSourceSample.BOOTSTRAP, 130f)
+        val directLive = sample(1, AiDexSourceSample.LIVE, 105f)
+        journal.appendAll(listOf(bootstrapImport, directLive))
+
+        val blockingTmp = File(folder, file.name + ".tmp")
+        assertTrue(blockingTmp.mkdir())
+        assertThrows(java.io.IOException::class.java) {
+            journal.removeIf { it.origin == AiDexSourceSample.BOOTSTRAP }
+        }
+        // Cache and disk still agree so a later retry does not lose the pending deletion.
+        assertEquals(listOf(bootstrapImport, directLive), journal.snapshot())
+        assertEquals(listOf(bootstrapImport, directLive), AiDexSampleJournal(file).snapshot())
+
+        assertTrue(blockingTmp.delete())
+        assertEquals(1, journal.removeIf { it.origin == AiDexSourceSample.BOOTSTRAP })
+        assertEquals(listOf(directLive), journal.snapshot())
+        assertEquals(listOf(directLive), AiDexSampleJournal(file).snapshot())
+    }
 }
