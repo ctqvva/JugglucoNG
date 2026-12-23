@@ -396,6 +396,34 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     }
             }
         }
+
+        /**
+         * Blocking sensor-only Room history for shared/main code. Unlike
+         * [getHistoryForNotificationForSensor], this returns only this sensor's
+         * own rows (never imported or unknown-source history), never falls back
+         * to the main sensor, and returns null when the query could not be answered.
+         */
+        @JvmStatic
+        fun getHistoryForSensorBlocking(
+            sensorSerial: String?,
+            startTime: Long,
+            isMmol: Boolean,
+        ): List<tk.glucodata.GlucosePoint>? {
+            val serial = SensorIdentity.resolveAppSensorId(sensorSerial) ?: return null
+            return try {
+                kotlinx.coroutines.runBlocking {
+                    HistoryRepository()
+                        .getHistoryForSensorOrNull(serial, startTime)
+                        ?.inDisplayUnit(isMmol)
+                        ?.map { p -> p.toSharedGlucosePoint() }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "getHistoryForSensorBlocking failed for $serial", e)
+                null
+            }
+        }
         
         /**
          * Blocking ownership for shared/main renderers, so the notification

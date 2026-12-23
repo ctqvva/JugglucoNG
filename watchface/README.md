@@ -34,29 +34,21 @@ sources the JugglucoNG Wear OS app already provides, preset as the
 default providers, so the face shows data right after installation
 with no manual complication picking:
 
-- **Glucose slot** — `ArrowValueDataSourceService` as `SHORT_TEXT`.
-  The text is the value only; the trend arrow is the monochromatic
-  image (the app renderer's own arrow geometry) and the title is the
-  time the reading was taken, with its age appended once it is a few
-  minutes old, and the arrow dims as the reading ages — faces render
-  the value text full bright whatever its age, so the title and the
-  arrow carry the staleness signal. With no current reading —
-  including a stale one past the app's glucose timeout — the
-  provider sends its "no value" text and no arrow, and the
-  complication data carries a valid-time range ending at the
-  reading's deadline (`GlucoseComplicationData`), so a stale value
-  is never presented as current even if no later update callback
-  arrives. The value box fits a three-digit mg/dL reading clear of
-  the arrow.
-- **Chart slot** — `ChartDataSourceService` as `PHOTO_IMAGE` (the
-  wear manifest lists the type by its legacy name `LARGE_IMAGE`),
-  drawn by the app's complication renderer with its target-range
-  band and muted red/amber out-of-range colouring.
-- **Bottom slots** — standard user-customizable complication slots,
-  defaulting to the system watch-battery (left) and step-count
-  (right) providers, set inward and up from the bezel curve. The
-  glucose and chart slots are fixed; only these two can be changed
-  in the editor, which is why the face is editable.
+- **Glucose slot** — the dedicated `BundledFaceValueDataSourceService`
+  photo-image timeline displays up to three selected sensor values and arrows,
+  with no timestamp under fresh readings. A fourth or later selection stays
+  visible in the chart and is indicated by an overflow count. Each displayed
+  reading expires independently; a missing reading shows the existing
+  localized “No value” label instead of a stale number.
+- **Chart slot** — `BundledFaceChartDataSourceService` renders directly at
+  the wide slot aspect, with the existing target-range band and out-of-range
+  colouring. When enabled, matching fresh predictions for the displayed
+  sensor lanes extend their traces as dashed lines; they expire independently.
+- **Date** — the system day/date source uses the device's regional formatting.
+- **Optional slots** — four customizable complications; the original two keep
+  their battery and step-count defaults and selections. Two compact slots beside the clock
+  start empty. The larger pair below the taller chart supports ranged and goal-progress providers
+  as well as text and images.
 
 Typography is IBM Plex Sans, the font the app ships, as two static
 weights in `res/font/` — Light for the clock and captions, Bold for
@@ -65,17 +57,10 @@ static files were instantiated from the app's variable font
 (`Common/src/main/res/font/ibm_plex_sans_var.ttf`, SIL Open Font
 License 1.1, named in the fonts' name tables).
 
-The face shows time and date at the top, the large glucose value with
-trend arrow in the middle, the chart under it, and the two bottom
-slots. In ambient (always-on) mode only the time, the glucose value
-with its arrow and the measured-at time stay, all dimmed to match.
-Tapping a slot runs the provider's tap action and opens JugglucoNG
-on the watch.
-
-The value colour is deliberately neutral. `SHORT_TEXT` carries no
-range information, so colouring the value green would claim "in
-range" for every reading. Colour by range would need the provider to
-expose it (for example via `RANGED_VALUE`) and is left for a follow-up.
+The face shows time and date above the glucose readout, then the chart
+and optional complications. Ambient mode shows only time and glucose, dimmed
+to match. Glucose and chart taps open JugglucoNG; the optional complications
+use their own provider's tap action.
 
 ## Build
 

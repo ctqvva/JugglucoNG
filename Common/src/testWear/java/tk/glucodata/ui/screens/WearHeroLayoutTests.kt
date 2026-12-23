@@ -18,6 +18,15 @@ class WearHeroLayoutTests {
         assertEquals(5, heroJournalSideY(square, 21, 32, 45, 5, 28, 4))
     }
 
+    @Test fun compactHorizontalTotalsFitBelowWideHero() {
+        val screen = HeroJournalScreen(0f, 20f, 1f, 1f, 203, 203, true)
+        val width = 145
+        val x = (203 - width) / 2
+        val y = heroJournalSideY(screen, x, width, 15, 50, 62, 4)
+        assertEquals(50, y)
+        assertTrue(screen.contains(x, y!!, width, 15, 4))
+    }
+
     @Test fun ordinaryTwoSensorWatchFitsBothReadingsInline() {
         assertTrue(heroFitsInline(192, 1f, 1, false))
     }

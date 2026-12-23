@@ -104,6 +104,17 @@ class JournalComplicationTests {
         assertTrue(pending.values.all { it == null })
     }
 
+    @Test fun inactiveCarbsAreOmittedFromSingleAndCombinedRenderings() {
+        val metrics = JournalComplicationMetric.entries
+        val confirmed = journalComplicationValues(metrics, snapshot(insulin()), now, Locale.US)
+        val values = confirmed.values.map { it?.value }
+        assertEquals("0", values.last())
+        assertEquals(metrics.dropLast(1), visibleJournalComplicationValues(metrics, values).map { it.first })
+        assertTrue(visibleJournalComplicationValues(listOf(JournalComplicationMetric.COB), listOf("0")).isEmpty())
+        assertEquals(metrics, visibleJournalComplicationValues(metrics, listOf("2", "0", "12,5")).map { it.first })
+        assertEquals(metrics, visibleJournalComplicationValues(metrics, listOf("2", "0", null)).map { it.first })
+    }
+
     @Test fun providerRequestsShareOneFiveMinuteWindowOnlyAfterSend() = runBlocking {
         val throttle = JournalComplicationRequestThrottle()
         var elapsed = 1_000L

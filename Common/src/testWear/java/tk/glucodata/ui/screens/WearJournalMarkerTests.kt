@@ -17,6 +17,17 @@ class WearJournalMarkerTests {
         WearJournalSync.Entry(timestamp, timestamp, type, 1f, "", pending = pending)
 
     @Test
+    fun stemReachesRoundedPillRatherThanInvisibleCorner() {
+        val chip = Rect(10f, 10f, 50f, 30f)
+        val diagonal = journalStemEnd(Offset(60f, 40f), chip, 0.5f)
+        val capCenter = Offset(40f, 20f)
+        assertEquals(9.5f, (diagonal - capCenter).getDistance(), 0.001f)
+        assertTrue(diagonal.x < chip.right && diagonal.y < chip.bottom)
+        assertEquals(Offset(30f, 29.5f), journalStemEnd(Offset(30f, 40f), chip, 0.5f))
+        assertEquals(Offset(10.5f, 20f), journalStemEnd(Offset(0f, 20f), chip, 0.5f))
+    }
+
+    @Test
     fun onlyConfirmedEntriesInVisibleWindow() {
         val entries = listOf(
             entry(300, WearJournalSync.TYPE_CARBS),

@@ -84,6 +84,13 @@ internal fun journalComplicationValue(
     locale: Locale,
 ): JournalComplicationValue? = journalComplicationValues(listOf(metric), snapshot, nowMillis, locale).values.single()
 
+/** Keep confirmed zero distinct from unavailable data, but do not draw inactive
+ * carbs. Insulin zeros still have meaning for individually selected slots. */
+internal fun visibleJournalComplicationValues(
+    metrics: List<JournalComplicationMetric>, values: List<String?>,
+): List<Pair<JournalComplicationMetric, String?>> =
+    metrics.zip(values).filterNot { (metric, value) -> metric == JournalComplicationMetric.COB && value == "0" }
+
 /** Transparent, native-aspect readout for the wider photo-image slots.
  * Keep metric names explicit: IOB and eIOB share the same unit but are not interchangeable. */
 internal fun journalComplicationBitmap(rows: List<Pair<String, String>>, plex: Typeface): Bitmap {
@@ -189,7 +196,9 @@ abstract class JournalComplicationDataSourceService internal constructor(
         val tap = GlucoseComplicationData.tapAction()
         val validity = validUntilMillis?.let { TimeRange.before(Instant.ofEpochMilli(it)) } ?: TimeRange.ALWAYS
         if (metrics.size > 1) {
-            val rows = metrics.zip(formatted).map { (metric, amount) -> context.getString(metric.titleResource) to amount }
+            val rows = visibleJournalComplicationValues(metrics.toList(), values).map { (metric, value) ->
+                context.getString(metric.titleResource) to (value?.let { context.getString(metric.unitResource, it) } ?: "—")
+            }
             // The picker can choose LONG_TEXT even on a slot that accepts
             // images. Provide both a readable generic fallback (explicit
             // separators, since WFF can flatten line breaks) and the bitmap.
@@ -202,7 +211,7 @@ abstract class JournalComplicationDataSourceService internal constructor(
                     // Stable, language-neutral acronym title lets our bundled
                     // face select the associated bitmap instead of flat text.
                     val title = PlainComplicationText.Builder(context.getString(
-                        if (rows.size == 3) R.string.wear_complication_all_totals else R.string.wear_complication_insulin_totals,
+                        if (metrics.size == 3) R.string.wear_complication_all_totals else R.string.wear_complication_insulin_totals,
                     )).build()
                     LongTextComplicationData.Builder(text, description)
                         .setTitle(title).setSmallImage(small).setTapAction(tap).setValidTimeRange(validity).build()
@@ -216,7 +225,12 @@ abstract class JournalComplicationDataSourceService internal constructor(
             }
         }
         val metric = metrics.single()
-        val text = PlainComplicationText.Builder(formatted.single()).build()
+        // A nonempty whitespace text clears an existing reading without
+        // presenting NO_DATA (unknown) or a zero. The selected slot and its
+        // freshness deadline remain intact; the next real COB redraws it.
+        val text = PlainComplicationText.Builder(
+            if (visibleJournalComplicationValues(metrics.toList(), values).isEmpty()) " " else formatted.single(),
+        ).build()
         // Grams distinguish COB on its own; distinguish the two insulin measures explicitly.
         val title = PlainComplicationText.Builder(context.getString(metric.titleResource)).build()
         return when (type) {

@@ -75,6 +75,21 @@ internal fun journalEventY(
 
 internal data class JournalMarkerPlacement(val anchor: Offset, val chip: Rect?)
 
+/** The stem must meet the real rounded edge, not its rectangular bounds.
+ * Tuck it fractionally under the pill's fill to avoid an antialias seam. */
+internal fun journalStemEnd(anchor: Offset, chip: Rect, inset: Float = 0f): Offset {
+    val radius = minOf(chip.width, chip.height) / 2f
+    if (radius <= 0f) return chip.center
+    val center = Offset(
+        anchor.x.coerceIn(chip.left + radius, chip.right - radius),
+        anchor.y.coerceIn(chip.top + radius, chip.bottom - radius),
+    )
+    val delta = anchor - center
+    val length = delta.getDistance()
+    if (length <= radius) return anchor
+    return center + delta * ((radius - inset).coerceAtLeast(0f) / length)
+}
+
 /**
  * The same monotonic segment the chart actually draws. A measured segment has
  * both control points at the midpoint in X, with endpoint Y values; predictions

@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -145,7 +146,7 @@ fun MainScreen(
     var snapshot by remember { mutableStateOf(currentSnapshot()) }
     var revision by remember { mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var chartRangeIndex by remember { mutableIntStateOf(0) }
+    var chartRangeIndex by remember { mutableIntStateOf(DEFAULT_DASHBOARD_RANGE_INDEX) }
     var chartOwnsDrag by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -239,7 +240,7 @@ fun MainScreen(
                     // landing over the curve at a hand-tuned offset.
                     var heroBottom by remember { mutableStateOf(HERO_TOP_OFFSET) }
                     InteractiveWearChartPanel(
-                        initialRangeIndex = 0,
+                        initialRangeIndex = DEFAULT_DASHBOARD_RANGE_INDEX,
                         requestInitialFocus = false,
                         rangeIndexOverride = chartRangeIndex,
                         showRangeOverlay = true,
@@ -600,8 +601,13 @@ internal fun HeroCard(
         primaryLaneValue(point, viewMode)
     }
     val neutral = MaterialTheme.colorScheme.onSurface
+    val identity = Color(tk.glucodata.SensorVisuals.primaryValueColor(
+        neutral.toArgb(), sensorId, tk.glucodata.ui.WearSensorSelection.selected(),
+    ))
     val valueColor = if (stale) MaterialTheme.colorScheme.onSurfaceVariant else
-        tk.glucodata.ui.WearGlucoseColors.valueColor(primaryValue, isMmol, neutral)
+        if (tk.glucodata.ui.WearGlucoseColors.valueRangeColorsEnabled())
+            tk.glucodata.ui.WearGlucoseColors.valueColor(primaryValue, isMmol, neutral)
+        else identity
     val scrim = MaterialTheme.colorScheme.background.copy(alpha = 0.60f)
     val tint = tk.glucodata.ui.WearGlucoseColors.heroTint(primaryValue, isMmol, isFresh = !stale)
     val background = tint?.let { (tone, fraction) ->
@@ -734,6 +740,7 @@ internal fun heroJournalSideY(
     preferredY: Int, maxY: Int, margin: Int,
 ): Int? = (preferredY..maxY).firstOrNull { y -> screen.contains(x, y, width, height, margin) }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroWithJournalTotals(activity: WearJournalIobDisplay?, hero: @Composable () -> Unit) {
     val labels = activity?.let(::journalTotalLabels).orEmpty()
@@ -749,6 +756,12 @@ private fun HeroWithJournalTotals(activity: WearJournalIobDisplay?, hero: @Compo
     Layout(content = {
         hero()
         labels.forEach { (label, value, unit) -> JournalTotalChip(label, value, unit) }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            labels.forEach { (label, value, unit) -> JournalTotalChip(label, value, unit, inline = true) }
+        }
     }, modifier = Modifier.fillMaxWidth().onGloballyPositioned { coords ->
         val origin = coords.localToRoot(Offset.Zero)
         val corner = coords.localToRoot(Offset(coords.size.width.toFloat(), coords.size.height.toFloat()))
@@ -764,9 +777,8 @@ private fun HeroWithJournalTotals(activity: WearJournalIobDisplay?, hero: @Compo
     }) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val primary = measurables.first().measure(loose)
-        val chips = measurables.drop(1).map { it.measure(loose) }
+        val chips = measurables.drop(1).dropLast(1).map { it.measure(loose) }
         val width = constraints.maxWidth
-        val edge = 15.dp.roundToPx()
         val gap = 3.dp.roundToPx()
         val left = chips.take(if (chips.size > 1) (chips.size + 1) / 2 else 0)
         val right = chips.drop(left.size)
@@ -811,30 +823,20 @@ private fun HeroWithJournalTotals(activity: WearJournalIobDisplay?, hero: @Compo
                 placeStack(right, rightX + stackWidth(right) / 2, rightY)
             }
         } else {
-            // Wrap on an unusually narrow screen or large system font instead
-            // of squeezing labels, and leave the chart's canvas unchanged.
-            val rows = mutableListOf<MutableList<androidx.compose.ui.layout.Placeable>>()
-            val available = (width - 2 * edge).coerceAtLeast(1)
-            fun rowWidth(row: List<androidx.compose.ui.layout.Placeable>) =
-                row.sumOf { it.width } + gap * (row.size - 1).coerceAtLeast(0)
-            chips.forEach { chip ->
-                val row = rows.lastOrNull()
-                if (row == null || rowWidth(row) + gap + chip.width > available) rows.add(mutableListOf(chip))
-                else row.add(chip)
-            }
-            val totalHeight = primary.height + gap + rows.sumOf { row -> row.maxOf { it.height } } +
-                gap * (rows.size - 1).coerceAtLeast(0)
-            layout(width, totalHeight.coerceIn(constraints.minHeight, constraints.maxHeight)) {
-                primary.placeRelative((width - primary.width) / 2, 0)
-                var y = primary.height + gap
-                rows.forEach { row ->
-                    var x = (width - rowWidth(row)) / 2
-                    row.forEach { chip ->
-                        chip.placeRelative(x, y)
-                        x += chip.width + gap
-                    }
-                    y += row.maxOf { it.height } + gap
-                }
+            // Wide hero: a single compact horizontal row, each metric's
+            // label beside its amount. Wrap only when the actual width/font
+            // scale requires it. This overlay never reduces the chart.
+            val y = primary.height + gap
+            val row = measurables.last().measure(loose.copy(
+                maxWidth = (width - 2 * 15.dp.roundToPx()).coerceAtLeast(1),
+            ))
+            val x = (width - row.width) / 2
+            val top = screen?.let {
+                heroJournalSideY(it, x, row.width, row.height, y, y + 12.dp.roundToPx(), 4.dp.roundToPx())
+            } ?: y
+            layout(width, (top + row.height).coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                primary.place((width - primary.width) / 2, 0)
+                row.place(x, top)
             }
         }
     }
@@ -854,7 +856,7 @@ private fun HeroJournalTotals(activity: WearJournalIobDisplay) {
 }
 
 @Composable
-private fun JournalTotalChip(label: Int, value: String, unit: Int) {
+private fun JournalTotalChip(label: Int, value: String, unit: Int, inline: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val amount = stringResource(unit, value)
     val ink = buildAnnotatedString {
@@ -865,13 +867,11 @@ private fun JournalTotalChip(label: Int, value: String, unit: Int) {
                 start, start + value.length)
         }
     }
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(scheme.surfaceContainerHigh.copy(alpha = 0.24f))
-            .padding(horizontal = 3.dp, vertical = 1.dp),
-    ) {
+    val chip = Modifier
+        .clip(RoundedCornerShape(8.dp))
+        .background(scheme.surfaceContainerHigh.copy(alpha = 0.24f))
+        .padding(horizontal = 3.dp, vertical = 1.dp)
+    val labelContent: @Composable () -> Unit = {
         Text(
             text = stringResource(label),
             style = MaterialTheme.typography.labelSmall.copy(
@@ -880,12 +880,26 @@ private fun JournalTotalChip(label: Int, value: String, unit: Int) {
             color = scheme.onSurfaceVariant.copy(alpha = 0.77f),
             maxLines = 1,
         )
+    }
+    val amountContent: @Composable () -> Unit = {
         Text(
             text = ink,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
             color = scheme.onSurfaceVariant,
             maxLines = 1,
         )
+    }
+    if (inline) {
+        Row(chip, verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            labelContent()
+            amountContent()
+        }
+    } else {
+        Column(chip, horizontalAlignment = Alignment.CenterHorizontally) {
+            labelContent()
+            amountContent()
+        }
     }
 }
 

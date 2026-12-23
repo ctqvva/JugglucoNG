@@ -153,4 +153,10 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
         startTimeMs: Long,
         isMmol: Boolean,
     ): List<GlucosePoint> = HistoryRepository.getHistoryForNotificationForSensor(sensorSerial, startTimeMs, isMmol)
+
+    override fun getHistoryForSensorBlocking(
+        sensorSerial: String,
+        startTimeMs: Long,
+        isMmol: Boolean,
+    ): List<GlucosePoint>? = HistoryRepository.getHistoryForSensorBlocking(sensorSerial, startTimeMs, isMmol)
 }
