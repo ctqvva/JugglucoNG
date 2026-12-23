@@ -275,6 +275,7 @@ fun MainScreen(
                                     sensorId = storeSnapshot.sensorId,
                                     velocity = velocities[newestReading.timestamp] ?: 0f,
                                     peers = peerReadings,
+                                    useJournalGutters = journalActivity != null,
                                     onClick = { onCalibrateReading(newestReading) },
                                     onPeerClick = { tk.glucodata.ui.WearSensorSelection.makePrimary(it) },
                                 )
@@ -590,6 +591,7 @@ internal fun HeroCard(
     velocity: Float,
     peers: List<PeerReading> = emptyList(),
     deltaText: String = "",
+    useJournalGutters: Boolean = false,
     onClick: (() -> Unit)? = null,
     onPeerClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -624,7 +626,14 @@ internal fun HeroCard(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
             .background(background)
-            .padding(horizontal = if (inlinePeer) 8.dp else 12.dp, vertical = 2.dp),
+            .padding(
+                horizontal = when {
+                    inlinePeer -> 8.dp
+                    useJournalGutters && peers.isEmpty() && extraLanes.isEmpty() -> 0.dp
+                    else -> 12.dp
+                },
+                vertical = 2.dp,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
@@ -767,18 +776,26 @@ private fun HeroWithJournalTotals(activity: WearJournalIobDisplay?, hero: @Compo
         val heroX = (width - primary.width) / 2
         val leftX = heroX - gap - stackWidth(left)
         val rightX = heroX + primary.width + gap
-        // Every stack is next to the reading, not centered in a rectangular
-        // gutter that doesn't really exist near the upper round edge.
-        fun yFor(stack: List<androidx.compose.ui.layout.Placeable>, x: Int): Int? {
-            if (stack.isEmpty()) return 0
-            if (x < 0 || x + stackWidth(stack) > width) return null
-            val h = stackHeight(stack)
-            val preferred = ((primary.height - h) / 2).coerceAtLeast(0)
-            val last = primary.height + 16.dp.roundToPx() - h
-            return screen?.let { heroJournalSideY(it, x, stackWidth(stack), h, preferred, last, 4.dp.roundToPx()) }
+        // Treat both shoulders as one aligned group, lowering their shared
+        // center only as needed for the real circular edge. Hero scrim padding
+        // is removed for single-lane journal cases, not the glucose text size.
+        val leftH = stackHeight(left)
+        val rightH = stackHeight(right)
+        val tallest = maxOf(leftH, rightH)
+        val preferredCenter = maxOf(primary.height / 2, (tallest + 1) / 2)
+        val maxCenter = primary.height + 24.dp.roundToPx() - (tallest + 1) / 2
+        fun fitsAt(stack: List<androidx.compose.ui.layout.Placeable>, x: Int, h: Int, center: Int): Boolean {
+            if (stack.isEmpty()) return true
+            val w = stackWidth(stack)
+            return x >= 0 && x + w <= width && screen?.contains(
+                x, center - h / 2, w, h, 4.dp.roundToPx(),
+            ) == true
         }
-        val leftY = yFor(left, leftX)
-        val rightY = yFor(right, rightX)
+        val center = (preferredCenter..maxCenter).firstOrNull {
+            fitsAt(left, leftX, leftH, it) && fitsAt(right, rightX, rightH, it)
+        }
+        val leftY = center?.let { it - leftH / 2 }
+        val rightY = center?.let { it - rightH / 2 }
         if (leftY != null && rightY != null) {
             val totalHeight = maxOf(primary.height, leftY + stackHeight(left), rightY + stackHeight(right))
             layout(width, totalHeight.coerceIn(constraints.minHeight, constraints.maxHeight)) {

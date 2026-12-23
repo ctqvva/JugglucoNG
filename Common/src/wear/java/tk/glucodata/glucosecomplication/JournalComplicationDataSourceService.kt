@@ -96,8 +96,8 @@ internal fun journalComplicationBitmap(rows: List<Pair<String, String>>, plex: T
     val boldFace = Typeface.create(plex, Typeface.BOLD)
     val rowHeight = if (rows.size == 3) 39f else 52f
     val top = (height - rowHeight * rows.size) / 2f
-    val labelSize = if (rows.size == 3) 24f else 27f
-    val amountSize = if (rows.size == 3) 34f else 39f
+    val labelSize = if (rows.size == 3) 28f else 30f
+    val amountSize = if (rows.size == 3) 36f else 40f
     // Keep the label/amount columns together as one centered group instead
     // of pinning them to opposite edges of the slot. No tile/background.
     paint.typeface = plex
@@ -106,9 +106,9 @@ internal fun journalComplicationBitmap(rows: List<Pair<String, String>>, plex: T
     paint.typeface = boldFace
     paint.textSize = amountSize
     val amountWidth = rows.maxOf { paint.measureText(it.second) }.coerceAtMost(126f)
-    val gap = 12f
+    val gap = 16f
     val left = (width - labelWidth - gap - amountWidth) / 2f
-    val amountRight = left + labelWidth + gap + amountWidth
+    val amountLeft = left + labelWidth + gap
     rows.forEachIndexed { index, (label, amount) ->
         val center = top + rowHeight * (index + 0.5f)
         fun draw(text: String, x: Float, maxWidth: Float, size: Float, color: Int, bold: Boolean, align: Paint.Align) {
@@ -121,8 +121,8 @@ internal fun journalComplicationBitmap(rows: List<Pair<String, String>>, plex: T
             val baseline = center - (paint.ascent() + paint.descent()) / 2f
             canvas.drawText(text, x, baseline, paint)
         }
-        draw(label, left + labelWidth, labelWidth, labelSize, 0xffaeb9c1.toInt(), false, Paint.Align.RIGHT)
-        draw(amount, amountRight, amountWidth, amountSize, 0xfff5f6f7.toInt(), true, Paint.Align.RIGHT)
+        draw(label, left, labelWidth, labelSize, 0xffb0bec5.toInt(), false, Paint.Align.LEFT)
+        draw(amount, amountLeft, amountWidth, amountSize, 0xfff5f6f7.toInt(), true, Paint.Align.LEFT)
     }
     return image
 }
