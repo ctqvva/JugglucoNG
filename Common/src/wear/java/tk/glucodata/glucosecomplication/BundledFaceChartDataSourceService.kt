@@ -28,6 +28,7 @@ import tk.glucodata.NotificationHistorySource
 import tk.glucodata.Notify
 import tk.glucodata.R
 import tk.glucodata.SensorIdentity
+import tk.glucodata.SensorOwnershipRuntime
 import tk.glucodata.SensorVisuals
 import tk.glucodata.WearJournalSync
 import tk.glucodata.data.prediction.GlucosePredictionPoint
@@ -76,6 +77,7 @@ private data class ChartLane(
     val viewMode: Int,
     val series: ComplicationRenderer.SparkSeries,
     val expiresAt: Long?,
+    val readsLocally: Boolean,
 )
 
 /** Dedicated compact WFF chart; other complication providers keep their sizing and behavior. */
@@ -113,7 +115,10 @@ class BundledFaceChartDataSourceService : SuspendingTimelineComplicationDataSour
         } }.awaitAll().filterNotNull()
         val at = System.currentTimeMillis()
         if (selected != WearSensorSelection.selected() || isMmol != ComplicationRenderer.isMmol() ||
-            lanes.any { CurrentDisplaySource.resolveViewModeForSensor(it.sensor) != it.viewMode } ||
+            lanes.any {
+                CurrentDisplaySource.resolveViewModeForSensor(it.sensor) != it.viewMode ||
+                    SensorOwnershipRuntime.readsLocally(it.sensor) != it.readsLocally
+            } ||
             revision != CalibrationAccess.getRevision() ||
             settings != WearForecastTransport.displaySettingsKey(context)
         ) return@coroutineScope null
@@ -158,14 +163,21 @@ class BundledFaceChartDataSourceService : SuspendingTimelineComplicationDataSour
             WearSensorSelection.colorOf(sensor, colors) ?: 0xffe3e2de.toInt(), 0xffe3e2de.toInt(), .46f)
         val eligible = index < BUNDLED_FACE_HEADER_MAX_LANES && WearPrediction.isEnabled() &&
             now - latest.timestamp in 0..Notify.glucosetimeout && chart.lastOrNull()?.timestamp == latest.timestamp
-        val anchor = if (eligible) WearPhoneForecast.anchor(sensor, history.lastOrNull(), chart.lastOrNull(), mode, isMmol, now) else null
+        val readsLocally = SensorOwnershipRuntime.readsLocally(sensor)
+        val journal = WearJournalSync.cached()
+        val anchor = if (eligible && !readsLocally) WearPhoneForecast.anchor(
+            sensor, history.lastOrNull(), chart.lastOrNull(), mode, isMmol, now,
+        ) else null
         val reply = anchor?.let { withTimeoutOrNull(6_000L) { WearPhoneForecast.requestForChart(context, it) } }
-        val phone = if (raw) reply?.raw.orEmpty() else reply?.auto.orEmpty()
-        val forecast = if (!eligible) emptyList() else matchingBundledForecast(latest, phone, System.currentTimeMillis(), Notify.glucosetimeout, isMmol)
-            .ifEmpty { matchingBundledForecast(latest, WearPrediction.forecast(chart, isMmol, raw),
-                System.currentTimeMillis(), Notify.glucosetimeout, isMmol) }
+        val at = System.currentTimeMillis()
+        val projection = WearPhoneForecast.projectLane(
+            eligible, latest.timestamp, anchor, WearJournalSync.cached(),
+            anchor?.let { WearPhoneForecast.Delivery(it, journal, reply) },
+            at, readsLocally, raw,
+        ) { WearPrediction.forecast(chart, isMmol, raw) }
+        val forecast = matchingBundledForecast(latest, projection, at, Notify.glucosetimeout, isMmol)
         val expires = (latest.timestamp + Notify.glucosetimeout).takeIf { forecast.isNotEmpty() }
-        return ChartLane(sensor, mode, ComplicationRenderer.SparkSeries(shown, tint, forecast), expires)
+        return ChartLane(sensor, mode, ComplicationRenderer.SparkSeries(shown, tint, forecast), expires, readsLocally)
     }
 
     companion object {

@@ -75,10 +75,22 @@ class WearPhoneForecastTests {
     }
 
     @Test
-    fun preferTheMatchingPhoneLaneAndOnlyComputeMissingLanes() {
+    fun drawOnlyTheMatchingPhoneLaneForMirroredSensors() {
         assertEquals(phone, project())
-        assertEquals(local, project(raw = true))
+        assertTrue(project(raw = true).isEmpty())
         assertTrue(project(delivery = WearPhoneForecast.Delivery(anchor, journal)).isEmpty())
+    }
+
+    @Test
+    fun reopeningMirroredChartNeverRunsLocalFallbackWhileWaiting() {
+        var localCalls = 0
+        fun open(reply: WearPhoneForecast.Delivery?) = WearPhoneForecast.projectLane(
+            true, second * 1000, anchor, journal, reply, now, false, false,
+        ) { localCalls++; local }
+        assertTrue(open(null).isEmpty())
+        assertTrue(open(WearPhoneForecast.Delivery(anchor, journal)).isEmpty())
+        assertEquals(phone, open(delivery))
+        assertEquals(0, localCalls)
     }
 
     @Test
@@ -93,14 +105,16 @@ class WearPhoneForecastTests {
             anchor.copy(shownAuto = 1180),
         )
         changed.forEach { assertTrue(project(current = it, shownAtMs = it.readingSecond * 1000).isEmpty()) }
-        assertEquals(local, project(shownAtMs = (second + 1) * 1000))
+        assertTrue(project(shownAtMs = (second + 1) * 1000).isEmpty())
     }
 
     @Test
-    fun disconnectedOlderPhoneAndLocalOwnershipAllUseTheExistingForecast() {
-        assertEquals(local, project(delivery = null))
-        assertEquals(local, project(delivery = WearPhoneForecast.Delivery(anchor, journal, WearForecastLines())))
+    fun onlyLocalOwnershipAllowsLocalSimulation() {
+        assertTrue(project(delivery = null).isEmpty())
+        assertTrue(project(current = null).isEmpty())
+        assertTrue(project(delivery = WearPhoneForecast.Delivery(anchor, journal, WearForecastLines())).isEmpty())
         assertEquals(local, project(readsLocally = true))
+        assertEquals(local, project(readsLocally = true, current = null, delivery = null))
         assertTrue(project(at = now + 330_000).isEmpty())
         assertTrue(project(enabled = false).isEmpty())
     }
@@ -205,7 +219,7 @@ class WearPhoneForecastTests {
     }
 
     private fun project(
-        current: WearForecastAnchor = anchor,
+        current: WearForecastAnchor? = anchor,
         shownAtMs: Long = second * 1000,
         journal: WearJournalSync.Journal = this.journal,
         delivery: WearPhoneForecast.Delivery? = this.delivery,

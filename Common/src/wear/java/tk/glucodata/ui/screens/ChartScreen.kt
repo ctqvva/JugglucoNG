@@ -173,7 +173,7 @@ internal fun chartDataFrom(
     fun projectLane(sensor: String?, points: List<GlucosePoint>, anchor: WearForecastAnchor?, raw: Boolean): List<GlucosePredictionPoint> {
         val latestTimestamp = points.lastOrNull()?.timestamp ?: 0L
         val delivery = sensor?.let(phoneForecasts::get)
-        val readsLocally = delivery != null && SensorOwnershipRuntime.readsLocally(sensor)
+        val readsLocally = runCatching { SensorOwnershipRuntime.readsLocally(sensor) }.getOrDefault(false)
         return WearPhoneForecast.projectLane(enabled, latestTimestamp, anchor, journal, delivery, now, readsLocally, raw) {
             runCatching {
                 WearPrediction.forecast(points, isMmol, useRaw = raw)

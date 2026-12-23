@@ -39,7 +39,7 @@ import tk.glucodata.data.prediction.WearForecastTransport
 internal object WearPhoneForecast {
     private const val REQUEST_TIMEOUT_MS = 5_000L
 
-    /** Missing lines means a request is in flight. An empty reply releases local fallback. */
+    /** Missing lines means a request is in flight. Empty replies are unavailable, never a substitute model. */
     data class Delivery(
         val anchor: WearForecastAnchor,
         val journal: WearJournalSync.Journal,
@@ -91,7 +91,8 @@ internal object WearPhoneForecast {
                     snapshot.sensorId?.let { put(it, snapshot.forecastAnchor) }
                     snapshot.peers.forEach { put(it.sensorId, it.forecastAnchor) }
                 }
-            }, reachablePhone(context), WearJournalSync.journal, System::currentTimeMillis, ::request, update,
+            }, reachablePhone(context), WearJournalSync.journal, System::currentTimeMillis,
+            { peer, anchor -> requestCurrent(context, peer, anchor) }, update,
         )
 
     internal suspend fun collectManyUpdates(
@@ -165,23 +166,36 @@ internal object WearPhoneForecast {
 
     private val chartRequestCache = ChartRequestCache()
 
-    /** One-shot request for a chart already holding a validated sensor anchor. */
-    suspend fun requestForChart(context: Context, anchor: WearForecastAnchor): WearForecastLines? {
-        fun current(): Boolean = anchor.isFresh(System.currentTimeMillis(), Notify.glucosetimeout) &&
+    private fun currentAnchor(context: Context, anchor: WearForecastAnchor): Boolean = runCatching {
+        anchor.isFresh(System.currentTimeMillis(), Notify.glucosetimeout) &&
             WearPrediction.isEnabled() && !SensorOwnershipRuntime.readsLocally(anchor.sensorId) &&
             WearForecastTransport.displaySettingsKey(context) == anchor.displaySettings &&
             SyncedWearCalibrationProvider.matchingPayload(anchor.sensorId)?.let {
                 WearForecastTransport.calibrationKey(it) == anchor.calibration
             } == true
-        if (!current()) return null
+    }.getOrDefault(false)
+
+    /** In-app chart refetches on reopen; do not extend a phone-only model/profile through a local cache. */
+    private suspend fun requestCurrent(context: Context, peer: String, anchor: WearForecastAnchor): WearForecastLines? {
+        if (!currentAnchor(context, anchor)) return null
+        val journal = WearJournalSync.cached()
+        val lines = request(peer, anchor) ?: return null
+        return lines.takeIf {
+            currentAnchor(context, anchor) && journal == WearJournalSync.cached() && reachablePhoneId(context) == peer
+        }
+    }
+
+    /** One-shot request for a chart already holding a validated sensor anchor. */
+    suspend fun requestForChart(context: Context, anchor: WearForecastAnchor): WearForecastLines? {
+        if (!currentAnchor(context, anchor)) return null
         val peer = reachablePhoneId(context) ?: return null
         val journal = WearJournalSync.cached()
         val key = ChartRequestKey(peer, anchor, journal)
         chartRequestCache.get(key, android.os.SystemClock.elapsedRealtime())?.let {
-            return it.takeIf { current() && WearJournalSync.cached() == journal }
+            return it.takeIf { currentAnchor(context, anchor) && WearJournalSync.cached() == journal }
         }
         val lines = request(peer, anchor) ?: return null
-        if (!current() || WearJournalSync.cached() != journal || reachablePhoneId(context) != peer) return null
+        if (!currentAnchor(context, anchor) || WearJournalSync.cached() != journal || reachablePhoneId(context) != peer) return null
         chartRequestCache.put(key, lines, android.os.SystemClock.elapsedRealtime())
         return lines
     }
@@ -205,7 +219,7 @@ internal object WearPhoneForecast {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            null // Use the local forecast when the phone or its companion is unavailable.
+            null // No confirmed phone forecast is available.
         }
         return data?.let { WearForecast.decodeReply(it, anchor) }
     }
@@ -236,17 +250,14 @@ internal object WearPhoneForecast {
         fallback: () -> List<GlucosePredictionPoint>,
     ): List<GlucosePredictionPoint> {
         if (!enabled || shownAtMs <= 0L || now - shownAtMs !in 0..Notify.glucosetimeout) return emptyList()
-        if (delivery != null && current != null && shownAtMs / 1000 == current.readingSecond &&
-            current.isFresh(now, Notify.glucosetimeout) && !readsLocally
-        ) {
-            // A chart or journal update can arrive before its request starts.
-            // Leave the lane blank until the reply matches both.
-            if (delivery.anchor != current || delivery.journal != journal || delivery.lines == null) {
-                return emptyList()
-            }
-            val points = if (raw) delivery.lines.raw else delivery.lines.auto
-            if (points.isNotEmpty()) return points
-        }
-        return fallback()
+        // The watch's local simulation is appropriate for a sensor it owns,
+        // never as a speculative stand-in for a mirrored phone forecast.
+        if (readsLocally) return fallback()
+        if (delivery == null || current == null || shownAtMs / 1000 != current.readingSecond ||
+            !current.isFresh(now, Notify.glucosetimeout) || delivery.anchor != current ||
+            delivery.journal != journal
+        ) return emptyList()
+        val lines = delivery.lines ?: return emptyList()
+        return if (raw) lines.raw else lines.auto
     }
 }
