@@ -166,6 +166,31 @@ int main(int, char **argv) {
     CHECK(newer);
     CHECK(shell.cloneCount() == 1);
   }
+  {
+    // An expired Sibionics record kept unfinished by custom calibration:
+    // getmaxtime() rolls its end to now + 7 days for history backfill, but
+    // Clone's live walk must use the record end before that extension, or
+    // the record stays eligible for live sending indefinitely.
+    const std::string what = "expired Sibionics with custom calibration";
+    Shell shell(root, number++);
+    shell.open("SIBIONICS60D0001", now - 60 * day, 0, 0);
+    CHECK(shell.hist);
+    auto *info = shell.hist->getinfo();
+    info->sibionics = true;
+    info->useCustomCalibration = 1;
+    shell.entry()->halfdays = maxdaysSI * 2;
+    CHECK(shell.all.isSibionics(shell.hist->sensorIndex));
+    // checkinfo() leaves it unfinished: the rolling extension is intact.
+    shell.all.checkinfo(shell.hist->sensorIndex, now);
+    CHECK(shell.entry()->finished == 0);
+    CHECK(shell.hist->getmaxtime() > now);
+    CHECK(shell.hist->getmaxtime(false) < now);
+    CHECK(shell.cloneCount() == 0);
+    // Without custom calibration the same record is retired as before.
+    info->useCustomCalibration = 0;
+    CHECK(shell.retiredAt(now));
+    CHECK(shell.cloneCount() == 0);
+  }
   std::puts("managed lifetime: ok");
   return 0;
 }

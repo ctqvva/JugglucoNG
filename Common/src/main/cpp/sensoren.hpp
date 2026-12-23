@@ -2066,9 +2066,13 @@ public:
         // stopped Clone's live values at day 14.5 while the sensor kept
         // running on the sending phone. Take the later end, and skip an
         // expired sensor instead of breaking, so a newer short-lived entry
-        // cannot stop live updates for an older long-lived one.
+        // cannot stop live updates for an older long-lived one. The record
+        // end is taken before getmaxtime()'s rolling custom-calibration
+        // extension (now + 7 days after expiry): that extension keeps an
+        // expired record alive for history backfill, and must not keep it
+        // eligible for live sending indefinitely.
         const uint32_t effectiveEnd =
-            std::max(sensor.maxtime(), hist->getmaxtime());
+            std::max(sensor.maxtime(), hist->getmaxtime(false));
         if (effectiveEnd < now)
           continue;
         alignMirrorRemoteBase(hist, i);
