@@ -147,6 +147,7 @@ class AiDexAlgorithmRuntimeTests {
     private var roomWrites = 0
     private var roomAttempts = 0
     private var roomAccepts = true
+    private var roomReadsFail = false
     private var lastRoomBatch = LongArray(0)
     private var seriesTransform: ((FloatArray, LongArray) -> FloatArray)? = null
     private val sourceHistoryRequests = ArrayList<Long?>()
@@ -176,6 +177,7 @@ class AiDexAlgorithmRuntimeTests {
         NativeInputs.duringHistoryWrite = {}
         NativeInputs.historyWritesWhenFreed = -1
         roomAccepts = true
+        roomReadsFail = false
         RefreshSink.statusRefreshes = 0
         SensorBluetooth.gattcallbacks.clear()
         ManagedCurrentSensor.clear()
@@ -194,7 +196,9 @@ class AiDexAlgorithmRuntimeTests {
         HistoryRepositoryAccess.register(Proxy.newProxyInstance(HistoryRepositoryBridge::class.java.classLoader,
             arrayOf(HistoryRepositoryBridge::class.java)) { _, method, args ->
             when (method.name) {
-                "getHistoryForNotificationForSensor" -> room.map { (time, value) ->
+                "getHistoryForNotificationForSensor",
+                "getHistoryForSensorBlocking",
+                -> if (roomReadsFail) null else room.map { (time, value) ->
                     val unit = if (args!![2] as Boolean) 18.0182f else 1f
                     GlucosePoint(time, value / unit, (roomRaw[time] ?: 0f) / unit)
                 }
@@ -1438,6 +1442,144 @@ class AiDexAlgorithmRuntimeTests {
         } finally {
             runBlocking { dao.deleteAllDeletedReadings() }
         }
+    }
+
+    @Test fun importedHistoryDoesNotPolluteJournalOrBlockAdaptiveReplay() {
+        val dao = HistoryDatabase.getInstance(Applic.app).historyDao()
+        runBlocking { dao.deleteAllDeletedReadings() }
+        HistoryRepositoryAccess.register(tk.glucodata.data.MobileHistoryRepositoryBridge)
+        try {
+            val own = sample(1, 105f, raw = 104f)
+            val olderImportedMs = own.timestampMs - 24 * 60 * 60_000L
+            val unknownMs = own.timestampMs - 12 * 60 * 60_000L
+            runBlocking {
+                dao.insertAll(
+                    listOf(
+                        tk.glucodata.data.HistoryReading(
+                            timestamp = olderImportedMs,
+                            sensorSerial = tk.glucodata.data.HistoryRepository.IMPORTED_SENSOR_SERIAL,
+                            value = 130f,
+                            rawValue = 0f,
+                            rate = null,
+                        ),
+                        tk.glucodata.data.HistoryReading(
+                            timestamp = unknownMs,
+                            sensorSerial = "unknown",
+                            value = 140f,
+                            rawValue = 0f,
+                            rate = null,
+                        ),
+                    )
+                )
+            }
+            assertTrue(runtime.live(own))
+            runtime.close()
+            installRuntime()
+            executor.runNext()
+
+            // Bootstrap and Stock repair see only this sensor's own rows, never imported/unknown history.
+            assertEquals(listOf(own.minute), runtime.controller.journal.snapshot().map { it.minute })
+            assertEquals(listOf(own.timestampMs), HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false)!!.map { it.timestamp })
+            assertEquals(3, HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)!!.size)
+
+            // Switch to Adaptive (sets everAdaptive), then add another imported row and switch back to Stock.
+            choose(8)
+            assertFalse(runtime.failed)
+            val lateImportedMs = own.timestampMs - 6 * 60 * 60_000L
+            runBlocking {
+                dao.insertAll(
+                    listOf(
+                        tk.glucodata.data.HistoryReading(
+                            timestamp = lateImportedMs,
+                            sensorSerial = tk.glucodata.data.HistoryRepository.IMPORTED_SENSOR_SERIAL,
+                            value = 150f,
+                            rawValue = 0f,
+                            rate = null,
+                        ),
+                    )
+                )
+            }
+            choose(0)
+            assertFalse(runtime.failed)
+            assertTrue(sourceHistoryRequests.isEmpty())
+            assertEquals(AiDexAlgorithmSelection.STOCK, runtime.controller.appliedSelection)
+            assertNotEquals(Applic.app.getString(R.string.aidex_algorithm_failed), driver.getDetailedBleStatus())
+            assertEquals(listOf(own.minute), runtime.controller.journal.snapshot().map { it.minute })
+        } finally {
+            runBlocking { dao.deleteAllDeletedReadings() }
+        }
+    }
+
+    @Test fun stockRepairFailsClosedWithoutFullReplayWhenRoomReadFails() {
+        val held = sample(1, 105f)
+        runtime.record(listOf(held))
+        room[held.timestampMs] = held.factoryMgDl
+        // First settle bootstrap so this exercises reconcileStock()'s own Room read failure path.
+        runtime.requestRoomRepair()
+        executor.runNext()
+        assertFalse(runtime.failed)
+
+        roomReadsFail = true
+        runtime.requestRoomRepair()
+        executor.runNext()
+        assertTrue(runtime.failed)
+        assertEquals(0, roomAttempts)
+        assertEquals(0, NativeInputs.historyWrites)
+        assertTrue(runtime.controller.needsReplay())
+        assertTrue(executor.pending.isEmpty())
+
+        roomReadsFail = false
+        val fresh = sample(2, 110f)
+        assertTrue(runtime.live(fresh))
+        executor.runNext()
+        assertFalse(runtime.failed)
+        assertFalse(runtime.controller.needsReplay())
+        assertEquals(1, roomAttempts) // Only the live write; matching history was not rewritten.
+    }
+
+    @Test fun firstAdaptiveSwitchFailsClosedWhenBootstrapRoomReadFails() {
+        val roomOnly = sample(0, 102f, raw = 101f)
+        val live = sample(1, 105f, raw = 104f)
+        room[roomOnly.timestampMs] = roomOnly.factoryMgDl
+        roomRaw[roomOnly.timestampMs] = roomOnly.rawMgDl
+        assertTrue(runtime.live(live))
+        val writesBefore = roomWrites
+
+        roomReadsFail = true
+        assertTrue(runtime.select(8))
+        executor.runNext()
+        assertTrue(runtime.failed)
+        assertEquals(AiDexAlgorithmSelection.STOCK, runtime.controller.appliedSelection)
+        assertEquals(writesBefore, roomWrites)
+
+        roomReadsFail = false
+        assertTrue(runtime.live(sample(2, 110f, raw = 109f)))
+        executor.runNext()
+        assertFalse(runtime.failed)
+        assertEquals(AiDexAlgorithmSelection.ADAPTIVE_V2, runtime.controller.appliedSelection)
+        assertNotNull(runtime.controller.journal.atMinute(roomOnly.minute))
+    }
+
+    @Test fun adaptiveSourceRecoveryFailsClosedWhenRoomReadFails() {
+        val first = sample(1, 105f, raw = 104f)
+        assertTrue(runtime.live(first))
+        choose(8)
+        assertEquals(AiDexAlgorithmSelection.ADAPTIVE_V2, runtime.controller.appliedSelection)
+        val writesBefore = roomWrites
+
+        roomReadsFail = true
+        assertTrue(runtime.select(0))
+        executor.runNext()
+        assertTrue(runtime.failed)
+        assertTrue(sourceHistoryRequests.isEmpty())
+        assertEquals(AiDexAlgorithmSelection.ADAPTIVE_V2, runtime.controller.appliedSelection)
+        assertEquals(writesBefore, roomWrites)
+
+        roomReadsFail = false
+        assertTrue(runtime.live(sample(2, 110f, raw = 109f)))
+        executor.runNext()
+        assertFalse(runtime.failed)
+        assertEquals(AiDexAlgorithmSelection.STOCK, runtime.controller.appliedSelection)
     }
 
     @Test fun stockRepairWritesOnlyMissingOrStaleRows() {

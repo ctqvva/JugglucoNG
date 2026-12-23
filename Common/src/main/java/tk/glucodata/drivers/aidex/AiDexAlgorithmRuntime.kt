@@ -230,11 +230,19 @@ internal class AiDexAlgorithmRuntime(
     }
 
     private fun recoverMissingSources(original: List<AiDexSourceSample>): Boolean {
-        if (!everAdaptive) return false
+        if (!everAdaptive || !HistoryRepositoryAccess.isRegistered()) return false
         val held = original.mapTo(HashSet()) { it.minute }
-        val missing = HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)
-            ?.filter { it.value > 0f && it.timestamp / 60_000L !in held }
-            ?.minOfOrNull { it.timestamp }
+        val stored = HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false)
+            ?: run {
+                Log.w("AiDexAlgorithm", "Could not read sensor history for $serial during source recovery")
+                failed = true
+                roomRepairNeeded = true
+                UiRefreshBus.requestStatusRefresh()
+                return true
+            }
+        val missing = stored
+            .filter { it.value > 0f && it.timestamp / 60_000L !in held }
+            .minOfOrNull { it.timestamp }
         if (missing == null) {
             if (missingSourceTime != null) requestSourceHistory(null)
             missingSourceTime = null
@@ -278,8 +286,15 @@ internal class AiDexAlgorithmRuntime(
         if (controller.isClosed() || controller.requestedSelection != AiDexAlgorithmSelection.STOCK ||
             controller.appliedSelection != AiDexAlgorithmSelection.STOCK) return@synchronized null
         if (HistoryRepositoryAccess.isRegistered()) {
-            val stored = HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)
-                ?.associateBy { it.timestamp / 60_000L } ?: return@synchronized null
+            val stored = HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false)
+                ?.associateBy { it.timestamp / 60_000L }
+                ?: run {
+                    Log.w("AiDexAlgorithm", "Stock repair could not read sensor history for $serial")
+                    failed = true
+                    roomRepairNeeded = true
+                    UiRefreshBus.requestStatusRefresh()
+                    return@synchronized false
+                }
             // Both lanes: backfill can add Raw to a minute whose Auto already matches.
             val stale = controller.journal.snapshot().filter { source ->
                 val held = stored[source.minute] ?: return@filter true
@@ -314,13 +329,21 @@ internal class AiDexAlgorithmRuntime(
         true
     }
 
-    private fun bootstrap() = synchronized(controller.lock) {
+    private fun bootstrap(): Boolean = synchronized(controller.lock) {
         // Until the first Adaptive write, native/Room still contain authentic
         // factory values, including holes collected by a stock-only release.
         // Afterwards every AiDex write passes through the journal first.
-        if (everAdaptive || controller.isClosed() || bootstrappedThisProcess) return@synchronized
+        if (everAdaptive || controller.isClosed() || bootstrappedThisProcess) return@synchronized true
         val held = controller.journal.snapshot().mapTo(HashSet()) { it.minute }
-        val room = HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)
+        val room = if (HistoryRepositoryAccess.isRegistered()) {
+            HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false) ?: run {
+                Log.w("AiDexAlgorithm", "Bootstrap could not read sensor history for $serial")
+                failed = true
+                roomRepairNeeded = true
+                UiRefreshBus.requestStatusRefresh()
+                return@synchronized false
+            }
+        } else null
         val native = if (nativePointer() != 0L) {
             runCatching { Natives.getGlucoseHistoryForSensor(serial, 0L) }.getOrNull()
                 ?.takeIf { it.isNotEmpty() }
@@ -348,6 +371,7 @@ internal class AiDexAlgorithmRuntime(
             check(prefs.edit().putBoolean(key("algorithmSourceBootstrapped"), true).commit())
             bootstrappedThisProcess = true
         }
+        true
     }
 
     fun requestReplay() {
@@ -363,7 +387,7 @@ internal class AiDexAlgorithmRuntime(
                         replayRequested.set(false)
                         if (controller.isClosed() || historyActive() || resetWaiting) return@execute
                         if (controller.requestedSelection.calibration && !CalibrationAccess.isCalibrationStateLoaded()) return@execute
-                        bootstrap()
+                        if (!bootstrap()) return@repeat
                         // Stock already owns Room/native through the direct writers.
                         // Rewriting the same factory history is work without a result.
                         when (reconcileStock()) {
@@ -397,7 +421,13 @@ internal class AiDexAlgorithmRuntime(
                             if (resetWaiting || historyActive() || nativePointer() != expectedPointer || sensorStart() != expectedStart) return@commit false
                             // Missing originals after a settings-only restore must
                             // never turn derived native values into factory inputs.
-                            val history = HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)
+                            val history = if (everAdaptive && HistoryRepositoryAccess.isRegistered()) {
+                                HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false) ?: run {
+                                    Log.w("AiDexAlgorithm", "Could not read sensor history for $serial before commit")
+                                    roomRepairNeeded = true
+                                    return@commit false
+                                }
+                            } else null
                             val held = ticket.sources.mapTo(HashSet()) { source -> source.minute }
                             check(!everAdaptive || history == null || history.none { point -> point.value > 0f && point.timestamp / 60_000L !in held }) {
                                 "Original AiDex history is incomplete"
