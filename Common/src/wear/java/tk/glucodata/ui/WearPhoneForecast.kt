@@ -4,8 +4,13 @@ import android.content.Context
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
@@ -13,6 +18,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import tk.glucodata.Applic
@@ -75,12 +82,46 @@ internal object WearPhoneForecast {
         return anchor.takeIf { it.measuredAuto > 0 && (it.shownAuto > 0 || it.shownRaw > 0) }
     }
 
-    /** Active only while an in-app chart is collecting. A new anchor or link cancels the old RPC. */
-    suspend fun collect(context: Context, update: (Delivery?) -> Unit) =
-        collectUpdates(
-            WearGlucoseStore.snapshot.map { it.forecastAnchor }, reachablePhone(context), WearJournalSync.journal,
-            System::currentTimeMillis, ::request, update,
+    /** Active only while an in-app chart is collecting. Each sensor cancels
+     * its own outdated request; a new peer sample cannot starve the primary. */
+    suspend fun collect(context: Context, update: (Map<String, Delivery>) -> Unit) =
+        collectManyUpdates(
+            WearGlucoseStore.snapshot.map { snapshot ->
+                buildMap {
+                    snapshot.sensorId?.let { put(it, snapshot.forecastAnchor) }
+                    snapshot.peers.forEach { put(it.sensorId, it.forecastAnchor) }
+                }
+            }, reachablePhone(context), WearJournalSync.journal, System::currentTimeMillis, ::request, update,
         )
+
+    internal suspend fun collectManyUpdates(
+        anchors: Flow<Map<String, WearForecastAnchor?>>,
+        phones: Flow<String?>,
+        journals: Flow<WearJournalSync.Journal>,
+        clock: () -> Long,
+        request: suspend (String, WearForecastAnchor) -> WearForecastLines?,
+        update: (Map<String, Delivery>) -> Unit,
+    ) = coroutineScope {
+        val sharedAnchors = anchors.shareIn(this, SharingStarted.Eagerly, replay = 1)
+        // Register just one capability listener, irrespective of how many sensors are on show.
+        val sharedPhones = phones.shareIn(this, SharingStarted.Eagerly, replay = 1)
+        sharedAnchors.map { it.keys }.distinctUntilChanged().collectLatest { sensors ->
+            val deliveries = MutableStateFlow<Map<String, Delivery>>(emptyMap())
+            coroutineScope {
+                launch { deliveries.collect { update(it) } }
+                sensors.forEach { sensor ->
+                    launch {
+                        collectUpdates(sharedAnchors.map { it[sensor] }, sharedPhones, journals, clock, request) { delivery ->
+                            deliveries.update { existing ->
+                                if (delivery == null) existing - sensor else existing + (sensor to delivery)
+                            }
+                        }
+                    }
+                }
+                awaitCancellation()
+            }
+        }
+    }
 
     internal suspend fun collectUpdates(
         anchors: Flow<WearForecastAnchor?>,

@@ -39,6 +39,41 @@ class WearPhoneForecastTests {
         assertNull(cache.get(key, 102L))
     }
 
+    @Test fun aPeerReadingDoesNotCancelAnotherSensorsRequest() = runBlocking {
+        withTimeout(5_000) {
+            val other = anchor.copy(sensorId = "sensor-B")
+            val anchors = MutableStateFlow(mapOf<String, WearForecastAnchor?>("A" to anchor, "B" to other))
+            val deliveries = Channel<Map<String, WearPhoneForecast.Delivery>>(Channel.UNLIMITED)
+            val requests = Channel<Pair<WearForecastAnchor, CompletableDeferred<WearForecastLines?>>>(Channel.UNLIMITED)
+            val collector = launch {
+                WearPhoneForecast.collectManyUpdates(anchors, MutableStateFlow("phone"), MutableStateFlow(journal),
+                    { now }, { _, requested ->
+                        CompletableDeferred<WearForecastLines?>().also { requests.send(requested to it) }.await()
+                    }) { deliveries.trySend(it) }
+            }
+            try {
+                val pending = listOf(requests.receive(), requests.receive()).toMap()
+                val next = other.copy(readingSecond = second + 1)
+                anchors.value = mapOf("A" to anchor, "B" to next)
+                val (changed, reply) = requests.receive()
+                assertEquals(next, changed)
+                pending.getValue(anchor).complete(WearForecastLines(auto = phone))
+                reply.complete(WearForecastLines(auto = local))
+                // The old reply cannot overtake the replacement even when it arrives late.
+                pending.getValue(other).complete(WearForecastLines(auto = phone))
+                while (true) {
+                    val d = deliveries.receive()
+                    if (d["A"]?.lines != null && d["B"]?.lines != null) {
+                        assertEquals(WearForecastLines(auto = phone), d.getValue("A").lines)
+                        assertEquals(next, d.getValue("B").anchor)
+                        assertEquals(WearForecastLines(auto = local), d.getValue("B").lines)
+                        break
+                    }
+                }
+            } finally { collector.cancel() }
+        }
+    }
+
     @Test
     fun preferTheMatchingPhoneLaneAndOnlyComputeMissingLanes() {
         assertEquals(phone, project())

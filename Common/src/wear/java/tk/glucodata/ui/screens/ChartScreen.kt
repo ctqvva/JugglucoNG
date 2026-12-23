@@ -68,6 +68,9 @@ import tk.glucodata.Applic
 import tk.glucodata.CalibrationAccess
 import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.GlucosePoint
+import tk.glucodata.GlucoseChartGap
+import tk.glucodata.data.prediction.GlucosePredictionPoint
+import tk.glucodata.data.prediction.WearForecastAnchor
 import tk.glucodata.GlucoseRangeColors
 import tk.glucodata.GlucoseValuePlausibility
 import tk.glucodata.Natives
@@ -113,6 +116,7 @@ internal data class WearPeerSeries(
     val points: List<GlucosePoint>,
     val useRaw: Boolean,
     val color: Color,
+    val prediction: List<GlucosePredictionPoint> = emptyList(),
 )
 
 internal data class WearChartData(
@@ -124,9 +128,9 @@ internal data class WearChartData(
     val historyStart: Long,
     val isMmol: Boolean,
     /** Forward simulation of the auto lane; empty when switched off. */
-    val prediction: List<tk.glucodata.data.prediction.GlucosePredictionPoint> = emptyList(),
+    val prediction: List<GlucosePredictionPoint> = emptyList(),
     /** Forward simulation of the raw lane, for the modes that show it. */
-    val predictionRaw: List<tk.glucodata.data.prediction.GlucosePredictionPoint> = emptyList(),
+    val predictionRaw: List<GlucosePredictionPoint> = emptyList(),
     /** The other selected sensors, in the phone's order. */
     val peers: List<WearPeerSeries> = emptyList(),
 )
@@ -150,7 +154,7 @@ private fun thresholds(isMmol: Boolean): ChartThresholds {
 internal fun chartDataFrom(
     snapshot: WearGlucoseStore.Snapshot,
     hours: Int,
-    phoneForecast: WearPhoneForecast.Delivery?,
+    phoneForecasts: Map<String, WearPhoneForecast.Delivery>,
     journal: WearJournalSync.Journal,
 ): WearChartData {
     val now = System.currentTimeMillis()
@@ -165,20 +169,28 @@ internal fun chartDataFrom(
         CalibrationMark(anchors[offset + 2].toLong(), anchors[offset + 1].toFloat() / conversion)
             .takeIf { it.timestamp in historyStart..now && it.value.isFinite() && it.value > 0f }
     }
-    val latestTimestamp = snapshot.points.lastOrNull()?.timestamp ?: 0L
     val enabled = WearPrediction.isEnabled()
-    val readsLocally = phoneForecast != null && SensorOwnershipRuntime.readsLocally(snapshot.sensorId)
-    fun project(raw: Boolean) = WearPhoneForecast.projectLane(
-        enabled, latestTimestamp, snapshot.forecastAnchor, journal, phoneForecast, now, readsLocally, raw,
-    ) {
-        runCatching {
-            WearPrediction.forecast(snapshot.points, isMmol, useRaw = raw)
-                .takeIf { it.firstOrNull()?.timestamp == latestTimestamp }.orEmpty()
-        }.getOrDefault(emptyList())
+    fun projectLane(sensor: String?, points: List<GlucosePoint>, anchor: WearForecastAnchor?, raw: Boolean): List<GlucosePredictionPoint> {
+        val latestTimestamp = points.lastOrNull()?.timestamp ?: 0L
+        val delivery = sensor?.let(phoneForecasts::get)
+        val readsLocally = delivery != null && SensorOwnershipRuntime.readsLocally(sensor)
+        return WearPhoneForecast.projectLane(enabled, latestTimestamp, anchor, journal, delivery, now, readsLocally, raw) {
+            runCatching {
+                WearPrediction.forecast(points, isMmol, useRaw = raw)
+                    .takeIf { it.firstOrNull()?.timestamp == latestTimestamp }.orEmpty()
+            }.getOrDefault(emptyList())
+        }
     }
-
+    fun project(raw: Boolean) = projectLane(snapshot.sensorId, snapshot.points, snapshot.forecastAnchor, raw)
     val prediction = if (snapshot.viewMode == 1) emptyList() else project(false)
     val predictionRaw = if (snapshot.viewMode == 0) emptyList() else project(true)
+    val peers = snapshot.peers.map { peer ->
+        val projected = if (peer.points.size >= 2 && now - (peer.points.lastOrNull()?.timestamp ?: 0L)
+            in 0..GlucoseChartGap.THRESHOLD_MS) {
+            projectLane(peer.sensorId, peer.points, peer.forecastAnchor, peer.isRawMode)
+        } else emptyList()
+        WearPeerSeries(peer.sensorId, peer.points, peer.isRawMode, Color(peer.colorArgb), projected)
+    }
     // The window reaches far enough forward to show the forecast, but no more
     // than PREDICTION_MAX_FRACTION of it: a two-hour horizon on a three-hour
     // view was giving the future 40% of the screen and squeezing the readings
@@ -186,19 +198,44 @@ internal fun chartDataFrom(
     val forecastEnd = maxOf(
         prediction.lastOrNull()?.timestamp ?: 0L,
         predictionRaw.lastOrNull()?.timestamp ?: 0L,
+        peers.maxOfOrNull { it.prediction.lastOrNull()?.timestamp ?: 0L } ?: 0L,
     )
     val forecastRoom = (duration * PREDICTION_MAX_FRACTION).toLong()
     val end = maxOf(
         now + (duration * RIGHT_GAP_FRACTION).toLong(),
         minOf(forecastEnd, now + forecastRoom),
     )
-    val peers = snapshot.peers.map { peer ->
-        WearPeerSeries(peer.sensorId, peer.points, peer.isRawMode, Color(peer.colorArgb))
-    }
     return WearChartData(
         snapshot.points, marks, thresholds(isMmol), start, end, historyStart, isMmol,
         prediction, predictionRaw, peers,
     )
+}
+
+/** Display geometry only: clip a forecast's line segments to the viewport.
+ * Do not discard the final partially visible segment or extend past the model's
+ * last calculated point. Both chart bounds and dashed paths use these points. */
+internal data class ForecastPlotPoint(val timestamp: Long, val value: Float)
+
+internal fun visibleForecastPoints(
+    series: List<GlucosePredictionPoint>, start: Long, end: Long,
+): List<ForecastPlotPoint> {
+    if (series.size < 2 || end <= start) return emptyList()
+    return buildList {
+        series.zipWithNext().forEach { (first, last) ->
+            if (!first.value.isFinite() || first.value <= 0f || !last.value.isFinite() ||
+                last.value <= 0f || last.timestamp <= first.timestamp || first.timestamp >= end || last.timestamp <= start) {
+                return@forEach
+            }
+            val left = maxOf(start, first.timestamp)
+            val right = minOf(end, last.timestamp)
+            fun at(timestamp: Long): ForecastPlotPoint {
+                val fraction = (timestamp - first.timestamp).toFloat() / (last.timestamp - first.timestamp)
+                return ForecastPlotPoint(timestamp, first.value + (last.value - first.value) * fraction)
+            }
+            if (lastOrNull()?.timestamp != left) add(at(left))
+            add(at(right))
+        }
+    }
 }
 
 private fun clampedViewport(data: WearChartData, start: Long, end: Long): Pair<Long, Long> {
@@ -238,12 +275,12 @@ internal fun InteractiveWearChartPanel(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val journal by WearJournalSync.journal.collectAsStateWithLifecycle()
-    val phoneForecast by produceState<WearPhoneForecast.Delivery?>(null, context, lifecycle) {
+    val phoneForecasts by produceState<Map<String, WearPhoneForecast.Delivery>>(emptyMap(), context, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             try {
                 WearPhoneForecast.collect(context) { value = it }
             } finally {
-                value = null
+                value = emptyMap()
             }
         }
     }
@@ -251,8 +288,8 @@ internal fun InteractiveWearChartPanel(
     // The full mode, not a raw/auto boolean: collapsing it here meant the
     // second trace of auto+raw / raw+auto could never be drawn.
     val viewMode = storeSnapshot.viewMode
-    val data = remember(storeSnapshot, rangeIndex, phoneForecast, journal) {
-        chartDataFrom(storeSnapshot, CHART_RANGES[rangeIndex], phoneForecast, journal)
+    val data = remember(storeSnapshot, rangeIndex, phoneForecasts, journal) {
+        chartDataFrom(storeSnapshot, CHART_RANGES[rangeIndex], phoneForecasts, journal)
     }
     var viewportStart by remember { mutableLongStateOf(data.start) }
     var viewportEnd by remember { mutableLongStateOf(data.end) }
@@ -756,13 +793,12 @@ internal fun WearChart(
             val drawnForecasts = buildList {
                 add(forecastFor(primaryRaw))
                 if (showSecondary) add(forecastFor(!primaryRaw))
+                data.peers.forEach { add(it.prediction) }
             }
             drawnForecasts.forEach { series ->
-                series.forEach { point ->
-                    if (point.timestamp in viewportStart..viewportEnd && point.value.isFinite()) {
-                        minValue = minOf(minValue, point.value)
-                        maxValue = maxOf(maxValue, point.value)
-                    }
+                visibleForecastPoints(series, viewportStart, viewportEnd).forEach { point ->
+                    minValue = minOf(minValue, point.value)
+                    maxValue = maxOf(maxValue, point.value)
                 }
             }
             val padding = ((maxValue - minValue) * 0.12f).coerceAtLeast(if (data.isMmol) 0.4f else 8f)
@@ -803,10 +839,12 @@ internal fun WearChart(
             // Peers are toned toward neutral and drawn thinner, under the
             // primary, the way the phone's chart keeps its peers legible
             // without competing with the main trace.
+            fun peerTone(peer: WearPeerSeries): Color = androidx.compose.ui.graphics.lerp(
+                peer.color, peerNeutralColor, 0.46f,
+            ).copy(alpha = 0.76f)
             val peerCurves = viewportPeers.mapNotNull { peer ->
                 if (peer.points.size < 2) return@mapNotNull null
-                val tone = androidx.compose.ui.graphics.lerp(peer.color, peerNeutralColor, 0.46f).copy(alpha = 0.76f)
-                buildCurve(peer.useRaw, peer.points) to tone
+                buildCurve(peer.useRaw, peer.points) to peerTone(peer)
             }
             // The trace is banded by height, as the phone's is: the stretch that
             // sits below target comes out low-coloured wherever it is in the
@@ -837,27 +875,23 @@ internal fun WearChart(
             // path per lane on show: the phone forecasts every series it draws,
             // and a raw trace with no forecast beside a projected auto one reads
             // as the raw lane having stopped.
-            fun forecastPath(series: List<tk.glucodata.data.prediction.GlucosePredictionPoint>): Path? {
-                if (series.size < 2) return null
-                val path = Path()
-                var started = false
-                series.forEach { point ->
-                    if (!point.value.isFinite() || point.value <= 0f) return@forEach
-                    if (point.timestamp > viewportEnd) return@forEach
-                    val px = x(point.timestamp)
-                    val py = y(point.value)
-                    if (!started) {
-                        path.moveTo(px, py)
-                        started = true
-                    } else {
-                        path.lineTo(px, py)
+            fun forecastPath(series: List<GlucosePredictionPoint>): Path? {
+                val points = visibleForecastPoints(series, viewportStart, viewportEnd)
+                if (points.size < 2) return null
+                return Path().apply {
+                    points.forEachIndexed { index, point ->
+                        val px = x(point.timestamp)
+                        val py = y(point.value)
+                        if (index == 0) moveTo(px, py) else lineTo(px, py)
                     }
                 }
-                return if (started) path else null
             }
             val predictionPath = forecastPath(forecastFor(primaryRaw))
             val predictionSecondaryPath =
                 if (showSecondary) forecastPath(forecastFor(!primaryRaw)) else null
+            val peerPredictionPaths = data.peers.mapNotNull { peer ->
+                forecastPath(peer.prediction)?.let { it to peerTone(peer) }
+            }
             val predictionDash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))
             val alarmDash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx()))
             val calibrationDrops = data.calibrations.mapNotNull { mark ->
@@ -907,6 +941,9 @@ internal fun WearChart(
                     drawLine(gridColor, Offset(lineX, 0f), Offset(lineX, size.height), 1f)
                     textPaint.textAlign = android.graphics.Paint.Align.CENTER
                     drawContext.canvas.nativeCanvas.drawText(text, lineX, size.height - 2.dp.toPx(), textPaint)
+                }
+                peerPredictionPaths.forEach { (path, tone) ->
+                    drawPath(path, tone.copy(alpha = 0.58f), style = Stroke(1.4.dp.toPx(), pathEffect = predictionDash))
                 }
                 predictionSecondaryPath?.let {
                     drawPath(
