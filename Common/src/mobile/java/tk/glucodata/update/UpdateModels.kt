@@ -25,6 +25,8 @@ package tk.glucodata.update
  */
 object UpdateSource {
 
+    const val GLUCY_ORG_MANIFEST = "https://glucy.org/updates/stable/update-manifest.json"
+
     /** What a source URL resolves to before anything is fetched. */
     sealed interface Resolved {
         /** A GitHub releases API endpoint; assets come from the API's own listing. */
@@ -194,7 +196,7 @@ object AppVersion {
 
 /**
  * Maps this build's applicationId onto the release-asset naming scheme produced by
- * `Common/build.gradle` (`JugglucoNG-<version>[-wear][-<build type>].apk`).
+ * the release pipeline (`Glucy-<version>[-wear][-<build type>].apk` and legacy `JugglucoNG-`).
  *
  * Offering the wrong artifact is not a cosmetic bug: a `-dub` APK carries a different
  * applicationId and would install as a *second* app rather than an update, and a `-wear` APK
@@ -202,7 +204,7 @@ object AppVersion {
  */
 object UpdateArtifacts {
 
-    private const val PREFIX = "JugglucoNG-"
+    private val PREFIXES = listOf("Glucy-", "JugglucoNG-")
     private const val SUFFIX = ".apk"
 
     /** Tokens the filename builder can append. Anything else in the name is version text. */
@@ -222,7 +224,7 @@ object UpdateArtifacts {
 
     /** Variant tokens actually present in an asset filename, or null if it is not one of ours. */
     fun tokensOf(assetName: String): Set<String>? {
-        if (!assetName.startsWith(PREFIX) || !assetName.endsWith(SUFFIX)) return null
+        if (PREFIXES.none { assetName.startsWith(it) } || !assetName.endsWith(SUFFIX)) return null
         val body = assetName.removeSuffix(SUFFIX)
         return body.split('-').filterTo(mutableSetOf()) { it.lowercase() in VARIANT_TOKENS }
     }

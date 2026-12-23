@@ -271,6 +271,7 @@ fun DashboardScreen(
     // around an item even when that item renders nothing. An always-emitted banner item would
     // push the whole dashboard down by one gap whenever there is no update to announce.
     val appUpdateBannerVisible = rememberAppUpdateBannerVisible()
+    val dismissGlucyRename = rememberGlucyRenameAnnouncement()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
@@ -1714,6 +1715,9 @@ fun DashboardScreen(
                     .padding(padding),
                 readinessContent = {
                     DashboardCgmReadinessBanner(onOpenReadiness = onNavigateToReadiness)
+                    dismissGlucyRename?.let { dismiss ->
+                        DashboardGlucyRenameAnnouncement(dismiss, Modifier.padding(top = 12.dp))
+                    }
                     if (appUpdateBannerVisible) {
                         DashboardAppUpdateBanner(
                             modifier = Modifier.padding(top = 12.dp),
@@ -1826,25 +1830,6 @@ fun DashboardScreen(
                         }
                     }
 
-
-                    item {
-                        DashboardCgmReadinessBanner(onOpenReadiness = onNavigateToReadiness)
-                    }
-
-                    if (appUpdateBannerVisible) {
-                        item {
-                            DashboardAppUpdateBanner(onOpenAppUpdates = onNavigateToAppUpdates)
-                        }
-                    }
-
-                    if (stateDoseHintProfileNoticeDue) {
-                        item {
-                            StateDoseHintProfileBanner(
-                                onAcknowledge = { viewModel.acknowledgeStateDoseHintProfileNotice() },
-                                onOpenModelProfile = onNavigateToPredictionModelProfile
-                            )
-                        }
-                    }
 
                     item {
                         RecentReadingsCard(
@@ -2030,6 +2015,17 @@ fun DashboardScreen(
                                     )
                                 }
                             }
+                            DashboardChartNotices(
+                                modifier = Modifier.align(Alignment.TopCenter).zIndex(1f),
+                                onOpenReadiness = onNavigateToReadiness,
+                                dismissRename = dismissGlucyRename,
+                                showUpdate = appUpdateBannerVisible,
+                                onOpenAppUpdates = onNavigateToAppUpdates,
+                                onAcknowledgeModelProfile = if (stateDoseHintProfileNoticeDue) {
+                                    { viewModel.acknowledgeStateDoseHintProfileNotice() }
+                                } else null,
+                                onOpenModelProfile = onNavigateToPredictionModelProfile,
+                            )
                             JournalFloatingActionMenu(
                                 selectedTimestamp = journalActionTimestamp?.takeIf { journalEnabled },
                                 anchor = journalActionAnchor,
@@ -2184,30 +2180,6 @@ fun DashboardScreen(
                     }
                 }
 
-                item(key = "dashboard_readiness", contentType = "dashboard_banner") {
-                    DashboardCgmReadinessBanner(
-                        modifier = Modifier.padding(
-                            start = contentHorizontalPadding,
-                            top = dashboardItemSpacing,
-                            end = contentHorizontalPadding
-                        ),
-                        onOpenReadiness = onNavigateToReadiness
-                    )
-                }
-
-                if (appUpdateBannerVisible) {
-                    item(key = "dashboard_app_update", contentType = "dashboard_banner") {
-                        DashboardAppUpdateBanner(
-                            modifier = Modifier.padding(
-                                start = contentHorizontalPadding,
-                                top = dashboardItemSpacing,
-                                end = contentHorizontalPadding
-                            ),
-                            onOpenAppUpdates = onNavigateToAppUpdates
-                        )
-                    }
-                }
-
                 item(key = "dashboard_chart", contentType = "dashboard_chart") {
                     // Isolate scroll- and boost-driven animations inside DashboardPortraitChartSlot
                     // so neither DashboardChartSection nor PinnedStatsStrip below it recomposes
@@ -2304,6 +2276,13 @@ fun DashboardScreen(
                                 )
                             }
                         }
+                        DashboardChartNotices(
+                            modifier = Modifier.align(Alignment.TopCenter).zIndex(1f),
+                            onOpenReadiness = onNavigateToReadiness,
+                            dismissRename = dismissGlucyRename,
+                            showUpdate = appUpdateBannerVisible,
+                            onOpenAppUpdates = onNavigateToAppUpdates,
+                        )
                         JournalFloatingActionMenu(
                             selectedTimestamp = journalActionTimestamp?.takeIf { journalEnabled },
                             anchor = journalActionAnchor,
@@ -2597,6 +2576,45 @@ fun DashboardScreen(
         }
     }
 
+}
+
+/** Notices float over the chart, not the live glucose header or the range picker layout. */
+@Composable
+private fun DashboardChartNotices(
+    modifier: Modifier = Modifier,
+    onOpenReadiness: () -> Unit,
+    dismissRename: (() -> Unit)?,
+    showUpdate: Boolean,
+    onOpenAppUpdates: () -> Unit,
+    onAcknowledgeModelProfile: (() -> Unit)? = null,
+    onOpenModelProfile: () -> Unit = {},
+) {
+    // The enclosing chart box has a fixed viewport height. On short screens or when
+    // several notices coincide, their actions remain reachable by scrolling the notices.
+    val cardPadding = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp)
+    Column(
+        modifier = modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        DashboardCgmReadinessBanner(modifier = cardPadding, onOpenReadiness = onOpenReadiness)
+        AnimatedVisibility(
+            visible = dismissRename != null,
+            enter = fadeIn() + slideInVertically { -it / 3 },
+            exit = fadeOut() + slideOutVertically { -it / 3 },
+        ) {
+            DashboardGlucyRenameAnnouncement(onDismiss = { dismissRename?.invoke() }, modifier = cardPadding)
+        }
+        if (showUpdate) {
+            DashboardAppUpdateBanner(modifier = cardPadding, onOpenAppUpdates = onOpenAppUpdates)
+        }
+        onAcknowledgeModelProfile?.let {
+            StateDoseHintProfileBanner(
+                modifier = cardPadding,
+                onAcknowledge = it,
+                onOpenModelProfile = onOpenModelProfile,
+            )
+        }
+    }
 }
 
 /**

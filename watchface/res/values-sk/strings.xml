@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="watch_face_name">JugglucoNG ciferník</string>
+    <string name="watch_face_name">Glucy ciferník</string>
     <string name="glucose_slot_label">Glykémia</string>
     <string name="chart_slot_label">Graf glykémie</string>
     <string name="battery_slot_label">Batéria</string>

@@ -6248,58 +6248,28 @@ fun InteractiveGlucoseChart(
                     val dateTextBaselinePx = chartHeaderTextBaseline(headerDateState.value, backdropAlpha)
                     val overlayRightPaddingPx = if (hasPredictionOverlay) 0f else 16f * density * safeExpandedProgress
                     val overlayDataWidthPx = (constraints.maxWidth.toFloat() - overlayRightPaddingPx).coerceAtLeast(1f)
-                    val chartTimeLabelBaselinePx = (
-                        constraints.maxHeight.toFloat() -
-                            readChartUnderlayBottomPx() -
-                            readPreviewWindowReservedPx() -
-                            readLabelsLiftPx() -
-                            28f
-                        ).coerceAtLeast(0f)
-                    val calibrationTimestampTextMeasurer = rememberTextMeasurer()
-                    val calibrationTimestampTextStyle = MaterialTheme.typography.labelSmall
+                    val calibrationAxisBottomInsetPx =
+                        readChartUnderlayBottomPx() + readPreviewWindowReservedPx() + readLabelsLiftPx() + 28f
+                    val calibrationTextMeasurer = rememberTextMeasurer()
                     val calibrationValueTextStyle = MaterialTheme.typography.labelMediumEmphasized
-                    val calibrationTimestampChipHeightPx = with(LocalDensity.current) { 24.dp.toPx() }
                     val visibleCalibrationsTooltip = visibleCalibrations.filter {
                         it.timestamp in viewportStartTooltip..viewportEndTooltip
                     }
 
                     val calibrationLabelLocale = java.util.Locale.getDefault()
-                    val calibrationLabelTimeZone = java.util.TimeZone.getDefault()
                     visibleCalibrationsTooltip.forEach { cal ->
                         key(cal.id) {
                         val calXFraction = (cal.timestamp - viewportStartTooltip).toFloat() / overlayDuration
                         val calXOffset = (overlayDataWidthPx * calXFraction).coerceIn(0f, overlayDataWidthPx)
                         // Collapse/scroll changes pixel positions every frame, not these labels.
-                        val calTimeStr = remember(cal.timestamp, calibrationLabelLocale, calibrationLabelTimeZone) {
-                            java.text.SimpleDateFormat("HH:mm", calibrationLabelLocale).apply {
-                                timeZone = calibrationLabelTimeZone
-                            }.format(java.util.Date(cal.timestamp))
-                        }
                         val calValueStr = remember(cal.userValue, unit, calibrationLabelLocale) {
                             String.format(calibrationLabelLocale, if (unit.contains("mmol", true)) "%.1f" else "%.0f", cal.userValue)
                         }
-                        val calibrationTimestampTextLayout = remember(
-                            calTimeStr,
-                            calibrationTimestampTextStyle
-                        ) {
-                            calibrationTimestampTextMeasurer.measure(
-                                text = calTimeStr,
-                                style = calibrationTimestampTextStyle,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        val calibrationTimestampTextBaselineOffsetPx =
-                            (calibrationTimestampChipHeightPx - calibrationTimestampTextLayout.size.height) / 2f +
-                                calibrationTimestampTextLayout.firstBaseline
-                        val calibrationTimestampChipTopPx =
-                            chartTimeLabelBaselinePx - calibrationTimestampTextBaselineOffsetPx
-
                         val valueTextLayout = remember(
                             calValueStr,
                             calibrationValueTextStyle
                         ) {
-                            calibrationTimestampTextMeasurer.measure(
+                            calibrationTextMeasurer.measure(
                                 text = calValueStr,
                                 style = calibrationValueTextStyle,
                                 maxLines = 1,
@@ -6351,32 +6321,12 @@ fun InteractiveGlucoseChart(
                     }
                 }
 
-                // Bottom: Time chip
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .zIndex(1f) // Below scrubbing tooltip
-                        .offset {
-                            androidx.compose.ui.unit.IntOffset(
-                                x = calXOffset.toInt(),
-                                y = calibrationTimestampChipTopPx.roundToInt()
-                            )
-                        }
-                        .graphicsLayer { translationX = -size.width / 2f }
-                        .height(24.dp)
-                        .background(
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                            RoundedCornerShape(4.dp)
-                        )
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = calTimeStr,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                CalibrationTimestampChip(
+                    timestamp = cal.timestamp,
+                    xPx = calXOffset,
+                    axisBottomInsetPx = calibrationAxisBottomInsetPx,
+                    textMeasurer = calibrationTextMeasurer,
+                )
                         }
                     }
                 }

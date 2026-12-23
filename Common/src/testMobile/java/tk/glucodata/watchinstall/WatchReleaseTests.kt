@@ -62,6 +62,22 @@ class WatchReleaseTests {
         assertNull(WatchRelease.match(listing, hash, "1.2", "$pkg.debug"))
     }
 
+    @Test fun matchesRenamedGlucyReleaseAssetsWithoutCrossingBrandOrVariant() {
+        for (prefix in listOf("Glucy", "JugglucoNG")) {
+            for ((variant, packageId) in listOf("" to pkg, "-dub" to "$pkg.dub")) {
+                for (nightlyBuild in listOf(false, true)) {
+                    val stem = if (nightlyBuild) "$prefix-nightly-2026-12-21-012345abcdef" else "$prefix-1.2"
+                    val phone = stem + (if (nightlyBuild) "-phone" else "") + variant
+                    val watch = "$stem-wear$variant"
+                    val listing = JSONArray("[${release(phone, watch)}]")
+                    assertEquals("$watch.apk", WatchRelease.match(listing, hash, "1.2", packageId)?.artifact?.fileName)
+                    val wrongPrefix = if (prefix == "Glucy") "JugglucoNG" else "Glucy"
+                    assertNull(WatchRelease.match(JSONArray("[${release(phone, watch.replace(prefix, wrongPrefix))}]"), hash, "1.2", packageId))
+                }
+            }
+        }
+    }
+
     @Test fun rejectsOtherBuildsAndMissingOrRedirectedAssets() {
         val named = release("JugglucoNG-1.2", "JugglucoNG-1.2-wear")
         fun match(json: String) = WatchRelease.match(JSONArray("[$json]"), hash, "1.2", pkg)

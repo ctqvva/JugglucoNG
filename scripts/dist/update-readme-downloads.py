@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import dist
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = 'ctqvva/JugglucoNG'
@@ -42,12 +43,7 @@ def links(release):
         raise ValueError('Downloads require a published versioned release')
     result = []
     for key, suffix in [('phone', ''), ('wear', '-wear'), ('phone-dub', '-dub'), ('wear-dub', '-wear-dub')]:
-        name = f'JugglucoNG-{tag}{suffix}.apk'
-        url = f'https://github.com/{REPO}/releases/download/{tag}/{name}'
-        matches = [a for a in release['assets'] if a['name'] == name]
-        if (len(matches) != 1 or matches[0]['state'] != 'uploaded' or matches[0]['size'] <= 0
-                or matches[0]['browser_download_url'] != url):
-            raise ValueError(f'Missing or invalid download asset: {name}')
+        url = dist.published_apk_url(release, REPO, suffix)
         result.append(f'[download-{key}]: {url}')
     result.append(f'[download-release]: https://github.com/{REPO}/releases/tag/{tag}')
     return '\n'.join(result)
@@ -64,9 +60,11 @@ def replace_region(readme, start, end, content):
 
 def rewrite(readme, release):
     tag = release['tag_name']
-    info = (f'[![Download JugglucoNG {tag} for Android]({BUTTON_PATH}?version={tag})][download-phone] '
+    info = (f'[![Download Glucy {tag} for Android]({BUTTON_PATH}?version={tag})][download-phone] '
             '[![Nightly builds](docs/assets/download-nightly.svg)]'
-            f'(https://github.com/{REPO}/releases?q=nightly-&expanded=true)')
+            f'(https://github.com/{REPO}/releases?q=nightly-&expanded=true) '
+            '[![Add Glucy to Obtainium](docs/assets/download-obtainium.svg)]'
+            f'(https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/{REPO})')
     readme = replace_region(readme, INFO_START, INFO_END, info)
     return replace_region(readme, START, END, links(release))
 

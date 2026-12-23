@@ -1,7 +1,7 @@
 <resources>
     <string name="language">sk</string>
     <string name="languagename">Jazyk</string>
-    <string name="app_name">JugglucoNG</string>
+
     <string name="ok">OK</string>
     <string name="cancel">Zrušiť</string>
     <string name="garmin_initialization_error">"Inicializácia Garmin Connect SDK zlyhala: "</string>
@@ -10,7 +10,7 @@
    <string name="kerfstok_missing_title">Kerfstok nie je nainštalovaný v hodinkách</string>
     <string name="kerfstok_missing_message">Kerfstok nie je nainštalovaný v hodinkách. Môžete ho získať v obchode Garmin Connect IQ</string>
     <string name="alarm_description">Príliš nízka alebo príliš vysoká glukóza</string>
-    <string name="loss_description">Juggluco stratilo kontakt so senzorom</string>
+    <string name="loss_description">Glucy stratilo kontakt so senzorom</string>
     <string name="numalarm_description">Pripomienka na dávku, jedlo alebo cvičenie</string>
     <string name="notification_description">Oznamuje aktuálnu hodnotu glukózy</string>
     <string name="ongoing_description">Prebiehajúci program</string>
@@ -222,7 +222,7 @@
     <string name="xdrip_follower_desc">Odosielať glukózu do xDrip+ v tomto telefóne</string>
     <string name="health_connect_title">Health Connect</string>
     <string name="sensorpermission">Povolenie pre senzory</string>
- <string name="sensorpermissionmessage">potrebné na zobrazenie srdcovej frekvencie. Nastavte ho v Nastaveniach zariadenia, Aplikácie, Povolenia, Juggluco</string>
+ <string name="sensorpermissionmessage">potrebné na zobrazenie srdcovej frekvencie. Nastavte ho v Nastaveniach zariadenia, Aplikácie, Povolenia, Glucy</string>
  <string name="floatglucose">Plávajúca glukóza</string>
  <string name="floatglucoseshort">@string/floatglucose</string>
  <string name="fontsize">Veľkosť písma</string>
@@ -334,7 +334,7 @@
 <string name="resendwarning">Všetky údaje sa odošlú znova, čo trvá určitý čas a môže mať následky pre Libreview a Kerfstok</string>
 <string name="parseip">Chyba pri analýze IP</string>
 <string name="toomanyhosts">Prekročený maximálny počet hostiteľov</string>
-<string name="senthosts">Juggluco odosiela maximálne 6 hostiteľom</string>
+<string name="senthosts">Glucy odosiela maximálne 6 hostiteľom</string>
     <string name="hostname">Názov hostiteľa</string>
    <string name="clampnow">Teraz obmedziť</string>
     <string name="sendfrom">"Odoslať z: "</string>
@@ -369,7 +369,7 @@
    <string name="photomessage">Naskenujte dátovú maticu senzora Dexcom G7/ONE+/Flex alebo Sibionics GS1 alebo QR kód zrkadlenia.</string>
    <string name="dexfuture">Predpovedať (Dexcom)</string>
    <string name="initializing">Inicializácia</string>
-   <string name="startjuggluco">Juggluco beží v telefóne?\n\nWi-Fi a Bluetooth sú zapnuté?</string>
+   <string name="startjuggluco">Glucy beží v telefóne?\n\nWi-Fi a Bluetooth sú zapnuté?</string>
    <string name="connected">Pripojené!</string>
    <string name="useclose">Tlačidlo zavrieť</string>
    <string name="alarmclock">\u23F0</string>
@@ -704,7 +704,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="libre_setup_libreview_note_title">Libre 3 + LibreView</string>
     <string name="libre_setup_advanced_options_desc">Pred párovaním upravte experimentálne správanie pri skenovaní Libre 3.</string>
     <string name="libre3_nfc_command_title">Príkaz NFC pre Libre 3</string>
-    <string name="libre3_nfc_command_desc">Vyberte, ktorý príkaz Juggluco odošle počas skenovania Libre 3 cez NFC</string>
+    <string name="libre3_nfc_command_desc">Vyberte, ktorý príkaz Glucy odošle počas skenovania Libre 3 cez NFC</string>
     <string name="libre3_nfc_command_auto">Automaticky</string>
     <string name="libre3_nfc_command_auto_desc">Použiť predvolené správanie Juggluco pri skenovaní Libre 3</string>
     <string name="libre3_nfc_command_activate">A0 Aktivovať</string>
@@ -717,7 +717,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="libre3_managed_receiver_desc">ID prijímača %1$s</string>
     <string name="libre3_managed_identity_none">Nestiahnuté</string>
     <string name="libre3_managed_identity_list">Sada identity aplikácie %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">JugglucoNG tieto prihlasovacie údaje zvyčajne stiahne, keď naskenujete senzor Libre 3.</string>
+    <string name="libre3_managed_identity_desc">Glucy tieto prihlasovacie údaje zvyčajne stiahne, keď naskenujete senzor Libre 3.</string>
     <string name="libre3_managed_receiver_own">ID prijímača telefónu %1$s</string>
     <string name="libre3_managed_receiver_help">Pri presune aktívneho senzora použite rovnaké ID prijímača.</string>
     <string name="libre3_managed_credentials">Prihlasovacie údaje pripojenia</string>
@@ -817,7 +817,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="scheduled_backup_acknowledge">Potvrdiť a použiť najnovšiu zálohu ako východiskovú</string>
     <string name="backup_integrity_channel">Upozornenia na integritu zálohy</string>
     <string name="backup_integrity_channel_desc">Kritické upozornenia, keď automatická záloha môže obsahovať podstatne menej údajov</string>
-    <string name="backup_integrity_notification_title">Skontrolujte svoju zálohu JugglucoNG</string>
+    <string name="backup_integrity_notification_title">Skontrolujte svoju zálohu Glucy</string>
     <string name="backup_integrity_notification_text">Najnovšia záloha je neočakávane menšia. Staršie zálohy sa ponechali. Otvorte nastavenia záloh a skontrolujte ju.</string>
     <string name="export_everything">Všetko</string>
     <string name="export_history_data_desc">História glukózy, záznamy v denníku a predvoľby inzulínu</string>
@@ -833,7 +833,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="import_data">Importovať údaje</string>
     <string name="import_data_desc">Načítať zálohu alebo súbor LibreView</string>
     <string name="import_data_settings">Importovať údaje/nastavenia</string>
-    <string name="import_data_settings_desc">Obnoviť CSV s históriou alebo export z JugglucoNG</string>
+    <string name="import_data_settings_desc">Obnoviť CSV s históriou alebo export z Glucy</string>
     <string name="settings_import_confirm_title">Importovať nastavenia?</string>
     <string name="settings_import_confirm_message">Týmto sa nahradia nastavenia aplikácie, prihlasovacie údaje, kľúče zariadení a konfigurácia zrkadlenia a aplikácia sa reštartuje.</string>
     <string name="settings_import_successful">Nastavenia importované. Reštartuje sa…</string>
@@ -930,7 +930,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="alert_value_available">Hodnota k dispozícii</string>
     <string name="alert_amount">Upozornenie na množstvo</string>
     <string name="import_history">Importovať históriu</string>
-    <string name="import_history_desc">Importovať údaje o glukóze z exportu JugglucoNG alebo súboru CSV</string>
+    <string name="import_history_desc">Importovať údaje o glukóze z exportu Glucy alebo súboru CSV</string>
     <string name="continue_without_sensor">Pokračovať bez senzora</string>
     <string name="continue_without_sensor_desc">Zapisovať inzulín, jedlo a merania z prsta do denníka</string>
     <string name="get_started_desc">Začnite pridaním senzora</string>
@@ -980,10 +980,11 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="export_history_title">Exportovať históriu</string>
     <string name="export_history_sub">Uložiť hodnoty glukózy do súboru CSV alebo textového súboru</string>
     <string name="import_history_title">Importovať históriu</string>
-    <string name="import_history_sub">Obnoviť hodnoty glukózy z exportu JugglucoNG alebo súboru CSV</string>
+    <string name="import_history_sub">Obnoviť hodnoty glukózy z exportu Glucy alebo súboru CSV</string>
     <string name="delete_reading_title">Odstrániť hodnotu?</string>
     <string name="delete_reading_confirmation">Odstrániť túto hodnotu glukózy z miestnej histórie.</string>
     <string name="alert_sound">Zvuk upozornenia</string>
+    <string name="glucy_former_name">Predtým JugglucoNG</string>
     <string name="about_text">GPL-3.0 • Fork Juggluco</string>
     <string name="refreshing">Obnovuje sa…</string>
     <string name="auto_calibration_mode">Algoritmus senzora</string>
@@ -1066,9 +1067,9 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="ottai_connect_saved">Pripojiť</string>
     <string name="ottai_login_fail">Prihlásenie zlyhalo — skontrolujte telefón/kód</string>
     <string name="ottai_cloud_unbind_title">Trvalo odviazať tento senzor?</string>
-    <string name="ottai_cloud_unbind_message">%1$s sa trvalo odstráni z tohto účtu Ottai. Účet už nebude môcť získať jeho prístupové údaje a senzor už nebude fungovať v oficiálnej aplikácii Ottai. Prístupové údaje a stav senzora už uložené v JugglucoNG sa nezmenia. Toto sa nedá vrátiť späť.</string>
+    <string name="ottai_cloud_unbind_message">%1$s sa trvalo odstráni z tohto účtu Ottai. Účet už nebude môcť získať jeho prístupové údaje a senzor už nebude fungovať v oficiálnej aplikácii Ottai. Prístupové údaje a stav senzora už uložené v Glucy sa nezmenia. Toto sa nedá vrátiť späť.</string>
     <string name="ottai_cloud_unbind_confirm">Trvalo odviazať</string>
-    <string name="ottai_cloud_unbind_success">Senzor bol trvalo odviazaný od Ottai. Senzor a uložené prístupové údaje v JugglucoNG sa nezmenili.</string>
+    <string name="ottai_cloud_unbind_success">Senzor bol trvalo odviazaný od Ottai. Senzor a uložené prístupové údaje v Glucy sa nezmenili.</string>
     <string name="ottai_cloud_unbind_failed">Senzor sa nepodarilo odviazať od Ottai.</string>
     <string name="ottai_disconnect_forget_unbind">Odstrániť prístupové údaje a odviazať</string>
     <string name="ottai_disconnect_forget_unbind_desc">Odstráni uložené kľúče a uvoľní senzor z účtu Ottai. Nebude sa dať znova pripojiť.</string>
@@ -1613,7 +1614,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="hours_remaining">Zostáva %1$d hodín</string>
     <string name="import_failed_with_error">Import zlyhal: %1$s</string>
     <string name="import_no_glucose">V tomto súbore nie sú údaje o glukóze</string>
-    <string name="import_unsupported_file">Nepodporovaný súbor. Vyberte export z JugglucoNG alebo CSV histórie glukózy.</string>
+    <string name="import_unsupported_file">Nepodporovaný súbor. Vyberte export z Glucy alebo CSV histórie glukózy.</string>
     <string name="import_profile_merge">Importovať profil (zlúčiť)</string>
     <string name="import_profile_replace">Importovať profil (nahradiť)</string>
     <string name="import_summary">Importované: %1$d, preskočené: %2$d, nahradené: %3$d</string>
@@ -1893,7 +1894,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="wear_transport_gms_unavailable">Služby Google Play nie sú dostupné; prenos pre Wear je zakázaný.</string>
     <string name="wear_transport_reinit_desc">Vynútiť nový cyklus vyhľadávania hodiniek a synchronizácie siete.</string>
     <string name="wear_watch_app_missing">Chýba aplikácia v hodinkách</string>
-    <string name="wear_watch_app_missing_hint">Nainštalujte Juggluco do týchto hodiniek a potom ťuknite na obnovenie.</string>
+    <string name="wear_watch_app_missing_hint">Nainštalujte Glucy do týchto hodiniek a potom ťuknite na obnovenie.</string>
     <string name="wear_auto_sensor_switch">Automaticky prepínať senzor</string>
     <string name="wear_auto_sensor_switch_on_desc">Telefón a hodinky si senzor odovzdávajú samy, takže ho číta to zariadenie, ktoré je v jeho dosahu.</string>
     <string name="wear_auto_sensor_switch_off_desc">Senzor číta len zariadenie, ktoré vyberiete.</string>
@@ -2061,7 +2062,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="stats_finding_on_target">Na cieli</string>
     <string name="stats_finding_on_target_desc">%1$d%% v cieľovom rozsahu pri CV %2$d%%. Nič iné nevyčnieva.</string>
     <string name="mq_fetch_calibration_on_add">Obnoviť reláciu výrobcu pri pridaní</string>
-    <string name="mq_fetch_calibration_on_add_desc">Ak je dostupný QR kód alebo uložené prihlasovacie údaje Glutec, Juggluco sa počas nastavenia pokúsi obnoviť stav relácie MQ.</string>
+    <string name="mq_fetch_calibration_on_add_desc">Ak je dostupný QR kód alebo uložené prihlasovacie údaje Glutec, Glucy sa počas nastavenia pokúsi obnoviť stav relácie MQ.</string>
     <string name="mq_bootstrap_button">Obnoviť reláciu výrobcu</string>
     <string name="mq_bootstrap_dialog_title">Obnoviť reláciu výrobcu</string>
     <string name="mq_bootstrap_dialog_desc">Obnoviť stav relácie výrobcu z Glutec. V prípade potreby sem zadajte QR kód senzora; nastavenia účtu, synchronizácie a API sú v časti Účet MQ / Glutec.</string>
@@ -2094,9 +2095,9 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="mq_account_session_valid">Relácia je platná</string>
     <string name="mq_account_session_invalid">Relácia je neplatná</string>
     <string name="mq_manual_calibration_title">Manuálna kalibrácia</string>
-    <string name="mq_manual_calibration_desc">Lokálne v aplikácii Juggluco. Zadajte hodnotu glukózy z prsta v %1$s. Vyžaduje nedávny živý paket MQ.</string>
+    <string name="mq_manual_calibration_desc">Lokálne v aplikácii Glucy. Zadajte hodnotu glukózy z prsta v %1$s. Vyžaduje nedávny živý paket MQ.</string>
     <string name="mq_follower_title">Sledovateľ Glutec</string>
-    <string name="mq_follower_desc">Sledujte iný účet Glutec cez cloud výrobcu. Zapnutím sa v aplikácii Juggluco vytvorí senzor sledovateľa len na čítanie.</string>
+    <string name="mq_follower_desc">Sledujte iný účet Glutec cez cloud výrobcu. Zapnutím sa v aplikácii Glucy vytvorí senzor sledovateľa len na čítanie.</string>
     <string name="mq_follower_account_label">Účet sledovateľa</string>
     <string name="mq_follower_account_desc">Zadajte telefónne číslo Glutec alebo účet na sledovanie.</string>
     <string name="mq_follower_enabled_summary">Sledovateľ zapnutý</string>
@@ -2844,7 +2845,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="sms_max_per_hour">Max. správ za hodinu</string>
     <string name="sms_max_per_day">Max. správ za deň</string>
     <string name="sms_sent_today">Odoslané za posledných 24 hodín: %1$d</string>
-    <string name="sms_permission_desc">JugglucoNG potrebuje povolenie na odosielanie textových správ, kým tento cieľ môže fungovať.</string>
+    <string name="sms_permission_desc">Glucy potrebuje povolenie na odosielanie textových správ, kým tento cieľ môže fungovať.</string>
     <string name="sms_permission_grant">Udeliť</string>
     <string name="sms_no_telephony">Toto zariadenie nedokáže odosielať textové správy.</string>
     <string name="sms_preview_title">Náhľad</string>
@@ -2862,7 +2863,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="sms_event_no_data">Žiadne údaje zo senzora už %1$d min</string>
     <string name="sms_event_all_clear">Všetko v poriadku</string>
     <string name="sms_event_relay">Aktualizácia (bez dátového pripojenia)</string>
-    <string name="sms_event_test">Testovacia správa z JugglucoNG</string>
+    <string name="sms_event_test">Testovacia správa z Glucy</string>
     <string name="sms_body_no_reading">Zatiaľ žiadne meranie</string>
     <string name="app_updates_title">Aktualizácie aplikácie</string>
     <string name="app_updates_section_preferences">Predvoľby</string>
@@ -2900,13 +2901,13 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="app_updates_verifying_title">Overuje sa stiahnutý súbor</string>
     <string name="app_updates_verifying_body">Pred inštaláciou sa kontroluje podpis a verzia.</string>
     <string name="app_updates_ready_title">%1$s je pripravená na inštaláciu</string>
-    <string name="app_updates_ready_body">Android vás požiada o potvrdenie. JugglucoNG sa zavrie a znovu otvorí; pripojenia senzorov sa obnovia samy.</string>
+    <string name="app_updates_ready_body">Android vás požiada o potvrdenie. Glucy sa zavrie a znovu otvorí; pripojenia senzorov sa obnovia samy.</string>
     <string name="app_updates_up_to_date_title">Máte najnovšiu verziu</string>
     <string name="app_updates_last_checked">Naposledy skontrolované %1$s</string>
     <string name="app_updates_never_checked">nikdy</string>
     <string name="app_updates_error_title">Kontrola aktualizácií zlyhala</string>
-    <string name="app_updates_permission_title">Povoliť inštalácie z JugglucoNG</string>
-    <string name="app_updates_permission_body">Android potrebuje jednorazové povolenie, skôr než bude JugglucoNG môcť nainštalovať vlastnú aktualizáciu.</string>
+    <string name="app_updates_permission_title">Povoliť inštalácie z Glucy</string>
+    <string name="app_updates_permission_body">Android potrebuje jednorazové povolenie, skôr než bude Glucy môcť nainštalovať vlastnú aktualizáciu.</string>
     <string name="app_updates_permission_action">Otvoriť nastavenia</string>
     <string name="app_updates_unsupported_store_title">Aktualizácie zabezpečuje váš obchod s aplikáciami</string>
     <string name="app_updates_unsupported_store_body">Túto kópiu nainštaloval %1$s, ktorý aktualizácie spravuje sám.</string>
@@ -2917,11 +2918,11 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="app_updates_error_parse">Zdroj aktualizácií vrátil niečo neočakávané.</string>
     <string name="app_updates_error_no_artifact">Najnovšie vydanie nemá stiahnuteľný súbor pre toto zostavenie.</string>
     <string name="app_updates_error_checksum">Stiahnutý súbor nezodpovedal svojmu kontrolnému súčtu a bol odstránený.</string>
-    <string name="app_updates_error_signature">Stiahnutý súbor APK je podpísaný iným kľúčom a bol odstránený. JugglucoNG inštalujte len z oficiálnej stránky vydaní.</string>
+    <string name="app_updates_error_signature">Stiahnutý súbor APK je podpísaný iným kľúčom a bol odstránený. Glucy inštalujte len z oficiálnej stránky vydaní.</string>
     <string name="app_updates_error_package">Stiahnutý súbor APK patrí inej aplikácii.</string>
     <string name="app_updates_error_downgrade">Toto vydanie nie je novšie než nainštalovaná verzia.</string>
     <string name="app_updates_error_storage">Nedostatok voľného miesta na stiahnutie.</string>
-    <string name="app_updates_error_install_permission">JugglucoNG zatiaľ nemá povolenie inštalovať aplikácie.</string>
+    <string name="app_updates_error_install_permission">Glucy zatiaľ nemá povolenie inštalovať aplikácie.</string>
     <string name="app_updates_error_install_failed">Inštalácia sa nedokončila.</string>
     <string name="app_updates_error_cancelled">Inštalácia zrušená.</string>
     <string name="app_updates_source_title">Zdroj aktualizácií</string>
@@ -3238,7 +3239,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="wearos_config_title">Konfigurácia Wear OS</string>
     <string name="watch_status_section">Stav hodiniek</string>
     <string name="watch_none_found">Nenašli sa žiadne hodinky Wear OS</string>
-    <string name="watch_none_found_hint">Otvorte Juggluco v hodinkách a potom klepnite na obnoviť</string>
+    <string name="watch_none_found_hint">Otvorte Glucy v hodinkách a potom klepnite na obnoviť</string>
     <string name="watch_routing_section">Smerovanie</string>
     <string name="watch_enter_amounts">Zadávať množstvá v hodinkách</string>
     <string name="watch_enter_amounts_on">Záznamy vytvorené v hodinkách sa uložia a synchronizujú do telefónu.</string>
@@ -3840,7 +3841,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="clarity_read_settings_error">Nastavenia Clarity sa nedajú prečítať</string>
     <string name="clarity_save_settings_error">Nastavenia Clarity sa nedajú uložiť</string>
     <string name="clarity_unavailable">Nahrávanie do Clarity nie je v tejto verzii dostupné</string>
-    <string name="clarity_warning">Neoficiálne: JugglucoNG sa prihlasuje a nahráva tak, ako to robí vlastná aplikácia Dexcomu. Dexcom to môže kedykoľvek zmeniť alebo zablokovať.</string>
+    <string name="clarity_warning">Neoficiálne: Glucy sa prihlasuje a nahráva tak, ako to robí vlastná aplikácia Dexcomu. Dexcom to môže kedykoľvek zmeniť alebo zablokovať.</string>
     <!-- FreeStyle Libre 2 reader on a USB cable -->
     <string name="libre_reader_title">Čítačka Libre 2</string>
     <string name="libre_reader_connecting">Pripája sa k čítačke… Hneď po pripojení to môže trvať až minútu.</string>
@@ -3871,7 +3872,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="android_auto_glucose_title">Glykémia</string>
     <string name="android_auto_loading">Načítavam glykémiu…</string>
     <string name="android_auto_no_current_reading">Žiadna aktuálna hodnota glykémie</string>
-    <string name="android_auto_open_phone">Otvor JugglucoNG v telefóne a skontroluj pripojenie senzora.</string>
+    <string name="android_auto_open_phone">Otvor Glucy v telefóne a skontroluj pripojenie senzora.</string>
     <string name="android_auto_trend">Trend %1$s</string>
     <string name="android_auto_measured_at">Namerané o %1$s · %2$s</string>
     <string name="android_auto_just_now">práve teraz</string>
@@ -3915,6 +3916,8 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="health_connect_section_import">Import</string>
     <string name="health_connect_manage_permissions_title">Spravovať povolenia</string>
     <string name="health_connect_manage_permissions_with_count">Spravovať povolenia (%1$d/%2$d)</string>
+    <string name="glucy_rename_title">JugglucoNG sa teraz volá Glucy</string>
+    <string name="glucy_rename_body">Nový názov a ikona. Senzory, merania aj nastavenia zostávajú.</string>
     <string name="wear_open_status_title">Stav a nastavenia</string>
     <string name="wear_reset_defaults_confirm">Obnoviť smerovanie Wear OS na týchto hodinkách a vrátiť pripojenie senzora do telefónu?</string>
     <string name="wear_route_via_phone">Cez telefón</string>
@@ -3934,7 +3937,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="wear_history_attempt">Posledný pokus o prenos histórie</string>
     <string name="wear_request_queued">Žiadosť zaradená do frontu</string>
     <string name="wear_no_watch_connected_short">Nepripojené</string>
-    <string name="wear_open_on_watch">Otvorte JugglucoNG na hodinkách</string>
+    <string name="wear_open_on_watch">Otvorte Glucy na hodinkách</string>
     <string name="wear_debug_apk">Použite ladiaci APK pre Wear OS</string>
     <string name="wear_wireless_debug">Zapnite bezdrôtové ladenie</string>
     <string name="wear_install_on_watch">Nainštalujte na hodinky</string>

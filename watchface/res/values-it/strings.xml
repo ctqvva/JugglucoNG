@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="watch_face_name">Quadrante JugglucoNG</string>
+    <string name="watch_face_name">Quadrante Glucy</string>
     <string name="glucose_slot_label">Glucosio</string>
     <string name="chart_slot_label">Grafico del glucosio</string>
     <string name="battery_slot_label">Batteria</string>
