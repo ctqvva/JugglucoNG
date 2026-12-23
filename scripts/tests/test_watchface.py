@@ -403,9 +403,20 @@ class WatchFacePackageTests(unittest.TestCase):
                     self.assertLessEqual((px - 225)**2 + (py - 225)**2, 225**2, slot_id)
             self.assertGreaterEqual(h, 46)
             if slot_id in ("3", "4"):
-                self.assertGreaterEqual(w, 120)
-                self.assertGreaterEqual(y, int(slots["9"].get("y")) + int(slots["9"].get("height")) + 4)
+                self.assertGreaterEqual(w, 128)
+                self.assertGreaterEqual(h, 66)
+                chart_bottom = int(slots["9"].get("y")) + int(slots["9"].get("height"))
+                self.assertGreater(chart_bottom - y, 0)
+                self.assertLessEqual(chart_bottom - y, 14)
                 self.assertGreaterEqual(y + h, 400)
+                # Editor outlines stay inside the bezel too.
+                for px in (x - 2, x + w + 2):
+                    for py in (y - 2, y + h + 2):
+                        self.assertLessEqual((px - 225)**2 + (py - 225)**2, 225**2, slot_id)
+                self.assertIn("PHOTO_IMAGE", slot.get("supportedTypes"))
+                image = slot.find("Complication[@type='PHOTO_IMAGE']/PartImage")
+                self.assertEqual((image.get("width"), image.get("height")), (str(w), str(h)))
+                self.assertEqual(image.find("Image").get("resource"), "[COMPLICATION.PHOTO_IMAGE]")
                 self.assertIn("RANGED_VALUE", slot.get("supportedTypes"))
                 self.assertIn("GOAL_PROGRESS", slot.get("supportedTypes"))
             else:
@@ -420,16 +431,28 @@ class WatchFacePackageTests(unittest.TestCase):
         self.assertEqual(slots["6"].find("DefaultProviderPolicy").get("defaultSystemProvider"), "DAY_AND_DATE")
         self.assertNotIn("[DAY_OF_WEEK_S]", ET.tostring(face, encoding="unicode"))
 
-    def test_customizable_slots_do_not_overlap(self):
+    def test_slot_tap_bounds_do_not_overlap(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
         slots = list(face.iter("ComplicationSlot"))
         rect = lambda s: tuple(int(s.get(k)) for k in ("x", "y", "width", "height"))
+        def tap_rect(s):
+            x, y, _, _ = rect(s)
+            a, b, w, h = rect(s.find("BoundingBox"))
+            return x + a, y + b, w, h
+
+        def disjoint(first, second):
+            x, y, w, h = first
+            a, b, c, d = second
+            return x+w <= a or a+c <= x or y+h <= b or b+d <= y
+
         for i, first in enumerate(slots):
-            x, y, w, h = rect(first)
             for second in slots[i+1:]:
-                a, b, c, d = rect(second)
-                self.assertTrue(x+w <= a or a+c <= x or y+h <= b or b+d <= y,
-                    f"slots {first.get('slotId')} and {second.get('slotId')} must not overlap")
+                pair = {first.get("slotId"), second.get("slotId")}
+                self.assertTrue(disjoint(tap_rect(first), tap_rect(second)),
+                    f"slot tap areas {pair} must not overlap")
+                if pair not in ({"9", "3"}, {"9", "4"}):
+                    self.assertTrue(disjoint(rect(first), rect(second)),
+                        f"only the lower chart shading can overlap visual slots, {pair}")
 
     def test_typography_is_static_ibm_plex_sans(self):
         for name in ("ibm_plex_sans_light", "ibm_plex_sans_bold"):

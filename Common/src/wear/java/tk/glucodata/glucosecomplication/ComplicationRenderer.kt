@@ -760,10 +760,12 @@ internal object ComplicationRenderer {
         canvas.save()
         canvas.translate(insetX, 4f)
         // The range band spans the full round face, but the trace and endpoints
-        // stay in a bezel-safe native-aspect plot. A 6% fill matches the app.
-        drawSparkSeries(canvas, width - insetX * 2f, height - 8f, visible, isMmol, from, end,
-            bandBleed = floatArrayOf(insetX, 4f, insetX, 4f), strokeWidth = 3f,
-            bandAlpha = 0x0F, bandEdgeFadePx = 4f)
+        // stay in a bezel-safe native-aspect plot, above the bottom metadata.
+        // A slightly stronger 8% fill remains much more restrained than a slab.
+        val insetBottom = BUNDLED_CHART_PLOT_INSET_BOTTOM
+        drawSparkSeries(canvas, width - insetX * 2f, height - 4f - insetBottom, visible, isMmol, from, end,
+            bandBleed = floatArrayOf(insetX, 4f, insetX, insetBottom), strokeWidth = 3f,
+            bandAlpha = 0x14, bandEdgeFadePx = 4f)
         canvas.restore()
         return bmp
     }

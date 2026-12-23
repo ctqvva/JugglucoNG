@@ -44,6 +44,9 @@ internal const val BUNDLED_CHART_WINDOW_MS = 120L * 60L * 1000L
 // Absolute slot y=204..348 on the 450px round dial. Its bottom corners at
 // x=44 and x=406 are ~6px inside the bezel, even before vertical plot padding.
 internal const val BUNDLED_CHART_PLOT_INSET_X = 44f
+// Lower metadata slots start at absolute y=334, overlapping only the
+// chart background. Padding keeps actual/forecast strokes above those slots.
+internal const val BUNDLED_CHART_PLOT_INSET_BOTTOM = 12f
 internal const val BUNDLED_CHART_HEIGHT = 144
 
 /** Forecasts are only overlays on confirmed, recent plotted data, never readings. */

@@ -135,8 +135,8 @@ class MultiSensorComplicationBitmapTests {
         assertTrue("out-of-window sample must not alter fitted range", image.sameAs(outsideWindow))
 
         val edgeAlphas = (0 until image.height).map { y -> android.graphics.Color.alpha(image.getPixel(0, y)) }
-        assertTrue("the full-width band is visible but subtle", edgeAlphas.any { it in 8..15 })
-        assertTrue("range band must not turn into a solid green slab", edgeAlphas.all { it <= 15 })
+        assertTrue("the full-width band is visible but subtle", edgeAlphas.any { it in 12..20 })
+        assertTrue("range band must not turn into a solid green slab", edgeAlphas.all { it <= 20 })
         assertEquals(edgeAlphas, (0 until image.height).map { y ->
             android.graphics.Color.alpha(image.getPixel(image.width - 1, y))
         })
@@ -149,6 +149,7 @@ class MultiSensorComplicationBitmapTests {
         assertFalse("measured trace must be visible", opaqueBounds.isEmpty)
         assertTrue(opaqueBounds.left >= BUNDLED_CHART_PLOT_INSET_X - 5)
         assertTrue(opaqueBounds.right <= image.width - BUNDLED_CHART_PLOT_INSET_X + 5)
+        assertTrue("the lower metadata overlaps the band, never the measured trace", opaqueBounds.bottom < 334 - 204)
         image.recycle()
         withoutOlder.recycle()
         outsideWindow.recycle()
