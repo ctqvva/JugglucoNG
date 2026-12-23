@@ -30,7 +30,7 @@ internal class WearJournalChartSettings(context: Context) {
     }
 }
 
-/** The time strip shows only confirmed, supported journal entries at their recorded times. */
+/** Show only confirmed, supported journal entries at their recorded times. */
 internal fun visibleJournalEntries(
     journal: WearJournalSync.Journal,
     showJournal: Boolean,
@@ -53,11 +53,25 @@ internal fun journalMarkerColor(type: Int): Color = when (type) {
     else -> Color(0xFF79639A)
 }
 
+/** Overlay lane centers inside the existing plot, above bottom controls. */
+internal fun journalMarkerLaneCenters(
+    plotTop: Float,
+    plotBottom: Float,
+    rowHeight: Float,
+    bottomClearance: Float,
+): List<Float> {
+    if (rowHeight <= 0f || plotBottom <= plotTop) return emptyList()
+    val bottom = (plotBottom - bottomClearance).coerceAtLeast(plotTop)
+    val rows = ((bottom - plotTop) / rowHeight).toInt().coerceIn(0, 2)
+    return List(rows) { bottom - rowHeight * (it + 0.5f) }
+}
+
 internal data class JournalMarkerPlacement(val anchorX: Float, val labelX: Float, val row: Int?)
 
 /**
- * Keep each event tick at its exact time. Labels may use a second row to avoid collisions;
- * at dense zoom levels the ticks remain even when a label cannot fit.
+ * Overlay two small label lanes on the unchanged plot. A dot is always at the exact
+ * event time; put its amount beside it instead of drawing a separate axis strip.
+ * At dense zoom levels the dots remain even when a label cannot fit.
  */
 internal fun layoutJournalMarkers(
     timestamps: List<Long>,
@@ -69,15 +83,26 @@ internal fun layoutJournalMarkers(
     maxRows: Int = 2,
 ): List<JournalMarkerPlacement> {
     if (end <= start || width <= 0f) return emptyList()
-    val rightEdges = FloatArray(maxRows.coerceIn(0, 2)) { -gap }
+    val occupied = List(maxRows.coerceIn(0, 2)) { mutableListOf<ClosedFloatingPointRange<Float>>() }
     return timestamps.zip(labelWidths).map { (time, labelWidth) ->
         val anchor = ((time - start).toDouble() / (end - start) * width).toFloat().coerceIn(0f, width)
-        val halfWidth = labelWidth / 2f
-        val labelX = if (labelWidth <= width) anchor.coerceIn(halfWidth, width - halfWidth) else anchor
-        val row = rightEdges.indices.firstOrNull {
-            labelWidth <= width && labelX - halfWidth >= rightEdges[it] + gap
+        // Prefer text to the right of its dot, flipping at the right edge.
+        val starts = listOf(anchor + gap, anchor - gap - labelWidth)
+            .filter { it >= 0f && it + labelWidth <= width }
+        var result: JournalMarkerPlacement? = null
+        // Try the preferred side in either lane before flipping the label.
+        for (startX in starts) {
+            val endX = startX + labelWidth
+            val span = minOf(startX, anchor)..maxOf(endX, anchor)
+            val row = occupied.indexOfFirst { spans ->
+                spans.none { span.start < it.endInclusive + gap && span.endInclusive + gap > it.start }
+            }
+            if (row >= 0) {
+                occupied[row].add(span)
+                result = JournalMarkerPlacement(anchor, startX + labelWidth / 2f, row)
+                break
+            }
         }
-        if (row != null) rightEdges[row] = labelX + halfWidth
-        JournalMarkerPlacement(anchor, labelX, row)
+        result ?: JournalMarkerPlacement(anchor, anchor, null)
     }
 }

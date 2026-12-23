@@ -41,9 +41,41 @@ class WearJournalMarkerTests {
             start = 100, end = 300, width = 100f, gap = 4f,
         )
         assertEquals(listOf(0f, 5f, 7.5f, 50f, 100f), rows.map { it.anchorX })
-        assertEquals(listOf(0, 1, null, 0, 0), rows.map { it.row })
-        assertEquals(15f, rows.first().labelX, 0f)
-        assertEquals(85f, rows.last().labelX, 0f)
+        assertEquals(listOf(0, 1, null, 0, 1), rows.map { it.row })
+        assertEquals(19f, rows.first().labelX, 0f)
+        assertEquals(81f, rows.last().labelX, 0f)
+    }
+
+    @Test
+    fun insulinAndCarbsTwoMinutesApartBothFitSmallWatch() {
+        val threeHours = 3 * 60 * 60_000L
+        val insulin = 80 * 60_000L
+        val carbs = insulin + 2 * 60_000L
+        // The small dashboard uses the original full 96dp plot (top 8, bottom 104).
+        val plotTop = 8f
+        val plotBottom = 104f
+        val centers = journalMarkerLaneCenters(plotTop, plotBottom, rowHeight = 12f, bottomClearance = 8f)
+        val placements = layoutJournalMarkers(
+            listOf(insulin, carbs), listOf(14f, 20f),
+            start = 0, end = threeHours, width = 160f, gap = 4f, maxRows = centers.size,
+        )
+        assertEquals(listOf(90f, 78f), centers)
+        assertEquals(96f, plotBottom - plotTop, 0f)
+        assertEquals(2, placements.size)
+        assertEquals(listOf(0, 1), placements.map { it.row })
+        assertEquals(160f * 80f / 180f, placements[0].anchorX, 0.01f)
+        assertEquals(160f * 82f / 180f, placements[1].anchorX, 0.01f)
+
+        // Same exact timestamp near the right edge still shows both amounts on
+        // distinct rows to the left of their dots, without altering event time.
+        val nearEnd = threeHours - 60_000L
+        val sameTime = layoutJournalMarkers(
+            listOf(nearEnd, nearEnd), listOf(14f, 20f),
+            start = 0, end = threeHours, width = 160f, gap = 4f, maxRows = centers.size,
+        )
+        assertEquals(listOf(0, 1), sameTime.map { it.row })
+        assertEquals(sameTime[0].anchorX, sameTime[1].anchorX, 0f)
+        assertTrue(sameTime.all { it.labelX < it.anchorX })
     }
 
     @Test

@@ -657,7 +657,6 @@ internal fun WearChart(
             }
         }
     }
-    val markerBackground = MaterialTheme.colorScheme.background
     val selectedState = rememberUpdatedState(selected)
     val viewportPoints = remember(data.points, viewportStart, viewportEnd) {
         data.points.filter { it.timestamp in viewportStart..viewportEnd }
@@ -808,16 +807,15 @@ internal fun WearChart(
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             }
             val rowHeight = (markerPaint.fontMetrics.descent - markerPaint.fontMetrics.ascent) + 1.dp.toPx()
+            // Journal labels overlay the plot: they never affect its geometry or the data range.
+            val plotBottom = (size.height - 10.dp.toPx()).coerceAtLeast(plotTop + 1f)
+            val markerLanes = journalMarkerLaneCenters(plotTop, plotBottom, rowHeight, 8.dp.toPx())
             val markerPlacements = layoutJournalMarkers(
                 journalEntries.map { it.timestampMs },
                 markerLabels.map { markerPaint.measureText(it) },
                 viewportStart, viewportEnd, size.width, 4.dp.toPx(),
-                // A larger font or a small round screen should not crowd out the trace.
-                maxRows = ((size.height * 0.25f - 5.dp.toPx()) / rowHeight).toInt().coerceIn(0, 2),
+                maxRows = markerLanes.size,
             )
-            val markerRows = markerPlacements.mapNotNull { it.row }.maxOrNull()?.plus(1) ?: 0
-            val markerSpace = if (markerPlacements.isEmpty()) 0f else 5.dp.toPx() + markerRows * rowHeight
-            val plotBottom = (size.height - 10.dp.toPx() - markerSpace).coerceAtLeast(plotTop + 1f)
             val plotHeight = plotBottom - plotTop
             fun x(time: Long) = ((time - viewportStart).toFloat() / timeRange) * size.width
             fun y(value: Float) = plotBottom - ((value - minValue) / valueRange) * plotHeight
@@ -948,34 +946,26 @@ internal fun WearChart(
                 }
                 drawLine(lowAlarmColor, Offset(0f, y(data.thresholds.veryLow)), Offset(size.width, y(data.thresholds.veryLow)), 1.dp.toPx(), pathEffect = alarmDash)
                 drawLine(lowAlarmColor, Offset(0f, y(data.thresholds.veryHigh)), Offset(size.width, y(data.thresholds.veryHigh)), 1.dp.toPx(), pathEffect = alarmDash)
-                // A separate event strip avoids placing dose/carbs on the glucose axis.
-                if (markerPlacements.isNotEmpty()) {
-                    // Mask grid/background only. Measured curves are drawn afterward and
-                    // remain visible even if an extreme reading extends below the plot.
-                    drawRect(
-                        markerBackground,
-                        Offset(0f, plotBottom),
-                        Size(size.width, markerSpace),
-                    )
-                }
+                // Compact event dots and amounts inside the plot, independent of glucose y.
+                // The exact timestamp remains at the dot even when the label flips at an edge.
                 markerPlacements.forEachIndexed { index, placement ->
-                    // Keep the journal palette recognizable against dark watch surfaces.
                     val tone = lerp(journalMarkerColor(journalEntries[index].type), labelColor, 0.35f)
-                    drawLine(
-                        tone,
-                        Offset(placement.anchorX, plotBottom + 1.dp.toPx()),
-                        Offset(placement.anchorX, plotBottom + 4.dp.toPx()),
-                        2.dp.toPx(),
-                    )
-                    placement.row?.let { row ->
+                    val centerY = if (placement.row == null) {
+                        (plotBottom - 8.dp.toPx()).coerceAtLeast(plotTop)
+                    } else {
+                        markerLanes[placement.row]
+                    }
+                    drawCircle(tone, 1.8.dp.toPx(), Offset(placement.anchorX, centerY))
+                    placement.row?.let {
                         markerPaint.color = tone.toArgb()
-                        val baseline = plotBottom + 5.dp.toPx() + rowHeight * row - markerPaint.fontMetrics.ascent
+                        val metrics = markerPaint.fontMetrics
+                        val baseline = centerY - (metrics.ascent + metrics.descent) / 2f
                         drawContext.canvas.nativeCanvas.drawText(markerLabels[index], placement.labelX, baseline, markerPaint)
                     }
                 }
                 quarterLabels.forEach { (timestamp, text) ->
                     val lineX = x(timestamp)
-                    drawLine(gridColor, Offset(lineX, 0f), Offset(lineX, if (markerPlacements.isEmpty()) size.height else plotBottom), 1f)
+                    drawLine(gridColor, Offset(lineX, 0f), Offset(lineX, size.height), 1f)
                     textPaint.textAlign = android.graphics.Paint.Align.CENTER
                     drawContext.canvas.nativeCanvas.drawText(text, lineX, size.height - 2.dp.toPx(), textPaint)
                 }
@@ -1003,7 +993,7 @@ internal fun WearChart(
                 calibrationDrops.forEach { drawPath(it, selectionColor) }
                 selectedState.value?.takeIf { it.timestamp in viewportStart..viewportEnd }?.let {
                     val sx = x(it.timestamp)
-                    drawLine(selectedLineColor, Offset(sx, 0f), Offset(sx, if (markerPlacements.isEmpty()) size.height else plotBottom), 1.dp.toPx())
+                    drawLine(selectedLineColor, Offset(sx, 0f), Offset(sx, size.height), 1.dp.toPx())
                     drawCircle(selectionColor, 4.dp.toPx(), Offset(sx, y(it.value)))
                 }
             }
