@@ -75,6 +75,43 @@ internal fun journalEventY(
 
 internal data class JournalMarkerPlacement(val anchor: Offset, val chip: Rect?)
 
+/**
+ * The same monotonic segment the chart actually draws. A measured segment has
+ * both control points at the midpoint in X, with endpoint Y values; predictions
+ * are straight. Looking only at reading dots misses the curve between them.
+ */
+internal data class JournalTraceSegment(val start: Offset, val end: Offset, val curved: Boolean) {
+    fun intersects(rect: Rect): Boolean {
+        if (minOf(start.x, end.x) > rect.right || maxOf(start.x, end.x) < rect.left ||
+            minOf(start.y, end.y) > rect.bottom || maxOf(start.y, end.y) < rect.top
+        ) return false
+        if (start.x == end.x || start.y == end.y) return true
+        // Both X and Y are monotonic: only the Y range while X crosses the
+        // expanded label rectangle can intersect it. Invert the midpoint-X
+        // cubic conservatively (keep the outer bisection bounds).
+        val leftFraction = ((rect.left - start.x) / (end.x - start.x)).coerceIn(0f, 1f)
+        val rightFraction = ((rect.right - start.x) / (end.x - start.x)).coerceIn(0f, 1f)
+        fun parameter(fraction: Float, lower: Boolean): Float {
+            if (!curved) return fraction
+            var lo = 0f
+            var hi = 1f
+            repeat(16) {
+                val t = (lo + hi) / 2f
+                val x = 1.5f * t * (1f - t) + t * t * t
+                if (x < fraction) lo = t else hi = t
+            }
+            return if (lower) lo else hi
+        }
+        fun y(t: Float): Float {
+            val fraction = if (curved) t * t * (3f - 2f * t) else t
+            return start.y + (end.y - start.y) * fraction
+        }
+        val a = y(parameter(minOf(leftFraction, rightFraction), lower = true))
+        val b = y(parameter(maxOf(leftFraction, rightFraction), lower = false))
+        return minOf(a, b) <= rect.bottom && maxOf(a, b) >= rect.top
+    }
+}
+
 /** The anchor never moves with the label. Prefer a short diagonal stem and a
  * compact pill above the event, flip or stagger it only to avoid collisions.
  * Dense entries retain their actual event dots even if a pill will not fit. */
@@ -84,7 +121,7 @@ internal fun layoutJournalMarkers(
     chipHeight: Float,
     plot: Rect,
     gap: Float,
-    trace: List<Offset> = emptyList(),
+    trace: List<JournalTraceSegment> = emptyList(),
     excluded: List<Rect> = emptyList(),
 ): List<JournalMarkerPlacement> {
     val occupied = excluded.toMutableList()
@@ -109,7 +146,7 @@ internal fun layoutJournalMarkers(
                     candidate.right + gap / 2, candidate.bottom + gap / 2)
                 occupied.none { it.overlaps(padded) } &&
                     anchors.none { padded.contains(it) } &&
-                    trace.none { padded.contains(it) }
+                    trace.none { it.intersects(padded) }
             }
             if (chip != null) occupied.add(chip)
             JournalMarkerPlacement(anchor, chip)

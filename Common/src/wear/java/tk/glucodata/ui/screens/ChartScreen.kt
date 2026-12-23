@@ -818,32 +818,10 @@ internal fun WearChart(
             val markerAnchors = journalEntries.map { entry ->
                 Offset(x(entry.timestampMs), journalEventY(entry, plotTop, plotBottom, 4.dp.toPx()))
             }
-            val traceObstacles = buildList {
-                // Use the actually visible measured/forecast lanes without
-                // stretching or repositioning the plot for treatment labels.
-                viewportPoints.forEach { point -> add(Offset(x(point.timestamp), y(primaryValue(point)))) }
-                if (showSecondary) viewportPoints.forEach { point ->
-                    val value = if (primaryRaw) point.value else plausibleRawValue(point, data.isMmol)
-                    value?.takeIf { it.isFinite() }?.let { add(Offset(x(point.timestamp), y(it))) }
-                }
-                viewportPeers.forEach { peer -> peer.points.forEach { point ->
-                    val value = if (peer.useRaw) plausibleRawValue(point, data.isMmol) else point.value
-                    value?.takeIf { it.isFinite() }?.let { add(Offset(x(point.timestamp), y(it))) }
-                } }
-                drawnForecasts.forEach { lane -> lane.forEach { point ->
-                    if (point.timestamp in viewportStart..viewportEnd && point.value.isFinite()) {
-                        add(Offset(x(point.timestamp), y(point.value)))
-                    }
-                } }
-            }
-            val markerPlacements = layoutJournalMarkers(
-                markerAnchors,
-                markerLabels.map { markerPaint.measureText(it) + 9.dp.toPx() },
-                markerHeight,
-                Rect(markerEdge, plotTop, (size.width - markerEdge).coerceAtLeast(markerEdge), plotBottom),
-                4.dp.toPx(),
-                traceObstacles,
-            )
+            // Capture exactly the segments this chart draws, separately for
+            // each measured lane and forecast. Missing raw points must break
+            // the same segments as the path, not join independent traces.
+            val traceObstacles = if (markerAnchors.isNotEmpty()) ArrayList<JournalTraceSegment>() else null
 
             fun buildCurve(raw: Boolean, series: List<GlucosePoint> = viewportPoints): Path {
                 val curve = Path()
@@ -861,6 +839,7 @@ internal fun WearChart(
                             val controlX = (last.x + current.x) / 2f
                             curve.cubicTo(controlX, last.y, controlX, current.y, current.x, current.y)
                         }
+                        traceObstacles?.add(JournalTraceSegment(last ?: current, current, curved = true))
                         previous = current
                     }
                 }
@@ -909,24 +888,33 @@ internal fun WearChart(
             fun forecastPath(series: List<tk.glucodata.data.prediction.GlucosePredictionPoint>): Path? {
                 if (series.size < 2) return null
                 val path = Path()
-                var started = false
+                var previous: Offset? = null
                 series.forEach { point ->
                     if (!point.value.isFinite() || point.value <= 0f) return@forEach
                     if (point.timestamp > viewportEnd) return@forEach
-                    val px = x(point.timestamp)
-                    val py = y(point.value)
-                    if (!started) {
-                        path.moveTo(px, py)
-                        started = true
+                    val current = Offset(x(point.timestamp), y(point.value))
+                    val last = previous
+                    if (last == null) {
+                        path.moveTo(current.x, current.y)
                     } else {
-                        path.lineTo(px, py)
+                        path.lineTo(current.x, current.y)
                     }
+                    traceObstacles?.add(JournalTraceSegment(last ?: current, current, curved = false))
+                    previous = current
                 }
-                return if (started) path else null
+                return if (previous != null) path else null
             }
             val predictionPath = forecastPath(forecastFor(primaryRaw))
             val predictionSecondaryPath =
                 if (showSecondary) forecastPath(forecastFor(!primaryRaw)) else null
+            val markerPlacements = layoutJournalMarkers(
+                markerAnchors,
+                markerLabels.map { markerPaint.measureText(it) + 9.dp.toPx() },
+                markerHeight,
+                Rect(markerEdge, plotTop, (size.width - markerEdge).coerceAtLeast(markerEdge), plotBottom),
+                4.dp.toPx(),
+                traceObstacles.orEmpty(),
+            )
             val predictionDash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))
             val calibrationDrops = data.calibrations.mapNotNull { mark ->
                 if (mark.timestamp !in viewportStart..viewportEnd) return@mapNotNull null

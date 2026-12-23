@@ -67,17 +67,39 @@ class WearJournalMarkerTests {
     @Test
     fun flipNearEdgeAndAvoidGlucoseTraceOrOtherLabels() {
         val anchors = listOf(Offset(145f, 72f), Offset(148f, 72f), Offset(145f, 72f))
-        val trace = listOf(Offset(125f, 56f), Offset(115f, 56f))
+        val trace = listOf(JournalTraceSegment(Offset(125f, 56f), Offset(115f, 56f), curved = true))
         val placements = layoutJournalMarkers(anchors, listOf(28f, 28f, 28f), 12f, Rect(8f, 8f, 152f, 104f), 4f, trace)
         assertEquals(anchors, placements.map { it.anchor })
         val labels = placements.mapNotNull { it.chip }
         assertTrue(labels.isNotEmpty())
         labels.forEachIndexed { index, label ->
             assertTrue(label.left >= 8f && label.right <= 152f)
-            assertFalse(trace.any { label.contains(it) })
+            assertFalse(trace.any { it.intersects(label) })
             assertFalse(anchors.any { label.contains(it) })
             assertFalse(labels.drop(index + 1).any { it.overlaps(label) })
         }
+    }
+
+    @Test
+    fun sparseCubicTraceCannotPassThroughJournalPillBetweenReadings() {
+        val cubic = JournalTraceSegment(Offset(0f, 0f), Offset(100f, 100f), curved = true)
+        val straight = cubic.copy(curved = false)
+        val crossed = Rect(20f, 7f, 30f, 16f)
+        assertFalse(crossed.contains(cubic.start))
+        assertFalse(crossed.contains(cubic.end))
+        assertTrue(cubic.intersects(crossed))
+        assertFalse(straight.intersects(crossed))
+        assertTrue(straight.intersects(Rect(40f, 40f, 50f, 50f)))
+        assertFalse(cubic.intersects(Rect(20f, 60f, 30f, 70f)))
+        assertTrue(cubic.copy(start = cubic.end, end = cubic.start).intersects(crossed))
+
+        val anchor = Offset(20f, 25f)
+        val plot = Rect(0f, 0f, 100f, 100f)
+        val unobstructed = requireNotNull(layoutJournalMarkers(listOf(anchor), listOf(12f), 10f, plot, 4f).single().chip)
+        assertTrue("the first candidate lies across the cubic, away from both reading dots", cubic.intersects(unobstructed))
+        val placement = layoutJournalMarkers(listOf(anchor), listOf(12f), 10f, plot, 4f, listOf(cubic)).single()
+        assertEquals(anchor, placement.anchor)
+        assertTrue(placement.chip == null || !cubic.intersects(placement.chip))
     }
 
     @Test
