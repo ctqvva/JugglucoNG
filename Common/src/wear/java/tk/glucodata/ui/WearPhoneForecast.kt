@@ -103,11 +103,46 @@ internal object WearPhoneForecast {
             }
     }
 
+    internal data class ChartRequestKey(val phone: String, val anchor: WearForecastAnchor, val journal: WearJournalSync.Journal)
+
+    internal class ChartRequestCache {
+        private data class Entry(val lines: WearForecastLines, val atElapsed: Long)
+        private val entries = LinkedHashMap<ChartRequestKey, Entry>()
+
+        @Synchronized fun get(key: ChartRequestKey, elapsed: Long): WearForecastLines? =
+            entries[key]?.takeIf { elapsed - it.atElapsed in 0..45_000L }?.lines
+
+        @Synchronized fun put(key: ChartRequestKey, lines: WearForecastLines, elapsed: Long) {
+            // A rejected/empty reply must not keep a valid retry away.
+            if (lines.auto.isEmpty() && lines.raw.isEmpty()) return
+            entries.entries.removeAll { elapsed - it.value.atElapsed !in 0..45_000L }
+            entries.remove(key)
+            entries[key] = Entry(lines, elapsed)
+            while (entries.size > 12) entries.remove(entries.keys.first())
+        }
+    }
+
+    private val chartRequestCache = ChartRequestCache()
+
     /** One-shot request for a chart already holding a validated sensor anchor. */
     suspend fun requestForChart(context: Context, anchor: WearForecastAnchor): WearForecastLines? {
-        if (!anchor.isFresh(System.currentTimeMillis(), Notify.glucosetimeout)) return null
+        fun current(): Boolean = anchor.isFresh(System.currentTimeMillis(), Notify.glucosetimeout) &&
+            WearPrediction.isEnabled() && !SensorOwnershipRuntime.readsLocally(anchor.sensorId) &&
+            WearForecastTransport.displaySettingsKey(context) == anchor.displaySettings &&
+            SyncedWearCalibrationProvider.matchingPayload(anchor.sensorId)?.let {
+                WearForecastTransport.calibrationKey(it) == anchor.calibration
+            } == true
+        if (!current()) return null
         val peer = reachablePhoneId(context) ?: return null
-        return request(peer, anchor)?.takeIf { anchor.isFresh(System.currentTimeMillis(), Notify.glucosetimeout) }
+        val journal = WearJournalSync.cached()
+        val key = ChartRequestKey(peer, anchor, journal)
+        chartRequestCache.get(key, android.os.SystemClock.elapsedRealtime())?.let {
+            return it.takeIf { current() && WearJournalSync.cached() == journal }
+        }
+        val lines = request(peer, anchor) ?: return null
+        if (!current() || WearJournalSync.cached() != journal || reachablePhoneId(context) != peer) return null
+        chartRequestCache.put(key, lines, android.os.SystemClock.elapsedRealtime())
+        return lines
     }
 
     private suspend fun reachablePhoneId(context: Context): String? = try {

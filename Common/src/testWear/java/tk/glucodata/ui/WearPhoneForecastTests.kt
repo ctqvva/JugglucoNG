@@ -23,6 +23,22 @@ class WearPhoneForecastTests {
     private val journal = WearJournalSync.Journal(enabled = true)
     private val delivery = WearPhoneForecast.Delivery(anchor, journal, WearForecastLines(auto = phone))
 
+    @Test fun chartRequestCacheRequiresExactPhoneAnchorJournalAndShortLifetime() {
+        val cache = WearPhoneForecast.ChartRequestCache()
+        val key = WearPhoneForecast.ChartRequestKey("phone", anchor, journal)
+        val lines = WearForecastLines(auto = phone)
+        cache.put(key, WearForecastLines(), 100L)
+        assertNull(cache.get(key, 101L))
+        cache.put(key, lines, 100L)
+        assertEquals(lines, cache.get(key, 45_100L))
+        assertNull(cache.get(key, 45_101L))
+        assertNull(cache.get(key.copy(phone = "other"), 101L))
+        assertNull(cache.get(key.copy(anchor = anchor.copy(calibration = 26L)), 101L))
+        assertNull(cache.get(key.copy(journal = journal.copy(enabled = false)), 101L))
+        (1..12).forEach { cache.put(key.copy(anchor = anchor.copy(readingSecond = second + it)), lines, 101L) }
+        assertNull(cache.get(key, 102L))
+    }
+
     @Test
     fun preferTheMatchingPhoneLaneAndOnlyComputeMissingLanes() {
         assertEquals(phone, project())
