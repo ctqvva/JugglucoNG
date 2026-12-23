@@ -1510,6 +1510,75 @@ class AiDexAlgorithmRuntimeTests {
         }
     }
 
+    @Test fun upgradePrunesLegacyImportedBootstrapEntriesBeforeStockRepair() {
+        val dao = HistoryDatabase.getInstance(Applic.app).historyDao()
+        runBlocking { dao.deleteAllDeletedReadings() }
+        HistoryRepositoryAccess.register(tk.glucodata.data.MobileHistoryRepositoryBridge)
+        try {
+            val ownBootstrapped = sample(1, 105f, raw = 104f).copy(origin = AiDexSourceSample.BOOTSTRAP)
+            val ownUnstoredHistory = sample(2, 108f, raw = 107f).copy(origin = AiDexSourceSample.HISTORY)
+            val legacyImportedMs = ownBootstrapped.timestampMs - 24 * 60 * 60_000L
+            val legacyUnknownMs = ownBootstrapped.timestampMs - 12 * 60 * 60_000L
+            runBlocking {
+                dao.insertAll(
+                    listOf(
+                        tk.glucodata.data.HistoryReading(
+                            timestamp = legacyImportedMs,
+                            sensorSerial = tk.glucodata.data.HistoryRepository.IMPORTED_SENSOR_SERIAL,
+                            value = 130f,
+                            rawValue = 0f,
+                            rate = null,
+                        ),
+                        tk.glucodata.data.HistoryReading(
+                            timestamp = legacyUnknownMs,
+                            sensorSerial = "unknown",
+                            value = 140f,
+                            rawValue = 0f,
+                            rate = null,
+                        ),
+                        tk.glucodata.data.HistoryReading(
+                            timestamp = ownBootstrapped.timestampMs,
+                            sensorSerial = serial,
+                            value = ownBootstrapped.factoryMgDl,
+                            rawValue = ownBootstrapped.rawMgDl,
+                            rate = null,
+                        ),
+                    )
+                )
+            }
+            // Simulate a Stock-only sensor upgraded from a build whose display-based
+            // bootstrap() saved imported/unknown rows into the journal as BOOTSTRAP.
+            runtime.record(
+                listOf(
+                    AiDexSourceSample(legacyImportedMs, legacyImportedMs, 130f, Float.NaN, Float.NaN, AiDexSourceSample.BOOTSTRAP),
+                    AiDexSourceSample(legacyUnknownMs, legacyImportedMs, 140f, Float.NaN, Float.NaN, AiDexSourceSample.BOOTSTRAP),
+                    ownBootstrapped,
+                    ownUnstoredHistory,
+                )
+            )
+            runtime.close()
+            installRuntime()
+            executor.runNext()
+
+            assertFalse(runtime.failed)
+            assertFalse(runtime.controller.needsReplay())
+            // Legacy imported/unknown BOOTSTRAP entries are pruned; real sensor BOOTSTRAP and HISTORY entries remain.
+            assertEquals(
+                listOf(ownBootstrapped.minute, ownUnstoredHistory.minute),
+                runtime.controller.journal.snapshot().map { it.minute },
+            )
+            // reconcileStock() repairs only this sensor's missing HISTORY row and never copies imports under serial.
+            assertEquals(
+                listOf(ownBootstrapped.timestampMs, ownUnstoredHistory.timestampMs),
+                HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false)!!.map { it.timestamp },
+            )
+            // Original imported/unknown rows stay untouched in Room under their own serials.
+            assertEquals(4, HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)!!.size)
+        } finally {
+            runBlocking { dao.deleteAllDeletedReadings() }
+        }
+    }
+
     @Test fun stockRepairFailsClosedWithoutFullReplayWhenRoomReadFails() {
         val held = sample(1, 105f)
         runtime.record(listOf(held))

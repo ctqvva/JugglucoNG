@@ -108,6 +108,19 @@ internal class AiDexAlgorithmController(
         changed
     }
 
+    /**
+     * Drops legacy [AiDexSourceSample.BOOTSTRAP] entries whose minutes are not
+     * backed by this sensor's own Room/native history, leaving direct BLE
+     * ([AiDexSourceSample.BROADCAST], [AiDexSourceSample.HISTORY], [AiDexSourceSample.LIVE])
+     * entries untouched.
+     */
+    fun pruneBootstrapMinutesNotIn(allowedMinutes: Set<Long>): Int = synchronized(lock) {
+        if (closed) return@synchronized 0
+        val removed = journal.removeIf { it.origin == AiDexSourceSample.BOOTSTRAP && it.minute !in allowedMinutes }
+        if (removed > 0) generation++
+        removed
+    }
+
     /** Must be called with storage/publication in the same lock scope by the adapter. */
     fun live(source: AiDexSourceSample, references: List<AiDexReference>, allowFactoryFallback: Boolean = false): AiDexAlgorithmReading? = synchronized(lock) {
         if (closed) return@synchronized null

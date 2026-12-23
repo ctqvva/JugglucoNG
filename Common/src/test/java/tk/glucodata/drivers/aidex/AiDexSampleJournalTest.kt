@@ -112,4 +112,18 @@ class AiDexSampleJournalTest {
         assertEquals(listOf(sample(0, factory = 101f)), AiDexSampleJournal(file).snapshot())
         assertTrue(file.length() < 44 * 260)
     }
+
+    @Test fun `removeIf compacts removed entries across reloads including empty journal`() {
+        val file = File(temporary.newFolder(), "source.bin")
+        val journal = AiDexSampleJournal(file)
+        val bootstrapImport = sample(0, AiDexSourceSample.BOOTSTRAP, 130f)
+        val directLive = sample(1, AiDexSourceSample.LIVE, 105f)
+        journal.appendAll(listOf(bootstrapImport, directLive))
+
+        assertEquals(1, journal.removeIf { it.origin == AiDexSourceSample.BOOTSTRAP })
+        assertEquals(listOf(directLive), AiDexSampleJournal(file).snapshot())
+
+        assertEquals(1, journal.removeIf { true })
+        assertEquals(emptyList<AiDexSourceSample>(), AiDexSampleJournal(file).snapshot())
+    }
 }

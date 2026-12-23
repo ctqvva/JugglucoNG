@@ -334,7 +334,6 @@ internal class AiDexAlgorithmRuntime(
         // factory values, including holes collected by a stock-only release.
         // Afterwards every AiDex write passes through the journal first.
         if (everAdaptive || controller.isClosed() || bootstrappedThisProcess) return@synchronized true
-        val held = controller.journal.snapshot().mapTo(HashSet()) { it.minute }
         val room = if (HistoryRepositoryAccess.isRegistered()) {
             HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false) ?: run {
                 Log.w("AiDexAlgorithm", "Bootstrap could not read sensor history for $serial")
@@ -344,11 +343,14 @@ internal class AiDexAlgorithmRuntime(
                 return@synchronized false
             }
         } else null
-        val native = if (nativePointer() != 0L) {
+        val nativePrimary = if (nativePointer() != 0L) {
             runCatching { Natives.getGlucoseHistoryForSensor(serial, 0L) }.getOrNull()
-                ?.takeIf { it.isNotEmpty() }
-                ?: runCatching { Natives.getGlucoseHistoryForSensor(serial.removePrefix("X-"), 0L) }.getOrNull()
         } else null
+        val native = nativePrimary?.takeIf { it.isNotEmpty() }
+            ?: if (nativePointer() != 0L) {
+                runCatching { Natives.getGlucoseHistoryForSensor(serial.removePrefix("X-"), 0L) }.getOrNull()
+            } else null
+            ?: nativePrimary
         val values = sortedMapOf<Long, Triple<Long, Float, Float>>()
         native?.let { data ->
             for (i in data.indices step 3) if (i + 2 < data.size) {
@@ -357,6 +359,24 @@ internal class AiDexAlgorithmRuntime(
             }
         }
         room?.forEach { values[it.timestamp / 60_000L] = Triple(it.timestamp, it.value, it.rawValue) }
+        // Older builds bootstrapped through the display query, which mixed
+        // imported and unknown-source Room rows into this sensor's journal as
+        // BOOTSTRAP entries. Drop any BOOTSTRAP entry not backed by this
+        // sensor's own Room or native history before reconcileStock() runs, so
+        // an upgrade never copies those rows into Room under this sensor ID.
+        if (room != null) {
+            if (nativePointer() == 0L || native != null) {
+                val pruned = controller.pruneBootstrapMinutesNotIn(values.keys)
+                if (pruned > 0) Log.i("AiDexAlgorithm", "Pruned $pruned non-sensor bootstrap minute(s) from journal for $serial")
+            } else if (controller.journal.snapshot().any { it.origin == AiDexSourceSample.BOOTSTRAP && it.minute !in values }) {
+                Log.w("AiDexAlgorithm", "Bootstrap could not verify native history for $serial")
+                failed = true
+                roomRepairNeeded = true
+                UiRefreshBus.requestStatusRefresh()
+                return@synchronized false
+            }
+        }
+        val held = controller.journal.snapshot().mapTo(HashSet()) { it.minute }
         val temperatures = AiDexTemperatureStore.loadTemperatureHistory(context, serial).associate { it.timestampMs to it.temperatureC }
         val first = values.values.firstOrNull()?.first
         if (first != null && epoch == 0L) epoch = sensorStart().takeIf { it > 0L } ?: first

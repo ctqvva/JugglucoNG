@@ -67,6 +67,21 @@ internal class AiDexSampleJournal(private val file: File) {
         changed.size
     }
 
+    fun removeIf(predicate: (AiDexSourceSample) -> Boolean): Int = synchronized(lock) {
+        load()
+        var removed = 0
+        val iterator = samples.values.iterator()
+        while (iterator.hasNext()) {
+            if (predicate(iterator.next())) {
+                iterator.remove()
+                removed++
+            }
+        }
+        if (removed == 0) return@synchronized 0
+        if (file.exists()) compact()
+        removed
+    }
+
     fun bytes(): ByteArray = synchronized(lock) { load(); file.takeIf { it.exists() }?.readBytes() ?: ByteArray(0) }
 
     private fun load() {
