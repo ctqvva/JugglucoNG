@@ -15,6 +15,9 @@ import androidx.wear.watchface.complications.data.LongTextComplicationData
 import androidx.wear.watchface.complications.data.PlainComplicationText
 import androidx.wear.watchface.complications.data.PhotoImageComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
+import androidx.wear.watchface.complications.data.SmallImage
+import androidx.wear.watchface.complications.data.SmallImageComplicationData
+import androidx.wear.watchface.complications.data.SmallImageType
 import androidx.wear.watchface.complications.data.TimeRange
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
@@ -173,10 +176,25 @@ abstract class JournalComplicationDataSourceService internal constructor(
         val tap = GlucoseComplicationData.tapAction()
         val validity = validUntilMillis?.let { TimeRange.before(Instant.ofEpochMilli(it)) } ?: TimeRange.ALWAYS
         if (metrics.size > 1) {
-            if (type != ComplicationType.PHOTO_IMAGE) return null
             val rows = metrics.zip(formatted).map { (metric, amount) -> context.getString(metric.titleResource) to amount }
-            return PhotoImageComplicationData.Builder(Icon.createWithBitmap(journalComplicationBitmap(rows, context.resources.getFont(R.font.ibm_plex_sans_var))), description)
-                .setTapAction(tap).setValidTimeRange(validity).build()
+            // PHOTO_IMAGE alone is not offered by every watch's picker for
+            // small customizable slots. SMALL_IMAGE PHOTO keeps the bitmap
+            // layout; LONG_TEXT provides a standard text-only alternative.
+            if (type == ComplicationType.LONG_TEXT) {
+                val text = PlainComplicationText.Builder(rows.joinToString("\n") { (label, amount) -> "$label $amount" }).build()
+                return LongTextComplicationData.Builder(text, description)
+                    .setTapAction(tap).setValidTimeRange(validity).build()
+            }
+            if (type != ComplicationType.PHOTO_IMAGE && type != ComplicationType.SMALL_IMAGE) return null
+            val icon = Icon.createWithBitmap(journalComplicationBitmap(rows, context.resources.getFont(R.font.ibm_plex_sans_var)))
+            return when (type) {
+                ComplicationType.SMALL_IMAGE -> SmallImageComplicationData.Builder(
+                    SmallImage.Builder(icon, SmallImageType.PHOTO).build(), description,
+                ).setTapAction(tap).setValidTimeRange(validity).build()
+                ComplicationType.PHOTO_IMAGE -> PhotoImageComplicationData.Builder(icon, description)
+                    .setTapAction(tap).setValidTimeRange(validity).build()
+                else -> null
+            }
         }
         val metric = metrics.single()
         val text = PlainComplicationText.Builder(formatted.single()).build()
