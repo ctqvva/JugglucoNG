@@ -1,10 +1,8 @@
 <img alt="Glucy" src="docs/brand/lockup.svg" width="360">
 
-Glucy (formerly JugglucoNG) is an open-source continuous glucose monitoring app for Android and Wear OS.
+**Glucy (formerly JugglucoNG)** is an open-source continuous glucose monitoring app for Android and Wear OS.
 
-[Website](https://glucy.org/) · [Discord](https://discord.gg/bmc22btqjP) · [Telegram](https://t.me/glucyorg)
-
-<sub>English · Беларуская · 中文 · Deutsch · Español · Français · Magyar · Italiano · Монгол · Nederlands · Polski · Português · Português (Brasil) · Русский · Slovenčina · Soomaali · Svenska · Türkçe · Українська</sub>
+<sub>**English** · [Беларуская](docs/readme/README.be.md) · [中文](docs/readme/README.zh.md) · [Deutsch](docs/readme/README.de.md) · [Español](docs/readme/README.es.md) · [Français](docs/readme/README.fr.md) · [Magyar](docs/readme/README.hu.md) · [Italiano](docs/readme/README.it.md) · [Монгол](docs/readme/README.mn.md) · [Nederlands](docs/readme/README.nl.md) · [Polski](docs/readme/README.pl.md) · [Português](docs/readme/README.pt.md) · [Português (Brasil)](docs/readme/README.pt-BR.md) · [Русский](docs/readme/README.ru.md) · [Slovenčina](docs/readme/README.sk.md) · [Soomaali](docs/readme/README.so.md) · [Svenska](docs/readme/README.sv.md) · [Türkçe](docs/readme/README.tr.md) · [Українська](docs/readme/README.uk.md)</sub>
 
 > [!WARNING]
 > **Experimental software — not a medical device.**
@@ -100,13 +98,16 @@ Requirements: JDK 21, Android SDK with NDK and CMake, and the libjuice submodule
 git submodule update --init
 
 ./gradlew :Common:assembleMobileDebug --no-daemon
---
 ./gradlew :Common:assembleMobileRelease --no-daemon
 ```
 
 New user-facing strings go into `Common/src/main/res/values/strings.xml` and every `values-*` locale.
 
 Build helpers live in [scripts/](scripts/README.md), developer tools in `tools/`, and documentation images in `docs/assets/`. Historical root files are preserved in [tools/archive/root-cleanup/](tools/archive/root-cleanup/README.md).
+
+## Community
+
+[Website](https://glucy.org/) · [Discord](https://discord.gg/bmc22btqjP) · [Telegram](https://t.me/glucyorg)
 
 ## Version history
 
