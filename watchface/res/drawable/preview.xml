@@ -22,16 +22,16 @@
     <!-- Target-range band behind the chart -->
     <path
         android:fillColor="#334E8A55"
-        android:pathData="M58,228h334v44h-334z" />
+        android:pathData="M58,228h334v60h-334z" />
     <path
         android:strokeColor="#FF69F0AE"
         android:strokeWidth="7"
-        android:pathData="M58,282 L140,244 L225,266 L310,222 L392,254" />
+        android:pathData="M58,302 L140,250 L225,280 L310,222 L392,266" />
     <!-- Bottom slots, inward from the bezel -->
     <path
         android:fillColor="#FFB0BEC5"
-        android:pathData="M94,325h92v22h-92z" />
+        android:pathData="M101,349h92v22h-92z" />
     <path
         android:fillColor="#FFB0BEC5"
-        android:pathData="M264,325h92v22h-92z" />
+        android:pathData="M257,349h92v22h-92z" />
 </vector>

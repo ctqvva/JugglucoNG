@@ -40,7 +40,7 @@ import tk.glucodata.ui.WearSensorSelection
 import java.time.Instant
 
 internal const val BUNDLED_CHART_WIDTH = 354
-internal const val BUNDLED_CHART_HEIGHT = 100
+internal const val BUNDLED_CHART_HEIGHT = 124
 
 /** Forecasts are only overlays on confirmed, recent plotted data, never readings. */
 internal fun matchingBundledForecast(

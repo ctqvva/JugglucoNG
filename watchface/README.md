@@ -46,8 +46,8 @@ with no manual complication picking:
   sensor lanes extend their traces as dashed lines; they expire independently.
 - **Date** — the system day/date source uses the device's regional formatting.
 - **Optional slots** — four customizable complications; the original two keep
-  their battery and step-count defaults and selections. Two smaller slots
-  start empty. The larger pair supports ranged and goal-progress providers
+  their battery and step-count defaults and selections. Two compact slots beside the clock
+  start empty. The larger pair below the taller chart supports ranged and goal-progress providers
   as well as text and images.
 
 Typography is IBM Plex Sans, the font the app ships, as two static
