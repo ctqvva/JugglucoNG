@@ -76,6 +76,32 @@ class MultiSensorComplicationBitmapTests {
         image.recycle()
     }
 
+    @Test fun bundledHeaderCapsVisibleLanesAndDrawsOverflowCount() {
+        val values = (1..5).map { row("$it", "123", 123f, if (it == 1) firstColor else secondColor) }
+        val seen = mutableListOf<String?>()
+        val withOverflow = bundledFaceHeaderBitmap(values, android.graphics.Typeface.DEFAULT) { reading ->
+            seen.add(reading?.sensorId)
+            "12:34"
+        }
+        assertEquals(listOf("1", "2", "3"), seen)
+        val withoutOverflow = bundledFaceHeaderBitmap(values.take(3), android.graphics.Typeface.DEFAULT) { "12:34" }
+        // The extra marker occupies its own region at the end of the last timestamp row.
+        val marker = (80 until 100).any { y -> (357 until 389).any { x ->
+            withOverflow.getPixel(x, y) != 0 && withoutOverflow.getPixel(x, y) == 0
+        } }
+        assertTrue("overflow indicator ink must be visible", marker)
+        withOverflow.recycle()
+        withoutOverflow.recycle()
+    }
+
+    @Config(sdk = [26, 27], application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.LEGACY)
+    @Test fun bundledHeaderTypefaceUsesCompatibleStylesBeforeApi28() {
+        val plex = android.graphics.Typeface.DEFAULT
+        assertNotNull(bundledFaceTypeface(plex, 700))
+        assertNotNull(bundledFaceTypeface(plex, 300))
+    }
+
     private fun Bitmap.ink(color: Int): Rect = Rect().also { bounds ->
         for (y in 0 until height) for (x in 0 until width) {
             if (getPixel(x, y) == color) bounds.union(x, y, x + 1, y + 1)

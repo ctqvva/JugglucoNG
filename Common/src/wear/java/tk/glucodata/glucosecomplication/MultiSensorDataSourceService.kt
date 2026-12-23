@@ -155,6 +155,7 @@ internal fun multiSensorText(values: List<MultiSensorValue>, arrows: Boolean): S
 abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataSourceService() {
     protected abstract val showArrows: Boolean
     protected open val previewSensorCount = 2
+    protected open val renderedSensorLimit = Int.MAX_VALUE
     internal open fun photoBitmap(values: List<MultiSensorValue>): Bitmap = multiSensorBitmap(values, showArrows)
 
     override fun getPreviewData(type: ComplicationType): ComplicationData? {
@@ -167,7 +168,7 @@ abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataS
         val values = liveValues()
         val now = System.currentTimeMillis()
         val current = multiSensorAt(values, now)
-        val deadlines = multiSensorDeadlines(current)
+        val deadlines = multiSensorDeadlines(current.take(renderedSensorLimit))
         // The default remains safe on faces without timeline support. Timeline-capable
         // faces can drop only the expired lane and keep the remaining one until its
         // own deadline even when all callbacks stop.

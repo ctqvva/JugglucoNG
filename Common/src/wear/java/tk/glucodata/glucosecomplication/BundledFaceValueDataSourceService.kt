@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
 import tk.glucodata.Applic
 import tk.glucodata.R
 import tk.glucodata.SensorVisuals
@@ -12,9 +13,21 @@ import tk.glucodata.SensorVisuals
 class BundledFaceValueDataSourceService : MultiSensorComplicationBase() {
     override val showArrows = true
     override val previewSensorCount = 1
+    override val renderedSensorLimit = BUNDLED_FACE_HEADER_MAX_LANES
     internal override fun photoBitmap(values: List<MultiSensorValue>): Bitmap =
         bundledFaceHeaderBitmap(values, Applic.app.resources.getFont(R.font.ibm_plex_sans_var))
 }
+
+internal const val BUNDLED_FACE_HEADER_MAX_LANES = 3
+
+// The weighted overload exists only on API 28+. The watch app still runs
+// on API 26/27, and this complication may be discovered by their pickers.
+internal fun bundledFaceTypeface(plex: Typeface, weight: Int): Typeface =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        Typeface.create(plex, weight, false)
+    } else {
+        Typeface.create(plex, if (weight >= 700) Typeface.BOLD else Typeface.NORMAL)
+    }
 
 // Use the XML viewport size: the complete timeline contains one bitmap per
 // deadline, so avoid oversized parcels while keeping the native 450px face sharp.
@@ -29,8 +42,8 @@ internal fun bundledFaceHeaderBitmap(
     val height = 104
     val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(image)
-    val bold = Typeface.create(plex, 700, false)
-    val light = Typeface.create(plex, 300, false)
+    val bold = bundledFaceTypeface(plex, 700)
+    val light = bundledFaceTypeface(plex, 300)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
     fun text(s: String, x: Float, y: Float, size: Float, maxWidth: Float, type: Typeface, color: Int) {
@@ -56,8 +69,13 @@ internal fun bundledFaceHeaderBitmap(
         readingTime(reading)?.let { text(it, 195f, 88f, 23f, 390f, light, 0xffb0bec5.toInt()) }
         return image
     }
-    val cell = width.toFloat() / values.size
-    values.forEachIndexed { index, value ->
+    // Keep at most three readable lanes, in the same order as the chart.
+    // The remaining selected sensors still appear in the chart; mark their
+    // count instead of squeezing all values into illegible columns.
+    val visible = values.take(BUNDLED_FACE_HEADER_MAX_LANES)
+    val hiddenCount = values.size - visible.size
+    val cell = width.toFloat() / visible.size
+    visible.forEachIndexed { index, value ->
         val x = cell * index
         val ink = SensorVisuals.blendArgb(0xffe3e2de.toInt(), value.colorArgb,
             if (index == 0) SensorVisuals.PRIMARY_TEXT_BLEND else SensorVisuals.PEER_TEXT_BLEND)
@@ -69,7 +87,16 @@ internal fun bundledFaceHeaderBitmap(
             ComplicationRenderer.drawArrow(canvas, arrow, arrow, it, ink,
                 x + cell - arrow - 5f, 36f - arrow / 2f)
         }
-        readingTime(reading)?.let { text(it, x + cell / 2f, 88f, 23f, cell - 8f, light, 0xffb0bec5.toInt()) }
+        val hasOverflow = hiddenCount > 0 && index == visible.lastIndex
+        val markerWidth = if (hasOverflow) 38f else 0f
+        readingTime(reading)?.let {
+            text(it, x + (cell - markerWidth) / 2f, 88f, 23f, cell - markerWidth - 8f,
+                light, 0xffb0bec5.toInt())
+        }
+        if (hasOverflow) {
+            text("+$hiddenCount", x + cell - markerWidth / 2f, 88f, 17f,
+                markerWidth - 8f, light, 0xffb0bec5.toInt())
+        }
     }
     return image
 }

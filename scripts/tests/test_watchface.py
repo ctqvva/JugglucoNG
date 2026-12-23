@@ -411,8 +411,9 @@ class WatchFacePackageTests(unittest.TestCase):
         self.assertEqual(clock.get("family"), "ibm_plex_sans_light")
         header = (ROOT / "Common/src/wear/java/tk/glucodata/glucosecomplication/BundledFaceValueDataSourceService.kt").read_text()
         self.assertIn("R.font.ibm_plex_sans_var", header)
-        self.assertIn("Typeface.create(plex, 700, false)", header)
-        self.assertIn("Typeface.create(plex, 300, false)", header)
+        self.assertIn("bundledFaceTypeface(plex, 700)", header)
+        self.assertIn("bundledFaceTypeface(plex, 300)", header)
+        self.assertIn("Build.VERSION.SDK_INT >= Build.VERSION_CODES.P", header)
 
     def test_ambient_dims_value_and_arrow(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
