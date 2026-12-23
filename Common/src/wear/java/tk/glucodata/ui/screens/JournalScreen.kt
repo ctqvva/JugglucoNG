@@ -85,8 +85,9 @@ fun JournalScreen(
             tick++
         }
     }
-    val activity = remember(journal, tick) {
-        WearJournalIobDisplay.of(journal, System.currentTimeMillis())
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val activity = remember(journal, tick, locale) {
+        WearJournalIobDisplay.activeOnly(journal, System.currentTimeMillis(), locale)
     }
 
     ScreenScaffold(timeText = { TimeText() }) {
@@ -110,19 +111,7 @@ fun JournalScreen(
                 return@ScalingLazyColumn
             }
             item {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 8.dp),
-                ) {
-                    Button(
-                        onClick = onAddInsulin,
-                        label = { Text(stringResource(R.string.wear_journal_insulin)) },
-                    )
-                    Button(
-                        onClick = onAddCarbs,
-                        label = { Text(stringResource(R.string.wear_journal_carbs)) },
-                    )
-                }
+                JournalTypeButtons(onAddInsulin, onAddCarbs)
             }
             if (!activity.isEmpty) {
                 item { JournalActivityBlock(activity) }
@@ -144,6 +133,24 @@ fun JournalScreen(
                 )
             }
         }
+    }
+}
+
+/** Shared journal entry actions; the dashboard opens only this chooser, not the full journal. */
+@Composable
+private fun JournalTypeButtons(onAddInsulin: () -> Unit, onAddCarbs: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(bottom = 8.dp),
+    ) {
+        Button(
+            onClick = onAddInsulin,
+            label = { Text(stringResource(R.string.wear_journal_insulin)) },
+        )
+        Button(
+            onClick = onAddCarbs,
+            label = { Text(stringResource(R.string.wear_journal_carbs)) },
+        )
     }
 }
 
@@ -177,8 +184,8 @@ private fun JournalActivityBlock(activity: WearJournalIobDisplay) {
         if (insulinLine.isNotEmpty()) {
             Text(text = insulinLine, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
-        if (cobLine != null) {
-            Text(text = cobLine, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+        cobLine?.let {
+            Text(text = it, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
     }
 }

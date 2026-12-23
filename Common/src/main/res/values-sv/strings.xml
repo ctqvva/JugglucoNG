@@ -1618,6 +1618,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_friend_request_rejected_message">Delningsförfrågan avvisad.</string>
     <string name="mq_friend_request_remark_format">Meddelande: %1$s</string>
     <string name="journal_title">Journal</string>
+    <string name="wear_journal_on_chart">Journal i diagrammet</string>
     <string name="journal_gate_desc">Aktivera en dashboard-baserad journal med diagrammarkörer, snabbåtgärder och insulinets verkansfönster</string>
     <string name="predictive_simulation_title">Prediktiv simulering</string>
     <string name="predictive_simulation_summary">Prognostisera glukos med trend, journalens kolhydrater, insulinkurvor och aktivitet</string>

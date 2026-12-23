@@ -1699,6 +1699,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_friend_request_rejected_message">Запит на спільний доступ відхилено.</string>
     <string name="mq_friend_request_remark_format">Повідомлення: %1$s</string>
     <string name="journal_title">Журнал</string>
+    <string name="wear_journal_on_chart">Журнал на графіку</string>
     <string name="journal_gate_desc">Увімкнути журнал на головному екрані з позначками на графіку, швидкими діями та діапазонами дії інсуліну</string>
     <string name="predictive_simulation_title">Прогнозне моделювання</string>
     <string name="predictive_simulation_summary">Прогнозувати глюкозу за трендом, вуглеводами, кривими інсуліну та активністю</string>

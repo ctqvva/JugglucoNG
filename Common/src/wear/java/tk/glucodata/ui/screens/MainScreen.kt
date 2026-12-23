@@ -5,6 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,12 +31,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +67,8 @@ import tk.glucodata.NotificationMultiSensorSource
 import tk.glucodata.R
 import tk.glucodata.TrendAccess
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.WearJournalSync
+import tk.glucodata.data.journal.WearJournalIobDisplay
 import tk.glucodata.sensorReadingAge
 import tk.glucodata.ui.WearGlucoseStore
 import tk.glucodata.ui.WearNavigationRow
@@ -134,7 +146,7 @@ fun MainScreen(
     var snapshot by remember { mutableStateOf(currentSnapshot()) }
     var revision by remember { mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var chartRangeIndex by remember { mutableIntStateOf(0) }
+    var chartRangeIndex by remember { mutableIntStateOf(DEFAULT_DASHBOARD_RANGE_INDEX) }
     var chartOwnsDrag by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -194,6 +206,18 @@ fun MainScreen(
         peerReadings(storeSnapshot.peers, isMmol, now)
     }
 
+    val journal by WearJournalSync.journal.collectAsState()
+    val journalSettings = remember(deltaContext) { WearJournalChartSettings(deltaContext) }
+    val showJournal by journalSettings.visible.collectAsState(journalSettings.current())
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val journalActivity = remember(journal, showJournal, now / 60_000L, locale) {
+        if (!showJournal || !journal.enabled || journal.entries.none {
+                !it.pending && it.type in WearJournalSync.TYPE_INSULIN..WearJournalSync.TYPE_CARBS
+            }) null
+        else WearJournalIobDisplay.activeOnly(journal, System.currentTimeMillis(), locale)
+            .takeUnless { it.isEmpty }
+    }
+
     ScreenScaffold(timeText = { TimeText() }) {
         ScalingLazyColumn(
             contentPadding = PaddingValues(top = 34.dp, bottom = 28.dp),
@@ -216,7 +240,7 @@ fun MainScreen(
                     // landing over the curve at a hand-tuned offset.
                     var heroBottom by remember { mutableStateOf(HERO_TOP_OFFSET) }
                     InteractiveWearChartPanel(
-                        initialRangeIndex = 0,
+                        initialRangeIndex = DEFAULT_DASHBOARD_RANGE_INDEX,
                         requestInitialFocus = false,
                         rangeIndexOverride = chartRangeIndex,
                         showRangeOverlay = true,
@@ -229,20 +253,9 @@ fun MainScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (newestReading != null && status.isFresh) {
-                        HeroCard(
-                            point = newestReading,
-                            isMmol = isMmol,
-                            viewMode = viewMode,
-                            stale = status.isStale,
-                            deltaText = if (showDelta && status.isFresh) deltaText else "",
-                            sensorId = storeSnapshot.sensorId,
-                            velocity = velocities[newestReading.timestamp] ?: 0f,
-                            peers = peerReadings,
-                            onClick = { onCalibrateReading(newestReading) },
-                            // As on the phone's hero: a peer's chip promotes it.
-                            onPeerClick = { tk.glucodata.ui.WearSensorSelection.makePrimary(it) },
-                            // Sits as high as the clock allows so the big value
-                            // overlaps as little of the curve as possible.
+                        // Measure the value and compact totals together for the
+                        // scrub chip, but do not paint one large chart scrim.
+                        Column(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .offset(y = -HERO_TOP_OFFSET)
@@ -251,7 +264,24 @@ fun MainScreen(
                                         (it.height.toDp() - HERO_TOP_OFFSET).coerceAtLeast(0.dp)
                                     }
                                 },
-                        )
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            HeroWithJournalTotals(journalActivity) {
+                                HeroCard(
+                                    point = newestReading,
+                                    isMmol = isMmol,
+                                    viewMode = viewMode,
+                                    stale = status.isStale,
+                                    deltaText = if (showDelta && status.isFresh) deltaText else "",
+                                    sensorId = storeSnapshot.sensorId,
+                                    velocity = velocities[newestReading.timestamp] ?: 0f,
+                                    peers = peerReadings,
+                                    useJournalGutters = journalActivity != null,
+                                    onClick = { onCalibrateReading(newestReading) },
+                                    onPeerClick = { tk.glucodata.ui.WearSensorSelection.makePrimary(it) },
+                                )
+                            }
+                        }
                     } else {
                         Column(
                             Modifier
@@ -259,31 +289,37 @@ fun MainScreen(
                                 .onSizeChanged {
                                     heroBottom = with(density) { it.height.toDp() }
                                 }
-                                .padding(top = 32.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.65f))
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(top = 32.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text(
-                                when {
-                                    status.isStale && peerReadings.isNotEmpty() ->
-                                        NotificationMultiSensorSource.UNAVAILABLE_VALUE + " " +
-                                            sensorReadingAge(now, status.latestTimestampMillis).format(LocalContext.current)
-                                    status.isStale -> tk.glucodata.Notify.staleReadingStatus(status.latestTimestampMillis)
-                                    status.kind == DisplayDataState.Kind.NO_SENSOR -> stringResource(R.string.no_sensor_title)
-                                    else -> stringResource(R.string.nodata)
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                textAlign = TextAlign.Center,
-                            )
-                            if (peerReadings.isNotEmpty()) {
-                                HeroPeerStrip(
-                                    peers = peerReadings,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    onPeerClick = { tk.glucodata.ui.WearSensorSelection.makePrimary(it) },
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.65f))
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    when {
+                                        status.isStale && peerReadings.isNotEmpty() ->
+                                            NotificationMultiSensorSource.UNAVAILABLE_VALUE + " " +
+                                                sensorReadingAge(now, status.latestTimestampMillis).format(LocalContext.current)
+                                        status.isStale -> tk.glucodata.Notify.staleReadingStatus(status.latestTimestampMillis)
+                                        status.kind == DisplayDataState.Kind.NO_SENSOR -> stringResource(R.string.no_sensor_title)
+                                        else -> stringResource(R.string.nodata)
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    textAlign = TextAlign.Center,
                                 )
+                                if (peerReadings.isNotEmpty()) {
+                                    HeroPeerStrip(
+                                        peers = peerReadings,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        onPeerClick = { tk.glucodata.ui.WearSensorSelection.makePrimary(it) },
+                                    )
+                                }
                             }
+                            journalActivity?.let { HeroJournalTotals(it) }
                         }
                     }
                 }
@@ -542,6 +578,10 @@ internal fun readingValueStyle(
 /** How far the hero is lifted above the chart's top edge. */
 internal val HERO_TOP_OFFSET = 18.dp
 
+/** Inline the common two-sensor case without truncating wide raw/auto or large-font layouts. */
+internal fun heroFitsInline(screenWidthDp: Int, fontScale: Float, peerCount: Int, hasExtraLane: Boolean): Boolean =
+    peerCount == 1 && !hasExtraLane && screenWidthDp / fontScale.coerceAtLeast(1f) >= 176f
+
 @Composable
 internal fun HeroCard(
     point: GlucosePoint,
@@ -552,101 +592,314 @@ internal fun HeroCard(
     velocity: Float,
     peers: List<PeerReading> = emptyList(),
     deltaText: String = "",
+    useJournalGutters: Boolean = false,
     onClick: (() -> Unit)? = null,
     onPeerClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    // The big number must be the same value the readings row below shows: the
-    // hero used to resolve its own snapshot through CurrentDisplaySource while
-    // the list came from NotificationHistorySource, so the two disagreed and
-    // the hero looked stale against its own list.
     val primaryValue = remember(point.value, point.rawValue, viewMode) {
         primaryLaneValue(point, viewMode)
     }
     val neutral = MaterialTheme.colorScheme.onSurface
-    // Same rule as the phone hero: the number is neutral unless the user has
-    // value range colours on, and the container carries the band tint instead.
-    val valueColor = if (stale) {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    } else {
-        tk.glucodata.ui.WearGlucoseColors.valueColor(primaryValue, isMmol, neutral)
-    }
+    val identity = Color(tk.glucodata.SensorVisuals.primaryValueColor(
+        neutral.toArgb(), sensorId, tk.glucodata.ui.WearSensorSelection.selected(),
+    ))
+    val valueColor = if (stale) MaterialTheme.colorScheme.onSurfaceVariant else
+        if (tk.glucodata.ui.WearGlucoseColors.valueRangeColorsEnabled())
+            tk.glucodata.ui.WearGlucoseColors.valueColor(primaryValue, isMmol, neutral)
+        else identity
     val scrim = MaterialTheme.colorScheme.background.copy(alpha = 0.60f)
     val tint = tk.glucodata.ui.WearGlucoseColors.heroTint(primaryValue, isMmol, isFresh = !stale)
     val background = tint?.let { (tone, fraction) ->
         androidx.compose.ui.graphics.lerp(scrim, tone.copy(alpha = scrim.alpha), fraction)
     } ?: scrim
-    // Floating pill over the chart: wraps content, translucent scrim so the
-    // curve stays visible behind it. The peers' chips sit in a row under the
-    // value, as they do in the phone's hero.
+    val dvs = remember(point.timestamp, point.value, point.rawValue, viewMode, isMmol) {
+        tk.glucodata.ui.DisplayValueResolver.resolve(
+            autoValue = point.value,
+            rawValue = point.rawValue,
+            viewMode = viewMode,
+            isMmol = isMmol,
+        )
+    }
+    val extraLanes = listOfNotNull(dvs.secondaryStr, dvs.tertiaryStr)
+    val inlinePeer = heroFitsInline(
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp,
+        androidx.compose.ui.platform.LocalDensity.current.fontScale,
+        peers.size,
+        extraLanes.isNotEmpty() || peers.any { it.secondaryStr != null },
+    )
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
             .background(background)
-            .padding(horizontal = 12.dp, vertical = 2.dp),
+            .padding(
+                horizontal = when {
+                    inlinePeer -> 8.dp
+                    useJournalGutters && peers.isEmpty() && extraLanes.isEmpty() -> 0.dp
+                    else -> 12.dp
+                },
+                vertical = 2.dp,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-    Row(
-        // Tapping the hero acts on the reading it shows, as tapping a row
-        // acts on that row's — the phone's hero behaves the same way.
-        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val dvs = remember(point.timestamp, point.value, point.rawValue, viewMode, isMmol) {
-            tk.glucodata.ui.DisplayValueResolver.resolve(
-                autoValue = point.value,
-                rawValue = point.rawValue,
-                viewMode = viewMode,
-                isMmol = isMmol,
-            )
-        }
-        Text(
-            dvs.primaryStr,
-            style = MaterialTheme.typography.displayLarge.copy(
-                fontSize = 44.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = valueColor,
-            maxLines = 1,
-        )
-        // The extra lanes ride alongside rather than inline at hero size: nine
-        // characters at 44sp run off the side of a round screen, and the point
-        // of the secondary lane is comparison, not prominence.
-        val extraLanes = listOfNotNull(dvs.secondaryStr, dvs.tertiaryStr)
-        if (extraLanes.isNotEmpty()) {
-            Column(
-                Modifier.padding(start = 5.dp),
-                horizontalAlignment = Alignment.Start,
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                // Clip the press indication to the reading, not to a rectangle
+                // over the entire hero. The peer remains an independent target.
+                modifier = if (onClick != null) Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 3.dp).heightIn(min = 40.dp)
+                else Modifier,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                extraLanes.forEachIndexed { index, lane ->
-                    Text(
-                        lane,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                            .copy(alpha = if (index == 0) 0.85f else 0.6f),
-                        maxLines = 1,
-                    )
+                Text(
+                    dvs.primaryStr,
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = if (inlinePeer) 34.sp else 44.sp,
+                        lineHeight = if (inlinePeer) 40.sp else 52.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = valueColor,
+                    maxLines = 1,
+                )
+                if (extraLanes.isNotEmpty()) {
+                    Column(
+                        Modifier.padding(start = 5.dp),
+                        horizontalAlignment = Alignment.Start,
+                    ) {
+                        extraLanes.forEachIndexed { index, lane ->
+                            Text(
+                                lane,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    .copy(alpha = if (index == 0) 0.85f else 0.6f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
+                TrendArrowCanvas(
+                    velocity = velocity,
+                    pulseKey = point.timestamp,
+                    modifier = Modifier.size(if (inlinePeer) 22.dp else 28.dp).padding(start = 4.dp),
+                    color = valueColor,
+                )
+            }
+            if (inlinePeer) {
+                HeroPeerStrip(peers, neutral, onPeerClick, prominent = true)
             }
         }
-        TrendArrowCanvas(
-            velocity = velocity,
-            pulseKey = point.timestamp,
-            modifier = Modifier.size(28.dp).padding(start = 4.dp),
-            color = valueColor,
+        if (!stale && deltaText.isNotEmpty()) {
+            Text(deltaText, style = MaterialTheme.typography.labelMedium, color = valueColor)
+        }
+        if (peers.isNotEmpty() && !inlinePeer) {
+            HeroPeerStrip(
+                peers = peers,
+                contentColor = neutral,
+                onPeerClick = onPeerClick,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
+    }
+}
+
+private fun journalTotalLabels(activity: WearJournalIobDisplay) = listOfNotNull(
+    activity.iob?.let { Triple(R.string.wear_complication_iob_short, it, R.string.unit_insulin_value) },
+    activity.eiob?.let { Triple(R.string.wear_complication_eiob_short, it, R.string.unit_insulin_value) },
+    activity.cob?.let { Triple(R.string.wear_complication_cob_short, it, R.string.unit_carbs_value) },
+)
+
+/** Local layout to actual screen coordinates, including ScalingLazyColumn's
+ * translation and scale. The full chip rectangle must fit the round bezel. */
+internal data class HeroJournalScreen(
+    val originX: Float, val originY: Float, val scaleX: Float, val scaleY: Float,
+    val width: Int, val height: Int, val round: Boolean,
+) {
+    fun contains(x: Int, y: Int, w: Int, h: Int, margin: Int): Boolean {
+        val x0 = originX + x * scaleX
+        val x1 = originX + (x + w) * scaleX
+        val y0 = originY + y * scaleY
+        val y1 = originY + (y + h) * scaleY
+        val inset = margin * maxOf(scaleX, scaleY)
+        if (!round) return x0 >= inset && y0 >= inset && x1 <= width - inset && y1 <= height - inset
+        val dx = maxOf(kotlin.math.abs(x0 - width / 2f), kotlin.math.abs(x1 - width / 2f))
+        val dy = maxOf(kotlin.math.abs(y0 - height / 2f), kotlin.math.abs(y1 - height / 2f))
+        val r = minOf(width, height) / 2f - inset
+        return r > 0 && dx * dx + dy * dy <= r * r
+    }
+}
+
+/** Find the first safe position, moving downward rather than pushing the chart
+ * away. If the stack won't fit next to the hero, use the centered fallback. */
+internal fun heroJournalSideY(
+    screen: HeroJournalScreen, x: Int, width: Int, height: Int,
+    preferredY: Int, maxY: Int, margin: Int,
+): Int? = (preferredY..maxY).firstOrNull { y -> screen.contains(x, y, width, height, margin) }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HeroWithJournalTotals(activity: WearJournalIobDisplay?, hero: @Composable () -> Unit) {
+    val labels = activity?.let(::journalTotalLabels).orEmpty()
+    if (labels.isEmpty()) {
+        hero()
+        return
+    }
+    // Place around the measured value, not around an assumed text width. On a
+    // single-sensor face the side shoulders frequently have room. A wide
+    // multisensor/delta/large-font hero falls back to compact chips below it.
+    val round = androidx.compose.ui.platform.LocalConfiguration.current.isScreenRound
+    var screen by remember(round) { mutableStateOf<HeroJournalScreen?>(null) }
+    Layout(content = {
+        hero()
+        labels.forEach { (label, value, unit) -> JournalTotalChip(label, value, unit) }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            labels.forEach { (label, value, unit) -> JournalTotalChip(label, value, unit, inline = true) }
+        }
+    }, modifier = Modifier.fillMaxWidth().onGloballyPositioned { coords ->
+        val origin = coords.localToRoot(Offset.Zero)
+        val corner = coords.localToRoot(Offset(coords.size.width.toFloat(), coords.size.height.toFloat()))
+        val root = coords.findRootCoordinates().size
+        if (coords.size.width > 0 && coords.size.height > 0 && root.width > 0 && root.height > 0) {
+            screen = HeroJournalScreen(
+                origin.x, origin.y,
+                (corner.x - origin.x) / coords.size.width,
+                (corner.y - origin.y) / coords.size.height,
+                root.width, root.height, round,
+            )
+        }
+    }) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val primary = measurables.first().measure(loose)
+        val chips = measurables.drop(1).dropLast(1).map { it.measure(loose) }
+        val width = constraints.maxWidth
+        val gap = 3.dp.roundToPx()
+        val left = chips.take(if (chips.size > 1) (chips.size + 1) / 2 else 0)
+        val right = chips.drop(left.size)
+        fun stackWidth(stack: List<androidx.compose.ui.layout.Placeable>) = stack.maxOfOrNull { it.width } ?: 0
+        fun stackHeight(stack: List<androidx.compose.ui.layout.Placeable>) =
+            stack.sumOf { it.height } + gap * (stack.size - 1).coerceAtLeast(0)
+        val heroX = (width - primary.width) / 2
+        val leftX = heroX - gap - stackWidth(left)
+        val rightX = heroX + primary.width + gap
+        // Treat both shoulders as one aligned group, lowering their shared
+        // center only as needed for the real circular edge. Hero scrim padding
+        // is removed for single-lane journal cases, not the glucose text size.
+        val leftH = stackHeight(left)
+        val rightH = stackHeight(right)
+        val tallest = maxOf(leftH, rightH)
+        val preferredCenter = maxOf(primary.height / 2, (tallest + 1) / 2)
+        val maxCenter = primary.height + 24.dp.roundToPx() - (tallest + 1) / 2
+        fun fitsAt(stack: List<androidx.compose.ui.layout.Placeable>, x: Int, h: Int, center: Int): Boolean {
+            if (stack.isEmpty()) return true
+            val w = stackWidth(stack)
+            return x >= 0 && x + w <= width && screen?.contains(
+                x, center - h / 2, w, h, 4.dp.roundToPx(),
+            ) == true
+        }
+        val center = (preferredCenter..maxCenter).firstOrNull {
+            fitsAt(left, leftX, leftH, it) && fitsAt(right, rightX, rightH, it)
+        }
+        val leftY = center?.let { it - leftH / 2 }
+        val rightY = center?.let { it - rightH / 2 }
+        if (leftY != null && rightY != null) {
+            val totalHeight = maxOf(primary.height, leftY + stackHeight(left), rightY + stackHeight(right))
+            layout(width, totalHeight.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                primary.place(heroX, 0)
+                fun placeStack(stack: List<androidx.compose.ui.layout.Placeable>, centerX: Int, startY: Int) {
+                    var y = startY
+                    stack.forEach { chip ->
+                        chip.place(centerX - chip.width / 2, y)
+                        y += chip.height + gap
+                    }
+                }
+                placeStack(left, leftX + stackWidth(left) / 2, leftY)
+                placeStack(right, rightX + stackWidth(right) / 2, rightY)
+            }
+        } else {
+            // Wide hero: a single compact horizontal row, each metric's
+            // label beside its amount. Wrap only when the actual width/font
+            // scale requires it. This overlay never reduces the chart.
+            val y = primary.height + gap
+            val row = measurables.last().measure(loose.copy(
+                maxWidth = (width - 2 * 15.dp.roundToPx()).coerceAtLeast(1),
+            ))
+            val x = (width - row.width) / 2
+            val top = screen?.let {
+                heroJournalSideY(it, x, row.width, row.height, y, y + 12.dp.roundToPx(), 4.dp.roundToPx())
+            } ?: y
+            layout(width, (top + row.height).coerceIn(constraints.minHeight, constraints.maxHeight)) {
+                primary.place((width - primary.width) / 2, 0)
+                row.place(x, top)
+            }
+        }
+    }
+}
+
+/** Journal-derived context only; neither range colour nor a dosing recommendation. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HeroJournalTotals(activity: WearJournalIobDisplay) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp),
+    ) {
+        journalTotalLabels(activity).forEach { (label, value, unit) -> JournalTotalChip(label, value, unit) }
+    }
+}
+
+@Composable
+private fun JournalTotalChip(label: Int, value: String, unit: Int, inline: Boolean = false) {
+    val scheme = MaterialTheme.colorScheme
+    val amount = stringResource(unit, value)
+    val ink = buildAnnotatedString {
+        append(amount)
+        val start = amount.indexOf(value)
+        if (start >= 0) {
+            addStyle(SpanStyle(color = scheme.onSurface, fontWeight = FontWeight.SemiBold),
+                start, start + value.length)
+        }
+    }
+    val chip = Modifier
+        .clip(RoundedCornerShape(8.dp))
+        .background(scheme.surfaceContainerHigh.copy(alpha = 0.24f))
+        .padding(horizontal = 3.dp, vertical = 1.dp)
+    val labelContent: @Composable () -> Unit = {
+        Text(
+            text = stringResource(label),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 8.sp, lineHeight = 9.sp, fontWeight = FontWeight.Normal,
+            ),
+            color = scheme.onSurfaceVariant.copy(alpha = 0.77f),
+            maxLines = 1,
         )
     }
-    if (!stale && deltaText.isNotEmpty()) {
-        Text(deltaText, style = MaterialTheme.typography.labelMedium, color = valueColor)
-    }
-    if (peers.isNotEmpty()) {
-        HeroPeerStrip(
-            peers = peers,
-            contentColor = neutral,
-            onPeerClick = onPeerClick,
-            modifier = Modifier.padding(bottom = 4.dp),
+    val amountContent: @Composable () -> Unit = {
+        Text(
+            text = ink,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
         )
     }
+    if (inline) {
+        Row(chip, verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            labelContent()
+            amountContent()
+        }
+    } else {
+        Column(chip, horizontalAlignment = Alignment.CenterHorizontally) {
+            labelContent()
+            amountContent()
+        }
     }
 }
 
@@ -691,6 +944,7 @@ private fun HeroPeerStrip(
     contentColor: Color,
     onPeerClick: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
+    prominent: Boolean = false,
 ) {
     Row(
         modifier = modifier,
@@ -716,7 +970,10 @@ private fun HeroPeerStrip(
             ) {
                 Text(
                     peer.primaryStr,
-                    style = MaterialTheme.typography.labelMedium.copy(
+                    style = if (prominent) MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 21.sp, lineHeight = 26.sp,
+                        fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum",
+                    ) else MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum",
                     ),
@@ -734,7 +991,7 @@ private fun HeroPeerStrip(
                 TrendArrowCanvas(
                     velocity = peer.velocity,
                     pulseKey = null,
-                    modifier = Modifier.size(12.dp).padding(start = 3.dp),
+                    modifier = Modifier.size(if (prominent) 18.dp else 12.dp).padding(start = 3.dp),
                     color = textColor,
                 )
             }

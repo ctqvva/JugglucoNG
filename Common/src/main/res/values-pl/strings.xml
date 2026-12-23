@@ -1652,6 +1652,7 @@
     <string name="mq_friend_request_rejected_message">Prośba o udostępnienie odrzucona.</string>
     <string name="mq_friend_request_remark_format">Wiadomość: %1$s</string>
     <string name="journal_title">Dziennik</string>
+    <string name="wear_journal_on_chart">Dziennik na wykresie</string>
     <string name="journal_gate_desc">Włącz dziennik na pulpicie z markerami na wykresie, szybkimi akcjami i oknami działania insuliny</string>
     <string name="predictive_simulation_title">Symulacja predykcyjna</string>
     <string name="predictive_simulation_summary">Prognozuj glukozę na podstawie trendu, węglowodanów z dziennika, krzywych insuliny i aktywności</string>

@@ -1645,6 +1645,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="mq_friend_request_rejected_message">Paylaşım isteği reddedildi.</string>
     <string name="mq_friend_request_remark_format">Mesaj: %1$s</string>
     <string name="journal_title">Günlük</string>
+    <string name="wear_journal_on_chart">Grafikte günlük</string>
     <string name="journal_gate_desc">Grafik işaretleri, hızlı işlemler ve insülin etki aralıkları içeren pano odaklı günlüğü etkinleştir</string>
     <string name="predictive_simulation_title">Tahmine dayalı simülasyon</string>
     <string name="predictive_simulation_summary">Trendi, günlük karbonhidratlarını, insülin eğrilerini ve aktiviteyi kullanarak glukozu projekte et</string>

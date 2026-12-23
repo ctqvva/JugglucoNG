@@ -68,6 +68,36 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
         }
     }
 
+    /**
+     * A selected journal complication can run before capability discovery finishes.
+     * Await discovery directly instead of consuming its request window on a dropped
+     * fire-and-forget message. Do not change the normal history/ownership discovery.
+     */
+    internal suspend fun sendJournalComplicationRequest(data: ByteArray): Boolean {
+        if (!isWearable || !outgoingAllowed() || wearableApiUnavailable) return false
+        return try {
+            withTimeoutOrNull(8_000L) {
+                val peers = nodes?.takeIf { it.isNotEmpty() }
+                    ?: capabilityClient.getCapability(JUGGLUCOIDENT, CapabilityClient.FILTER_REACHABLE).await().nodes
+                for (peer in peers) {
+                    try {
+                        messageClient.sendMessage(peer.id, WearMessagePath.SYNC2_JOURNAL_REQ.wire, data).await()
+                        return@withTimeoutOrNull true
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // A different reachable phone peer may still accept the request.
+                    }
+                }
+                false
+            } == true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private val capabilityClient by lazy { Wearable.getCapabilityClient(activity) }
     private val nodeClient by lazy { Wearable.getNodeClient(activity) }
     public val localnodeall by lazy { Tasks.await(nodeClient.localNode) }

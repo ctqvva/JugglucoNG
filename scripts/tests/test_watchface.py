@@ -186,6 +186,19 @@ class WatchFacePackageTests(unittest.TestCase):
         self.assertNotIn("LARGE_IMAGE ", text.split("-->", 1)[-1])
         self.assertNotIn("[COMPLICATION.LARGE_IMAGE]", text)
 
+    def test_provider_manifest_uses_legacy_large_image_type(self):
+        manifest = parse(ROOT / "Common/src/wear/AndroidManifest.xml")
+        for service in manifest.iter("service"):
+            for meta in service.iter("meta-data"):
+                if meta.get(f"{ANDROID}name") == (
+                    "android.support.wearable.complications.SUPPORTED_TYPES"
+                ):
+                    types = {t.strip() for t in meta.get(f"{ANDROID}value", "").split(",")}
+                    self.assertNotIn(
+                        "PHOTO_IMAGE", types,
+                        f"{service.get(f'{ANDROID}name')} must advertise LARGE_IMAGE, not the WFF name",
+                    )
+
     def test_preset_providers_exist_in_wear_manifest(self):
         providers = wear_providers()
         face = parse(WATCHFACE / "res/raw/watchface.xml")

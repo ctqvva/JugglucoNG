@@ -2142,6 +2142,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="mq_sms_show_action">Zobraziť možnosti</string>
     <string name="mq_sms_hide_action">Skryť možnosti</string>
     <string name="journal_title">Denník</string>
+    <string name="wear_journal_on_chart">Denník v grafe</string>
     <string name="journal_gate_desc">Zobraziť akcie denníka v grafe a riadkoch meraní</string>
     <string name="predictive_simulation_title">Prediktívna simulácia</string>
     <string name="predictive_simulation_summary">Projektovať glukózu s trendom, sacharidmi z denníka, krivkami inzulínu a aktivitou</string>
