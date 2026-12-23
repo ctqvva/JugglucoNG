@@ -5,4 +5,6 @@
     <string name="chart_slot_label">Wykres glukozy</string>
     <string name="battery_slot_label">Bateria</string>
     <string name="steps_slot_label">Kroki</string>
+    <string name="date_slot_label">Data</string>
+    <string name="additional_slot_label">Komplikacje</string>
 </resources>

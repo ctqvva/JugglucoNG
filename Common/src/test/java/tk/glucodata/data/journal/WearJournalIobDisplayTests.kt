@@ -55,6 +55,81 @@ class WearJournalIobDisplayTests {
     }
 
     @Test
+    fun explicitKnownZeroDoesNotInventMissingCobOrPendingTotals() {
+        val known = WearJournalIobDisplay.of(journal(insulin(0, 2f)), now, Locale.US, showKnownZeros = true)
+        assertEquals("2", known.iob)
+        assertEquals("0", known.cob)
+        val unknown = WearJournalIobDisplay.of(journal(insulin(0, 2f), carbs(0, 20f, null)),
+            now, Locale.US, showKnownZeros = true)
+        assertNull(unknown.cob)
+        val pending = WearJournalIobDisplay.of(journal(insulin(0, 1f, pending = true),
+            carbs(0, 20f, null, pending = true)), now, Locale.US, showKnownZeros = true)
+        assertTrue(pending.isEmpty)
+        assertTrue(WearJournalIobDisplay.of(WearJournalSync.Journal(), now, Locale.US, true).isEmpty)
+    }
+
+    @Test
+    fun currentNonCountingPresetCanShowKnownZeroButMissingPresetCannot() {
+        val missing = insulin(0, 3f, withCurve = false).copy(presetId = 7L)
+        val unmodelled = journal(missing, carbs(0, 10f, 120))
+        val unknown = WearJournalIobDisplay.of(unmodelled, now, Locale.US, showKnownZeros = true)
+        assertNull(unknown.iob)
+        assertNull(unknown.eiob)
+        assertEquals("10", unknown.cob)
+        val excluded = unmodelled.copy(presets = listOf(WearJournalSync.Preset(7L, Float.NaN, "Excluded")))
+        val known = WearJournalIobDisplay.of(excluded, now, Locale.US, showKnownZeros = true)
+        assertEquals("0", known.iob)
+        assertEquals("0", known.eiob)
+    }
+
+    @Test
+    fun deletedTreatmentCannotProduceZeroUntilConfirmedEvenAfterRestoringOutbox() {
+        val dose = insulin(0, 4f)
+        val meal = carbs(0, 20f, 120)
+        val served = journal(dose, meal)
+        val deletion = WearJournalSync.Pending("delete", WearJournalSync.CMD_DELETE,
+            dose.timestampMs, dose.id, WearJournalSync.TYPE_NOTE, Float.NaN, 0)
+        val restored = WearJournalSync.decodeOutbox(WearJournalSync.encodeOutbox(listOf(deletion)))
+        val optimistic = WearJournalSync.displayJournal(served, restored)
+        assertEquals(listOf(meal), optimistic.entries)
+        assertTrue(optimistic.hasPendingDeletion)
+        assertTrue(WearJournalIobDisplay.of(optimistic, now, Locale.US, showKnownZeros = true).isEmpty)
+        val confirmed = WearJournalSync.displayJournal(journal(meal), emptyList())
+        assertFalse(confirmed.hasPendingDeletion)
+        val known = WearJournalIobDisplay.of(confirmed, now, Locale.US, showKnownZeros = true)
+        assertEquals("0", known.iob)
+        assertEquals("20", known.cob)
+    }
+
+    @Test
+    fun contextualReadoutHidesInactiveTreatmentsButKeepsEffectiveZeroForActiveInsulin() {
+        val active = WearJournalIobDisplay.activeOnly(journal(insulin(0, 2f)), now, Locale.US)
+        assertEquals("2", active.iob)
+        assertEquals("0", active.eiob)
+        assertNull(active.cob)
+        val meal = WearJournalIobDisplay.activeOnly(journal(carbs(0, 20f, 120)), now, Locale.US)
+        assertNull(meal.iob)
+        assertNull(meal.eiob)
+        assertEquals("20", meal.cob)
+        val expired = WearJournalIobDisplay.activeOnly(journal(insulin(600, 4f), carbs(600, 20f, 120)), now, Locale.US)
+        assertTrue(expired.isEmpty)
+    }
+
+    @Test
+    fun contextualReadoutNeverShowsPartialPendingOrUnknownTotals() {
+        val mixed = journal(insulin(0, 3f), insulin(1, 2f, pending = true), carbs(0, 20f, 120))
+        val pending = WearJournalIobDisplay.activeOnly(mixed, now, Locale.US)
+        assertNull(pending.iob)
+        assertNull(pending.eiob)
+        assertEquals("20", pending.cob)
+        val unknown = WearJournalIobDisplay.activeOnly(journal(insulin(0, 3f, withCurve = false), carbs(0, 20f, 120)), now, Locale.US)
+        assertNull(unknown.iob)
+        assertNull(unknown.eiob)
+        assertEquals("20", unknown.cob)
+        assertTrue(WearJournalIobDisplay.activeOnly(mixed.copy(hasPendingDeletion = true), now, Locale.US).isEmpty)
+    }
+
+    @Test
     fun valuesBelowOneUseOneDecimalAndHalfCountsAsFraction() {
         val d = display(journal(carbs(0, 0.5f, 60)))
         assertEquals("0.5", d.cob)

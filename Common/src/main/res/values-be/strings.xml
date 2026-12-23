@@ -1695,6 +1695,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_friend_request_rejected_message">Запыт на доступ адхілены.</string>
     <string name="mq_friend_request_remark_format">Паведамленне: %1$s</string>
     <string name="journal_title">Журнал</string>
+    <string name="wear_journal_on_chart">Журнал на графіку</string>
     <string name="journal_gate_desc">Уключыць журнал на панэлі з пазнакамі на графіку, хуткімі дзеяннямі і акном дзеяння інсуліну</string>
     <string name="predictive_simulation_title">Прагнознае мадэляванне</string>
     <string name="predictive_simulation_summary">Прагназаваць глюкозу па трэндзе, вугляводах, крывых інсуліну і актыўнасці</string>

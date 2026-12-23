@@ -50,6 +50,45 @@ class CurrentDisplaySourceTests {
         }
     }
 
+    @Test
+    fun followerComplicationUsesNewerMirroredSampleWithoutOldLiveLanes() {
+        val time = 1_700_020_000_000L
+        val live = liveBeforeBackfill(time - 60_000L)
+        val stored = GlucosePoint(time, 118f, 109f).apply { sensorSerial = live.sensorId }
+        val result = resolveWearMirroredTestReading(live, stored, time).snapshot
+        assertEquals(time, result.timeMillis)
+        assertEquals("history", result.source)
+        assertEquals(118f, result.primaryValue, 0f)
+        assertEquals(109f, result.rawValue, 0f)
+        assertFalse(result.rate == live.rate)
+    }
+
+    @Test
+    fun followerComplicationKeepsLiveWhenStoredOlderOrDifferentOrNotConfirmed() {
+        val time = 1_700_020_000_000L
+        val old = liveBeforeBackfill(time - 60_000L)
+        val newer = liveBeforeBackfill(time + 1_000L)
+        val stored = GlucosePoint(time, 118f).apply { sensorSerial = old.sensorId }
+        assertEquals(newer.timeMillis, resolveWearMirroredTestReading(newer, stored, time).snapshot.timeMillis)
+        assertEquals(old.timeMillis, resolveWearMirroredTestReading(old, stored, null).snapshot.timeMillis)
+        assertEquals(old.timeMillis, resolveWearMirroredTestReading(old, stored, time + 1).snapshot.timeMillis)
+        val peer = GlucosePoint(time, 118f).apply { sensorSerial = "unrelated-peer" }
+        assertEquals(old.timeMillis, resolveWearMirroredTestReading(old, peer, time).snapshot.timeMillis)
+        assertEquals(old.timeMillis, resolveWearMirroredTestReading(old, stored, time, incoming = true).snapshot.timeMillis)
+    }
+
+    private fun resolveWearMirroredTestReading(
+        live: CurrentGlucoseSource.Snapshot,
+        stored: GlucosePoint,
+        confirmedTime: Long?,
+        incoming: Boolean = false,
+    ) = requireNotNull(CurrentDisplaySource.resolveReading(
+        current = live, recentPoints = listOf(stored), historyStart = stored.timestamp - 25 * 60_000L,
+        viewMode = 0, isMmol = false, smoothingMode = CurrentDisplaySource.MEASURED,
+        sensorId = live.sensorId, preferIncomingSample = incoming, nowMillis = stored.timestamp + 1_000L,
+        wearMirroredStoredTimeMs = confirmedTime,
+    ))
+
     private fun liveBeforeBackfill(timeMs: Long) = CurrentGlucoseSource.Snapshot(
         timeMillis = timeMs,
         valueText = "",

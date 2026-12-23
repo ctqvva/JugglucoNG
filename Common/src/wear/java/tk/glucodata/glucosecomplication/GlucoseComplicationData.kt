@@ -49,7 +49,7 @@ internal object GlucoseComplicationData {
 
     fun currentReading(sensor: String? = displaySensor()): Reading? {
         val snapshot = runCatching {
-            CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout, sensor)
+            CurrentDisplaySource.resolveWearSurfaceCurrent(Notify.glucosetimeout, sensor)
         }.getOrNull() ?: return syncedReading(sensor)
         val now = System.currentTimeMillis()
         if (snapshot.timeMillis <= 0L || now - snapshot.timeMillis >= Notify.glucosetimeout) {

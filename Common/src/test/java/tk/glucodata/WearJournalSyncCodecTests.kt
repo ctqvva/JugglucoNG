@@ -143,6 +143,29 @@ class WearJournalSyncCodecTests {
     }
 
     @Test
+    fun legacyPayloadsDoNotPresentMissingPerDoseActivityAsZero() {
+        for (version in 1..2) {
+            val data = payload(
+                enabled = true,
+                entries = listOf(Triple(9_000L, 8L, WearJournalSync.TYPE_INSULIN to 2.5f)),
+                titles = listOf("Insulin 2.5U"),
+                presets = listOf(3L to "Rapid"),
+                version = version,
+                entryPresetIds = listOf(3L),
+                presetCurves = listOf(listOf(0 to 0f, 60 to 1f, 240 to 0f)),
+            )
+            val journal = WearJournalSync.decode(data)
+            assertEquals(version, journal.wireVersion)
+            val display = tk.glucodata.data.journal.WearJournalIobDisplay.of(
+                journal, 10_000L, java.util.Locale.US, showKnownZeros = true,
+            )
+            assertNull(display.iob)
+            assertNull(display.eiob)
+            assertEquals("0", display.cob)
+        }
+    }
+
+    @Test
     fun aV2PayloadFallsBackToThePresetCurve() {
         val data = payload(
             enabled = true,

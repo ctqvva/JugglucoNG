@@ -1748,6 +1748,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="mq_sms_show_action">Optionen anzeigen</string>
     <string name="mq_sms_hide_action">Optionen ausblenden</string>
     <string name="journal_title">Journal</string>
+    <string name="wear_journal_on_chart">Tagebuch im Diagramm</string>
     <string name="journal_gate_desc">Journal auf der Startseite mit Diagrammmarkierungen, Schnellaktionen und Insulinwirkfenstern aktivieren</string>
     <string name="predictive_simulation_title">Prädiktive Simulation</string>
     <string name="predictive_simulation_summary">Glukose anhand von Trend, Journal-Kohlenhydraten, Insulinkurven und Aktivität projizieren</string>

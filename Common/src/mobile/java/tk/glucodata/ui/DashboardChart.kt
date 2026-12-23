@@ -1123,16 +1123,7 @@ internal fun dashboardCursorTraceColor(
     position: Float,
     fallback: Color,
 ): Color {
-    if (!position.isFinite() || stops.isEmpty()) return fallback
-    val p = position.coerceIn(0f, 1f)
-    for (i in 1 until stops.size) {
-        val (end, endColor) = stops[i]
-        if (p < end) {
-            val (start, startColor) = stops[i - 1]
-            return androidx.compose.ui.graphics.lerp(startColor, endColor, (p - start) / (end - start))
-        }
-    }
-    return stops.last().second
+    return chartCursorTraceColor(stops, position, fallback)
 }
 
 // Keep the pre-restyle marker footprints: the rim and aperture fit inside them.
@@ -1291,7 +1282,7 @@ private class ChartTraceBrushCache {
 }
 
 internal fun dashboardCursorFace(stroke: Color, surface: Color, band: Color): Color =
-    band.compositeOver(stroke.compositeOver(surface))
+    chartCursorFace(stroke, surface, band)
 
 /** Resolve the crosshair ink against the bare plot, not the underlying trace. */
 internal fun dashboardSecondaryCursorRim(crosshair: Color, surface: Color, band: Color): Color =
@@ -1302,12 +1293,7 @@ internal fun DrawScope.drawDashboardCursorMarkers(
     surface: Color,
 ) {
     for ((center, radius, face, rim) in markers) {
-        val inset = androidx.compose.ui.graphics.lerp(face, surface, 0.25f)
-        // An opaque base keeps the crosshair and grid out of the marker.
-        drawCircle(rim, radius, center)
-        drawCircle(face, radius * 0.82f, center)
-        drawCircle(inset, radius * 0.66f, center, style = Stroke(width = radius * 0.105f))
-        drawCircle(surface, radius * 0.21f, center)
+        drawChartCursorGlyph(center, radius, face, rim, surface)
     }
 }
 

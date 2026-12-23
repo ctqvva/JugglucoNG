@@ -1893,6 +1893,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="mq_sms_show_action">Muuji fursadaha</string>
     <string name="mq_sms_hide_action">Qari xulashooyinka</string>
     <string name="journal_title">Joornaal</string>
+    <string name="wear_journal_on_chart">Diiwaanka jaantuska</string>
     <string name="journal_gate_desc">Ku muuji ficillada joornaalka shaxda iyo safafka akhriska</string>
     <string name="predictive_simulation_title">Jilidda saadaalinta</string>
     <string name="predictive_simulation_summary">Gulukoosta mashruuca oo leh isbeddel, karbohaydraytyo joornaal, qaloocyada insulin, iyo dhaqdhaqaaqa</string>

@@ -1592,6 +1592,7 @@
     <string name="mq_friend_request_rejected_message">Solicitação de compartilhamento rejeitada.</string>
     <string name="mq_friend_request_remark_format">Mensagem: %1$s</string>
     <string name="journal_title">Diário</string>
+    <string name="wear_journal_on_chart">Diário no gráfico</string>
     <string name="journal_gate_desc">Mostrar ações do diário no gráfico e nas linhas de leitura</string>
     <string name="predictive_simulation_title">Simulação preditiva</string>
     <string name="predictive_simulation_summary">Projetar glicose com tendência, carboidratos do diário, curvas de insulina e atividade</string>

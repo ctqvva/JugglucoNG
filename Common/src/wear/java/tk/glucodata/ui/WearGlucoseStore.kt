@@ -69,6 +69,7 @@ object WearGlucoseStore {
         val colorArgb: Int,
         /** The same history smoothed like [Snapshot.readings]. */
         val readings: List<GlucosePoint> = points,
+        val forecastAnchor: WearForecastAnchor? = null,
     ) {
         val isRawMode: Boolean get() = viewMode == 1 || viewMode == 3
     }
@@ -313,7 +314,7 @@ object WearGlucoseStore {
         val forecastAnchor = runCatching {
             WearPhoneForecast.anchor(sensor, rawPoints.lastOrNull(), points.lastOrNull(), viewMode, isMmol, now)
         }.getOrNull()
-        val peers = loadPeers(maxOf(horizonStart, now - PEER_HORIZON_MS), now, isMmol)
+        val peers = loadPeers(maxOf(horizonStart, now - PEER_HORIZON_MS), now, isMmol, calibrationRevision)
         synchronized(calibrationCaches) {
             val live = (peers.map { it.sensorId } + sensor.orEmpty()).toSet()
             calibrationCaches.keys.retainAll { key -> live.any { key.startsWith("$it|") } }
@@ -339,7 +340,7 @@ object WearGlucoseStore {
      * phone draws every selected sensor on one chart; the watch drew only the
      * primary, so the second sensor was simply missing from it.
      */
-    private fun loadPeers(from: Long, now: Long, isMmol: Boolean): List<PeerSeries> {
+    private fun loadPeers(from: Long, now: Long, isMmol: Boolean, calibrationRevision: Long): List<PeerSeries> {
         val peers = runCatching { WearSensorSelection.peers() }.getOrDefault(emptyList())
         if (peers.isEmpty()) return emptyList()
         val colors = WearSensorSelection.colors()
@@ -357,11 +358,17 @@ object WearGlucoseStore {
             val (smoothedChart, smoothedReadings) = smoothLanes(calibrate(raw, peer, isRawMode, isMmol))
             val points = applySealedValues(smoothedChart, isRawMode)
             val readings = if (smoothedReadings === smoothedChart) points else applySealedValues(smoothedReadings, isRawMode)
+            // The phone's per-sensor forecast is anchored to the same precise
+            // measured sample and shown (calibrated/smoothed/sealed) lane as this peer.
+            val forecastAnchor = runCatching {
+                WearPhoneForecast.anchor(peer, raw.lastOrNull(), points.lastOrNull(), viewMode, isMmol, now)
+            }.getOrNull()
             PeerSeries(
                 sensorId = peer,
                 points = points,
                 readings = readings,
                 viewMode = viewMode,
+                forecastAnchor = forecastAnchor?.takeIf { CalibrationAccess.getRevision() == calibrationRevision },
                 colorArgb = WearSensorSelection.colorOf(peer, colors)
                     ?: runCatching { tk.glucodata.SensorVisuals.colorArgb(peer) }.getOrDefault(0xFF9E9E9E.toInt()),
             )

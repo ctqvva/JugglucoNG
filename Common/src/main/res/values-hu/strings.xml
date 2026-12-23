@@ -2036,6 +2036,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="mq_sms_show_action">Lehetőségek megjelenítése</string>
     <string name="mq_sms_hide_action">Lehetőségek elrejtése</string>
     <string name="journal_title">Napló</string>
+    <string name="wear_journal_on_chart">Napló a grafikonon</string>
     <string name="journal_gate_desc">Naplóműveletek megjelenítése a grafikonon és a mérési sorokban</string>
     <string name="predictive_simulation_title">Előrejelző szimuláció</string>
     <string name="predictive_simulation_summary">Glükózszint előrejelzése a trend, a naplózott szénhidrátok, az inzulingörbék és az aktivitás alapján</string>
