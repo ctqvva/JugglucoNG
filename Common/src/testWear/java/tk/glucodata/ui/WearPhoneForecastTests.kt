@@ -23,11 +23,74 @@ class WearPhoneForecastTests {
     private val journal = WearJournalSync.Journal(enabled = true)
     private val delivery = WearPhoneForecast.Delivery(anchor, journal, WearForecastLines(auto = phone))
 
+    @Test fun chartRequestCacheRequiresExactPhoneAnchorJournalAndShortLifetime() {
+        val cache = WearPhoneForecast.ChartRequestCache()
+        val key = WearPhoneForecast.ChartRequestKey("phone", anchor, journal)
+        val lines = WearForecastLines(auto = phone)
+        cache.put(key, WearForecastLines(), 100L)
+        assertNull(cache.get(key, 101L))
+        cache.put(key, lines, 100L)
+        assertEquals(lines, cache.get(key, 45_100L))
+        assertNull(cache.get(key, 45_101L))
+        assertNull(cache.get(key.copy(phone = "other"), 101L))
+        assertNull(cache.get(key.copy(anchor = anchor.copy(calibration = 26L)), 101L))
+        assertNull(cache.get(key.copy(journal = journal.copy(enabled = false)), 101L))
+        (1..12).forEach { cache.put(key.copy(anchor = anchor.copy(readingSecond = second + it)), lines, 101L) }
+        assertNull(cache.get(key, 102L))
+    }
+
+    @Test fun aPeerReadingDoesNotCancelAnotherSensorsRequest() = runBlocking {
+        withTimeout(5_000) {
+            val other = anchor.copy(sensorId = "sensor-B")
+            val anchors = MutableStateFlow(mapOf<String, WearForecastAnchor?>("A" to anchor, "B" to other))
+            val deliveries = Channel<Map<String, WearPhoneForecast.Delivery>>(Channel.UNLIMITED)
+            val requests = Channel<Pair<WearForecastAnchor, CompletableDeferred<WearForecastLines?>>>(Channel.UNLIMITED)
+            val collector = launch {
+                WearPhoneForecast.collectManyUpdates(anchors, MutableStateFlow("phone"), MutableStateFlow(journal),
+                    { now }, { _, requested ->
+                        CompletableDeferred<WearForecastLines?>().also { requests.send(requested to it) }.await()
+                    }) { deliveries.trySend(it) }
+            }
+            try {
+                val pending = listOf(requests.receive(), requests.receive()).toMap()
+                val next = other.copy(readingSecond = second + 1)
+                anchors.value = mapOf("A" to anchor, "B" to next)
+                val (changed, reply) = requests.receive()
+                assertEquals(next, changed)
+                pending.getValue(anchor).complete(WearForecastLines(auto = phone))
+                reply.complete(WearForecastLines(auto = local))
+                // The old reply cannot overtake the replacement even when it arrives late.
+                pending.getValue(other).complete(WearForecastLines(auto = phone))
+                while (true) {
+                    val d = deliveries.receive()
+                    if (d["A"]?.lines != null && d["B"]?.lines != null) {
+                        assertEquals(WearForecastLines(auto = phone), d.getValue("A").lines)
+                        assertEquals(next, d.getValue("B").anchor)
+                        assertEquals(WearForecastLines(auto = local), d.getValue("B").lines)
+                        break
+                    }
+                }
+            } finally { collector.cancel() }
+        }
+    }
+
     @Test
-    fun preferTheMatchingPhoneLaneAndOnlyComputeMissingLanes() {
+    fun drawOnlyTheMatchingPhoneLaneForMirroredSensors() {
         assertEquals(phone, project())
-        assertEquals(local, project(raw = true))
+        assertTrue(project(raw = true).isEmpty())
         assertTrue(project(delivery = WearPhoneForecast.Delivery(anchor, journal)).isEmpty())
+    }
+
+    @Test
+    fun reopeningMirroredChartNeverRunsLocalFallbackWhileWaiting() {
+        var localCalls = 0
+        fun open(reply: WearPhoneForecast.Delivery?) = WearPhoneForecast.projectLane(
+            true, second * 1000, anchor, journal, reply, now, false, false,
+        ) { localCalls++; local }
+        assertTrue(open(null).isEmpty())
+        assertTrue(open(WearPhoneForecast.Delivery(anchor, journal)).isEmpty())
+        assertEquals(phone, open(delivery))
+        assertEquals(0, localCalls)
     }
 
     @Test
@@ -42,14 +105,16 @@ class WearPhoneForecastTests {
             anchor.copy(shownAuto = 1180),
         )
         changed.forEach { assertTrue(project(current = it, shownAtMs = it.readingSecond * 1000).isEmpty()) }
-        assertEquals(local, project(shownAtMs = (second + 1) * 1000))
+        assertTrue(project(shownAtMs = (second + 1) * 1000).isEmpty())
     }
 
     @Test
-    fun disconnectedOlderPhoneAndLocalOwnershipAllUseTheExistingForecast() {
-        assertEquals(local, project(delivery = null))
-        assertEquals(local, project(delivery = WearPhoneForecast.Delivery(anchor, journal, WearForecastLines())))
+    fun onlyLocalOwnershipAllowsLocalSimulation() {
+        assertTrue(project(delivery = null).isEmpty())
+        assertTrue(project(current = null).isEmpty())
+        assertTrue(project(delivery = WearPhoneForecast.Delivery(anchor, journal, WearForecastLines())).isEmpty())
         assertEquals(local, project(readsLocally = true))
+        assertEquals(local, project(readsLocally = true, current = null, delivery = null))
         assertTrue(project(at = now + 330_000).isEmpty())
         assertTrue(project(enabled = false).isEmpty())
     }
@@ -154,7 +219,7 @@ class WearPhoneForecastTests {
     }
 
     private fun project(
-        current: WearForecastAnchor = anchor,
+        current: WearForecastAnchor? = anchor,
         shownAtMs: Long = second * 1000,
         journal: WearJournalSync.Journal = this.journal,
         delivery: WearPhoneForecast.Delivery? = this.delivery,

@@ -2,6 +2,7 @@ package tk.glucodata.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.lerp
 import tk.glucodata.GlucoseRangeColors
 import tk.glucodata.GlucoseValueTone
 import tk.glucodata.Natives
@@ -92,5 +93,33 @@ object WearGlucoseColors {
                 neutral.toArgb(), DARK, isMmol,
             )
         }.getOrDefault(neutral.toArgb())
+    )
+}
+
+/** Use the phone's trace treatment: picked primary colours are dominant,
+ * automatically assigned identities only tint the original range palette. */
+internal data class WearTracePalette(
+    val veryHigh: Color, val high: Color, val inRange: Color, val low: Color, val veryLow: Color,
+)
+
+internal fun wearTracePalette(
+    inRange: Color, neutral: Color, identity: Color?, picked: Boolean, peer: Boolean = false,
+): WearTracePalette {
+    val veryHigh = Color(GlucoseRangeColors.veryHigh(true))
+    val high = Color(GlucoseRangeColors.high(true))
+    val low = Color(GlucoseRangeColors.low(true))
+    val veryLow = Color(GlucoseRangeColors.veryLow(true))
+    if (identity == null) return WearTracePalette(veryHigh, high, inRange, low, veryLow)
+    if (!picked && !peer) {
+        fun tint(color: Color) = lerp(color, identity, .22f)
+        return WearTracePalette(tint(veryHigh), tint(high), tint(inRange), tint(low), tint(veryLow))
+    }
+    val base = lerp(identity, neutral, if (peer) .46f else tk.glucodata.SensorVisuals.PRIMARY_TEXT_BLEND)
+    fun band(tone: Color, fraction: Float, alpha: Float) =
+        lerp(base, tone, fraction).copy(alpha = if (peer) alpha else 1f)
+    return WearTracePalette(
+        band(veryHigh, .58f, .74f), band(high, .48f, .72f),
+        base.copy(alpha = if (peer) .76f else 1f), band(low, .48f, .72f),
+        band(veryLow, .58f, .74f),
     )
 }

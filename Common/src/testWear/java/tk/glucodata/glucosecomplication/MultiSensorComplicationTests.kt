@@ -10,6 +10,35 @@ class MultiSensorComplicationTests {
     private fun reading(sensor: String, time: Long = now, value: Float = 101f, rate: Float = 0f) =
         GlucoseComplicationData.Reading(value, value.toString(), false, time, rate, 0, sensor)
 
+    @Test fun cappedHeaderSummaryNeverExposesUnrenderedReadingsPastTheirDeadlines() {
+        val values = (1..5).map { MultiSensorValue("$it", reading("$it", value = 100f + it), 0,
+            expiresAt = now + it) }
+        val (text, description) = multiSensorSummary(values, false, 3) { it.sensorId }
+        assertEquals("101.0 · 102.0 · 103.0 · +2", text)
+        assertEquals("1: 101.0; 2: 102.0; 3: 103.0 · +2", description)
+        val after = multiSensorSummary(multiSensorAt(values, now + 2), false, 3) { it.sensorId }
+        assertEquals("— · — · 103.0 · +2", after.first)
+        assertEquals("1: —; 2: —; 3: 103.0 · +2", after.second)
+        val unlimited = multiSensorSummary(values, false, Int.MAX_VALUE) { it.sensorId }
+        assertEquals(multiSensorText(values, false), unlimited.first)
+        assertEquals("1: 101.0; 2: 102.0; 3: 103.0; 4: 104.0; 5: 105.0", unlimited.second)
+    }
+
+    @Test fun bundledFaceHasPersistentMissingDefaultAndOnlyFreshIntervals() {
+        val values = (1..4).map {
+            MultiSensorValue("$it", reading("$it"), 0, expiresAt = now + it * 60_000L)
+        }
+        val timeline = bundledFaceTimeline(values, now, 3)
+        assertEquals(listOf(now to now + 60_000L, now + 60_000L to now + 120_000L,
+            now + 120_000L to now + 180_000L), timeline.intervals)
+        assertTrue(timeline.missing.all { it.reading == null && it.expiresAt == null })
+        assertEquals(values.map { it.sensorId }, timeline.missing.map { it.sensorId })
+        val expired = bundledFaceTimeline(values, now + 180_000L, 3)
+        assertTrue(expired.intervals.isEmpty())
+        val description = multiSensorSummary(timeline.missing, true, 3, "No value") { it.sensorId }
+        assertEquals("1: No value; 2: No value; 3: No value · +1", description.second)
+    }
+
     @Test fun resolvesEachSensorInSelectionOrder() {
         val calls = mutableListOf<String>()
         val values = multiSensorValues(listOf("second", "first"), mapOf("second" to 42), now, 60_000L) {

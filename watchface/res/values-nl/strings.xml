@@ -5,4 +5,6 @@
     <string name="chart_slot_label">Glucosegrafiek</string>
     <string name="battery_slot_label">Batterij</string>
     <string name="steps_slot_label">Stappen</string>
+    <string name="date_slot_label">Datum</string>
+    <string name="additional_slot_label">Complicaties</string>
 </resources>

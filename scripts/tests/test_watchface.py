@@ -16,7 +16,7 @@ package and would break silently again:
 - every shipped locale has the watch-face strings;
 - the build script agrees with the manifest on version and SDK
   levels, and with Common/build.gradle on the target SDK;
-- the glucose slot renders the measured-at title and the chart slot
+- the glucose slot renders a dedicated image and the chart slot
   renders LONG_TEXT text (a text complication may have no image);
 - the complication data carries the reading's deadline, so an expired
   value cannot stay on the face;
@@ -26,9 +26,8 @@ package and would break silently again:
 - typography is the app's IBM Plex Sans as static Light/Bold files,
   the clock lighter than the value, and ambient mode dims the value
   and arrow as well as the clock;
-- the two bottom slots are standard customizable complication slots
-  defaulting to system battery/steps, set in from the bezel, while
-  the glucose and chart slots stay fixed.
+- four customizable complication slots, including the original battery/steps,
+  stay within the round bezel; glucose, chart and regional date stay fixed.
 """
 
 from pathlib import Path
@@ -50,6 +49,7 @@ WFF_TYPES = {
     "SMALL_IMAGE",
     "PHOTO_IMAGE",
     "RANGED_VALUE",
+    "GOAL_PROGRESS",
     "EMPTY",
 }
 # How the wear manifest's SUPPORTED_TYPES names map to WFF types.
@@ -106,7 +106,7 @@ class WatchFacePackageTests(unittest.TestCase):
             self.assertTrue(template.findall("Parameter"), "WFF requires a Parameter in every Template")
         for slot in face.iter("ComplicationSlot"):
             empty = next(c for c in slot.findall("Complication") if c.get("type") == "EMPTY")
-            self.assertEqual(["--"], [f.text for f in empty.iter("Font")])
+            self.assertEqual(["--"] if slot.get("slotId") in {"9", "5"} else [], [f.text for f in empty.iter("Font")])
 
     def test_validator_parser_requires_explicit_success(self):
         token = "A" * 43 + "=:MS4xLjA="
@@ -145,7 +145,7 @@ class WatchFacePackageTests(unittest.TestCase):
         # locked the Xiaomi Watch 5 picker after selection (verified
         # on device, three times, editable and fixed alike), so the
         # face is delivered by Watch Face Push and declares no
-        # category. It is editable so the two bottom slots can be
+        # category. It is editable so the optional slots can be
         # changed; the glucose and chart slots stay fixed to the
         # JugglucoNG providers.
         self.assertEqual(info.find("Editable").get("value"), "true")
@@ -157,7 +157,7 @@ class WatchFacePackageTests(unittest.TestCase):
         }
         self.assertEqual(
             customizable,
-            {"1": "FALSE", "2": "FALSE", "3": "TRUE", "4": "TRUE"},
+            {"5": "FALSE", "9": "FALSE", "6": "FALSE", "3": "TRUE", "4": "TRUE", "7": "TRUE", "8": "TRUE"},
         )
 
     def test_slots_use_only_wff_types_and_render_each(self):
@@ -176,7 +176,7 @@ class WatchFacePackageTests(unittest.TestCase):
                 rendered,
                 f"slot {slot.get('slotId')} must render every supported type",
             )
-        self.assertEqual(seen, 4)
+        self.assertEqual(seen, 7)
 
     def test_no_legacy_large_image_type(self):
         text = (WATCHFACE / "res/raw/watchface.xml").read_text()
@@ -197,7 +197,7 @@ class WatchFacePackageTests(unittest.TestCase):
                 # Bottom slots default to a system provider instead.
                 self.assertIn(
                     policy.get("defaultSystemProvider"),
-                    {"WATCH_BATTERY", "STEP_COUNT"},
+                    {"WATCH_BATTERY", "STEP_COUNT", "DAY_AND_DATE", "EMPTY"},
                     f"slot {slot.get('slotId')}",
                 )
                 self.assertIn(
@@ -219,48 +219,39 @@ class WatchFacePackageTests(unittest.TestCase):
                 f"{service} does not offer {provider_type}",
             )
 
-    def test_glucose_slot_renders_value_and_arrow(self):
+    def test_glucose_slot_uses_wide_multisensor_provider(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
-        slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
-        )
-        short = next(
-            c for c in slot.findall("Complication") if c.get("type") == "SHORT_TEXT"
-        )
-        xml = ET.tostring(short, encoding="unicode")
-        self.assertIn("[COMPLICATION.TEXT]", xml)
-        # The trend arrow arrives as an image, not in the text; a face
-        # rendering only the text shows a value with no arrow.
-        self.assertIn("[COMPLICATION.MONOCHROMATIC_IMAGE]", xml)
+        slot = next(s for s in face.iter("ComplicationSlot") if s.get("slotId") == "5")
+        policy = slot.find("DefaultProviderPolicy")
+        self.assertTrue(policy.get("primaryProvider").endswith("BundledFaceValueDataSourceService"))
+        self.assertEqual(policy.get("primaryProviderType"), "PHOTO_IMAGE")
+        photo = next(c for c in slot.findall("Complication") if c.get("type") == "PHOTO_IMAGE")
+        image = photo.find("PartImage")
+        self.assertEqual(image.find("Image").get("resource"), "[COMPLICATION.PHOTO_IMAGE]")
+        self.assertEqual(image.get("width"), slot.get("width"))
+        self.assertEqual(image.get("height"), slot.get("height"))
 
-    def test_glucose_slot_renders_measured_at_title(self):
+    def test_chart_slot_matches_native_bitmap_dimensions_and_fixed_provider(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
-        slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
-        )
-        for type_ in ("SHORT_TEXT", "LONG_TEXT"):
-            comp = next(c for c in slot.findall("Complication") if c.get("type") == type_)
-            # Without the title a several-minute-old reading looks like
-            # one that just arrived.
-            self.assertIn(
-                "[COMPLICATION.TITLE]",
-                ET.tostring(comp, encoding="unicode"),
-                type_,
-            )
+        slot = next(s for s in face.iter("ComplicationSlot") if s.get("slotId") == "9")
+        self.assertTrue(slot.find("DefaultProviderPolicy").get("primaryProvider").endswith("BundledFaceChartDataSourceService"))
+        provider = (ROOT / "Common/src/wear/java/tk/glucodata/glucosecomplication/BundledFaceChartDataSourceService.kt").read_text()
+        self.assertIn(f'BUNDLED_CHART_WIDTH = {slot.get("width")}', provider)
+        self.assertIn(f'BUNDLED_CHART_HEIGHT = {slot.get("height")}', provider)
+        self.assertEqual(slot.get("supportedTypes"), "PHOTO_IMAGE EMPTY")
 
-    def test_chart_slot_long_text_renders_text(self):
+    def test_chart_spans_round_face_but_trace_is_bezel_safe(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
-        slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "2"
-        )
-        long_text = next(
-            c for c in slot.findall("Complication") if c.get("type") == "LONG_TEXT"
-        )
-        # LONG_TEXT may carry no image; rendering only SMALL_IMAGE
-        # would leave a valid text complication blank in this slot.
-        self.assertIn(
-            "[COMPLICATION.TEXT]", ET.tostring(long_text, encoding="unicode")
-        )
+        slot = next(s for s in face.iter("ComplicationSlot") if s.get("slotId") == "9")
+        x, y, w, h = (int(slot.get(k)) for k in ("x", "y", "width", "height"))
+        self.assertEqual((x, w), (0, 450))
+        self.assertEqual((y, h), (204, 144))
+        provider = (ROOT / "Common/src/wear/java/tk/glucodata/glucosecomplication/BundledFaceChartDataSourceService.kt").read_text()
+        # Full-width linear plotting; the provider computes only a dynamic
+        # margin for the actual per-lane endpoint at its absolute dial y.
+        self.assertIn(f"BUNDLED_CHART_FACE_TOP = {y}f", provider)
+        self.assertIn("BUNDLED_CHART_ENDPOINT_CLEARANCE = 5f", provider)
+        self.assertNotIn("BUNDLED_CHART_PLOT_INSET_X", provider)
 
     def test_provider_data_expires_with_the_reading(self):
         data = (
@@ -332,7 +323,7 @@ class WatchFacePackageTests(unittest.TestCase):
     def test_chart_slot_renders_photo_image(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
         slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "2"
+            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "9"
         )
         photo = next(
             c for c in slot.findall("Complication") if c.get("type") == "PHOTO_IMAGE"
@@ -401,15 +392,106 @@ class WatchFacePackageTests(unittest.TestCase):
             slots["4"].find("DefaultProviderPolicy").get("defaultSystemProvider"),
             "STEP_COUNT",
         )
-        for slot_id in ("3", "4"):
+        for slot_id in ("3", "4", "7", "8"):
             slot = slots[slot_id]
             x, y = int(slot.get("x")), int(slot.get("y"))
             w, h = int(slot.get("width")), int(slot.get("height"))
-            # Inward and up from the round bezel curve, so longer
-            # strings and smaller screens do not clip.
-            self.assertGreaterEqual(x, 60, slot_id)
-            self.assertLessEqual(x + w, 390, slot_id)
-            self.assertLessEqual(y + h, 392, slot_id)
+            for px in (x, x + w):
+                for py in (y, y + h):
+                    self.assertLessEqual((px - 225)**2 + (py - 225)**2, 225**2, slot_id)
+            self.assertGreaterEqual(h, 46)
+            if slot_id in ("3", "4"):
+                self.assertGreaterEqual(w, 128)
+                self.assertGreaterEqual(h, 66)
+                chart_bottom = int(slots["9"].get("y")) + int(slots["9"].get("height"))
+                self.assertGreater(chart_bottom - y, 0)
+                self.assertLessEqual(chart_bottom - y, 14)
+                self.assertGreaterEqual(y + h, 400)
+                # Editor outlines stay inside the bezel too.
+                for px in (x - 2, x + w + 2):
+                    for py in (y - 2, y + h + 2):
+                        self.assertLessEqual((px - 225)**2 + (py - 225)**2, 225**2, slot_id)
+                self.assertIn("PHOTO_IMAGE", slot.get("supportedTypes"))
+                image = slot.find("Complication[@type='PHOTO_IMAGE']/PartImage")
+                self.assertEqual((image.get("width"), image.get("height")), (str(w), str(h)))
+                self.assertEqual(image.find("Image").get("resource"), "[COMPLICATION.PHOTO_IMAGE]")
+                self.assertIn("RANGED_VALUE", slot.get("supportedTypes"))
+                self.assertIn("GOAL_PROGRESS", slot.get("supportedTypes"))
+            else:
+                self.assertEqual(slot.find("DefaultProviderPolicy").get("defaultSystemProvider"), "EMPTY")
+                self.assertLess(y, int(slots["5"].get("y")))
+                self.assertLessEqual(y + h, int(slots["5"].get("y")))
+                self.assertLessEqual(w / h, 1.5)
+                # The editor's visible outline must clear the time glyphs.
+                self.assertTrue(x + w <= 140 or x >= 310)
+                self.assertGreaterEqual(y, 70)
+                self.assertTrue(x + w <= int(slots["6"].get("x")) or x >= int(slots["6"].get("x")) + int(slots["6"].get("width")))
+        self.assertEqual(slots["6"].find("DefaultProviderPolicy").get("defaultSystemProvider"), "DAY_AND_DATE")
+        self.assertNotIn("[DAY_OF_WEEK_S]", ET.tostring(face, encoding="unicode"))
+
+    def test_wide_custom_slots_support_native_photo_small_image_and_multiline_text(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slots = {s.get("slotId"): s for s in face.iter("ComplicationSlot")}
+        for slot_id in ("3", "4"):
+            slot = slots[slot_id]
+            small = slot.find("Complication[@type='SMALL_IMAGE']/Condition")
+            self.assertEqual(small.find("Expressions/Expression").text, "[COMPLICATION.IMAGE_STYLE] == 1")
+            photo = small.find("Compare/PartImage")
+            self.assertEqual((photo.get("x"), photo.get("y")), ("0", "0"))
+            self.assertEqual((photo.get("width"), photo.get("height")), (slot.get("width"), slot.get("height")))
+            icon = small.find("Default/PartImage")
+            self.assertEqual((icon.get("x"), icon.get("y"), icon.get("width"), icon.get("height")), ("35", "4", "58", "58"))
+            long_text = slot.find("Complication[@type='LONG_TEXT']/Condition/Default/PartText/Text")
+            self.assertEqual(long_text.get("maxLines"), "3")
+            self.assertEqual(long_text.get("isAutoSize"), "TRUE")
+            self.assertEqual(long_text.find("Font").get("size"), "34")
+            short_text = slot.find("Complication[@type='SHORT_TEXT']/Condition/Default/PartText/Text")
+            self.assertIsNone(short_text.get("maxLines"))
+            self.assertIsNone(short_text.get("isAutoSize"))
+
+    def test_combined_journal_long_text_uses_native_image_only_for_exact_titles(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slots = {s.get("slotId"): s for s in face.iter("ComplicationSlot")}
+        for slot_id in ("3", "4"):
+            slot = slots[slot_id]
+            long_text = slot.find("Complication[@type='LONG_TEXT']/Condition")
+            expression = long_text.find("Expressions/Expression[@name='combinedJournal']")
+            self.assertEqual(expression.text, '([COMPLICATION.TITLE] == "IOB · eIOB" || [COMPLICATION.TITLE] == "IOB · eIOB · COB")')
+            # Mutually exclusive even if the renderer activates every matching Compare.
+            titled = long_text.find("Expressions/Expression[@name='hasTitle']")
+            self.assertEqual(titled.text, '[COMPLICATION.TITLE] != "" && [COMPLICATION.TITLE] != "IOB · eIOB" && [COMPLICATION.TITLE] != "IOB · eIOB · COB"')
+            self.assertEqual([x.get("expression") for x in long_text.findall("Compare")], ["combinedJournal", "hasTitle"])
+            image = long_text.find("Compare[@expression='combinedJournal']/PartImage")
+            self.assertEqual((image.get("x"), image.get("y"), image.get("width"), image.get("height")),
+                             ("0", "0", slot.get("width"), slot.get("height")))
+            self.assertEqual(image.find("Image").get("resource"), "[COMPLICATION.SMALL_IMAGE]")
+            self.assertIsNotNone(long_text.find("Compare[@expression='hasTitle']/Group/PartText"))
+            self.assertIsNotNone(long_text.find("Default/PartText"))
+        for slot_id in ("7", "8"):
+            self.assertIsNone(slots[slot_id].find(".//Expression[@name='combinedJournal']"))
+
+    def test_slot_tap_bounds_do_not_overlap(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slots = list(face.iter("ComplicationSlot"))
+        rect = lambda s: tuple(int(s.get(k)) for k in ("x", "y", "width", "height"))
+        def tap_rect(s):
+            x, y, _, _ = rect(s)
+            a, b, w, h = rect(s.find("BoundingBox"))
+            return x + a, y + b, w, h
+
+        def disjoint(first, second):
+            x, y, w, h = first
+            a, b, c, d = second
+            return x+w <= a or a+c <= x or y+h <= b or b+d <= y
+
+        for i, first in enumerate(slots):
+            for second in slots[i+1:]:
+                pair = {first.get("slotId"), second.get("slotId")}
+                self.assertTrue(disjoint(tap_rect(first), tap_rect(second)),
+                    f"slot tap areas {pair} must not overlap")
+                if pair not in ({"9", "3"}, {"9", "4"}):
+                    self.assertTrue(disjoint(rect(first), rect(second)),
+                        f"only the lower chart shading can overlap visual slots, {pair}")
 
     def test_typography_is_static_ibm_plex_sans(self):
         for name in ("ibm_plex_sans_light", "ibm_plex_sans_bold"):
@@ -426,41 +508,20 @@ class WatchFacePackageTests(unittest.TestCase):
         # so the reading wins the glance.
         clock = next(face.iter("TimeText")).find("Font")
         self.assertEqual(clock.get("family"), "ibm_plex_sans_light")
-        slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
-        )
-        short = next(
-            c for c in slot.findall("Complication") if c.get("type") == "SHORT_TEXT"
-        )
-        value_font = short.find("PartText/Text/Font")
-        self.assertEqual(value_font.get("family"), "ibm_plex_sans_bold")
-        self.assertGreater(
-            float(value_font.get("size")), float(clock.get("size"))
-        )
-        # A three-digit mg/dL value fits its box clear of the arrow:
-        # the arrow starts after the value box ends.
-        value_box = short.find("PartText")
-        arrow_box = short.find("PartImage")
-        self.assertLessEqual(
-            int(value_box.get("x")) + int(value_box.get("width")),
-            int(arrow_box.get("x")),
-        )
-        self.assertGreaterEqual(int(value_box.get("width")), 260)
+        header = (ROOT / "Common/src/wear/java/tk/glucodata/glucosecomplication/BundledFaceValueDataSourceService.kt").read_text()
+        self.assertIn("R.font.ibm_plex_sans_var", header)
+        self.assertIn("bundledFaceTypeface(plex, 700)", header)
+        self.assertIn("bundledFaceTypeface(plex, 300)", header)
+        self.assertIn("Build.VERSION.SDK_INT >= Build.VERSION_CODES.P", header)
 
     def test_ambient_dims_value_and_arrow(self):
         face = parse(WATCHFACE / "res/raw/watchface.xml")
-        slot = next(
-            s for s in face.iter("ComplicationSlot") if s.get("slotId") == "1"
-        )
-        short = next(
-            c for c in slot.findall("Complication") if c.get("type") == "SHORT_TEXT"
-        )
-        for part in (short.find("PartText"), short.find("PartImage")):
-            variant = part.find("Variant")
-            self.assertIsNotNone(variant, part.tag)
-            self.assertEqual(variant.get("mode"), "AMBIENT")
-            self.assertLess(int(variant.get("value")), 255, part.tag)
-            self.assertGreater(int(variant.get("value")), 0, part.tag)
+        slot = next(s for s in face.iter("ComplicationSlot") if s.get("slotId") == "5")
+        photo = next(c for c in slot.findall("Complication") if c.get("type") == "PHOTO_IMAGE")
+        variant = photo.find("PartImage/Variant")
+        self.assertEqual(variant.get("mode"), "AMBIENT")
+        self.assertLess(int(variant.get("value")), 255)
+        self.assertGreater(int(variant.get("value")), 0)
         clock_variant = next(face.iter("TimeText")).find("Variant")
         self.assertLess(int(clock_variant.get("value")), 255)
 

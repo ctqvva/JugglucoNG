@@ -392,13 +392,18 @@ internal object ComplicationRenderer {
     // hours of history for itself. They are all drawing the same window at the
     // same instant, so the read is shared for a few seconds.
     private const val SPARK_CACHE_MS = 5_000L
-    private data class SparkCacheKey(val sensor: String?, val isMmol: Boolean, val raw: Boolean)
+    private data class SparkCacheKey(val sensor: String?, val isMmol: Boolean, val raw: Boolean, val windowMs: Long)
     private data class SparkCacheEntry(val at: Long, val points: List<GlucosePoint>)
     private val sparkCache = mutableMapOf<SparkCacheKey, SparkCacheEntry>()
     private val sparkCacheLock = Any()
     private var sparkGeneration = 0L
 
-    internal data class SparkSeries(val points: List<GlucosePoint>, val peerColor: Int? = null)
+    internal data class SparkSeries(
+        val points: List<GlucosePoint>,
+        val peerColor: Int? = null,
+        val forecast: List<tk.glucodata.data.prediction.GlucosePredictionPoint> = emptyList(),
+        val palette: tk.glucodata.ui.WearTracePalette? = null,
+    )
 
     fun invalidateSparkCache() = synchronized(sparkCacheLock) {
         sparkCache.clear()
@@ -410,15 +415,16 @@ internal object ComplicationRenderer {
      * data before this app necessarily has any history. Answering null there
      * removes the app from the picker entirely.
      */
-    private fun syntheticPoints(isMmol: Boolean): List<GlucosePoint> {
-        val now = System.currentTimeMillis()
-        val step = SPARK_WINDOW_MS / 36
+    private fun syntheticPoints(
+        isMmol: Boolean, windowMs: Long = SPARK_WINDOW_MS, now: Long = System.currentTimeMillis(),
+    ): List<GlucosePoint> {
+        val step = windowMs / 36
         val mid = if (isMmol) 6.4f else 115f
         val swing = if (isMmol) 1.6f else 29f
         return (0..36).map { index ->
             val phase = index / 36f * 2f * Math.PI.toFloat()
             val value = mid + swing * kotlin.math.sin(phase * 1.6f) * (0.55f + 0.45f * index / 36f)
-            GlucosePoint(now - SPARK_WINDOW_MS + index * step, value, value)
+            GlucosePoint(now - windowMs + index * step, value, value)
         }
     }
 
@@ -433,16 +439,18 @@ internal object ComplicationRenderer {
     fun sparkPoints(isMmol: Boolean): List<GlucosePoint> =
         sparkPoints(isMmol, tk.glucodata.ui.WearSensorSelection.resolve())
 
-    private fun sparkPoints(isMmol: Boolean, sensor: String?): List<GlucosePoint> {
-        val now = System.currentTimeMillis()
+    private fun sparkPoints(
+        isMmol: Boolean, sensor: String?, windowMs: Long = SPARK_WINDOW_MS,
+        now: Long = System.currentTimeMillis(),
+    ): List<GlucosePoint> {
         val lane = primaryLane(sensor)
-        val key = SparkCacheKey(sensor, isMmol, lane)
+        val key = SparkCacheKey(sensor, isMmol, lane, windowMs)
         val generation = synchronized(sparkCacheLock) {
             sparkCache.entries.removeAll { now - it.value.at !in 0 until SPARK_CACHE_MS }
             sparkCache[key]?.let { return it.points }
             sparkGeneration
         }
-        val from = now - SPARK_WINDOW_MS
+        val from = now - windowMs
         val points = runCatching {
             val history = NotificationHistorySource.getDisplayHistory(from, isMmol, sensor)
                 .filter { it.timestamp in from..now }
@@ -489,12 +497,16 @@ internal object ComplicationRenderer {
         )
     }
 
-    private fun sparkSeries(isMmol: Boolean, selectedSensors: List<String>?): List<SparkSeries> {
+    private fun sparkSeries(
+        isMmol: Boolean, selectedSensors: List<String>?, windowMs: Long = SPARK_WINDOW_MS,
+        now: Long = System.currentTimeMillis(),
+    ): List<SparkSeries> {
         if (!selectedSensors.isNullOrEmpty()) {
             val colors = tk.glucodata.SensorVisuals.distinctColorArgbMap(selectedSensors)
-            return selectedSparkSeries(selectedSensors, colors) { sparkPoints(isMmol, it) }
+            return selectedSparkSeries(selectedSensors, colors) { sparkPoints(isMmol, it, windowMs, now) }
         }
-        val points = if (selectedSensors == null) sparkPoints(isMmol) else sparkPoints(isMmol, null)
+        val sensor = if (selectedSensors == null) tk.glucodata.ui.WearSensorSelection.resolve() else null
+        val points = sparkPoints(isMmol, sensor, windowMs, now)
         return points.takeIf { it.size >= 2 }?.let { listOf(SparkSeries(it)) }.orEmpty()
     }
 
@@ -712,8 +724,82 @@ internal object ComplicationRenderer {
         from: Long,
         to: Long,
         bandBleed: FloatArray = FloatArray(4),
+        strokeWidth: Float? = null,
     ) {
         drawSparkSeries(canvas, width, height, listOf(SparkSeries(points)), isMmol, from, to, bandBleed)
+    }
+
+    /** Picker preview or an existing actual-history fallback, in the same WFF geometry. */
+    internal fun bundledChartFallbackBitmap(
+        isMmol: Boolean, selectedSensors: List<String>,
+        allowSynthetic: Boolean = false, now: Long = System.currentTimeMillis(),
+    ): Bitmap? {
+        val loaded = sparkSeries(isMmol, selectedSensors, BUNDLED_CHART_WINDOW_MS, now)
+        return bundledChartBitmap(loaded, now, isMmol)
+            ?: if (allowSynthetic) bundledChartBitmap(
+                listOf(SparkSeries(syntheticPoints(isMmol, BUNDLED_CHART_WINDOW_MS, now))), now, isMmol,
+            ) else null
+    }
+
+    internal data class BundledChartEndpoint(val fraction: Float, val faceY: Float)
+    internal data class BundledChartAxis(val left: Float, val right: Float)
+
+    /**
+     * Use the whole linear time axis unless an actual newest-sample dot would
+     * be cropped by the round bezel. All sensors share this one axis, even
+     * when a stale peer is near the left or a forecast reaches the right rim.
+     * Reserve only what is needed for measured endpoints; older history and
+     * forecast lines may run naturally into the physical screen edge.
+     */
+    internal fun bundledChartAxis(width: Float, endpoints: List<BundledChartEndpoint>): BundledChartAxis {
+        if (width <= 0f || endpoints.isEmpty()) return BundledChartAxis(0f, 0f)
+        val center = width / 2f
+        val radius = (center - BUNDLED_CHART_ENDPOINT_CLEARANCE).coerceAtLeast(0f)
+        val limits = endpoints.map { endpoint ->
+            val dy = endpoint.faceY - center
+            val inset = center - kotlin.math.sqrt((radius * radius - dy * dy).coerceAtLeast(0f))
+            endpoint.fraction.coerceIn(0f, 1f) to inset
+        }
+        // A sufficiently inset symmetric axis would always protect every dot.
+        // Instead compute the smallest necessary left margin assuming that
+        // worst-case right margin, then the right margin with that left fixed.
+        val maximum = limits.maxOf { it.second }
+        val left = limits.maxOf { (fraction, inset) ->
+            if (fraction < 1f) (inset - (width - maximum) * fraction) / (1f - fraction) else 0f
+        }.coerceIn(0f, maximum)
+        val right = limits.maxOf { (fraction, inset) ->
+            if (fraction > 0f) (left * (1f - fraction) + width * fraction - (width - inset)) / fraction else 0f
+        }.coerceIn(0f, maximum)
+        return BundledChartAxis(left, right)
+    }
+
+    /** Match the fixed WFF viewport instead of stretching the generic square photo. */
+    internal fun bundledChartBitmap(series: List<SparkSeries>, now: Long, isMmol: Boolean): Bitmap? {
+        val width = BUNDLED_CHART_WIDTH
+        val height = BUNDLED_CHART_HEIGHT
+        val from = now - BUNDLED_CHART_WINDOW_MS
+        val futureLimit = now + BUNDLED_CHART_WINDOW_MS / 4
+        val visible = series.mapNotNull { lane ->
+            val points = lane.points.filter { it.timestamp in from..now && it.value.isFinite() && it.value > 0f }
+            if (points.size < 2) null else lane.copy(
+                points = points,
+                forecast = lane.forecast.filter { it.timestamp <= futureLimit },
+            )
+        }
+        if (visible.isEmpty()) return null
+        val end = maxOf(now, visible.maxOfOrNull { it.forecast.lastOrNull()?.timestamp ?: now } ?: now)
+        val (bmp, canvas) = bitmap(width, height)
+        val insetTop = BUNDLED_CHART_PLOT_INSET_TOP
+        canvas.save()
+        canvas.translate(0f, insetTop)
+        // The range band spans the full round face. The time axis reaches the
+        // bezel too, with only the minimum safety space for measured dots.
+        val insetBottom = BUNDLED_CHART_PLOT_INSET_BOTTOM
+        drawSparkSeries(canvas, width.toFloat(), height - insetTop - insetBottom, visible, isMmol, from, end,
+            bandBleed = floatArrayOf(0f, insetTop, 0f, insetBottom), strokeWidth = 3f,
+            bandAlpha = 0x14, bandEdgeFadePx = 4f, bundledFace = true)
+        canvas.restore()
+        return bmp
     }
 
     private fun drawSparkSeries(
@@ -725,6 +811,10 @@ internal object ComplicationRenderer {
         from: Long,
         to: Long,
         bandBleed: FloatArray = FloatArray(4),
+        strokeWidth: Float? = null,
+        bandAlpha: Int = 0x1A,
+        bandEdgeFadePx: Float = 0f,
+        bundledFace: Boolean = false,
     ) {
         val points = series.flatMap { it.points }
         if (points.size < 2 || width <= 0f || height <= 0f) return
@@ -735,8 +825,9 @@ internal object ComplicationRenderer {
         // data, but never to a span narrower than MIN_SPAN, or a calm hour of
         // readings is amplified into a mountain range. This is what made the
         // complication look nothing like the chart in the app.
-        var minValue = points.minOf { it.value }
-        var maxValue = points.maxOf { it.value }
+        val forecasts = series.flatMap { it.forecast }
+        var minValue = minOf(points.minOf { it.value }, forecasts.minOfOrNull { it.value } ?: Float.MAX_VALUE)
+        var maxValue = maxOf(points.maxOf { it.value }, forecasts.maxOfOrNull { it.value } ?: -Float.MAX_VALUE)
         val minSpan = if (isMmol) 3f else 54f
         if (maxValue - minValue < minSpan) {
             val mid = (maxValue + minValue) / 2f
@@ -748,8 +839,16 @@ internal object ComplicationRenderer {
         val range = (maxValue - minValue + pad * 2f).coerceAtLeast(0.1f)
         val duration = (to - from).toFloat().coerceAtLeast(1f)
 
-        fun x(timestamp: Long) = ((timestamp - from) / duration) * width
         fun y(value: Float) = height - ((value - bottom) / range) * height
+        val axis = if (bundledFace) bundledChartAxis(width, series.mapNotNull { lane ->
+            lane.points.lastOrNull()?.let { newest ->
+                BundledChartEndpoint(
+                    (newest.timestamp - from) / duration,
+                    BUNDLED_CHART_FACE_TOP + BUNDLED_CHART_PLOT_INSET_TOP + y(newest.value),
+                )
+            }
+        }) else BundledChartAxis(0f, 0f)
+        fun x(timestamp: Long) = axis.left + ((timestamp - from) / duration) * (width - axis.left - axis.right)
 
         paint.reset()
         paint.isAntiAlias = true
@@ -761,7 +860,7 @@ internal object ComplicationRenderer {
         // The app draws this at 6% alpha; at 19% it read as a green slab.
         // A complication-sized chart needs a little more than the app's
         // full-screen chart to read at a glance, so about 10% here.
-        paint.color = (GlucoseRangeColors.targetBackground(DARK) and 0x00FFFFFF) or (0x1A shl 24)
+        paint.color = (GlucoseRangeColors.targetBackground(DARK) and 0x00FFFFFF) or (bandAlpha shl 24)
         // A limit outside the fitted range bleeds to the bitmap edge rather
         // than stopping at the plot's, so the band reads as shading behind the
         // trace and never as a box drawn in the middle of the slot.
@@ -770,9 +869,37 @@ internal object ComplicationRenderer {
         val bandTop = if (highY <= 0f) -bandBleed[1] else highY
         val bandBottom = if (lowY >= height) height + bandBleed[3] else lowY
         if (bandBottom > bandTop) {
+            // Feather only actual visible thresholds, never a clipped plot edge.
+            // Keep the entire fade inside the target band, even for narrow bands.
+            val fade = bandEdgeFadePx.coerceAtMost((bandBottom - bandTop) / 3f)
+            val fadeTop = if (highY > 0f) fade else 0f
+            val fadeBottom = if (lowY < height) fade else 0f
+            if (fadeTop > 0f || fadeBottom > 0f) {
+                val color = paint.color
+                val transparent = color and 0x00FFFFFF
+                val positions = mutableListOf(0f)
+                val colors = mutableListOf(if (fadeTop > 0f) transparent else color)
+                if (fadeTop > 0f) {
+                    positions += fadeTop / (bandBottom - bandTop)
+                    colors += color
+                }
+                if (fadeBottom > 0f) {
+                    positions += 1f - fadeBottom / (bandBottom - bandTop)
+                    colors += color
+                }
+                positions += 1f
+                colors += if (fadeBottom > 0f) transparent else color
+                // Alpha is already present in the shader colors; do not multiply it twice.
+                paint.alpha = 255
+                paint.shader = android.graphics.LinearGradient(
+                    0f, bandTop, 0f, bandBottom, colors.toIntArray(), positions.toFloatArray(),
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
+            }
             canvas.drawRect(
                 -bandBleed[0], bandTop, width + bandBleed[2], bandBottom, paint,
             )
+            paint.shader = null
         }
 
         // Banded by height with the app's own gradient, not classified per
@@ -783,24 +910,22 @@ internal object ComplicationRenderer {
         // a limit already shows.
         val veryLow = threshold(Natives::alarmverylow, GlucoseRangeColors.defaultVeryLow(isMmol))
         val veryHigh = threshold(Natives::alarmveryhigh, GlucoseRangeColors.defaultVeryHigh(isMmol))
-        val stops = tk.glucodata.ui.GlucoseChartBands.verticalStops(
-            veryHigh = androidx.compose.ui.graphics.Color(GlucoseRangeColors.veryHigh(DARK)),
-            high = androidx.compose.ui.graphics.Color(GlucoseRangeColors.high(DARK)),
-            inRange = androidx.compose.ui.graphics.Color(neutral()),
-            low = androidx.compose.ui.graphics.Color(GlucoseRangeColors.low(DARK)),
-            veryLow = androidx.compose.ui.graphics.Color(GlucoseRangeColors.veryLow(DARK)),
-            yVeryHigh = y(veryHigh),
-            yHigh = y(high),
-            yLow = y(low),
-            yVeryLow = y(veryLow),
-            chartHeightPx = height,
-            fadePx = height * 0.06f,
+        fun stopsFor(palette: tk.glucodata.ui.WearTracePalette) =
+            tk.glucodata.ui.GlucoseChartBands.verticalStops(
+                veryHigh = palette.veryHigh, high = palette.high, inRange = palette.inRange,
+                low = palette.low, veryLow = palette.veryLow,
+                yVeryHigh = y(veryHigh), yHigh = y(high), yLow = y(low), yVeryLow = y(veryLow),
+                chartHeightPx = height, fadePx = height * 0.06f,
+            )
+        val defaultPalette = tk.glucodata.ui.wearTracePalette(
+            androidx.compose.ui.graphics.Color(neutral()), androidx.compose.ui.graphics.Color(neutral()),
+            null, false,
         )
 
         paint.style = Paint.Style.STROKE
         // ~1.3% of the width, as the app strokes it. At 6% the trace was a
         // chunky ribbon rather than a line.
-        paint.strokeWidth = (width * 0.014f).coerceIn(1.5f, 6f)
+        paint.strokeWidth = strokeWidth ?: (width * 0.014f).coerceIn(1.5f, 6f)
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeJoin = Paint.Join.ROUND
         // Explicitly, before any shader: the band fill above left its own colour
@@ -811,24 +936,28 @@ internal object ComplicationRenderer {
         // LinearGradient needs strictly ascending positions; equal ones arise
         // whenever two thresholds land on the same pixel, which off-canvas
         // limits routinely do.
-        val ascending = ArrayList<Pair<Float, Int>>(stops.size)
-        stops.forEach { (position, color) ->
-            val last = ascending.lastOrNull()?.first
-            if (last == null || position > last) ascending += position to color.toArgb()
-        }
-        val gradient = if (ascending.size >= 2) {
-            runCatching {
-                android.graphics.LinearGradient(
-                    0f, 0f, 0f, height,
-                    IntArray(ascending.size) { ascending[it].second },
-                    FloatArray(ascending.size) { ascending[it].first },
-                    android.graphics.Shader.TileMode.CLAMP,
-                )
-            }.getOrNull()
-        } else {
-            null
-        }
+        fun gradientFor(palette: tk.glucodata.ui.WearTracePalette): android.graphics.LinearGradient? {
+            val stops = stopsFor(palette)
+            val ascending = ArrayList<Pair<Float, Int>>(stops.size)
+            stops.forEach { (position, color) ->
+                val last = ascending.lastOrNull()?.first
+                if (last == null || position > last) ascending += position to color.toArgb()
+            }
+            return if (ascending.size >= 2) {
+                runCatching {
+                    android.graphics.LinearGradient(
+                        0f, 0f, 0f, height,
+                        IntArray(ascending.size) { ascending[it].second },
+                        FloatArray(ascending.size) { ascending[it].first },
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+                }.getOrNull()
+            } else {
+                null
+            }
 
+        }
+        val gradient = gradientFor(defaultPalette)
         val primaryStroke = paint.strokeWidth
         // Peers first, on the same axis; their stable sensor tints distinguish
         // their traces even when the primary passes through an alarm band.
@@ -836,8 +965,9 @@ internal object ComplicationRenderer {
             if (lane.points.size < 2) return@forEach
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = if (lane.peerColor == null) primaryStroke else primaryStroke * 0.78f
-            paint.color = lane.peerColor ?: neutral()
-            paint.shader = if (lane.peerColor == null) gradient else null
+            paint.color = lane.palette?.inRange?.toArgb() ?: lane.peerColor ?: neutral()
+            paint.shader = lane.palette?.let(::gradientFor) ?: if (lane.peerColor == null) gradient else null
+            if (paint.shader != null) paint.alpha = 255
             val trace = Path()
             lane.points.forEachIndexed { index, point ->
                 val px = x(point.timestamp)
@@ -848,6 +978,39 @@ internal object ComplicationRenderer {
             val newest = lane.points.last()
             paint.style = Paint.Style.FILL
             canvas.drawCircle(x(newest.timestamp), y(newest.value), paint.strokeWidth * 1.35f, paint)
+            // Forecasts remain visually distinct from measured history. Start
+            // from the exact plotted sample, with no solid or synthetic link.
+            if (lane.forecast.size >= 2) {
+                val samples = listOf(newest.timestamp to newest.value) +
+                    lane.forecast.drop(1).map { it.timestamp to it.value }
+                val forecast = Path().apply {
+                    moveTo(x(samples.first().first), y(samples.first().second))
+                    for (index in 1 until samples.lastIndex) {
+                        val (time, value) = samples[index]
+                        val (nextTime, nextValue) = samples[index + 1]
+                        quadTo(x(time), y(value), (x(time) + x(nextTime)) / 2f, (y(value) + y(nextValue)) / 2f)
+                    }
+                    val last = samples.last()
+                    lineTo(x(last.first), y(last.second))
+                }
+                paint.style = Paint.Style.STROKE
+                val color = (lane.peerColor ?: neutral()) and 0x00FFFFFF
+                val startX = x(samples.first().first)
+                val endX = maxOf(startX + 1f, x(samples.last().first))
+                val primary = lane.peerColor == null
+                paint.alpha = 255
+                paint.shader = android.graphics.LinearGradient(
+                    startX, 0f, endX, 0f,
+                    intArrayOf(color or ((if (primary) 148 else 97) shl 24),
+                        color or ((if (primary) 97 else 61) shl 24), color or (26 shl 24)),
+                    floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP,
+                )
+                paint.strokeWidth *= .8f
+                paint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f, 4f), 0f)
+                canvas.drawPath(forecast, paint)
+                paint.pathEffect = null
+                paint.shader = null
+            }
         }
         paint.shader = null
     }
