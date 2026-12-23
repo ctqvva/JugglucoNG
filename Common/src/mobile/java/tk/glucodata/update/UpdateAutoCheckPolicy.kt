@@ -1,27 +1,22 @@
 package tk.glucodata.update
 
-/** The default is delayed, official-source metadata checks on fresh installs only. */
+/** Default-on metadata checks for fresh official-source installs; preserve earlier choices. */
 internal object UpdateAutoCheckPolicy {
-    const val DEFAULT_DELAY_MS = 72L * 60 * 60 * 1_000
+    const val DEFAULT_INTERVAL_HOURS = 24
+    val INTERVAL_HOURS = listOf(24, 48, 72, 168)
 
-    fun defaultCheckAt(firstInstallMillis: Long, lastUpdateMillis: Long): Long =
-        if (firstInstallMillis in 1..Long.MAX_VALUE - DEFAULT_DELAY_MS &&
-            firstInstallMillis == lastUpdateMillis
-        ) firstInstallMillis + DEFAULT_DELAY_MS else 0L
+    fun intervalHours(stored: Int): Int = stored.takeIf { it in INTERVAL_HOURS } ?: DEFAULT_INTERVAL_HOURS
+
+    fun defaultEnabled(firstInstallMillis: Long, lastUpdateMillis: Long): Boolean =
+        firstInstallMillis > 0L && firstInstallMillis == lastUpdateMillis
 
     fun isOfficialSource(source: String): Boolean =
         source == "https://github.com/ctqvva/JugglucoNG" || source == "https://github.com/ctqvva/Glucy"
 
-    fun delayMillis(
+    fun enabled(
         explicitChoice: Boolean?,
         legacyIntroAnswered: Boolean,
-        defaultCheckAtMillis: Long,
+        freshInstallDefault: Boolean,
         officialDefaultSource: Boolean,
-        nowMillis: Long
-    ): Long? = when {
-        explicitChoice == true -> 0L
-        explicitChoice == false || legacyIntroAnswered -> null
-        !officialDefaultSource || defaultCheckAtMillis <= 0L -> null
-        else -> (defaultCheckAtMillis - nowMillis.coerceAtLeast(0L)).coerceIn(0L, DEFAULT_DELAY_MS)
-    }
+    ): Boolean = explicitChoice ?: (!legacyIntroAnswered && freshInstallDefault && officialDefaultSource)
 }

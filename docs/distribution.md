@@ -288,13 +288,16 @@ new-baseline procedure below is complete.
 
 ## glucy.org update mirror
 
-Fresh sideloads start automatic metadata checks against the official GitHub release feed
-after 72 hours. Downloads and installation remain manual. Existing choices are preserved,
-and a custom update source requires explicitly turning on **Check automatically**.
+Fresh sideloads enable automatic metadata checks against the official GitHub release feed.
+Checks run at the selected interval (daily by default, or every 2, 3 or 7 days), including
+before the first automatic check; **Check now** remains immediate. Downloads and installation
+remain manual. Existing choices are preserved, and a custom update source requires explicitly
+turning on **Check automatically**.
 
-**App updates → Update source → glucy.org → Save** selects an opt-in mirror.
-GitHub remains the default with its existing SourceForge fallback; custom sources
-are unchanged. The website's `/releases.json` is a separate manual-download
+Once deployed, the independent mirror can be selected under **App updates → Update source**
+by entering `https://glucy.org/updates/stable/update-manifest.json`. The app does not offer
+an unverified preset. GitHub remains the default with its existing SourceForge fallback;
+custom sources are unchanged. The website's `/releases.json` is a separate manual-download
 feed, not an app manifest.
 
 Suggested nginx mapping: serve `/updates/` from `/srv/glucy/updates/` with a

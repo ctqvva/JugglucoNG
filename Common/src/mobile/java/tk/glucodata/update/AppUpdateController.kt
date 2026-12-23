@@ -28,6 +28,7 @@ data class AppUpdateUiState(
     val supported: Boolean = true,
     val blocker: UpdateEligibility.Blocker? = null,
     val autoCheckEnabled: Boolean = false,
+    val autoCheckIntervalHours: Int = UpdateAutoCheckPolicy.DEFAULT_INTERVAL_HOURS,
     /** The https URL releases are read from. */
     val updateSource: String = "",
     val isDefaultUpdateSource: Boolean = true,
@@ -77,7 +78,7 @@ object AppUpdateController {
 
     /**
      * Called once per app start. Reloads persisted state, drops a staged APK left over from a
-     * completed install, and (re)schedules the daily check when it is enabled.
+     * completed install, and (re)schedules the periodic check when it is enabled.
      */
     fun initialize(context: Context) {
         val appContext = context.applicationContext
@@ -115,6 +116,7 @@ object AppUpdateController {
                 supported = blocker == null,
                 blocker = blocker,
                 autoCheckEnabled = AppUpdateSettings.isAutoCheckEnabled(appContext),
+                autoCheckIntervalHours = AppUpdateSettings.autoCheckIntervalHours(appContext),
                 updateSource = AppUpdateSettings.updateSource(appContext),
                 isDefaultUpdateSource = AppUpdateSettings.isDefaultUpdateSource(appContext),
                 lastCheckAtMillis = AppUpdateSettings.lastCheckAtMillis(appContext),
@@ -135,19 +137,24 @@ object AppUpdateController {
         }
     }
 
-    /** Changes the explicit preference. An affirmative choice also checks now. */
+    /** Changes the explicit preference. Manual checks remain a separate action. */
     fun setAutoCheckEnabled(context: Context, enabled: Boolean) {
         val appContext = context.applicationContext
         AppUpdateSettings.setAutoCheckEnabled(appContext, enabled)
         refreshFromSettings(appContext)
         syncAutomaticChecks(appContext)
-        if (enabled) checkNow(appContext)
+    }
+
+    fun setAutoCheckIntervalHours(context: Context, hours: Int) {
+        val appContext = context.applicationContext
+        AppUpdateSettings.setAutoCheckIntervalHours(appContext, hours)
+        refreshFromSettings(appContext)
+        syncAutomaticChecks(appContext)
     }
 
     private fun syncAutomaticChecks(context: Context) {
-        val delayMillis = AppUpdateSettings.autoCheckDelayMillis(context)
-        if (delayMillis != null && UpdateEligibility.isSupported(context)) {
-            AppUpdateCheckWorker.schedule(context, delayMillis)
+        if (AppUpdateSettings.isAutoCheckEnabled(context) && UpdateEligibility.isSupported(context)) {
+            AppUpdateCheckWorker.schedule(context, AppUpdateSettings.autoCheckIntervalHours(context))
         } else {
             AppUpdateCheckWorker.cancel(context)
         }

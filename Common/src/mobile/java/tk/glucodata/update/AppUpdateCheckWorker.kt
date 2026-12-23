@@ -12,7 +12,7 @@ import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
 /**
- * Daily background update check.
+ * Periodic background update check.
  *
  * Metadata only — the worker never downloads an APK and never starts an installer. A CGM app
  * popping up a system install dialog on its own, while a sensor session is running, would be a
@@ -29,13 +29,13 @@ class AppUpdateCheckWorker(
         val context = applicationContext
         if (!UpdateEligibility.isSupported(context)) return Result.success()
         val source = AppUpdateSettings.updateSource(context)
-        if (AppUpdateSettings.autoCheckDelayMillis(context, source) != 0L) return Result.success()
+        if (!AppUpdateSettings.isAutoCheckEnabled(context, source)) return Result.success()
 
         val result = UpdateSourceClient.check(source)
         AppUpdateSettings.recordCheck(context, result, System.currentTimeMillis())
         AppUpdateController.refreshFromSettings(context)
 
-        // A transient network failure just waits for tomorrow's run; retrying would burn the
+        // A transient network failure just waits for the next scheduled run; retrying would burn the
         // anonymous GitHub API quota that the manual "Check now" button also draws on.
         return Result.success()
     }
@@ -43,22 +43,22 @@ class AppUpdateCheckWorker(
     companion object {
         private const val WORK_NAME = "app_update_check"
 
-        fun schedule(context: Context, delayMillis: Long) {
+        fun schedule(context: Context, intervalHours: Int) {
             val request = PeriodicWorkRequest.Builder(
                 AppUpdateCheckWorker::class.java,
-                1, TimeUnit.DAYS
+                intervalHours.toLong(), TimeUnit.HOURS
             )
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build()
                 )
-                .setInitialDelay(maxOf(delayMillis, TimeUnit.HOURS.toMillis(2)), TimeUnit.MILLISECONDS)
+                .setInitialDelay(intervalHours.toLong(), TimeUnit.HOURS)
                 .build()
             runCatching {
                 WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
                     WORK_NAME,
-                    ExistingPeriodicWorkPolicy.KEEP,
+                    ExistingPeriodicWorkPolicy.UPDATE,
                     request
                 )
             }
