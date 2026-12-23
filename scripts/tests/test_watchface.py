@@ -16,7 +16,7 @@ package and would break silently again:
 - every shipped locale has the watch-face strings;
 - the build script agrees with the manifest on version and SDK
   levels, and with Common/build.gradle on the target SDK;
-- the glucose slot renders the measured-at title and the chart slot
+- the glucose slot renders a dedicated image and the chart slot
   renders LONG_TEXT text (a text complication may have no image);
 - the complication data carries the reading's deadline, so an expired
   value cannot stay on the face;
@@ -26,9 +26,8 @@ package and would break silently again:
 - typography is the app's IBM Plex Sans as static Light/Bold files,
   the clock lighter than the value, and ambient mode dims the value
   and arrow as well as the clock;
-- the two bottom slots are standard customizable complication slots
-  defaulting to system battery/steps, set in from the bezel, while
-  the glucose and chart slots stay fixed.
+- four customizable complication slots, including the original battery/steps,
+  stay within the round bezel; glucose, chart and regional date stay fixed.
 """
 
 from pathlib import Path
@@ -50,6 +49,7 @@ WFF_TYPES = {
     "SMALL_IMAGE",
     "PHOTO_IMAGE",
     "RANGED_VALUE",
+    "GOAL_PROGRESS",
     "EMPTY",
 }
 # How the wear manifest's SUPPORTED_TYPES names map to WFF types.
@@ -106,7 +106,7 @@ class WatchFacePackageTests(unittest.TestCase):
             self.assertTrue(template.findall("Parameter"), "WFF requires a Parameter in every Template")
         for slot in face.iter("ComplicationSlot"):
             empty = next(c for c in slot.findall("Complication") if c.get("type") == "EMPTY")
-            self.assertEqual(["--"], [f.text for f in empty.iter("Font")])
+            self.assertEqual(["--"] if slot.get("slotId") in {"2", "5"} else [], [f.text for f in empty.iter("Font")])
 
     def test_validator_parser_requires_explicit_success(self):
         token = "A" * 43 + "=:MS4xLjA="
@@ -145,7 +145,7 @@ class WatchFacePackageTests(unittest.TestCase):
         # locked the Xiaomi Watch 5 picker after selection (verified
         # on device, three times, editable and fixed alike), so the
         # face is delivered by Watch Face Push and declares no
-        # category. It is editable so the two bottom slots can be
+        # category. It is editable so the optional slots can be
         # changed; the glucose and chart slots stay fixed to the
         # JugglucoNG providers.
         self.assertEqual(info.find("Editable").get("value"), "true")
@@ -157,7 +157,7 @@ class WatchFacePackageTests(unittest.TestCase):
         }
         self.assertEqual(
             customizable,
-            {"5": "FALSE", "2": "FALSE", "3": "TRUE", "4": "TRUE"},
+            {"5": "FALSE", "2": "FALSE", "6": "FALSE", "3": "TRUE", "4": "TRUE", "7": "TRUE", "8": "TRUE"},
         )
 
     def test_slots_use_only_wff_types_and_render_each(self):
@@ -176,7 +176,7 @@ class WatchFacePackageTests(unittest.TestCase):
                 rendered,
                 f"slot {slot.get('slotId')} must render every supported type",
             )
-        self.assertEqual(seen, 4)
+        self.assertEqual(seen, 7)
 
     def test_no_legacy_large_image_type(self):
         text = (WATCHFACE / "res/raw/watchface.xml").read_text()
@@ -197,7 +197,7 @@ class WatchFacePackageTests(unittest.TestCase):
                 # Bottom slots default to a system provider instead.
                 self.assertIn(
                     policy.get("defaultSystemProvider"),
-                    {"WATCH_BATTERY", "STEP_COUNT"},
+                    {"WATCH_BATTERY", "STEP_COUNT", "DAY_AND_DATE", "EMPTY"},
                     f"slot {slot.get('slotId')}",
                 )
                 self.assertIn(
@@ -384,15 +384,33 @@ class WatchFacePackageTests(unittest.TestCase):
             slots["4"].find("DefaultProviderPolicy").get("defaultSystemProvider"),
             "STEP_COUNT",
         )
-        for slot_id in ("3", "4"):
+        for slot_id in ("3", "4", "7", "8"):
             slot = slots[slot_id]
             x, y = int(slot.get("x")), int(slot.get("y"))
             w, h = int(slot.get("width")), int(slot.get("height"))
-            # Inward and up from the round bezel curve, so longer
-            # strings and smaller screens do not clip.
-            self.assertGreaterEqual(x, 60, slot_id)
-            self.assertLessEqual(x + w, 390, slot_id)
-            self.assertLessEqual(y + h, 392, slot_id)
+            for px in (x, x + w):
+                for py in (y, y + h):
+                    self.assertLessEqual((px - 225)**2 + (py - 225)**2, 225**2, slot_id)
+            self.assertGreaterEqual(h, 46)
+            if slot_id in ("3", "4"):
+                self.assertGreaterEqual(w, 150)
+                self.assertIn("RANGED_VALUE", slot.get("supportedTypes"))
+                self.assertIn("GOAL_PROGRESS", slot.get("supportedTypes"))
+            else:
+                self.assertEqual(slot.find("DefaultProviderPolicy").get("defaultSystemProvider"), "EMPTY")
+        self.assertEqual(slots["6"].find("DefaultProviderPolicy").get("defaultSystemProvider"), "DAY_AND_DATE")
+        self.assertNotIn("[DAY_OF_WEEK_S]", ET.tostring(face, encoding="unicode"))
+
+    def test_customizable_slots_do_not_overlap(self):
+        face = parse(WATCHFACE / "res/raw/watchface.xml")
+        slots = list(face.iter("ComplicationSlot"))
+        rect = lambda s: tuple(int(s.get(k)) for k in ("x", "y", "width", "height"))
+        for i, first in enumerate(slots):
+            x, y, w, h = rect(first)
+            for second in slots[i+1:]:
+                a, b, c, d = rect(second)
+                self.assertTrue(x+w <= a or a+c <= x or y+h <= b or b+d <= y,
+                    f"slots {first.get('slotId')} and {second.get('slotId')} must not overlap")
 
     def test_typography_is_static_ibm_plex_sans(self):
         for name in ("ibm_plex_sans_light", "ibm_plex_sans_bold"):

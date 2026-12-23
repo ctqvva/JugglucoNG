@@ -36,58 +36,58 @@ class MultiSensorComplicationBitmapTests {
         image.recycle()
     }
 
-    @Test fun bundledHeaderUsesEachLaneAndMeasuredTimeWithoutBorrowingPeerReading() {
+    @Test fun bundledHeaderUsesEachLaneWithoutTimestampAndReplacesExpiredReading() {
         val first = row("one", "5,6", 5.6f, firstColor).copy(expiresAt = 2_000L)
         val second = row("two", "7,8", 7.8f, secondColor).copy(expiresAt = 3_000L)
         val values = listOf(first, second)
-        val seen = mutableListOf<String?>()
         val font = android.graphics.Typeface.DEFAULT
-        val image = bundledFaceHeaderBitmap(values, font) { reading ->
-            seen.add(reading?.sensorId)
-            reading?.let { "12:34" }
-        }
-        assertEquals(listOf("one", "two"), seen)
+        val image = bundledFaceHeaderBitmap(values, font, "No value")
         assertEquals(390, image.width)
-        assertEquals(104, image.height)
-        val primary = image.ink(SensorVisuals.blendArgb(base, firstColor, SensorVisuals.PRIMARY_TEXT_BLEND))
-        val peer = image.ink(SensorVisuals.blendArgb(base, secondColor, SensorVisuals.PEER_TEXT_BLEND))
+        assertEquals(78, image.height)
+        val primaryColor = SensorVisuals.blendArgb(base, firstColor, SensorVisuals.PRIMARY_TEXT_BLEND)
+        val peerColor = SensorVisuals.blendArgb(base, secondColor, SensorVisuals.PEER_TEXT_BLEND)
+        val primary = image.ink(primaryColor)
+        val peer = image.ink(peerColor)
         assertTrue(primary.right < image.width / 2)
         assertTrue(peer.left > image.width / 2)
+        // The entire readout is on one line; there is no separate timestamp.
+        assertTrue(primary.top > 5 && primary.bottom < image.height - 5)
+        val expired = bundledFaceHeaderBitmap(multiSensorAt(values, 2_000L), font, "No value")
+        assertEquals(peer, expired.ink(peerColor))
+        assertTrue(expired.ink(primaryColor).height() < primary.height())
         image.recycle()
-        seen.clear()
-        val expired = bundledFaceHeaderBitmap(multiSensorAt(values, 2_000L), font) { reading ->
-            seen.add(reading?.sensorId)
-            reading?.let { "12:34" }
-        }
-        assertEquals(listOf(null, "two"), seen)
         expired.recycle()
     }
 
-    @Test fun singleBundledHeaderKeepsFullWidthWhitePrimaryAndOneTimestamp() {
-        val seen = mutableListOf<String?>()
-        val image = bundledFaceHeaderBitmap(listOf(row("one", "248", 248f, firstColor)), android.graphics.Typeface.DEFAULT) { reading ->
-            seen.add(reading?.sensorId)
-            "12:34"
+    @Test fun singleBundledHeaderCentersValueAndArrowTogether() {
+        for (value in listOf("8,1", "248")) {
+            val image = bundledFaceHeaderBitmap(listOf(row("one", value, 8.1f, firstColor)), android.graphics.Typeface.DEFAULT, "No value")
+            val ink = image.ink(0xffffffff.toInt())
+            assertTrue("combined reading and arrow should be centered", kotlin.math.abs(ink.centerX() - image.width / 2) < 15)
+            assertTrue("arrow shouldn't sit at the edge", ink.right < 320)
+            image.recycle()
         }
-        assertEquals(listOf("one"), seen)
-        val ink = image.ink(0xffffffff.toInt())
-        assertTrue(ink.left < image.width / 2)
-        assertTrue(ink.right > 300)
+    }
+
+    @Test fun singleMissingReadingUsesExistingNoValueLabelAndNoArrow() {
+        val missing = row("one", "248", 248f, firstColor).copy(reading = null)
+        val font = android.graphics.Typeface.DEFAULT
+        val image = bundledFaceHeaderBitmap(listOf(missing), font, "No value")
+        val empty = bundledFaceHeaderBitmap(emptyList(), font, "No value")
+        assertTrue(image.sameAs(empty))
+        assertTrue(image.ink(0xffb0bec5.toInt()).width() > 45)
+        assertFalse((0 until image.height).any { y -> (0 until image.width).any { x -> image.getPixel(x,y) == 0xffffffff.toInt() } })
         image.recycle()
+        empty.recycle()
     }
 
     @Test fun bundledHeaderCapsVisibleLanesAndDrawsOverflowCount() {
         val values = (1..5).map { row("$it", "123", 123f, if (it == 1) firstColor else secondColor) }
-        val seen = mutableListOf<String?>()
-        val withOverflow = bundledFaceHeaderBitmap(values, android.graphics.Typeface.DEFAULT) { reading ->
-            seen.add(reading?.sensorId)
-            "12:34"
-        }
-        assertEquals(listOf("1", "2", "3"), seen)
-        val withoutOverflow = bundledFaceHeaderBitmap(values.take(3), android.graphics.Typeface.DEFAULT) { "12:34" }
-        // The extra marker occupies its own region at the end of the last timestamp row.
-        val marker = (80 until 100).any { y -> (357 until 389).any { x ->
-            withOverflow.getPixel(x, y) != 0 && withoutOverflow.getPixel(x, y) == 0
+        val withOverflow = bundledFaceHeaderBitmap(values, android.graphics.Typeface.DEFAULT, "No value")
+        val withoutOverflow = bundledFaceHeaderBitmap(values.take(3), android.graphics.Typeface.DEFAULT, "No value")
+        val marker = (22 until 58).any { y -> (364 until 389).any { x ->
+            android.graphics.Color.alpha(withOverflow.getPixel(x, y)) > 40 &&
+                android.graphics.Color.alpha(withoutOverflow.getPixel(x, y)) == 0
         } }
         assertTrue("overflow indicator ink must be visible", marker)
         withOverflow.recycle()

@@ -14,24 +14,24 @@
     <!-- Glucose value, bold, with the arrow beside it -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M105,138h190v62h-190z" />
+        android:pathData="M119,139h142v52h-142z" />
     <path
         android:strokeColor="#FFFFFFFF"
         android:strokeWidth="10"
-        android:pathData="M318,178 L362,150 M330,148 L364,148 L364,182" />
+        android:pathData="M276,174 L313,145 M288,145 L315,145 L315,172" />
     <!-- Target-range band behind the chart -->
     <path
         android:fillColor="#334E8A55"
-        android:pathData="M58,262h334v44h-334z" />
+        android:pathData="M58,228h334v44h-334z" />
     <path
         android:strokeColor="#FF69F0AE"
         android:strokeWidth="7"
-        android:pathData="M58,316 L140,278 L225,300 L310,256 L392,288" />
+        android:pathData="M58,282 L140,244 L225,266 L310,222 L392,254" />
     <!-- Bottom slots, inward from the bezel -->
     <path
         android:fillColor="#FFB0BEC5"
-        android:pathData="M92,358h92v18h-92z" />
+        android:pathData="M94,325h92v22h-92z" />
     <path
         android:fillColor="#FFB0BEC5"
-        android:pathData="M266,358h92v18h-92z" />
+        android:pathData="M264,325h92v22h-92z" />
 </vector>

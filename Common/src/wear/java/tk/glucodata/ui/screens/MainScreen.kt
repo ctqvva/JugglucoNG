@@ -681,8 +681,8 @@ internal fun peerReadings(
 }
 
 /**
- * Compact per-peer chips: identity dot, the value (and second lane when the
- * peer's mode has one), a small arrow. The phone's hero has the same strip,
+ * Compact per-peer chips: the tinted value (and second lane when the peer's
+ * mode has one) and a small arrow. The phone's hero has the same strip,
  * and tapping a chip there makes that sensor the primary; here too.
  */
 @Composable
@@ -714,11 +714,6 @@ private fun HeroPeerStrip(
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier
-                        .size(5.dp)
-                        .background(identity.copy(alpha = 0.9f), androidx.compose.foundation.shape.CircleShape),
-                )
                 Text(
                     peer.primaryStr,
                     style = MaterialTheme.typography.labelMedium.copy(
@@ -727,7 +722,6 @@ private fun HeroPeerStrip(
                     ),
                     color = textColor,
                     maxLines = 1,
-                    modifier = Modifier.padding(start = 4.dp),
                 )
                 peer.secondaryStr?.let { secondary ->
                     Text(

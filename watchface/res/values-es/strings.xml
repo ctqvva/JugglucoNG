@@ -5,4 +5,6 @@
     <string name="chart_slot_label">Gráfico de glucosa</string>
     <string name="battery_slot_label">Batería</string>
     <string name="steps_slot_label">Pasos</string>
+    <string name="date_slot_label">Fecha</string>
+    <string name="additional_slot_label">Complicaciones</string>
 </resources>

@@ -136,7 +136,18 @@ internal fun multiSensorAt(values: List<MultiSensorValue>, at: Long): List<Multi
             value.copy(reading = null, expiresAt = null) else value
     }
 
-internal fun multiSensorText(values: List<MultiSensorValue>, arrows: Boolean): String =
+internal data class BundledFaceTimeline(
+    val missing: List<MultiSensorValue>,
+    val intervals: List<Pair<Long, Long>>,
+)
+
+internal fun bundledFaceTimeline(values: List<MultiSensorValue>, now: Long, limit: Int): BundledFaceTimeline =
+    BundledFaceTimeline(
+        values.map { it.copy(reading = null, expiresAt = null) },
+        (listOf(now) + multiSensorDeadlines(multiSensorAt(values, now).take(limit))).zipWithNext(),
+    )
+
+internal fun multiSensorText(values: List<MultiSensorValue>, arrows: Boolean, missingText: String = "—"): String =
     values.joinToString(" · ") { value ->
         val rate = value.reading?.rate
         val rotation = rate?.let { -TrendArrowAngle.rotationDegrees(it) } ?: 0f
@@ -149,7 +160,7 @@ internal fun multiSensorText(values: List<MultiSensorValue>, arrows: Boolean): S
             rotation <= -22.5f -> "↘"
             else -> "→"
         }
-        value.text + arrow
+        (value.reading?.text ?: missingText) + arrow
     }
 
 /** Captions must describe the rendered lanes, whose deadlines drive the timeline. */
@@ -157,19 +168,21 @@ internal fun multiSensorSummary(
     values: List<MultiSensorValue>,
     arrows: Boolean,
     limit: Int,
+    missingText: String = "—",
     label: (MultiSensorValue) -> String,
 ): Pair<String, String> {
     val visible = values.take(limit)
     val hidden = values.size - visible.size
     val suffix = if (hidden > 0) " · +$hidden" else ""
-    return (multiSensorText(visible, arrows) + suffix) to
-        (visible.joinToString("; ") { "${label(it)}: ${it.text}" } + suffix)
+    return (multiSensorText(visible, arrows, missingText) + suffix) to
+        (visible.joinToString("; ") { "${label(it)}: ${it.reading?.text ?: missingText}" } + suffix)
 }
 
 abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataSourceService() {
     protected abstract val showArrows: Boolean
     protected open val previewSensorCount = 2
     protected open val renderedSensorLimit = Int.MAX_VALUE
+    protected open val persistentMissingFallback = false
     internal open fun photoBitmap(values: List<MultiSensorValue>): Bitmap = multiSensorBitmap(values, showArrows)
 
     override fun getPreviewData(type: ComplicationType): ComplicationData? {
@@ -186,6 +199,20 @@ abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataS
         // The default remains safe on faces without timeline support. Timeline-capable
         // faces can drop only the expired lane and keep the remaining one until its
         // own deadline even when all callbacks stop.
+        if (persistentMissingFallback) {
+            // The default is the all-missing state. The live intervals carry
+            // independently expiring values; after the last interval even a
+            // stopped provider shows No value rather than a stale number.
+            val timeline = bundledFaceTimeline(current, now, renderedSensorLimit)
+            val default = build(request.complicationType, timeline.missing, TimeRange.ALWAYS, preview = false)
+                ?: return null
+            val entries = timeline.intervals.mapNotNull { (start, end) ->
+                val data = build(request.complicationType, multiSensorAt(current, start),
+                    TimeRange.before(Instant.ofEpochMilli(end)), preview = false) ?: return@mapNotNull null
+                TimelineEntry(TimeInterval(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end)), data)
+            }
+            return ComplicationDataTimeline(default, entries)
+        }
         val range = deadlines.firstOrNull()?.let { TimeRange.before(Instant.ofEpochMilli(it)) } ?: TimeRange.ALWAYS
         val default = build(request.complicationType, current, range, preview = false) ?: return null
         val entries = deadlines.zipWithNext().mapNotNull { (start, end) ->
@@ -215,7 +242,8 @@ abstract class MultiSensorComplicationBase : SuspendingTimelineComplicationDataS
         range: TimeRange,
         preview: Boolean,
     ): ComplicationData? {
-        val (visibleText, visibleDescription) = multiSensorSummary(values, showArrows, renderedSensorLimit) {
+        val (visibleText, visibleDescription) = multiSensorSummary(values, showArrows, renderedSensorLimit,
+            if (persistentMissingFallback) Applic.app.getString(R.string.novalue) else "—") {
             if (preview) it.sensorId else tk.glucodata.SensorDisplayName.resolve(it.sensorId)
         }
         val text = visibleText.ifBlank { Applic.app.getString(R.string.novalue) }

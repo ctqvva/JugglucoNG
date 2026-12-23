@@ -14,8 +14,10 @@ class BundledFaceValueDataSourceService : MultiSensorComplicationBase() {
     override val showArrows = true
     override val previewSensorCount = 1
     override val renderedSensorLimit = BUNDLED_FACE_HEADER_MAX_LANES
+    override val persistentMissingFallback = true
     internal override fun photoBitmap(values: List<MultiSensorValue>): Bitmap =
-        bundledFaceHeaderBitmap(values, Applic.app.resources.getFont(R.font.ibm_plex_sans_var))
+        bundledFaceHeaderBitmap(values, Applic.app.resources.getFont(R.font.ibm_plex_sans_var),
+            Applic.app.getString(R.string.novalue))
 }
 
 internal const val BUNDLED_FACE_HEADER_MAX_LANES = 3
@@ -31,15 +33,15 @@ internal fun bundledFaceTypeface(plex: Typeface, weight: Int): Typeface =
 
 // Use the XML viewport size: the complete timeline contains one bitmap per
 // deadline, so avoid oversized parcels while keeping the native 450px face sharp.
-// A single lane follows the original WFF value (66), arrow (56), measured-at (23)
-// geometry. Multiple selected lanes have their own time caption and trend arrow.
+// Fresh readings show only the value and arrow. The explicit missing state
+// replaces an expired value, without relying on another provider callback.
 internal fun bundledFaceHeaderBitmap(
     values: List<MultiSensorValue>,
     plex: Typeface,
-    readingTime: (GlucoseComplicationData.Reading?) -> String? = GlucoseComplicationData::readingTimeText,
+    missingText: String,
 ): Bitmap {
     val width = 390
-    val height = 104
+    val height = 78
     val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(image)
     val bold = bundledFaceTypeface(plex, 700)
@@ -56,17 +58,25 @@ internal fun bundledFaceHeaderBitmap(
         canvas.drawText(s, x, baseline, paint)
     }
 
-    if (values.isEmpty()) {
-        text("--", 195f, 46f, 30f, 390f, light, 0xffb0bec5.toInt())
+    if (values.isEmpty() || values.size == 1 && values[0].reading == null) {
+        text(missingText, 195f, 39f, 30f, 350f, light, 0xffb0bec5.toInt())
         return image
     }
     if (values.size == 1) {
-        val reading = values[0].reading
-        text(reading?.text ?: "--", 150f, 36f, 66f, 280f, bold, 0xffffffff.toInt())
-        reading?.rate?.takeIf { it.isFinite() }?.let {
-            ComplicationRenderer.drawArrow(canvas, 52.64f, 52.64f, it, 0xffffffff.toInt(), 299.68f, 9.68f)
+        val reading = requireNotNull(values[0].reading)
+        // Center the number and arrow as one group, not two fixed columns.
+        paint.typeface = bold
+        paint.textSize = 66f
+        val numberWidth = paint.measureText(reading.text).coerceAtMost(270f)
+        val rate = reading.rate?.takeIf { it.isFinite() }
+        val arrowWidth = if (rate == null) 0f else 52.64f
+        val gap = if (rate == null) 0f else 14f
+        val left = (width - numberWidth - gap - arrowWidth) / 2f
+        text(reading.text, left + numberWidth / 2f, 39f, 66f, 270f, bold, 0xffffffff.toInt())
+        rate?.let {
+            ComplicationRenderer.drawArrow(canvas, arrowWidth, arrowWidth, it,
+                0xffffffff.toInt(), left + numberWidth + gap, (height - arrowWidth) / 2f)
         }
-        readingTime(reading)?.let { text(it, 195f, 88f, 23f, 390f, light, 0xffb0bec5.toInt()) }
         return image
     }
     // Keep at most three readable lanes, in the same order as the chart.
@@ -79,23 +89,28 @@ internal fun bundledFaceHeaderBitmap(
         val x = cell * index
         val ink = SensorVisuals.blendArgb(0xffe3e2de.toInt(), value.colorArgb,
             if (index == 0) SensorVisuals.PRIMARY_TEXT_BLEND else SensorVisuals.PEER_TEXT_BLEND)
-        val arrow = (cell * .24f).coerceAtMost(40f)
-        val textWidth = cell - arrow - 12f
         val reading = value.reading
-        text(reading?.text ?: "--", x + 5f + textWidth / 2f, 36f, 55f, textWidth, bold, ink)
-        reading?.rate?.takeIf { it.isFinite() }?.let {
-            ComplicationRenderer.drawArrow(canvas, arrow, arrow, it, ink,
-                x + cell - arrow - 5f, 36f - arrow / 2f)
-        }
+        val rate = reading?.rate?.takeIf { it.isFinite() }
+        val arrow = if (rate == null) 0f else (cell * .24f).coerceAtMost(40f)
+        val gap = if (rate == null) 0f else 8f
         val hasOverflow = hiddenCount > 0 && index == visible.lastIndex
-        val markerWidth = if (hasOverflow) 38f else 0f
-        readingTime(reading)?.let {
-            text(it, x + (cell - markerWidth) / 2f, 88f, 23f, cell - markerWidth - 8f,
-                light, 0xffb0bec5.toInt())
+        val markerWidth = if (hasOverflow) 28f else 0f
+        val textWidth = cell - arrow - gap - markerWidth - 10f
+        val valueText = reading?.text ?: missingText
+        val font = if (reading == null) light else bold
+        val size = if (reading == null) 24f else 55f
+        paint.typeface = font
+        paint.textSize = size
+        val measured = paint.measureText(valueText).coerceAtMost(textWidth)
+        val left = x + (cell - markerWidth - measured - gap - arrow) / 2f
+        text(valueText, left + measured / 2f, 39f, size, textWidth, font, ink)
+        rate?.let {
+            ComplicationRenderer.drawArrow(canvas, arrow, arrow, it, ink,
+                left + measured + gap, (height - arrow) / 2f)
         }
         if (hasOverflow) {
-            text("+$hiddenCount", x + cell - markerWidth / 2f, 88f, 17f,
-                markerWidth - 8f, light, 0xffb0bec5.toInt())
+            text("+$hiddenCount", x + cell - markerWidth / 2f, 39f, 17f,
+                markerWidth - 4f, light, 0xffb0bec5.toInt())
         }
     }
     return image

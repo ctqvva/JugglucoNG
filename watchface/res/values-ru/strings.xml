@@ -5,4 +5,6 @@
     <string name="chart_slot_label">График глюкозы</string>
     <string name="battery_slot_label">Батарея</string>
     <string name="steps_slot_label">Шаги</string>
+    <string name="date_slot_label">К дате</string>
+    <string name="additional_slot_label">Complications</string>
 </resources>
