@@ -77,9 +77,11 @@ class AiDexAlgorithmRuntimeTests {
             var failHistoryWriteAt = 0
             var duringHistoryWrite: () -> Unit = {}
             var historyWritesWhenFreed = -1
+            var glucoseHistory: LongArray? = null
             @JvmStatic @Implementation fun getDeviceAddress(pointer: Long, fresh: Boolean): String? = null
             @JvmStatic @Implementation fun getSensorStartmsec(pointer: Long): Long = start
             @JvmStatic @Implementation fun getSensorUiSnapshot(serial: String): LongArray? = null
+            @JvmStatic @Implementation fun getGlucoseHistoryForSensor(serial: String, startSec: Long): LongArray? = glucoseHistory
             @JvmStatic @Implementation fun freedataptr(pointer: Long) { historyWritesWhenFreed = historyWrites }
             @JvmStatic @Implementation fun aidexStoreHistoryData(pointer: Long, time: Long, glucose: Float, raw: Float) {
                 historyWrites++
@@ -176,6 +178,7 @@ class AiDexAlgorithmRuntimeTests {
         NativeInputs.failHistoryWriteAt = 0
         NativeInputs.duringHistoryWrite = {}
         NativeInputs.historyWritesWhenFreed = -1
+        NativeInputs.glucoseHistory = null
         roomAccepts = true
         roomReadsFail = false
         RefreshSink.statusRefreshes = 0
@@ -243,13 +246,13 @@ class AiDexAlgorithmRuntimeTests {
         PublicationSink.current = null
     }
 
-    private fun installRuntime() {
+    private fun installRuntime(nativePointer: () -> Long = { 0L }) {
         executor = QueuedExecutor()
         val store = AiDexBleManager::class.java.getDeclaredMethod("storeAlgorithmLive", AiDexAlgorithmReading::class.java,
             AiDexAlgorithmReading::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }
         val publish = AiDexBleManager::class.java.getDeclaredMethod("publishAlgorithmReading", AiDexAlgorithmReading::class.java,
             Boolean::class.javaPrimitiveType).apply { isAccessible = true }
-        runtime = AiDexAlgorithmRuntime(Applic.app, serial, { 0L }, { false }, { NativeInputs.start }, { false },
+        runtime = AiDexAlgorithmRuntime(Applic.app, serial, nativePointer, { false }, { NativeInputs.start }, { false },
             storeLive = { row, previous -> store.invoke(driver, row, previous, Natives.AIDEX_TREND_UNKNOWN) as AiDexAlgorithmReading },
             publish = { row, live -> publish.invoke(driver, row, live); Unit }, worker = executor,
             requestSourceHistory = { sourceHistoryRequests += it })
@@ -1556,8 +1559,10 @@ class AiDexAlgorithmRuntimeTests {
                     ownUnstoredHistory,
                 )
             )
+            driver.dataptr = 1L
+            NativeInputs.glucoseHistory = LongArray(0)
             runtime.close()
-            installRuntime()
+            installRuntime { driver.dataptr }
             executor.runNext()
 
             assertFalse(runtime.failed)
@@ -1575,6 +1580,70 @@ class AiDexAlgorithmRuntimeTests {
             // Original imported/unknown rows stay untouched in Room under their own serials.
             assertEquals(4, HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)!!.size)
         } finally {
+            driver.dataptr = 0L
+            runBlocking { dao.deleteAllDeletedReadings() }
+        }
+    }
+
+    @Test fun upgradeWithUnavailableNativePointerFailsClosedWithoutErasingBootstrapEntries() {
+        val dao = HistoryDatabase.getInstance(Applic.app).historyDao()
+        runBlocking { dao.deleteAllDeletedReadings() }
+        HistoryRepositoryAccess.register(tk.glucodata.data.MobileHistoryRepositoryBridge)
+        try {
+            val nativeOnly = sample(1, 106f, raw = 105f).copy(origin = AiDexSourceSample.BOOTSTRAP)
+            val legacyImportedMs = nativeOnly.timestampMs - 24 * 60 * 60_000L
+            runBlocking {
+                dao.insertAll(
+                    listOf(
+                        tk.glucodata.data.HistoryReading(
+                            timestamp = legacyImportedMs,
+                            sensorSerial = tk.glucodata.data.HistoryRepository.IMPORTED_SENSOR_SERIAL,
+                            value = 130f,
+                            rawValue = 0f,
+                            rate = null,
+                        ),
+                    )
+                )
+            }
+            runtime.record(
+                listOf(
+                    AiDexSourceSample(legacyImportedMs, legacyImportedMs, 130f, Float.NaN, Float.NaN, AiDexSourceSample.BOOTSTRAP),
+                    nativeOnly,
+                )
+            )
+            // Native pointer unavailable on startup: neither erase the native-only BOOTSTRAP
+            // entry nor copy the legacy import into Room under this sensor's serial.
+            driver.dataptr = 0L
+            runtime.close()
+            installRuntime { driver.dataptr }
+            executor.runNext()
+
+            assertTrue(runtime.failed)
+            assertEquals(
+                listOf(legacyImportedMs / 60_000L, nativeOnly.minute),
+                runtime.controller.journal.snapshot().map { it.minute },
+            )
+            assertTrue(HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false)!!.isEmpty())
+
+            // Once native history is readable, keep the native-only minute, prune the import,
+            // and repair only the native-only minute into Room.
+            driver.dataptr = 1L
+            NativeInputs.glucoseHistory = longArrayOf(
+                nativeOnly.timestampMs / 1000L,
+                (nativeOnly.factoryMgDl * 10f).toLong(),
+                (nativeOnly.rawMgDl * 10f).toLong(),
+            )
+            runtime.requestRoomRepair()
+            executor.runNext()
+
+            assertFalse(runtime.failed)
+            assertEquals(listOf(nativeOnly.minute), runtime.controller.journal.snapshot().map { it.minute })
+            assertEquals(
+                listOf(nativeOnly.timestampMs),
+                HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false)!!.map { it.timestamp },
+            )
+        } finally {
+            driver.dataptr = 0L
             runBlocking { dao.deleteAllDeletedReadings() }
         }
     }

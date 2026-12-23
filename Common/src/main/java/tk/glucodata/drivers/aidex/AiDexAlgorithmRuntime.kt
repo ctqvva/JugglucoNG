@@ -365,7 +365,7 @@ internal class AiDexAlgorithmRuntime(
         // sensor's own Room or native history before reconcileStock() runs, so
         // an upgrade never copies those rows into Room under this sensor ID.
         if (room != null) {
-            if (nativePointer() == 0L || native != null) {
+            if (native != null) {
                 val pruned = controller.pruneBootstrapMinutesNotIn(values.keys)
                 if (pruned > 0) Log.i("AiDexAlgorithm", "Pruned $pruned non-sensor bootstrap minute(s) from journal for $serial")
             } else if (controller.journal.snapshot().any { it.origin == AiDexSourceSample.BOOTSTRAP && it.minute !in values }) {
