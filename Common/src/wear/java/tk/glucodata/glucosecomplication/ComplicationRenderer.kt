@@ -740,6 +740,38 @@ internal object ComplicationRenderer {
             ) else null
     }
 
+    internal data class BundledChartEndpoint(val fraction: Float, val faceY: Float)
+    internal data class BundledChartAxis(val left: Float, val right: Float)
+
+    /**
+     * Use the whole linear time axis unless an actual newest-sample dot would
+     * be cropped by the round bezel. All sensors share this one axis, even
+     * when a stale peer is near the left or a forecast reaches the right rim.
+     * Reserve only what is needed for measured endpoints; older history and
+     * forecast lines may run naturally into the physical screen edge.
+     */
+    internal fun bundledChartAxis(width: Float, endpoints: List<BundledChartEndpoint>): BundledChartAxis {
+        if (width <= 0f || endpoints.isEmpty()) return BundledChartAxis(0f, 0f)
+        val center = width / 2f
+        val radius = (center - BUNDLED_CHART_ENDPOINT_CLEARANCE).coerceAtLeast(0f)
+        val limits = endpoints.map { endpoint ->
+            val dy = endpoint.faceY - center
+            val inset = center - kotlin.math.sqrt((radius * radius - dy * dy).coerceAtLeast(0f))
+            endpoint.fraction.coerceIn(0f, 1f) to inset
+        }
+        // A sufficiently inset symmetric axis would always protect every dot.
+        // Instead compute the smallest necessary left margin assuming that
+        // worst-case right margin, then the right margin with that left fixed.
+        val maximum = limits.maxOf { it.second }
+        val left = limits.maxOf { (fraction, inset) ->
+            if (fraction < 1f) (inset - (width - maximum) * fraction) / (1f - fraction) else 0f
+        }.coerceIn(0f, maximum)
+        val right = limits.maxOf { (fraction, inset) ->
+            if (fraction > 0f) (left * (1f - fraction) + width * fraction - (width - inset)) / fraction else 0f
+        }.coerceIn(0f, maximum)
+        return BundledChartAxis(left, right)
+    }
+
     /** Match the fixed WFF viewport instead of stretching the generic square photo. */
     internal fun bundledChartBitmap(series: List<SparkSeries>, now: Long, isMmol: Boolean): Bitmap? {
         val width = BUNDLED_CHART_WIDTH
@@ -756,16 +788,15 @@ internal object ComplicationRenderer {
         if (visible.isEmpty()) return null
         val end = maxOf(now, visible.maxOfOrNull { it.forecast.lastOrNull()?.timestamp ?: now } ?: now)
         val (bmp, canvas) = bitmap(width, height)
-        val insetX = BUNDLED_CHART_PLOT_INSET_X
+        val insetTop = BUNDLED_CHART_PLOT_INSET_TOP
         canvas.save()
-        canvas.translate(insetX, 4f)
-        // The range band spans the full round face, but the trace and endpoints
-        // stay in a bezel-safe native-aspect plot, above the bottom metadata.
-        // A slightly stronger 8% fill remains much more restrained than a slab.
+        canvas.translate(0f, insetTop)
+        // The range band spans the full round face. The time axis reaches the
+        // bezel too, with only the minimum safety space for measured dots.
         val insetBottom = BUNDLED_CHART_PLOT_INSET_BOTTOM
-        drawSparkSeries(canvas, width - insetX * 2f, height - 4f - insetBottom, visible, isMmol, from, end,
-            bandBleed = floatArrayOf(insetX, 4f, insetX, insetBottom), strokeWidth = 3f,
-            bandAlpha = 0x14, bandEdgeFadePx = 4f)
+        drawSparkSeries(canvas, width.toFloat(), height - insetTop - insetBottom, visible, isMmol, from, end,
+            bandBleed = floatArrayOf(0f, insetTop, 0f, insetBottom), strokeWidth = 3f,
+            bandAlpha = 0x14, bandEdgeFadePx = 4f, bundledFace = true)
         canvas.restore()
         return bmp
     }
@@ -782,6 +813,7 @@ internal object ComplicationRenderer {
         strokeWidth: Float? = null,
         bandAlpha: Int = 0x1A,
         bandEdgeFadePx: Float = 0f,
+        bundledFace: Boolean = false,
     ) {
         val points = series.flatMap { it.points }
         if (points.size < 2 || width <= 0f || height <= 0f) return
@@ -806,8 +838,16 @@ internal object ComplicationRenderer {
         val range = (maxValue - minValue + pad * 2f).coerceAtLeast(0.1f)
         val duration = (to - from).toFloat().coerceAtLeast(1f)
 
-        fun x(timestamp: Long) = ((timestamp - from) / duration) * width
         fun y(value: Float) = height - ((value - bottom) / range) * height
+        val axis = if (bundledFace) bundledChartAxis(width, series.mapNotNull { lane ->
+            lane.points.lastOrNull()?.let { newest ->
+                BundledChartEndpoint(
+                    (newest.timestamp - from) / duration,
+                    BUNDLED_CHART_FACE_TOP + BUNDLED_CHART_PLOT_INSET_TOP + y(newest.value),
+                )
+            }
+        }) else BundledChartAxis(0f, 0f)
+        fun x(timestamp: Long) = axis.left + ((timestamp - from) / duration) * (width - axis.left - axis.right)
 
         paint.reset()
         paint.isAntiAlias = true

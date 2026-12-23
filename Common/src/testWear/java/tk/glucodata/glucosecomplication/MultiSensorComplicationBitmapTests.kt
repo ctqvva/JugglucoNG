@@ -147,12 +147,40 @@ class MultiSensorComplicationBitmapTests {
             }
         }
         assertFalse("measured trace must be visible", opaqueBounds.isEmpty)
-        assertTrue(opaqueBounds.left >= BUNDLED_CHART_PLOT_INSET_X - 5)
-        assertTrue(opaqueBounds.right <= image.width - BUNDLED_CHART_PLOT_INSET_X + 5)
+        assertTrue("the 170-minute history reaches closer to the bezel than the old fixed inset", opaqueBounds.left < 44)
+        assertTrue("a recent endpoint reaches its actual bezel-safe edge", opaqueBounds.right > image.width - 44)
         assertTrue("the lower metadata overlaps the band, never the measured trace", opaqueBounds.bottom < 334 - 204)
         image.recycle()
         withoutOlder.recycle()
         outsideWindow.recycle()
+    }
+
+    @Test fun bundledChartAxisOnlyReservesSpaceForActualEndpoints() {
+        val width = 450f
+        fun endpoint(fraction: Float, y: Float) = ComplicationRenderer.BundledChartEndpoint(fraction, y)
+        fun axis(vararg endpoints: ComplicationRenderer.BundledChartEndpoint) =
+            ComplicationRenderer.bundledChartAxis(width, endpoints.toList())
+        val atCenter = axis(endpoint(1f, 225f))
+        assertEquals(0f, atCenter.left, 0f)
+        assertEquals(5f, atCenter.right, .01f)
+
+        val lower = endpoint(1f, 328f)
+        val lowerAxis = axis(lower)
+        assertEquals(0f, lowerAxis.left, 0f)
+        assertTrue("lower dot needs more clearance only at the right", lowerAxis.right in 25f..34f)
+        val forecast = axis(endpoint(.8f, 328f))
+        assertEquals(ComplicationRenderer.BundledChartAxis(0f, 0f), forecast)
+
+        val stalePeer = endpoint(.02f, 328f)
+        val both = axis(stalePeer, lower)
+        assertTrue(both.left > 0f)
+        for (point in listOf(stalePeer, lower)) {
+            val x = both.left + point.fraction * (width - both.left - both.right)
+            val dx = x - width / 2
+            val dy = point.faceY - width / 2
+            val safeRadius = width / 2 - BUNDLED_CHART_ENDPOINT_CLEARANCE
+            assertTrue(dx * dx + dy * dy <= safeRadius * safeRadius + .1f)
+        }
     }
 
     @Test fun bundledForecastRejectsWrongBaselineAndExpiredData() {

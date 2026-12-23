@@ -247,13 +247,11 @@ class WatchFacePackageTests(unittest.TestCase):
         self.assertEqual((x, w), (0, 450))
         self.assertEqual((y, h), (204, 144))
         provider = (ROOT / "Common/src/wear/java/tk/glucodata/glucosecomplication/BundledFaceChartDataSourceService.kt").read_text()
-        match = re.search(r"BUNDLED_CHART_PLOT_INSET_X = ([0-9.]+)f", provider)
-        self.assertIsNotNone(match)
-        inset = float(match.group(1))
-        # A 3px trace has a ~4px endpoint radius; keep its entire circle in the dial.
-        for px in (x + inset, x + w - inset):
-            for py in (y, y + h):
-                self.assertLessEqual((px - 225)**2 + (py - 225)**2, (225 - 5)**2)
+        # Full-width linear plotting; the provider computes only a dynamic
+        # margin for the actual per-lane endpoint at its absolute dial y.
+        self.assertIn(f"BUNDLED_CHART_FACE_TOP = {y}f", provider)
+        self.assertIn("BUNDLED_CHART_ENDPOINT_CLEARANCE = 5f", provider)
+        self.assertNotIn("BUNDLED_CHART_PLOT_INSET_X", provider)
 
     def test_provider_data_expires_with_the_reading(self):
         data = (
