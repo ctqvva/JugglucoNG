@@ -977,19 +977,35 @@ internal object ComplicationRenderer {
             // Forecasts remain visually distinct from measured history. Start
             // from the exact plotted sample, with no solid or synthetic link.
             if (lane.forecast.size >= 2) {
+                val samples = listOf(newest.timestamp to newest.value) +
+                    lane.forecast.drop(1).map { it.timestamp to it.value }
                 val forecast = Path().apply {
-                    moveTo(x(newest.timestamp), y(newest.value))
-                    lane.forecast.drop(1).forEach { lineTo(x(it.timestamp), y(it.value)) }
+                    moveTo(x(samples.first().first), y(samples.first().second))
+                    for (index in 1 until samples.lastIndex) {
+                        val (time, value) = samples[index]
+                        val (nextTime, nextValue) = samples[index + 1]
+                        quadTo(x(time), y(value), (x(time) + x(nextTime)) / 2f, (y(value) + y(nextValue)) / 2f)
+                    }
+                    val last = samples.last()
+                    lineTo(x(last.first), y(last.second))
                 }
                 paint.style = Paint.Style.STROKE
-                paint.shader = null
-                paint.color = lane.peerColor ?: neutral()
-                paint.alpha = 165
+                val color = (lane.peerColor ?: neutral()) and 0x00FFFFFF
+                val startX = x(samples.first().first)
+                val endX = maxOf(startX + 1f, x(samples.last().first))
+                val primary = lane.peerColor == null
+                paint.alpha = 255
+                paint.shader = android.graphics.LinearGradient(
+                    startX, 0f, endX, 0f,
+                    intArrayOf(color or ((if (primary) 148 else 97) shl 24),
+                        color or ((if (primary) 97 else 61) shl 24), color or (26 shl 24)),
+                    floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP,
+                )
                 paint.strokeWidth *= .8f
                 paint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f, 4f), 0f)
                 canvas.drawPath(forecast, paint)
                 paint.pathEffect = null
-                paint.alpha = 255
+                paint.shader = null
             }
         }
         paint.shader = null

@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -69,6 +71,8 @@ import tk.glucodata.CalibrationAccess
 import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.GlucosePoint
 import tk.glucodata.GlucoseChartGap
+import tk.glucodata.chart.PredictionBand
+import tk.glucodata.chart.UncertaintyBands
 import tk.glucodata.data.prediction.GlucosePredictionPoint
 import tk.glucodata.data.prediction.WearForecastAnchor
 import tk.glucodata.GlucoseRangeColors
@@ -214,28 +218,44 @@ internal fun chartDataFrom(
 /** Display geometry only: clip a forecast's line segments to the viewport.
  * Do not discard the final partially visible segment or extend past the model's
  * last calculated point. Both chart bounds and dashed paths use these points. */
-internal data class ForecastPlotPoint(val timestamp: Long, val value: Float)
+internal data class ForecastPlotPoint(val timestamp: Long, val value: Float, val confidence: Float = Float.NaN)
 
 internal fun visibleForecastPoints(
     series: List<GlucosePredictionPoint>, start: Long, end: Long,
 ): List<ForecastPlotPoint> {
-    if (series.size < 2 || end <= start) return emptyList()
+    if (series.size < 2 || end <= start ||
+        series.any { !it.value.isFinite() || it.value <= 0f } ||
+        series.zipWithNext().any { (first, last) -> last.timestamp <= first.timestamp }
+    ) return emptyList()
     return buildList {
         series.zipWithNext().forEach { (first, last) ->
-            if (!first.value.isFinite() || first.value <= 0f || !last.value.isFinite() ||
-                last.value <= 0f || last.timestamp <= first.timestamp || first.timestamp >= end || last.timestamp <= start) {
-                return@forEach
-            }
+            if (first.timestamp >= end || last.timestamp <= start) return@forEach
             val left = maxOf(start, first.timestamp)
             val right = minOf(end, last.timestamp)
             fun at(timestamp: Long): ForecastPlotPoint {
                 val fraction = (timestamp - first.timestamp).toFloat() / (last.timestamp - first.timestamp)
-                return ForecastPlotPoint(timestamp, first.value + (last.value - first.value) * fraction)
+                val confidence = when {
+                    timestamp == first.timestamp -> first.confidence
+                    timestamp == last.timestamp -> last.confidence
+                    first.confidence in 0f..1f && last.confidence in 0f..1f ->
+                        first.confidence + (last.confidence - first.confidence) * fraction
+                    else -> Float.NaN
+                }
+                return ForecastPlotPoint(timestamp, first.value + (last.value - first.value) * fraction, confidence)
             }
             if (lastOrNull()?.timestamp != left) add(at(left))
             add(at(right))
         }
     }
+}
+
+/** Display the existing model confidence only when every plotted point has it.
+ * The mirrored v1 reply intentionally carries NaN; never invent an envelope. */
+internal fun forecastEnvelope(points: List<ForecastPlotPoint>, isMmol: Boolean): List<tk.glucodata.GlucoseUncertainty> {
+    if (points.size < 2 || points.any { it.confidence !in 0f..1f }) return emptyList()
+    val first = points.first()
+    val band = PredictionBand(first.value, first.confidence, null, first.timestamp)
+    return points.map { band.bounds(it.value, it.confidence, isMmol) }
 }
 
 private fun clampedViewport(data: WearChartData, start: Long, end: Long): Pair<Long, Long> {
@@ -801,6 +821,14 @@ internal fun WearChart(
                     maxValue = maxOf(maxValue, point.value)
                 }
             }
+            // The phone includes the actual model confidence envelope in the
+            // primary lane's range; mirrored v1 replies have no such data.
+            val primaryForecastPoints = visibleForecastPoints(forecastFor(primaryRaw), viewportStart, viewportEnd)
+            val primaryEnvelope = forecastEnvelope(primaryForecastPoints, data.isMmol)
+            primaryEnvelope.forEach {
+                minValue = minOf(minValue, it.lower)
+                maxValue = maxOf(maxValue, it.upper)
+            }
             val padding = ((maxValue - minValue) * 0.12f).coerceAtLeast(if (data.isMmol) 0.4f else 8f)
             minValue = (minValue - padding).coerceAtLeast(floor)
             maxValue += padding
@@ -875,16 +903,24 @@ internal fun WearChart(
             // path per lane on show: the phone forecasts every series it draws,
             // and a raw trace with no forecast beside a projected auto one reads
             // as the raw lane having stopped.
-            fun forecastPath(series: List<GlucosePredictionPoint>): Path? {
+            fun addForecastCurve(path: Path, points: List<Offset>, moveToFirst: Boolean) {
+                val first = points.firstOrNull() ?: return
+                if (moveToFirst) path.moveTo(first.x, first.y) else path.lineTo(first.x, first.y)
+                // Match the phone's display smoothing without changing any forecast sample.
+                for (index in 1 until points.lastIndex) {
+                    val current = points[index]
+                    val next = points[index + 1]
+                    path.quadraticTo(current.x, current.y, (current.x + next.x) / 2f, (current.y + next.y) / 2f)
+                }
+                if (points.size > 1) path.lineTo(points.last().x, points.last().y)
+            }
+            data class ForecastDrawing(val path: Path, val startX: Float, val endX: Float)
+            fun forecastPath(series: List<GlucosePredictionPoint>): ForecastDrawing? {
                 val points = visibleForecastPoints(series, viewportStart, viewportEnd)
                 if (points.size < 2) return null
-                return Path().apply {
-                    points.forEachIndexed { index, point ->
-                        val px = x(point.timestamp)
-                        val py = y(point.value)
-                        if (index == 0) moveTo(px, py) else lineTo(px, py)
-                    }
-                }
+                val offsets = points.map { Offset(x(it.timestamp), y(it.value)) }
+                val path = Path().apply { addForecastCurve(this, offsets, true) }
+                return ForecastDrawing(path, offsets.first().x, offsets.last().x)
             }
             val predictionPath = forecastPath(forecastFor(primaryRaw))
             val predictionSecondaryPath =
@@ -892,7 +928,27 @@ internal fun WearChart(
             val peerPredictionPaths = data.peers.mapNotNull { peer ->
                 forecastPath(peer.prediction)?.let { it to peerTone(peer) }
             }
+            val envelopePath = if (primaryEnvelope.size >= 2) Path().apply {
+                addForecastCurve(this, primaryForecastPoints.zip(primaryEnvelope).map { (point, band) ->
+                    Offset(x(point.timestamp), y(band.upper))
+                }, true)
+                addForecastCurve(this, primaryForecastPoints.zip(primaryEnvelope).asReversed().map { (point, band) ->
+                    Offset(x(point.timestamp), y(band.lower))
+                }, false)
+                close()
+            } else null
+            fun forecastBrush(drawing: ForecastDrawing, color: Color, primary: Boolean) = Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0f to color.copy(alpha = if (primary) 0.58f else 0.38f),
+                    0.55f to color.copy(alpha = if (primary) 0.38f else 0.24f),
+                    1f to color.copy(alpha = 0.10f),
+                ),
+                startX = drawing.startX, endX = maxOf(drawing.startX + 1f, drawing.endX),
+            )
             val predictionDash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx()))
+            fun forecastStroke(width: Dp) = Stroke(
+                width.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = predictionDash,
+            )
             val alarmDash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx()))
             val calibrationDrops = data.calibrations.mapNotNull { mark ->
                 if (mark.timestamp !in viewportStart..viewportEnd) return@mapNotNull null
@@ -942,22 +998,17 @@ internal fun WearChart(
                     textPaint.textAlign = android.graphics.Paint.Align.CENTER
                     drawContext.canvas.nativeCanvas.drawText(text, lineX, size.height - 2.dp.toPx(), textPaint)
                 }
-                peerPredictionPaths.forEach { (path, tone) ->
-                    drawPath(path, tone.copy(alpha = 0.58f), style = Stroke(1.4.dp.toPx(), pathEffect = predictionDash))
+                envelopePath?.let {
+                    drawPath(it, neutralColor.copy(alpha = UncertaintyBands.FORECAST_ALPHA))
+                }
+                peerPredictionPaths.forEach { (drawing, tone) ->
+                    drawPath(drawing.path, forecastBrush(drawing, tone, false), style = forecastStroke(1.4.dp))
                 }
                 predictionSecondaryPath?.let {
-                    drawPath(
-                        it,
-                        rawColor.copy(alpha = 0.75f),
-                        style = Stroke(1.2.dp.toPx(), pathEffect = predictionDash),
-                    )
+                    drawPath(it.path, forecastBrush(it, rawColor, false), style = forecastStroke(1.2.dp))
                 }
                 predictionPath?.let {
-                    drawPath(
-                        it,
-                        neutralColor.copy(alpha = 0.55f),
-                        style = Stroke(1.8.dp.toPx(), pathEffect = predictionDash),
-                    )
+                    drawPath(it.path, forecastBrush(it, neutralColor, true), style = forecastStroke(1.8.dp))
                 }
                 secondaryCurve?.let { drawPath(it, rawColor, style = Stroke(1.35.dp.toPx())) }
                 peerCurves.forEach { (path, tone) -> drawPath(path, tone, style = Stroke(1.8.dp.toPx())) }
