@@ -175,10 +175,10 @@ internal object HistoryDisplayMerge {
         statsOwnership: ((List<HistoryReading>) -> MainSensorOwnership)? = null,
     ): List<HistoryReading> {
         // A Nightscout pull and Clone can persist the same physical reading under
-        // different virtual sensors. Pick its first delivery before applying the
-        // currently selected sensor's coverage, otherwise changing receivers
-        // retroactively relabels the entire visible timeline.
-        val stableDeliveries = collapseEquivalentDeliveries(coalesced, resolver)
+        // different virtual sensors. Preserve the first delivery's transport
+        // provenance while keeping the owning sensor's identity so late Clone
+        // catch-up or arrival-order flips do not fragment the preferred curve.
+        val stableDeliveries = collapseEquivalentDeliveries(coalesced, resolver, coverage)
         val filtered = applyPreferredOverlapDominance(
             stableDeliveries.readings,
             resolver,
@@ -315,47 +315,142 @@ internal object HistoryDisplayMerge {
         return byBucket.values.sortedBy { it.timestamp }
     }
 
+    private data class ReplicaPairCandidate(
+        val nightscoutIndex: Int,
+        val cloneIndex: Int,
+        val timeDeltaMs: Long,
+        val valueDeltaMgdl: Float,
+        val clonePreferred: Boolean,
+        val firstOrder: Long,
+        val minId: Long,
+    )
+
     private fun collapseEquivalentDeliveries(
         readings: List<HistoryReading>,
         resolver: PreferredMatchResolver,
+        coverage: DominanceCoverage,
     ): StableDeliveryCollapse {
         if (readings.size < 2) return StableDeliveryCollapse(readings, emptySet())
 
         val collapsed = ArrayList<HistoryReading>(readings.size)
         val winners = LinkedHashSet<HistoryReading>()
-        for (candidate in readings) {
-            var equivalentIndex = -1
-            for (index in collapsed.lastIndex downTo 0) {
-                val existing = collapsed[index]
-                if (candidate.timestamp - existing.timestamp > REPLICA_TIMESTAMP_TOLERANCE_MS) break
-                if (sameReplicatedDelivery(existing, candidate)) {
-                    equivalentIndex = index
-                    break
-                }
+        var collapsedAny = false
+
+        var clusterStart = 0
+        while (clusterStart < readings.size) {
+            var clusterEnd = clusterStart + 1
+            while (
+                clusterEnd < readings.size &&
+                readings[clusterEnd].timestamp - readings[clusterEnd - 1].timestamp <= REPLICA_TIMESTAMP_TOLERANCE_MS
+            ) {
+                clusterEnd++
             }
-            if (equivalentIndex < 0) {
-                collapsed.add(candidate)
+            val clusterSize = clusterEnd - clusterStart
+            if (clusterSize == 1) {
+                collapsed.add(readings[clusterStart])
+                clusterStart = clusterEnd
                 continue
             }
-            val existing = collapsed[equivalentIndex]
-            val winner = chooseFirstDelivery(existing, candidate, resolver)
-            collapsed[equivalentIndex] = winner
-            winners.remove(existing)
-            winners.remove(candidate)
-            winners.add(winner)
+
+            var hasNightscout = false
+            var hasClone = false
+            for (i in clusterStart until clusterEnd) {
+                val src = readings[i].source
+                if (src == GlucoseReadingSource.NIGHTSCOUT) {
+                    hasNightscout = true
+                } else if (GlucoseReadingSource.cloneTransport(src) != null) {
+                    hasClone = true
+                }
+            }
+            if (!hasNightscout || !hasClone) {
+                for (i in clusterStart until clusterEnd) collapsed.add(readings[i])
+                clusterStart = clusterEnd
+                continue
+            }
+
+            val candidates = ArrayList<ReplicaPairCandidate>()
+            for (i in clusterStart until clusterEnd) {
+                val left = readings[i]
+                for (j in (i + 1) until clusterEnd) {
+                    val right = readings[j]
+                    val timeDelta = right.timestamp - left.timestamp
+                    if (timeDelta > REPLICA_TIMESTAMP_TOLERANCE_MS) break
+                    val valueDelta = replicatedDeliveryValueDelta(left, right) ?: continue
+                    val (nightscoutIndex, cloneIndex) = if (left.source == GlucoseReadingSource.NIGHTSCOUT) {
+                        i to j
+                    } else {
+                        j to i
+                    }
+                    val clone = readings[cloneIndex]
+                    candidates.add(
+                        ReplicaPairCandidate(
+                            nightscoutIndex = nightscoutIndex,
+                            cloneIndex = cloneIndex,
+                            timeDeltaMs = timeDelta,
+                            valueDeltaMgdl = valueDelta,
+                            clonePreferred = resolver.matches(clone.sensorSerial),
+                            firstOrder = minOf(firstDeliveryOrder(left), firstDeliveryOrder(right)),
+                            minId = minOf(left.id, right.id),
+                        ),
+                    )
+                }
+            }
+
+            if (candidates.isEmpty()) {
+                for (i in clusterStart until clusterEnd) collapsed.add(readings[i])
+                clusterStart = clusterEnd
+                continue
+            }
+
+            candidates.sortWith(
+                compareBy<ReplicaPairCandidate> { it.timeDeltaMs }
+                    .thenBy { it.valueDeltaMgdl }
+                    .thenBy { if (it.clonePreferred) 0 else 1 }
+                    .thenBy { it.firstOrder }
+                    .thenBy { it.minId },
+            )
+
+            val consumed = BooleanArray(clusterSize)
+            for (pair in candidates) {
+                val nLocal = pair.nightscoutIndex - clusterStart
+                val cLocal = pair.cloneIndex - clusterStart
+                if (consumed[nLocal] || consumed[cLocal]) continue
+                consumed[nLocal] = true
+                consumed[cLocal] = true
+
+                val nightscout = readings[pair.nightscoutIndex]
+                val clone = readings[pair.cloneIndex]
+                val firstDelivery = chooseFirstDelivery(nightscout, clone, resolver)
+                val carrier = chooseReplicaCarrier(nightscout, clone, firstDelivery, resolver, coverage)
+                val merged = mergeReplicaDelivery(carrier, firstDelivery)
+                collapsed.add(merged)
+                winners.add(merged)
+                collapsedAny = true
+            }
+            for (i in clusterStart until clusterEnd) {
+                if (!consumed[i - clusterStart]) {
+                    collapsed.add(readings[i])
+                }
+            }
+            clusterStart = clusterEnd
         }
-        return StableDeliveryCollapse(collapsed.sortedBy(HistoryReading::timestamp), winners)
+
+        if (collapsedAny) {
+            collapsed.sortBy(HistoryReading::timestamp)
+        }
+        return StableDeliveryCollapse(collapsed, winners)
     }
 
-    private fun sameReplicatedDelivery(left: HistoryReading, right: HistoryReading): Boolean {
-        if (!isNightscoutClonePair(left.source, right.source)) return false
-        if (abs(left.timestamp - right.timestamp) > REPLICA_TIMESTAMP_TOLERANCE_MS) return false
+    private fun replicatedDeliveryValueDelta(left: HistoryReading, right: HistoryReading): Float? {
+        if (!isNightscoutClonePair(left.source, right.source)) return null
+        if (abs(left.timestamp - right.timestamp) > REPLICA_TIMESTAMP_TOLERANCE_MS) return null
         val leftValue = left.value.takeIf { it.isFinite() && it > 0f }
             ?: left.rawValue.takeIf { it.isFinite() && it > 0f }
         val rightValue = right.value.takeIf { it.isFinite() && it > 0f }
             ?: right.rawValue.takeIf { it.isFinite() && it > 0f }
-        return leftValue != null && rightValue != null &&
-            abs(leftValue - rightValue) <= REPLICA_VALUE_TOLERANCE_MGDL
+        if (leftValue == null || rightValue == null) return null
+        val delta = abs(leftValue - rightValue)
+        return delta.takeIf { it <= REPLICA_VALUE_TOLERANCE_MGDL }
     }
 
     private fun isNightscoutClonePair(leftSource: String, rightSource: String): Boolean {
@@ -366,13 +461,16 @@ internal object HistoryDisplayMerge {
         return (leftNightscout && rightClone) || (rightNightscout && leftClone)
     }
 
+    private fun firstDeliveryOrder(reading: HistoryReading): Long =
+        reading.firstStoredAt.takeIf { it > 0L } ?: reading.id
+
     private fun chooseFirstDelivery(
         current: HistoryReading,
         candidate: HistoryReading,
         resolver: PreferredMatchResolver,
     ): HistoryReading {
-        val currentOrder = current.firstStoredAt.takeIf { it > 0L } ?: current.id
-        val candidateOrder = candidate.firstStoredAt.takeIf { it > 0L } ?: candidate.id
+        val currentOrder = firstDeliveryOrder(current)
+        val candidateOrder = firstDeliveryOrder(candidate)
         if (candidateOrder != currentOrder) {
             return if (candidateOrder < currentOrder) candidate else current
         }
@@ -381,6 +479,43 @@ internal object HistoryDisplayMerge {
         }
         return choosePreferred(current, candidate, resolver)
     }
+
+    private fun chooseReplicaCarrier(
+        nightscout: HistoryReading,
+        clone: HistoryReading,
+        firstDelivery: HistoryReading,
+        resolver: PreferredMatchResolver,
+        coverage: DominanceCoverage,
+    ): HistoryReading {
+        val nightscoutPreferred = resolver.matches(nightscout.sensorSerial)
+        val clonePreferred = resolver.matches(clone.sensorSerial)
+        if (nightscoutPreferred != clonePreferred) {
+            return if (nightscoutPreferred) nightscout else clone
+        }
+        if (resolver.hasPreferred) {
+            val rank = coverage.compareOtherSensorRank(nightscout.sensorSerial, clone.sensorSerial)
+            if (rank != 0) {
+                return if (rank < 0) nightscout else clone
+            }
+            // Exact span tie while another sensor is preferred: keep the Clone
+            // row consistently so a fallback stretch cannot alternate serials.
+            return clone
+        }
+        return firstDelivery
+    }
+
+    private fun mergeReplicaDelivery(
+        carrier: HistoryReading,
+        firstDelivery: HistoryReading,
+    ): HistoryReading =
+        if (carrier.source == firstDelivery.source && carrier.firstStoredAt == firstDelivery.firstStoredAt) {
+            carrier
+        } else {
+            carrier.copy(
+                source = firstDelivery.source,
+                firstStoredAt = firstDelivery.firstStoredAt,
+            )
+        }
 
     /**
      * Decides, per stretch of time, which single sensor draws the line.
@@ -441,8 +576,16 @@ internal object HistoryDisplayMerge {
                     if (main) filtered.add(reading)
                     continue
                 }
+                // A sealed display record at this minute belonged to the
+                // discarded replica (so mainSensorAt returned null to break
+                // adjacent coverage). Keep the surviving replica here so
+                // another sensor's preferred coverage does not swallow it.
+                if (reading in stableReplicaWinners && statsOwnership.isUnresolvedAt(reading.timestamp)) {
+                    filtered.add(reading)
+                    continue
+                }
             }
-            if (!resolver.hasPreferred || resolver.matches(reading.sensorSerial) || reading in stableReplicaWinners) {
+            if (!resolver.hasPreferred || resolver.matches(reading.sensorSerial)) {
                 filtered.add(reading)
                 continue
             }
@@ -478,6 +621,21 @@ internal object HistoryDisplayMerge {
         val rankedOthers: List<Pair<String, List<LongRange>>>
         fun preferredHasMinute(minuteBucket: Long): Boolean
         fun logicalIdOf(sensorSerial: String?): String?
+        /** Negative if [leftSerial] outranks [rightSerial] among non-preferred sensors, 0 if tied/unknown. */
+        fun compareOtherSensorRank(leftSerial: String?, rightSerial: String?): Int
+    }
+
+    private fun compareOtherBounds(
+        leftId: String?,
+        rightId: String?,
+        boundsBySensor: Map<String, Pair<Long, Long>>,
+    ): Int {
+        if (leftId == null || rightId == null || leftId == rightId) return 0
+        val left = boundsBySensor[leftId] ?: return 0
+        val right = boundsBySensor[rightId] ?: return 0
+        val lastCmp = right.second.compareTo(left.second)
+        if (lastCmp != 0) return lastCmp
+        return left.first.compareTo(right.first)
     }
 
     /** Coverage read off the rows themselves — the whole timeline's rows, for [mergeReadings]. */
@@ -491,6 +649,7 @@ internal object HistoryDisplayMerge {
             .mapTo(HashSet(preferredReadings.size)) { it.timestamp / SENSOR_MINUTE_BUCKET_MS }
         override val preferredSegments: List<LongRange> = buildCoverageSegments(preferredReadings)
         override val rankedOthers: List<Pair<String, List<LongRange>>>
+        private val otherBounds: Map<String, Pair<Long, Long>>
 
         init {
             // Rank the sensors that are not the preferred one, most recently read
@@ -503,6 +662,9 @@ internal object HistoryDisplayMerge {
                 val sensorId = logicalResolver.resolve(reading.sensorSerial) ?: continue
                 ownedBySensor.getOrPut(sensorId) { ArrayList() }.add(reading)
             }
+            otherBounds = ownedBySensor.mapValues { (_, list) ->
+                list.first().timestamp to list.last().timestamp
+            }
             rankedOthers = ownedBySensor.entries
                 .sortedByDescending { it.value.last().timestamp }
                 .map { it.key to buildCoverageSegments(it.value) }
@@ -510,6 +672,8 @@ internal object HistoryDisplayMerge {
 
         override fun preferredHasMinute(minuteBucket: Long): Boolean = minuteBucket in preferredMinuteBuckets
         override fun logicalIdOf(sensorSerial: String?): String? = logicalResolver.resolve(sensorSerial)
+        override fun compareOtherSensorRank(leftSerial: String?, rightSerial: String?): Int =
+            compareOtherBounds(logicalIdOf(leftSerial), logicalIdOf(rightSerial), otherBounds)
     }
 
     /**
@@ -525,6 +689,7 @@ internal object HistoryDisplayMerge {
         private val preferredSerials: List<String>
         override val preferredSegments: List<LongRange>
         override val rankedOthers: List<Pair<String, List<LongRange>>>
+        private val otherBounds: Map<String, Pair<Long, Long>>
 
         init {
             val serials = coverage.rawSerials
@@ -537,11 +702,15 @@ internal object HistoryDisplayMerge {
                 val sensorId = logicalResolver.resolve(serial) ?: continue
                 othersByLogicalId.getOrPut(sensorId) { ArrayList() }.add(serial)
             }
-            rankedOthers = othersByLogicalId.entries
+            val otherEntries = othersByLogicalId.entries
                 .map { (sensorId, raws) ->
                     Triple(sensorId, coverage.segmentsOf(raws, COVERAGE_SEGMENT_GAP_MS), coverage.lastTimestampOf(raws) ?: Long.MIN_VALUE)
                 }
                 .filter { it.second.isNotEmpty() }
+            otherBounds = otherEntries.associate { (sensorId, segments, lastTs) ->
+                sensorId to (segments.first().first to lastTs)
+            }
+            rankedOthers = otherEntries
                 // Most recently read first; between equals, the one that started
                 // earlier, which is the order the rows would have introduced them.
                 .sortedWith(compareByDescending<Triple<String, List<LongRange>, Long>> { it.third }.thenBy { it.second.first().first })
@@ -552,6 +721,8 @@ internal object HistoryDisplayMerge {
             coverage.hasReadingInMinute(preferredSerials, minuteBucket)
 
         override fun logicalIdOf(sensorSerial: String?): String? = logicalResolver.resolve(sensorSerial)
+        override fun compareOtherSensorRank(leftSerial: String?, rightSerial: String?): Int =
+            compareOtherBounds(logicalIdOf(leftSerial), logicalIdOf(rightSerial), otherBounds)
     }
 
     /** Whether [segments] reach [timestamp], allowing the handover padding. */

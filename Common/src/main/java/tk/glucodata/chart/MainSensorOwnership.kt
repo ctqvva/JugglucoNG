@@ -66,6 +66,16 @@ class MainSensorOwnership(
         return SensorIdentity.matches(serial, main)
     }
 
+    /**
+     * Whether [timestampMs] has an explicit sealed display record whose source
+     * row was unavailable (recorded with a null owner to break coverage).
+     */
+    fun isUnresolvedAt(timestampMs: Long): Boolean {
+        if (windows != null && windows.none { timestampMs in it }) return false
+        val minute = minuteOf(timestampMs)
+        return minute <= nowMs - sealGraceMs && minute in sealedOwners && sealedOwners[minute] == null
+    }
+
     /** Whether the record has anything to say inside this window at all. */
     val hasRecordedOwnership: Boolean get() = recorded.isNotEmpty()
 

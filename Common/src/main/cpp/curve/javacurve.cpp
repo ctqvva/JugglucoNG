@@ -131,6 +131,7 @@ static jmethodID jhistoryMarkCloneSensor = nullptr,
                  jhistoryResumeCloneRecoveryOutgoing = nullptr,
                  jhistorySyncSensor = nullptr,
                  jhistorySyncRecentSensor = nullptr,
+                 jhistorySyncSensorWindow = nullptr,
                  jhistoryForceFullSyncSensor = nullptr,
                  jhistoryMergeFullSyncSensor = nullptr;
 static jclass JNICalibrationProfileAccess = nullptr;
@@ -455,6 +456,13 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
             R"(GetStaticMethodID(JNIHistorySyncAccess,"syncRecentSensorFromNative","(Ljava/lang/String;J)V") failed)"
             "");
       }
+      if (!(jhistorySyncSensorWindow = env->GetStaticMethodID(
+                JNIHistorySyncAccess, "syncSensorWindowFromNative",
+                "(Ljava/lang/String;J)V"))) {
+        LOGAR(
+            R"(GetStaticMethodID(JNIHistorySyncAccess,"syncSensorWindowFromNative","(Ljava/lang/String;J)V") failed)"
+            "");
+      }
       if (!(jhistoryForceFullSyncSensor = env->GetStaticMethodID(
                 JNIHistorySyncAccess, "forceFullSyncForSensor",
                 "(Ljava/lang/String;)V"))) {
@@ -672,8 +680,19 @@ void javaMirrorSyncRecentSensor(const char *serial, int64_t anchorTimeMs,
     accepted = env->CallStaticBooleanMethod(
         JNIHistorySyncAccess, jhistoryMarkCloneSensor,
         jserial, cloneTransport, jconnectionIdentity);
+    if (env->ExceptionCheck()) {
+      LOGAR("markCloneSensor exception");
+      env->ExceptionClear();
+      accepted = false;
+    }
   }
-  if (!env->ExceptionCheck() && accepted && jhistorySyncRecentSensor) {
+  if (!accepted) {
+    env->DeleteLocalRef(jconnectionIdentity);
+    env->DeleteLocalRef(jserial);
+    LOGAR("Clone recent sensor sync rejected while local reception is disabled");
+    return;
+  }
+  if (jhistorySyncRecentSensor) {
     env->CallStaticVoidMethod(JNIHistorySyncAccess, jhistorySyncRecentSensor,
                               jserial, static_cast<jlong>(anchorTimeMs));
   }
@@ -681,6 +700,47 @@ void javaMirrorSyncRecentSensor(const char *serial, int64_t anchorTimeMs,
   env->DeleteLocalRef(jserial);
   if (env->ExceptionCheck()) {
     LOGAR("javaMirrorSyncRecentSensor exception");
+    env->ExceptionClear();
+  }
+}
+
+void javaMirrorSyncSensorWindow(const char *serial, int64_t startTimeMs,
+                                int cloneTransport, const char *cloneConnectionIdentity) {
+  if (!serial || !*serial || startTimeMs < 0 || !JNIHistorySyncAccess) {
+    return;
+  }
+  JNIEnv *env = getenv();
+  jstring jserial = env->NewStringUTF(serial);
+  jstring jconnectionIdentity = env->NewStringUTF(
+      cloneConnectionIdentity ? cloneConnectionIdentity : "");
+  bool accepted = false;
+  if (jhistoryMarkCloneSensor) {
+    accepted = env->CallStaticBooleanMethod(
+        JNIHistorySyncAccess, jhistoryMarkCloneSensor,
+        jserial, cloneTransport, jconnectionIdentity);
+    if (env->ExceptionCheck()) {
+      LOGAR("markCloneSensor exception");
+      env->ExceptionClear();
+      accepted = false;
+    }
+  }
+  if (!accepted) {
+    env->DeleteLocalRef(jconnectionIdentity);
+    env->DeleteLocalRef(jserial);
+    LOGAR("Clone sensor window sync rejected while local reception is disabled");
+    return;
+  }
+  if (jhistorySyncSensorWindow) {
+    env->CallStaticVoidMethod(JNIHistorySyncAccess, jhistorySyncSensorWindow,
+                              jserial, static_cast<jlong>(startTimeMs));
+  } else if (jhistorySyncSensor) {
+    env->CallStaticVoidMethod(JNIHistorySyncAccess, jhistorySyncSensor,
+                              jserial, JNI_FALSE);
+  }
+  env->DeleteLocalRef(jconnectionIdentity);
+  env->DeleteLocalRef(jserial);
+  if (env->ExceptionCheck()) {
+    LOGAR("javaMirrorSyncSensorWindow exception");
     env->ExceptionClear();
   }
 }

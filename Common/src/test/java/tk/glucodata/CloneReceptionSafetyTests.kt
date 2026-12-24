@@ -73,6 +73,31 @@ class CloneReceptionSafetyTests {
     }
 
     @Test
+    fun cloneStreamCatchUpWindowSyncUsesStartposAndHonorsReceptionGate() {
+        val bridge = source("Common/src/main/cpp/curve/javacurve.cpp")
+            .replace(Regex("\\s+"), " ")
+        val commands = source("Common/src/main/cpp/net/getcommand.cpp")
+            .replace(Regex("\\s+"), " ")
+        val cmdline = source("Common/src/main/cpp/cmdline/main.cpp")
+            .replace(Regex("\\s+"), " ")
+
+        assertTrue(bridge.contains("\"syncSensorWindowFromNative\""))
+        val windowFn = bridge.substring(
+            bridge.indexOf("void javaMirrorSyncSensorWindow("),
+            bridge.indexOf("void javaMirrorReconcilePrimarySensor("),
+        )
+        val markCall = windowFn.indexOf("jhistoryMarkCloneSensor")
+        val rejectCheck = windowFn.indexOf("if (!accepted)")
+        val windowCall = windowFn.indexOf("jhistorySyncSensorWindow")
+        assertTrue(markCall >= 0 && rejectCheck > markCall && windowCall > rejectCheck)
+        assertTrue(cmdline.contains("void javaMirrorSyncSensorWindow("))
+
+        assertTrue(commands.contains("mirrorSyncRecentSensorForPath(namesv, sendindex, startpos, cloneTransport"))
+        assertTrue(commands.contains("earliestUpdatedTimeMs < anchorTimeMs"))
+        assertTrue(commands.contains("javaMirrorSyncSensorWindow(serial.c_str(), windowStartMs"))
+    }
+
+    @Test
     fun cloneRetirementAndRosterRebuildShareOneMonitor() {
         val bluetooth = source("Common/src/main/java/tk/glucodata/SensorBluetooth.java")
             .replace(Regex("\\s+"), " ")

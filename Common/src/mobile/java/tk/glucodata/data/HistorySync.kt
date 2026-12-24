@@ -46,8 +46,7 @@ object HistorySync {
     private val sensorStability = ConcurrentHashMap<String, Pair<Int, Int>>()
     private val sensorLastSyncTimeMs = ConcurrentHashMap<String, Long>()
     private val sensorSyncInProgress = ConcurrentHashMap.newKeySet<String>()
-    private val sensorRecentSyncInProgress = ConcurrentHashMap.newKeySet<String>()
-    private val sensorLastRecentSyncBucketMs = ConcurrentHashMap<String, Long>()
+    private val sensorSyncCoalescer = SensorSyncCoalescer()
     private val sensorLastFullMergeTimeMs = ConcurrentHashMap<String, Long>()
     private val sensorDelayedFullMergePending = ConcurrentHashMap.newKeySet<String>()
     private val sensorResetPreserveUntilMs = ConcurrentHashMap<String, Long>()
@@ -151,32 +150,34 @@ object HistorySync {
         if (canonicalSerial.isBlank() || anchorTimeMs <= 0L) return
         if (!SensorIdentity.shouldUseNativeHistorySync(canonicalSerial)) return
 
-        val currentBucket = (anchorTimeMs / RECENT_SYNC_BUCKET_MS) * RECENT_SYNC_BUCKET_MS
-        val previousBucket = sensorLastRecentSyncBucketMs[canonicalSerial]
-        if (previousBucket != null && previousBucket >= currentBucket) {
-            return
-        }
-        if (!sensorRecentSyncInProgress.add(canonicalSerial)) {
-            return
-        }
+        val requestedBucket = (anchorTimeMs / RECENT_SYNC_BUCKET_MS) * RECENT_SYNC_BUCKET_MS
+        val initialRequest = sensorSyncCoalescer.enqueueRecent(canonicalSerial, requestedBucket) ?: return
 
         BatteryTrace.bump(
             key = "history.sync.sensor.live.request",
             logEvery = 20L,
-            detail = "serial=$canonicalSerial bucket=$currentBucket"
+            detail = "serial=$canonicalSerial bucket=${initialRequest.bucketMs}"
         )
 
         scope.launch {
+            var current: SensorSyncCoalescer.RecentRun? = initialRequest
             try {
-                syncGate.withLock {
-                    val startMs = resolveRecentSyncStartMs(currentBucket, previousBucket)
-                    val readings = doSyncSensorWindow(canonicalSerial, startMs / 1000L)
-                    if (readings > 0) {
-                        sensorLastRecentSyncBucketMs[canonicalSerial] = currentBucket
+                while (current != null) {
+                    val run = current
+                    val readings = syncGate.withLock {
+                        val startMs = resolveRecentSyncStartMs(run.bucketMs, run.previousBucketMs)
+                        doSyncSensorWindow(canonicalSerial, startMs / 1000L)
                     }
+                    current = sensorSyncCoalescer.completeRecent(
+                        serial = canonicalSerial,
+                        completedBucketMs = run.bucketMs,
+                        syncedReadings = readings > 0,
+                    )
                 }
             } finally {
-                sensorRecentSyncInProgress.remove(canonicalSerial)
+                if (current != null) {
+                    sensorSyncCoalescer.abortRecent(canonicalSerial)
+                }
             }
         }
     }
@@ -193,16 +194,30 @@ object HistorySync {
         if (canonicalSerial.isBlank()) return
         if (!SensorIdentity.shouldUseNativeHistorySync(canonicalSerial)) return
 
+        val clampedStartMs = startTimeMs.coerceAtLeast(0L)
+        val initialStartMs = sensorSyncCoalescer.enqueueWindow(canonicalSerial, clampedStartMs) ?: return
+
         BatteryTrace.bump(
             key = "history.sync.sensor.window.request",
             logEvery = 20L,
-            detail = "serial=$canonicalSerial start=$startTimeMs"
+            detail = "serial=$canonicalSerial start=$initialStartMs"
         )
 
         scope.launch {
-            syncGate.withLock {
-                val readings = doSyncSensorWindow(canonicalSerial, startTimeMs.coerceAtLeast(0L) / 1000L)
-                Log.i(TAG, "Window sync [$canonicalSerial] from $startTimeMs: $readings readings")
+            var nextStartMs: Long? = initialStartMs
+            try {
+                while (nextStartMs != null) {
+                    val startMs = nextStartMs
+                    syncGate.withLock {
+                        val readings = doSyncSensorWindow(canonicalSerial, startMs / 1000L)
+                        Log.i(TAG, "Window sync [$canonicalSerial] from $startMs: $readings readings")
+                    }
+                    nextStartMs = sensorSyncCoalescer.completeWindow(canonicalSerial)
+                }
+            } finally {
+                if (nextStartMs != null) {
+                    sensorSyncCoalescer.abortWindow(canonicalSerial)
+                }
             }
         }
     }
@@ -775,5 +790,90 @@ object HistorySync {
         for (candidate in candidateSerials) {
             sensorResetPreserveUntilMs.remove(candidate)
         }
+    }
+}
+
+/**
+ * Per-sensor coalescing for [HistorySync.syncRecentSensorFromNative] and
+ * [HistorySync.syncSensorWindowFromNative] so concurrent Clone bursts never
+ * silently drop newer live ticks or earlier catch-up windows.
+ */
+internal class SensorSyncCoalescer {
+    internal data class RecentRun(
+        val bucketMs: Long,
+        val previousBucketMs: Long?,
+    )
+
+    private val lock = Any()
+    private val recentInProgress = HashSet<String>()
+    private val recentLastSyncedBucket = HashMap<String, Long>()
+    private val recentPendingBucket = HashMap<String, Long>()
+
+    private val windowInProgress = HashSet<String>()
+    private val windowPendingStart = HashMap<String, Long>()
+
+    fun enqueueRecent(serial: String, bucketMs: Long): RecentRun? = synchronized(lock) {
+        val lastSynced = recentLastSyncedBucket[serial]
+        if (lastSynced != null && lastSynced >= bucketMs) {
+            return null
+        }
+        if (serial in recentInProgress) {
+            val existing = recentPendingBucket[serial]
+            if (existing == null || bucketMs > existing) {
+                recentPendingBucket[serial] = bucketMs
+            }
+            return null
+        }
+        recentInProgress.add(serial)
+        RecentRun(bucketMs = bucketMs, previousBucketMs = lastSynced)
+    }
+
+    fun completeRecent(serial: String, completedBucketMs: Long, syncedReadings: Boolean): RecentRun? =
+        synchronized(lock) {
+            if (syncedReadings) {
+                val existing = recentLastSyncedBucket[serial]
+                if (existing == null || completedBucketMs > existing) {
+                    recentLastSyncedBucket[serial] = completedBucketMs
+                }
+            }
+            val lastSynced = recentLastSyncedBucket[serial]
+            val pending = recentPendingBucket.remove(serial)
+            if (pending != null && (lastSynced == null || pending > lastSynced)) {
+                return RecentRun(bucketMs = pending, previousBucketMs = lastSynced)
+            }
+            recentInProgress.remove(serial)
+            null
+        }
+
+    fun abortRecent(serial: String) = synchronized(lock) {
+        recentInProgress.remove(serial)
+        recentPendingBucket.remove(serial)
+    }
+
+    fun enqueueWindow(serial: String, startTimeMs: Long): Long? = synchronized(lock) {
+        val clamped = startTimeMs.coerceAtLeast(0L)
+        if (serial in windowInProgress) {
+            val existing = windowPendingStart[serial]
+            if (existing == null || clamped < existing) {
+                windowPendingStart[serial] = clamped
+            }
+            return null
+        }
+        windowInProgress.add(serial)
+        clamped
+    }
+
+    fun completeWindow(serial: String): Long? = synchronized(lock) {
+        val pending = windowPendingStart.remove(serial)
+        if (pending != null) {
+            return pending
+        }
+        windowInProgress.remove(serial)
+        null
+    }
+
+    fun abortWindow(serial: String) = synchronized(lock) {
+        windowInProgress.remove(serial)
+        windowPendingStart.remove(serial)
     }
 }

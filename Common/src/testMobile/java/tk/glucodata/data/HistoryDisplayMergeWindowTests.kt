@@ -3,6 +3,7 @@ package tk.glucodata.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tk.glucodata.GlucoseReadingSource
 import java.util.Random
 
 /**
@@ -111,6 +112,74 @@ class HistoryDisplayMergeWindowTests {
                 assertWindowAgrees(store, preferred, first, first + HOUR_MS)
                 assertWindowAgrees(store, preferred, last - HOUR_MS, last)
                 assertWindowAgrees(store, preferred, first, last)
+            }
+        }
+    }
+
+    @Test
+    fun mergeWindowAgreesWithMergeReadingsForNightscoutCloneReplicas() {
+        val rows = ArrayList<HistoryReading>()
+        var id = 1L
+        for (minute in 0 until 120) {
+            val ts = ORIGIN + minute * MINUTE_MS + 26_000L
+            val mgdl = 110f + (minute % 25)
+            val nsFirst = minute % 4 == 0
+            rows.add(
+                HistoryReading(
+                    id = id++,
+                    timestamp = ts,
+                    sensorSerial = "X-MAIN",
+                    value = mgdl,
+                    rawValue = mgdl - 2f,
+                    rate = null,
+                    source = GlucoseReadingSource.CLONE_TURN,
+                    firstStoredAt = if (nsFirst) ts + 80_000L else ts + 20_000L,
+                ),
+            )
+            rows.add(
+                HistoryReading(
+                    id = id++,
+                    timestamp = ts + (minute % 3) * 5_000L,
+                    sensorSerial = "NSF-MAIN",
+                    value = mgdl,
+                    rawValue = mgdl,
+                    rate = null,
+                    source = GlucoseReadingSource.NIGHTSCOUT,
+                    firstStoredAt = ts + 50_000L,
+                ),
+            )
+            if (minute % 5 == 0) {
+                rows.add(
+                    HistoryReading(
+                        id = id++,
+                        timestamp = ts + 25_000L,
+                        sensorSerial = "X-PEER",
+                        value = mgdl,
+                        rawValue = mgdl - 1f,
+                        rate = null,
+                        source = GlucoseReadingSource.CLONE_LOCAL_ICE,
+                        firstStoredAt = ts + 15_000L,
+                    ),
+                )
+            }
+        }
+        val store = Store(rows.sortedBy { it.timestamp })
+        val windows = listOf(
+            ORIGIN to ORIGIN + 20 * MINUTE_MS,
+            ORIGIN + 15 * MINUTE_MS to ORIGIN + 75 * MINUTE_MS,
+            ORIGIN + 90 * MINUTE_MS to ORIGIN + 120 * MINUTE_MS,
+        )
+        for (preferred in listOf("X-MAIN", "NSF-MAIN", "X-PEER", "nobody", null)) {
+            for ((start, end) in windows) {
+                val whole = HistoryDisplayMerge.mergeReadings(store.rows, preferred)
+                    .filter { it.timestamp in start..end }
+                val padded = store.rows.filter {
+                    it.timestamp >= start - HistoryDisplayMerge.WINDOW_PADDING_MS &&
+                        it.timestamp <= end + HistoryDisplayMerge.WINDOW_PADDING_MS
+                }
+                val window = HistoryDisplayMerge.mergeWindow(padded, preferred, store.index)
+                    .filter { it.timestamp in start..end }
+                assertEquals("preferred=$preferred window=[$start,$end]", whole, window)
             }
         }
     }
