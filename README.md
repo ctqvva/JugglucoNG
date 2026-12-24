@@ -115,6 +115,6 @@ GPL-3.0 (see [LICENSE.txt](LICENSE.txt)). Forked from [Juggluco](https://github.
 
 ## Links
 
-- [https://glucy.org](https://glucy.org/)
+- [Website (https://glucy.org)](https://glucy.org/)
 - [Discord](https://discord.gg/bmc22btqjP) 
 - [Telegram](https://t.me/glucyorg)
