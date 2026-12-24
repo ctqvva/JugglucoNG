@@ -63,20 +63,32 @@ class SibionicsExportModeTests {
             shortCode, variant, registry.loadProbeCode(context, sensor),
         )
         algorithm.configure(shortCode, sensitivity, variant)
-        val state = algorithm.snapshot()
-        registry.saveAlgorithmCheckpoint(context, sensor, 10, state)
+        fun input(index: Int) = algorithm.process(
+            5.2f + index * 0.01f, 33f, index,
+            tk.glucodata.drivers.sibionics.SibionicsAlgorithmMode.REPLAY,
+        )
+        (1..9).forEach { input(it) }
+        registry.saveAlgorithmCheckpoint(context, sensor, 10, algorithm.snapshot())
         val callback = driver()
         callback.restoreFromPersistence(context)
         SensorBluetooth.gattcallbacks.add(callback)
         val cursor = SibionicsBleManager::class.java.getDeclaredField("lastIndex").apply { isAccessible = true }
         val consume = SibionicsBleManager::class.java.getDeclaredMethod("consumeHandoffCheckpoint").apply { isAccessible = true }
         assertEquals(10, cursor.getInt(callback))
+        (10..14).forEach { input(it) }
+        val state = algorithm.snapshot()
         callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 15, state))
         // Provisioning must not mutate the callback until a new connection starts.
         assertEquals(10, cursor.getInt(callback))
         consume.invoke(callback)
         assertEquals(15, cursor.getInt(callback))
         assertEquals(15, registry.loadLastIndex(context, sensor))
+        val restored = SibionicsBleManager::class.java.getDeclaredField("algorithm").apply { isAccessible = true }
+            .get(callback) as tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext
+        assertEquals(input(15), restored.process(
+            5.2f + 15 * 0.01f, 33f, 15,
+            tk.glucodata.drivers.sibionics.SibionicsAlgorithmMode.REPLAY,
+        ), 0f)
         callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 12, state))
         callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start + 60_000, 20, state))
         consume.invoke(callback)
