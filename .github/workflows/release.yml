@@ -42,6 +42,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release-publication
+    outputs:
+      published_attempt: ${{ steps.published.outputs.attempt }}
     permissions:
       contents: write
     steps:
@@ -63,6 +65,29 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/dist/publish-release.py
+      - name: Record successful publication attempt
+        id: published
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+  notify-telegram:
+    needs: publish
+    # Do not repost if a successful publish job is reused in a later rerun.
+    if: github.repository_id == '1103477332' && github.repository_owner_id == '3178592' && github.ref == 'refs/heads/main' && !inputs.prerelease && needs.publish.outputs.published_attempt == github.run_attempt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Post public release changelog to Telegram
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GLUCY_TELEGRAM_BOT_TOKEN: ${{ secrets.GLUCY_TELEGRAM_BOT_TOKEN }}
+        run: python3 scripts/dist/notify-telegram.py
   update-readme:
     needs: publish
     runs-on: ubuntu-24.04

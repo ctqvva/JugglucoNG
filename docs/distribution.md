@@ -402,6 +402,41 @@ secrets. Signing workflow/controller runs must come from the main **branch**;
 the explicit owner gate can additionally trust an exact PR snapshot. Requesting
 an APK does not grant approval authority. No signing job has `contents: write`.
 
+### Optional Telegram release announcements
+
+After the regular Release workflow verifies and publishes the complete asset set,
+its separate `notify-telegram` job posts one formatted changelog to the official
+[@glucyorg](https://t.me/glucyorg) channel. It reads the published release notes,
+keeps complete bullets and headings within Telegram's 4096-character limit,
+and links to the full GitHub release. When possible, changes from each section
+are represented. Translated rename notices and verbose PR attribution stay on
+GitHub. The post includes the [discussion group](https://t.me/glucy_chat).
+Nightly/prerelease/draft builds are not announced. The existing 1.3.4 release is
+already posted manually; no backfill or test post is necessary.
+
+To enable the job, create a dedicated bot with [@BotFather](https://t.me/BotFather)
+using `/newbot`. Add it as an administrator **only** in `@glucyorg`, enabling
+**Post Messages** and no other administrative permissions. Do not grant the
+bot access to the discussion group or signing environments. Save the new bot's
+token directly through GitHub Actions' secret UI or the interactive, masked CLI:
+
+```sh
+gh secret set GLUCY_TELEGRAM_BOT_TOKEN --repo ctqvva/Glucy
+```
+
+Never paste the token into chat, commit it, or put it in a command argument. The
+optional repository secret is injected only into the notification step, which
+uses a read-only GitHub token. The publishing and signing steps do not consume
+it. Removing the secret disables announcements. The bot token has no GitHub or
+APK-signing authority.
+
+An unconfigured bot, rejected Telegram request or unavailable Telegram service
+never blocks release publication or README refresh. The notification sends once,
+with no automatic retry: a timed-out request may have been delivered. Rerunning
+jobs from a previous successful publication attempt does not resend. Inspect the
+channel before manually posting after an ambiguous failure. Manual release
+promotion outside the Release workflow is not automatically announced.
+
 ## Private JNI inputs: inventory and provenance boundary
 
 The initial `scripts/dist/build-inputs.json` inventories **32 files / 43,099,388 bytes**:
