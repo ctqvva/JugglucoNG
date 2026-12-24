@@ -55,6 +55,22 @@ class WearHandoffLaneTests {
         assertEquals(25L, prefs.getLong("sibionics_test_cursor_$second", -1L))
     }
 
+    @Test fun selectedDirectSetupDoesNotFollowAChangedMainSensor() {
+        prefs.edit().putStringSet("sibionics_managed_sensors", setOf(record(first), record(second))).commit()
+        val selected = first
+        ManagedCurrentSensor.set(second)
+        val root = JSONObject(String(ManagedSensorHandoff.forSelectedSensor(Applic.app, selected), Charsets.UTF_8))
+        assertEquals(first, root.getString("managedSensorId"))
+        // The global selector itself is not a transferable per-lane value.
+        val entries = root.getJSONArray("entries")
+        for (i in 0 until entries.length()) {
+            val value = entries.getJSONObject(i)
+            if (value.getString("key") == "sibionics_managed_sensors") {
+                assertFalse(value.toString().contains(second))
+            }
+        }
+    }
+
     @Test fun onlyTheAssignedWatchAndLaneCanRevokeADirectRoute() {
         WearRoutingRequest.record("watch-a", true, true, first)
         assertFalse(WearRoutingRequest.revokeFromWatch("watch-b", first))

@@ -71,6 +71,10 @@ object ManagedSensorHandoff {
         return createScopedPayload(context, SensorIdentity.resolveMainSensor(), refresh, standby = false)
     }
 
+    /** Capture the selected lane once before asynchronous transfer/route delivery. */
+    fun forSelectedSensor(context: Context, target: String, refresh: Boolean = false): ByteArray =
+        createScopedPayload(context, target, refresh, standby = false)
+
     /** Standby setup must not replace the watch's selected sensor. Version 1
      * readers reject this envelope instead of silently selecting its lane. */
     fun createStandbyPayload(context: Context, sensorId: String): ByteArray =

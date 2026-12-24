@@ -189,7 +189,7 @@ object AutoSensorSwitch {
         )
         if (!send || main == null) return
         val refresh = prefs.getString(nodeId, null)?.let { SensorIdentity.matches(it, main) } == true
-        val payload = ManagedSensorHandoff.createOutgoingPayload(context, refresh)
+        val payload = ManagedSensorHandoff.forSelectedSensor(context, main, refresh)
         if (sender.sendSensorHandoff(nodeId, payload)) {
             recordProvisioned(nodeId, main)
             Log.i(LOG_ID, "sent $main setup to $nodeId for automatic switching")
