@@ -10,31 +10,29 @@ end-user acceptance tests, not a claim of success.
 
 Sensors the removed driver was reading move over at the first start after the update,
 without a rescan: their native record keeps the BLE address, PIN, start time and wear
-length, and the driver authorizes with the downloaded identities. The old record is
+length, and the driver authorizes with the installed identities. The old record is
 finished (its history stays) and the main-sensor role moves with it. A record without
 a stored PIN or address needs one NFC scan.
 
 ## Setup
 
-1. Install the Mobile APK from the PR's successful **current-head** CI build.
+1. Install the Mobile APK from a signed distribution build.
    Record the commit, app version, Android version, sensor model and region.
 2. Keep a working independent glucose reader available during this first test.
 3. Open **Sensors → Add sensor → Libre → Libre 3**. After pairing a sensor with
    the managed driver, the same page also appears under **Settings → Devices**.
-4. The first Libre 3 NFC scan normally downloads the required connection
-   credentials from the pinned public source, verifies them, and saves them
-   encrypted on the phone. To prefetch them or retry a failed download, expand
-   **Connection credentials** and tap **Download identities** while online.
-   Saved credentials work offline. Import a Lingo identity file here before
-   scanning a Lingo.
+4. For Libre 3 and 3 Plus, the first NFC scan verifies and saves the bundled
+   credentials offline. To set them up in advance or restore them after removal,
+   expand **Connection credentials** and tap **Set up credentials**. Import a
+   Lingo identity file here before scanning a Lingo.
 5. Leave **Use LibreView account ID** enabled for sensors started by
    Juggluco. An absent account ID refuses the scan with the legacy 0xF8 result.
    Only choose this phone's own ID deliberately, for the intended activation.
 6. Scan the Libre 3 / 3 Plus sensor with NFC once the credentials are ready.
 
 Do not send identity JSON, private keys, NFC PINs, kAuth, account IDs or unredacted
-HCI captures in a public issue. App keys and cached authorization are encrypted
-with Android Keystore. Connection secrets and the phone-owned receiver ID are
+HCI captures in a public issue. Android Keystore protects installed copies and cached authorization.
+The shared app key can be extracted from the APK. Connection secrets and the phone-owned receiver ID are
 excluded from settings import and export; Android application backup is disabled.
 
 ## End-user acceptance tests
@@ -42,7 +40,7 @@ excluded from settings import and export; Android application backup is disabled
 | Scenario | Steps | Expected result / evidence |
 |---|---|---|
 | Fresh activation (A0) | Scan an unused test sensor, accept the dialog, wait for warmup. | Full authorization completes, current reading appears after warmup. Calendar offer initially checked. Record timing and status. |
-| Update from a build with the proprietary driver | Install over a build that was reading a Libre 3, online, without scanning. | The sensor reconnects on this driver after the credential download; the old series ends where the new one starts. The selected Libre 3 keeps the main role. |
+| Update from a build with the proprietary driver | Install over a build that was reading a Libre 3, offline, without scanning. | The sensor reconnects on this driver with the bundled credentials; the old series ends where the new one starts. The selected Libre 3 keeps the main role. |
 | Existing-sensor takeover (A8) | With the matching receiver ID, rescan a sensor started by Juggluco or the official app. | One managed callback. Current and recovered history appear. Calendar offer initially unchecked. |
 | Watch direct | With a Libre 3 on the phone, choose direct-to-watch. | The watch receives the pairing, credentials and cached key, connects with the cached key, and the phone yields. |
 | Cached reconnect | Move out of range, return; then disconnect/reconnect once in settings. | Re-authorizes using cached kAuth without another NFC scan; no duplicate callbacks or duplicate Room rows. |
@@ -61,8 +59,9 @@ excluded from settings import and export; Android application backup is disabled
 | Account lookup while settings is open | Leave the receiver-ID page open while LibreView account lookup completes; also change the account number manually. | The displayed receiver ID refreshes to the value NFC will use. |
 | Receiver-ID storage failure | If saving the phone-owned ID fails, check the settings page and retry after restoring storage. | An error is shown with Try again; NFC remains blocked until a durable ID write succeeds. |
 | Settings migration storage failure | Upgrade an earlier preview when storage cannot save the migrated settings, then reopen setup and retry after restoring storage. | Setup remains usable with the existing choices; legacy settings remain until the new copy is saved. Settings export refuses an incomplete migration. |
-| Remove identities | Remove the identity set; then download or import one in Settings. | All cached kAuth is cleared and nothing downloads on its own. The driver reconnects as soon as a set is installed. |
-| Credential download offline | Update or hand over a sensor with no network, then reconnect to the internet. | The driver waits for credentials; the download retries (1, 2, 5, 15, then every 30 minutes) and the sensor connects once it succeeds. |
+| Remove identities | Remove the identity set; then set it up again or import one in Settings. | All cached kAuth is cleared and the app waits for explicit setup. The driver reconnects as soon as a set is installed. |
+| First scan offline | With no installed identities and no network, scan a Libre 3 or 3 Plus using the default source. | The APK supplies the verified identity before the NFC command. |
+| Custom source offline | With a custom source and no installed identities, reconnect a migrated sensor offline, then restore internet access. | Glucy respects the custom source and retries after 1, 2, 5, 15, then every 30 minutes. |
 | LibreView upload | With LibreView upload enabled, run a sensor for a few hours, including a short Bluetooth outage. | LibreView shows a Libre 3 sensor with five-minute history (not 15-minute averages). A migrated sensor's earlier history does not appear twice. |
 | Identity loading | Reopen settings with an installed set and enable immediately. | Existing set is retained; it is not replaced by a configured download before loading finishes. |
 | Two sensors / replacement | Pair two distinct test sensors and switch the current one. | Separate addresses, keys, history, status and retry state. Removing one leaves the other intact. |
@@ -154,14 +153,14 @@ services used are the generic managed-sensor mirror and lifecycle services.
   (`Libre3Persistence.exportForWatch` / `importFromPhone`). Keystore-sealed values
   travel unsealed inside the Wear Data Layer and are sealed again on the watch. A watch
   that was reading a Libre 3 through the removed driver converts its own record the same
-  way as the phone and downloads credentials itself if it is online. Not hardware-tested.
+  way as the phone and can install credentials from its own APK. Not hardware-tested.
 - **Lingo:** The managed driver recognizes NFC product type 9 with security version 3.
   Before scanning, use **Sensors → Add sensor → Libre → Libre 3 → Connection credentials**
   to import the matching Lingo app identity. The JSON file requires the certificate
   and matching P-256 scalar for the Lingo v3 app identity. The certificate must match
   the certificate fingerprint in `Libre3Lingo.kt`. The app keeps the identity and
   cached authorization in the device-local store. The regular Libre 3 identity
-  download does not supply it. First pairing uses upstream's receiver ID 1001.
+  bundle does not supply it. First pairing uses upstream's receiver ID 1001.
   Live readings prefer the sensor's uncapped glucose, as upstream Juggluco does.
   Its minutes are dated by the Libre 3 life count rule and grid above, with no
   Lingo-specific timing. That is assumed, not verified: the only Lingo capture is
@@ -173,7 +172,7 @@ services used are the generic managed-sensor mirror and lifecycle services.
 - **Legacy history continuity:** managed ID is `<serial>`; legacy ID was
   `E07A-XX<serial>`. Existing history remains in its original series. The
   proprietary 149-byte auth blob cannot be converted, so the first connection after
-  the update is a full authorization with the downloaded identities.
+  the update is a full authorization with the installed identities.
 - **Earlier WIP installs:** a native mirror created by an earlier preview may have
   smaller mapped storage geometry. Writes are bounded to the actual capacity,
   and that mirror is never cleared to enlarge it. Restart the app once after
@@ -192,11 +191,12 @@ services used are the generic managed-sensor mirror and lifecycle services.
   `qWbA3dXIHU2sU51oYtdYlouSfkCx-GczN2swLQb0upk`; the SHA-256 of the
   decompressed JSON is `ab18ce8bcb978526e102cc5e16440f06d2aee19426c26a15dd0013d66e9995ed`.
   Both compressed download and decompressed output are bounded to 64 KiB;
-  decompressor memory is limited to 80 MiB (the upstream XZ file declares a 64 MiB dictionary). The APK contains this metadata,
-  rather than the private-key payload. Advanced file import/custom sources and
-  the `-Plibre3IdentitySource=...` build override remain available.
+  decompressor memory is limited to 80 MiB (the upstream XZ file declares a 64 MiB dictionary). [Distribution builds](distribution.md)
+  include the pinned JSON in both APKs. A build without the asset uses the mirrors
+  at runtime. Custom sources, file import and the `-Plibre3IdentitySource=...`
+  build override remain available.
 - **Removal:** Remove clears cached keys and blocks automatic provisioning until
-  an explicit download or import. Reopening the page does not undo it.
+  explicit setup or import. Reopening the page does not undo it.
 - **Exported settings:** the receiver-source choice and custom source metadata
   are in a separate exportable preference file. The receiver ID, PINs, identities
   and cached authorization stay local and are excluded from settings exports.

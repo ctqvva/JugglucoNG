@@ -8,8 +8,8 @@
 // set is selected.
 //
 // The default download metadata matches xDrip4iOS Libre3IdentityStore.swift at f7447f1c.
-// Only metadata ships in the APK. HTTPS downloads may be plain JSON or XZ-compressed JSON;
-// both are bounded, and the uncompressed bytes must match the pinned digest before parsing.
+// Distribution APKs contain the verified JSON. Custom sources and builds without the asset
+// can fetch plain JSON or XZ-compressed JSON. Every path checks the pin before parsing.
 
 package tk.glucodata.drivers.libre3
 
@@ -49,6 +49,7 @@ data class Libre3IdentitySource(val version: String, val sha256: String, val url
 }
 
 object Libre3IdentityProvisioning {
+    const val BUNDLED_ASSET = "libre3-app-identities-1.json"
     val defaultSource = Libre3IdentitySource(
         "app-identities-1",
         "ab18ce8bcb978526e102cc5e16440f06d2aee19426c26a15dd0013d66e9995ed",

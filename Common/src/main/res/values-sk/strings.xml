@@ -715,9 +715,9 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="libre3_managed_settings_desc">ID prijímača a prihlasovacie údaje pripojenia</string>
     <string name="libre3_managed_receiver_account">Použiť ID účtu LibreView</string>
     <string name="libre3_managed_receiver_desc">ID prijímača %1$s</string>
-    <string name="libre3_managed_identity_none">Nestiahnuté</string>
+    <string name="libre3_managed_identity_none">Nenastavené</string>
     <string name="libre3_managed_identity_list">Sada identity aplikácie %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Glucy tieto prihlasovacie údaje zvyčajne stiahne, keď naskenujete senzor Libre 3.</string>
+    <string name="libre3_managed_identity_desc">Glucy používa tieto údaje na pripojenie k senzorom Libre 3.</string>
     <string name="libre3_managed_receiver_own">ID prijímača telefónu %1$s</string>
     <string name="libre3_managed_receiver_help">Pri presune aktívneho senzora použite rovnaké ID prijímača.</string>
     <string name="libre3_managed_credentials">Prihlasovacie údaje pripojenia</string>
@@ -726,7 +726,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="libre3_managed_remove_title">Odstrániť prihlasovacie údaje pripojenia?</string>
     <string name="libre3_managed_remove_desc">Pripojené senzory môžu prestať odosielať namerané hodnoty, kým sa prihlasovacie údaje neobnovia.</string>
     <string name="libre3_managed_identity_source">Zdroj %1$s (sha256 %2$s…) z %3$s</string>
-    <string name="libre3_managed_identity_download">Stiahnuť identity</string>
+    <string name="libre3_managed_identity_download">Nastaviť údaje pripojenia</string>
     <string name="libre3_managed_source_url">URL zdroja identity (https)</string>
     <string name="libre3_managed_source_digest">SHA-256 súboru identity</string>
     <string name="libre3_managed_source_save">Použiť tento zdroj</string>
@@ -736,7 +736,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="libre3_managed_identity_remove">Odstrániť</string>
     <string name="libre3_managed_identity_imported">Importovaných identít aplikácie: %1$d</string>
     <string name="libre3_managed_identity_import_failed">Prihlasovacie údaje pripojenia sa nepodarilo načítať: %1$s</string>
-    <string name="libre3_managed_identity_missing">V časti Senzory otvorte Pridať senzor → Libre → Libre 3 a stiahnite prihlasovacie údaje pripojenia.</string>
+    <string name="libre3_managed_identity_missing">Ak chcete nastaviť údaje pripojenia, otvorte Senzory → Pridať senzor → Libre → Libre 3.</string>
     <string name="libre3_lingo_identity_missing">V časti Senzory otvorte Pridať senzor → Libre → Libre 3 a pred skenovaním importujte súbor identity Lingo.</string>
     <string name="libre3_lingo_version_unsupported">Tento senzor Lingo používa nepodporovanú verziu zabezpečenia.</string>
     <string name="libre3_activation_legacy_fallback">Aktiváciu Libre 3 s otvoreným zdrojovým kódom sa nepodarilo overiť; používa sa osvedčená metóda.</string>

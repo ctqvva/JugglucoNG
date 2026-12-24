@@ -281,7 +281,7 @@ object Libre3Registry {
     /**
      * A sensor the removed proprietary driver was reading. Its native record still holds what
      * the NFC scan gave it (BLE address, PIN, start time), which is all this driver needs: it
-     * authorizes with the downloaded identities, so no rescan is necessary. The legacy record
+     * authorizes with the installed identities, so no rescan is necessary. The legacy record
      * is finished (its history stays), the main-sensor role moves over, and the callback
      * returned here takes the legacy one's place in the roster.
      */
@@ -349,13 +349,13 @@ object Libre3Registry {
         }
     }
 
-    /** Minutes before each retry of a failed automatic download; the last value repeats. */
+    /** Minutes before each retry of a failed automatic setup; the last value repeats. */
     internal val CREDENTIAL_RETRY_MINUTES = longArrayOf(1, 2, 5, 15, 30)
 
     /**
-     * A driver found no connection credentials. Download them in the background (once at a
+     * A driver found no connection credentials. Set them up in the background (once at a
      * time) and wake every driver that was waiting, so a moved or handed-over sensor connects
-     * without anyone opening Settings. A failed download (offline, server down) is retried with
+     * without anyone opening Settings. Failed setup is retried with
      * backoff while a driver still waits; credentials the user removed are not fetched again.
      */
     @JvmStatic
@@ -369,7 +369,7 @@ object Libre3Registry {
         var retryInMinutes = 0L
         try {
             val installed = runCatching { Libre3Persistence.ensureIdentities(context) }
-                .onFailure { Log.w(TAG, "credential download failed: ${it.message}") }
+                .onFailure { Log.w(TAG, "credential setup failed: ${it.message}") }
                 .getOrDefault(false)
             if (installed) {
                 failedDownloads.set(0)
@@ -385,7 +385,7 @@ object Libre3Registry {
             }
         } finally {
             if (retryInMinutes > 0L) {
-                Log.i(TAG, "credential download retry in $retryInMinutes min")
+                Log.i(TAG, "credential setup retry in $retryInMinutes min")
                 credentialExecutor.schedule({ downloadCredentials(context) }, retryInMinutes, java.util.concurrent.TimeUnit.MINUTES)
             } else {
                 provisioning.set(false)
@@ -396,7 +396,7 @@ object Libre3Registry {
     private fun waitingForCredentials(): List<Libre3BleManager> =
         SensorBluetooth.gattcallbacks.filterIsInstance<Libre3BleManager>().filter { it.isWaitingForCredentials() }
 
-    /** Credentials were installed (download, file import, watch handoff): reconnect who waited. */
+    /** Credentials were installed (APK, download, file import, watch handoff): reconnect who waited. */
     @JvmStatic
     fun wakeDriversWaitingForCredentials() {
         waitingForCredentials().forEach { it.softReconnect() }

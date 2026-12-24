@@ -148,9 +148,25 @@ int main() {
             (root / 'scripts/dist').mkdir(parents=True)
             shutil.copy(ROOT / 'scripts/build-dist.sh', root / 'scripts/build-dist.sh')
             shutil.copy(ROOT / 'scripts/dist/turn.py', root / 'scripts/dist/turn.py')
-            (root / 'scripts/dist/dist.py').write_text('import sys\nTARGETS={"phone": []}\nprint(":Common:assembleMobileRelease")\n')
+            (root / 'scripts/dist/dist.py').write_text('''import sys
+from pathlib import Path
+TARGETS = {"phone": []}
+if sys.argv[1] == "libre3-assets":
+    assets = Path(sys.argv[sys.argv.index("--dir") + 1])
+    assets.mkdir()
+    (assets / "fixture.json").write_text("fixture")
+elif sys.argv[1] == "tasks":
+    print(":Common:assembleMobileRelease")
+''')
             gradle = root / 'gradlew'
-            gradle.write_text('#!/bin/sh\ntest -s "$ORG_GRADLE_PROJECT_distributionTurnDirectory/distribution-turn.hpp" || exit 22\nexit 23\n')
+            gradle.write_text('''#!/bin/sh
+test -s "$ORG_GRADLE_PROJECT_distributionTurnDirectory/distribution-turn.hpp" || exit 22
+for arg in "$@"; do
+    case "$arg" in -Plibre3IdentityAssets=*) assets=${arg#*=} ;; esac
+done
+test -s "$assets/fixture.json" && test ! -f "$assets/distribution-turn.hpp" || exit 24
+exit 23
+''')
             gradle.chmod(0o755)
             staged = root / 'build/dist/phone'
             staged.mkdir(parents=True)

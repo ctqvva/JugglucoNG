@@ -3550,9 +3550,9 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="libre3_managed_settings_desc">Alıcı kimliği ve bağlantı bilgileri</string>
     <string name="libre3_managed_receiver_account">LibreView hesap kimliğini kullan</string>
     <string name="libre3_managed_receiver_desc">Alıcı kimliği %1$s</string>
-    <string name="libre3_managed_identity_none">İndirilmedi</string>
+    <string name="libre3_managed_identity_none">Ayarlanmadı</string>
     <string name="libre3_managed_identity_list">Uygulama kimliği kümesi %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Glucy normalde bu bilgileri bir Libre 3 sensörünü taradığınızda indirir.</string>
+    <string name="libre3_managed_identity_desc">Glucy, Libre 3 sensörlerine bağlanmak için bu bilgileri kullanır.</string>
     <string name="libre3_managed_receiver_own">Telefonun alıcı kimliği %1$s</string>
     <string name="libre3_managed_receiver_help">Etkin bir sensörü aktarırken aynı alıcı kimliğini kullanın.</string>
     <string name="libre3_managed_credentials">Bağlantı kimlik bilgileri</string>
@@ -3561,7 +3561,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="libre3_managed_remove_title">Bağlantı kimlik bilgileri kaldırılsın mı?</string>
     <string name="libre3_managed_remove_desc">Bağlı sensörler, kimlik bilgileri geri yüklenene kadar ölçüm göndermeyi durdurabilir.</string>
     <string name="libre3_managed_identity_source">%3$s üzerinden %1$s kaynağı (sha256 %2$s…)</string>
-    <string name="libre3_managed_identity_download">Kimlikleri indir</string>
+    <string name="libre3_managed_identity_download">Bağlantı bilgilerini ayarla</string>
     <string name="libre3_managed_source_url">Kimlik kaynağı URL’si (https)</string>
     <string name="libre3_managed_source_digest">Kimlik dosyası SHA-256 özeti</string>
     <string name="libre3_managed_source_save">Bu kaynağı kullan</string>
@@ -3571,7 +3571,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="libre3_managed_identity_remove">Kaldır</string>
     <string name="libre3_managed_identity_imported">%1$d uygulama kimliği içe aktarıldı</string>
     <string name="libre3_managed_identity_import_failed">Bağlantı bilgileri yüklenemedi: %1$s</string>
-    <string name="libre3_managed_identity_missing">Bağlantı kimlik bilgilerini indirmek için Sensörler bölümünde Sensör ekle → Libre → Libre 3 yolunu açın.</string>
+    <string name="libre3_managed_identity_missing">Bağlantı bilgilerini ayarlamak için Sensörler → Sensör ekle → Libre → Libre 3 yolunu izleyin.</string>
     <string name="libre3_status_services_missing">Sensör hizmetleri eksik; yeniden deneniyor</string>
     <string name="libre3_lingo_identity_missing">Taramadan önce bir Lingo kimlik dosyası içe aktarmak için Sensörler bölümünde Sensör ekle → Libre → Libre 3 yolunu açın.</string>
     <string name="libre3_lingo_version_unsupported">Bu Lingo sensörü desteklenmeyen bir güvenlik sürümü kullanıyor.</string>

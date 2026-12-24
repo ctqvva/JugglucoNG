@@ -25,6 +25,23 @@ from production builds in 1.2.3. Missing/empty credentials stop the build before
 Gradle; every configured host, username and password must also be present in
 each requested APK's `libg.so`, for every selected ABI, before staging succeeds.
 
+For Libre 3 and 3 Plus, the wrapper retrieves the [pinned app identity](libre3-managed-handoff.md)
+from Turbo Gateway or Arweave at build time. Set `LIBRE3_IDENTITY_FILE` to an
+existing copy of the same JSON or XZ file to build without contacting those
+mirrors. The wrapper checks the decompressed SHA-256 before Gradle runs and
+checks the asset in each APK before staging. A missing or mismatched input
+stops the build. Keep the payload out of Git and logs. Anyone with the APK can
+extract this shared app key. Sensor PINs and pairing keys stay out of the build.
+
+Direct Gradle builds omit the asset by default and retain the runtime download.
+To test offline setup, prepare a fresh private directory and pass its absolute
+path to Gradle for either flavor.
+
+```sh
+python3 scripts/dist/dist.py libre3-assets --dir "$PWD/build/private/libre3-assets"
+./gradlew :Common:assembleMobileDebug -Plibre3IdentityAssets="$PWD/build/private/libre3-assets"
+```
+
 Verified outputs are in `build/dist/<target>/`. Only the requested variants are
 staged/reported. A failed build clears the previous distribution for that target.
 Raw `Common/build/outputs/apk` can still contain older variants; do not upload
