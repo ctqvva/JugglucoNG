@@ -227,7 +227,8 @@ object WatchInterop {
     }
 
     @JvmStatic
-    fun applyWearNodeRouting(nodeId: String, isGalaxy: Boolean, directOnWatch: Boolean, enterOnWatch: Boolean): Boolean {
+    @JvmOverloads
+    fun applyWearNodeRouting(nodeId: String, isGalaxy: Boolean, directOnWatch: Boolean, enterOnWatch: Boolean, setupTarget: String? = null): Boolean {
         val netInfo = try {
             Natives.getmynetinfo(
                 nodeId,
@@ -245,7 +246,7 @@ object WatchInterop {
         val sender = getWearMessageSender() ?: return false
         return try {
             val changed = directOnWatch != WearRoutingRequest.directRequested(nodeId)
-            val target = if (changed && directOnWatch) SensorIdentity.resolveMainSensor() else WearRoutingRequest.assignedSensor(nodeId)
+            val target = if (changed && directOnWatch) setupTarget ?: SensorIdentity.resolveMainSensor() else WearRoutingRequest.assignedSensor(nodeId)
             // An incoming claim/netinfo can beat the send Task's return. Persist
             // the authoritative route before sending either message.
             val command = WearRoutingRequest.record(nodeId, directOnWatch, enterOnWatch, target)
@@ -287,15 +288,16 @@ object WatchInterop {
         val sender = getWearMessageSender() ?: return false
         if (enabled) {
             val context = Applic.app ?: MainActivity.thisone ?: return false
-            val payload = ManagedSensorHandoff.createOutgoingPayload(context)
-            if (!sender.sendSensorHandoff(nodeId, payload)) {
-                // The setting stands, and the setup is sent again at the
-                // watch's next sync handshake (AutoSensorSwitch
-                // .provisionIfNeeded), but say the push did not land.
-                WearToggleSync.push()
-                return false
+            val selected = SensorIdentity.resolveMainSensor()
+            if (selected != null) {
+                val payload = ManagedSensorHandoff.forSelectedSensor(context, selected)
+                if (!sender.sendSensorHandoff(nodeId, payload)) {
+                    // Retry at the next handshake; still mirror the setting.
+                    WearToggleSync.push()
+                    return false
+                }
+                AutoSensorSwitch.recordProvisioned(nodeId, selected)
             }
-            AutoSensorSwitch.recordProvisioned(nodeId, SensorIdentity.resolveMainSensor())
             AutoSensorSwitch.provisionIfNeeded(nodeId)
         }
         WearToggleSync.push()
@@ -305,14 +307,16 @@ object WatchInterop {
     @JvmStatic
     fun applyStandaloneSensorMode(nodeId: String, isGalaxy: Boolean, directOnWatch: Boolean, enterOnWatch: Boolean): Boolean {
         val sender = getWearMessageSender() ?: return false
-        if (directOnWatch) {
+        val selected = if (directOnWatch) {
+            (if (WearRoutingRequest.directRequested(nodeId)) WearRoutingRequest.assignedSensor(nodeId)
+             else SensorIdentity.resolveMainSensor()) ?: return false
+        } else null
+        if (selected != null) {
             val context = Applic.app ?: MainActivity.thisone ?: return false
-            val payload = ManagedSensorHandoff.createOutgoingPayload(context)
-            if (!sender.sendSensorHandoff(nodeId, payload)) {
-                return false
-            }
+            val payload = ManagedSensorHandoff.forSelectedSensor(context, selected)
+            if (!sender.sendSensorHandoff(nodeId, payload)) return false
         }
-        return applyWearNodeRouting(nodeId, isGalaxy, directOnWatch, enterOnWatch)
+        return applyWearNodeRouting(nodeId, isGalaxy, directOnWatch, enterOnWatch, selected)
     }
 
     /** Revoke this sensor's watch route and reconnect it on the phone. */
