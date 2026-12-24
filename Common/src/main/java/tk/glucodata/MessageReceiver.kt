@@ -268,7 +268,7 @@ class MessageReceiver: WearableListenerService() {
                     }
 
                     val keepPhoneRadio = !isWearable && Natives.getusebluetooth() &&
-                        SensorOwnershipRuntime.keepPhoneRadioForOtherSensors(sourceId)
+                        SensorOwnershipRuntime.keepPhoneRadioArmed(sourceId)
                     val applied = Natives.setmynetinfo(name, data, galaxy)
                     if (keepPhoneRadio && !Natives.getusebluetooth()) Natives.setusebluetooth(true)
                     // setmynetinfo turns the watch's Bluetooth off whenever the

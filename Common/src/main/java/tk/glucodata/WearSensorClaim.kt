@@ -125,6 +125,11 @@ object WearSensorClaim {
         val previousTarget = targetSensor()
         val wasRequested = isDirectRequested()
         val target = if (enabled) sensorId?.takeIf(SensorIdentity::isUsableSensorId) ?: previousTarget else null
+        // Repeated compatibility control packets must not throw away the first
+        // live acceptance, restart the deadline, or renew a hand-back window.
+        if (enabled == directRequested && enabled == wasRequested &&
+            (!enabled || (target != null && previousTarget != null && SensorIdentity.matches(target, previousTarget)))
+        ) return
         storeDirectRequested(enabled, target)
         synchronized(this) {
             directRequested = enabled

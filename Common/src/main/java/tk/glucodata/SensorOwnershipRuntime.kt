@@ -226,6 +226,18 @@ internal fun resolveYieldWindow(
 object SensorOwnershipRuntime {
     private const val LOG_ID = "SensorOwnership"
 
+    // Off by default. A local "adb shell setprop log.tag.GlucyHandoff VERBOSE"
+    // enables provenance checks without logging measurements, addresses, IDs
+    // or sample timestamps. No new control or remotely accessible endpoint.
+    private fun traceLocalRoute(event: String, serial: String, owns: Boolean) {
+        if (!android.util.Log.isLoggable("GlucyHandoff", android.util.Log.VERBOSE)) return
+        runCatching {
+            val family = tk.glucodata.drivers.ManagedSensorIdentityRegistry.resolvePersistedFamily(serial)?.name ?: "OTHER"
+            val assigned = if (Applic.isWearable) WearSensorClaim.prefersSensor(serial) else assignedToWatch(serial)
+            android.util.Log.v("GlucyHandoff", "event=$event family=$family owns=$owns assignedToWatch=$assigned")
+        }
+    }
+
     /** How often each device says what it is holding. */
     private const val ANNOUNCE_INTERVAL_MS = 60_000L
 
@@ -385,6 +397,7 @@ object SensorOwnershipRuntime {
         val target = serial?.trim()?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return
         val now = System.currentTimeMillis()
         val stamp = if (timestampMs > 0L) timestampMs else now
+        traceLocalRoute("local-live", target, owns = true)
         val id = key(target)
         localReadings[id] = stamp
         val previousSeenAt = localReadingSeenAt.put(id, LocalReadingReceipt(stamp, now))?.arrivalTimeMs
@@ -530,11 +543,14 @@ object SensorOwnershipRuntime {
     /** Newer builds arbitrate each sensor independently. A legacy netinfo claim
      * must not globally switch off the phone radio while a second driver is active. */
     @JvmStatic
-    fun keepPhoneRadioForOtherSensors(nodeId: String): Boolean {
+    fun keepPhoneRadioArmed(nodeId: String): Boolean {
         if (Applic.isWearable) return false
         val prefs = Applic.app?.getSharedPreferences("wear_routing_request", android.content.Context.MODE_PRIVATE)
             ?: return false
         if (!prefs.getBoolean("direct.$nodeId", false)) return false
+        // Even a single-lane phone must remain capable of recovering from a
+        // missing watch when the user explicitly enabled automatic switching.
+        if (AutoSensorSwitch.isEnabled()) return true
         val target = prefs.getString("sensor.$nodeId", null) ?: return false
         return runCatching { SensorBluetooth.mygatts()?.any {
             SensorIdentity.isUsableSensorId(it.SerialNumber) && !it.pauseRequested() &&
@@ -670,6 +686,7 @@ object SensorOwnershipRuntime {
         var probed = false
         sensors().forEach { serial ->
             val owns = holdsSensor(serial, now)
+            traceLocalRoute("status", serial, owns)
             val newest = localReadingSeenAt[key(serial)]?.sampleTimeMs ?: 0L
             val id = key(serial)
             // The reading time changes every minute by nature, so it is not part
@@ -957,6 +974,16 @@ object SensorOwnershipRuntime {
 
     private fun resume(serial: String, reason: String = "the other device is no longer reading it") {
         releaseState.resume(serial)
+        if (!Applic.isWearable && autoSwitchEnabled() && assignedToWatch(serial) &&
+            !runCatching { Natives.getusebluetooth() }.getOrDefault(true)
+        ) {
+            // Recover a disabled native radio left by an older build’s direct
+            // claim, but only on the actual transition back to this phone.
+            MessageReceiver.runNativeOp("restore phone radio for hand-back") {
+                if (autoSwitchEnabled() && assignedToWatch(serial) && !Natives.getusebluetooth() &&
+                    !releaseState.isReleased(serial)) Applic.app?.let { Applic.setbluetooth(it, true) }
+            }
+        }
         val gatt = findGatt(serial)
         if (gatt == null) {
             // Nothing to reconnect: this device has no driver for the sensor, so
