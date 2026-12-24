@@ -12,6 +12,10 @@ enum class SensorHandoffUiState {
     STREAMING_FROM_WATCH,
 }
 
+/** Legacy native netinfo reports 1 only for a recent, confirmed direct route on this node. */
+internal fun shouldRestorePhoneCompanionRadio(previouslyEnabled: Boolean, recentNativeRoute: Int): Boolean =
+    previouslyEnabled || recentNativeRoute == 1
+
 internal fun resolveSensorHandoffUiState(
     companionEnabled: Boolean,
     releasedLocally: Boolean,
@@ -555,9 +559,9 @@ object SensorOwnershipRuntime {
         // Even a single-lane phone must remain capable of recovering from a
         // missing watch when the user explicitly enabled automatic switching.
         if (AutoSensorSwitch.isEnabled()) return true
-        val target = prefs.getString("sensor.$nodeId", null) ?: return false
+        val target = WearRoutingRequest.assignedSensor(nodeId) ?: return false
         return runCatching { SensorBluetooth.mygatts()?.any {
-            SensorIdentity.isUsableSensorId(it.SerialNumber) && !it.pauseRequested() &&
+            SensorIdentity.isUsableSensorId(it.SerialNumber) && (!it.pauseRequested() || hasStoodDown(it.SerialNumber)) &&
                 !SensorIdentity.matches(it.SerialNumber, target)
         } == true }.getOrDefault(false)
     }

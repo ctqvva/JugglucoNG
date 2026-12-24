@@ -267,10 +267,21 @@ class MessageReceiver: WearableListenerService() {
                         galaxy = isGalaxy(node)
                     }
 
-                    val keepPhoneRadio = !isWearable && Natives.getusebluetooth() &&
-                        SensorOwnershipRuntime.keepPhoneRadioArmed(sourceId)
+                    val phoneRadioWasEnabled = !isWearable && Natives.getusebluetooth()
                     val applied = Natives.setmynetinfo(name, data, galaxy)
-                    if (keepPhoneRadio && !Natives.getusebluetooth()) Natives.setusebluetooth(true)
+                    if (!isWearable && !Natives.getusebluetooth() &&
+                        SensorOwnershipRuntime.keepPhoneRadioArmed(sourceId) &&
+                        shouldRestorePhoneCompanionRadio(phoneRadioWasEnabled, Natives.directsensorwatch(name))
+                    ) {
+                        // A previous build may already have turned the native flag off for this
+                        // very watch. Repair only a fresh confirmed companion claim, not an
+                        // unrelated manually disabled phone radio. Running drivers need no kick.
+                        if (phoneRadioWasEnabled || SensorBluetooth.blueone?.bluetoothStarted == true) {
+                            Natives.setusebluetooth(true)
+                        } else {
+                            Applic.app?.let { Applic.setbluetooth(it, true) }
+                        }
+                    }
                     // setmynetinfo turns the watch's Bluetooth off whenever the
                     // phone says it reads the sensor; automatic switching needs
                     // it on. See AutoSensorSwitch.keepWatchRadioArmed.

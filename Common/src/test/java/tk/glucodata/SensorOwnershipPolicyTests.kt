@@ -37,6 +37,14 @@ class SensorOwnershipPolicyTests {
     )
 
     @Test
+    fun legacyWatchClaimCanRearmAnEligiblePhoneWithoutOverridingAnUnrelatedRadioOff() {
+        assertTrue(shouldRestorePhoneCompanionRadio(true, -1))
+        assertTrue(shouldRestorePhoneCompanionRadio(false, 1))
+        assertFalse(shouldRestorePhoneCompanionRadio(false, -1))
+        assertFalse(shouldRestorePhoneCompanionRadio(false, 0))
+    }
+
+    @Test
     fun readsWhenNothingHasEverBeenHeardFromThePeer() {
         assertTrue(decide(peer = null))
     }
