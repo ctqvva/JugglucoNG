@@ -402,7 +402,7 @@ secrets. Signing workflow/controller runs must come from the main **branch**;
 the explicit owner gate can additionally trust an exact PR snapshot. Requesting
 an APK does not grant approval authority. No signing job has `contents: write`.
 
-### Optional Telegram release announcements
+### Optional community release announcements
 
 After the regular Release workflow verifies and publishes the complete asset set,
 its separate `notify-telegram` job posts one formatted changelog to the official
@@ -436,6 +436,22 @@ with no automatic retry: a timed-out request may have been delivered. Rerunning
 jobs from a previous successful publication attempt does not resend. Inspect the
 channel before manually posting after an ambiguous failure. Manual release
 promotion outside the Release workflow is not automatically announced.
+
+Discord uses an independent `notify-discord` job with the same publication
+gate, changelog selection, no-retry behavior, and read-only GitHub token. In
+your designated releases channel, open **Edit Channel → Integrations →
+Webhooks**, create an incoming webhook for release announcements, and copy
+its URL directly into the optional GitHub Actions secret:
+
+```sh
+gh secret set GLUCY_DISCORD_RELEASE_WEBHOOK_URL --repo ctqvva/Glucy
+```
+
+Use the official `https://discord.com/api/webhooks/…` URL; do not share the
+URL in chat or commit it. The webhook needs no server-wide bot privileges.
+One formatted embed links back to the full release, and notifications never
+ping individual users, roles, or everyone. Removing the secret disables
+Discord only. Existing releases are not backfilled.
 
 ## Private JNI inputs: inventory and provenance boundary
 

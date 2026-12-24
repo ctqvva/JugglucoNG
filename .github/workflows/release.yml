@@ -88,6 +88,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GLUCY_TELEGRAM_BOT_TOKEN: ${{ secrets.GLUCY_TELEGRAM_BOT_TOKEN }}
         run: python3 scripts/dist/notify-telegram.py
+  notify-discord:
+    needs: publish
+    # Do not repost if a successful publish job is reused in a later rerun.
+    if: github.repository_id == '1103477332' && github.repository_owner_id == '3178592' && github.ref == 'refs/heads/main' && !inputs.prerelease && needs.publish.outputs.published_attempt == github.run_attempt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Post public release changelog to Discord
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GLUCY_DISCORD_RELEASE_WEBHOOK_URL: ${{ secrets.GLUCY_DISCORD_RELEASE_WEBHOOK_URL }}
+        run: python3 scripts/dist/notify-discord.py
   update-readme:
     needs: publish
     runs-on: ubuntu-24.04
