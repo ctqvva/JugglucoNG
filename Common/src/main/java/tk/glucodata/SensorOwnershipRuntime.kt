@@ -234,7 +234,8 @@ object SensorOwnershipRuntime {
         runCatching {
             val family = tk.glucodata.drivers.ManagedSensorIdentityRegistry.resolvePersistedFamily(serial)?.name ?: "OTHER"
             val assigned = if (Applic.isWearable) WearSensorClaim.prefersSensor(serial) else assignedToWatch(serial)
-            android.util.Log.v("GlucyHandoff", "event=$event family=$family owns=$owns assignedToWatch=$assigned")
+            // Ordinary Log.v calls are compiled out of signed release builds.
+            android.util.Log.println(android.util.Log.VERBOSE, "GlucyHandoff", "event=$event family=$family owns=$owns assignedToWatch=$assigned")
         }
     }
 
