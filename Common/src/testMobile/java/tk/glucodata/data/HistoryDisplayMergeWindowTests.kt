@@ -198,9 +198,10 @@ class HistoryDisplayMergeWindowTests {
         for (minute in 0 until count) {
             val cloneTs = ORIGIN + minute * MINUTE_MS
             val nsTs = cloneTs + 30_000L
-            // Shrinking deltas along the alternating chain: |A_i - B_i| > |B_i - A_{i+1}| > ...
-            val cloneVal = 120f + (count - minute) * 0.04f
-            val nsVal = 120f - (count - minute) * 0.03f
+            // Shrinking deltas along the alternating chain (all within <= 1.0 mg/dL):
+            // |A_i - B_i| > |B_i - A_{i+1}| > ...
+            val cloneVal = 120f + (count - minute) * 0.025f
+            val nsVal = 120f - (count - minute) * 0.02f
             rows.add(
                 HistoryReading(
                     id = id++,
@@ -227,6 +228,8 @@ class HistoryDisplayMergeWindowTests {
             )
         }
         val store = Store(rows.sortedBy { it.timestamp })
+        // Every minute's replica pair must collapse even with no preferred sensor.
+        assertEquals(count, HistoryDisplayMerge.mergeReadings(store.rows, preferredSerial = null).size)
         val windows = listOf(
             ORIGIN to ORIGIN + 4 * MINUTE_MS,
             ORIGIN + 2 * MINUTE_MS to ORIGIN + 8 * MINUTE_MS,

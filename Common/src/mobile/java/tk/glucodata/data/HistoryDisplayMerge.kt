@@ -26,6 +26,8 @@ internal object HistoryDisplayMerge {
     private const val OVERLAP_PADDING_MS = tk.glucodata.GlucoseChartGap.THRESHOLD_MS
     private const val COVERAGE_SEGMENT_GAP_MS = 15L * 60L * 1000L
     private const val REPLICA_TIMESTAMP_TOLERANCE_MS = 30_000L
+    private const val REPLICA_CLOSE_TIMESTAMP_MS = 15_000L
+    private const val REPLICA_MATCH_ROUNDS = 2
     private const val REPLICA_VALUE_TOLERANCE_MGDL = 1f
 
 
@@ -158,10 +160,11 @@ internal object HistoryDisplayMerge {
     /**
      * How far beyond the requested window the rows must be read for
      * [mergeWindow] to agree with the whole merge at the edges: a minute bucket
-     * can straddle the edge, and the row that wins a bucket may sit just
-     * outside it.
+     * can straddle the edge, and two-round local replica matching inspects
+     * neighbors up to 2 minutes outside the window whose buckets can extend one
+     * minute further.
      */
-    const val WINDOW_PADDING_MS = 2L * SENSOR_MINUTE_BUCKET_MS
+    const val WINDOW_PADDING_MS = 3L * SENSOR_MINUTE_BUCKET_MS
 
     /**
      * The rows to read for a window: [WINDOW_PADDING_MS] each side, without
@@ -325,14 +328,15 @@ internal object HistoryDisplayMerge {
 
     /**
      * Pairs Nightscout and Clone deliveries of the same physical reading 1-to-1
-     * using mutual-best matching within [REPLICA_TIMESTAMP_TOLERANCE_MS] and
-     * [REPLICA_VALUE_TOLERANCE_MGDL].
+     * using bounded two-round mutual-best matching within
+     * [REPLICA_TIMESTAMP_TOLERANCE_MS] and [REPLICA_VALUE_TOLERANCE_MGDL].
      *
-     * Mutual-best matching inspects only each row's ±30s neighbors and its best
-     * candidate's ±30s neighbors (total radius ≤ 60s, well inside
-     * [WINDOW_PADDING_MS]). Unlike global cluster sorting, a long chain of
-     * 30s-offset readings cannot propagate pairing changes from outside the
-     * loaded window into [mergeWindow].
+     * Pairs within [REPLICA_CLOSE_TIMESTAMP_MS] (15s) rank first by timestamp
+     * proximity (and cannot form a 4-edge chain across 1-minute buckets, so two
+     * rounds exhaust them completely). Pairs between 15s and 30s prefer the
+     * same minute bucket first, which strictly alternates along any 30s-offset
+     * 1-minute chain so every replica pair collapses in round 1 without
+     * propagating decisions outside [WINDOW_PADDING_MS].
      */
     private fun collapseEquivalentDeliveries(
         readings: List<HistoryReading>,
@@ -357,52 +361,61 @@ internal object HistoryDisplayMerge {
             return StableDeliveryCollapse(readings, emptySet())
         }
 
-        val bestPartner = IntArray(readings.size) { -1 }
-        var windowLeft = 0
-        for (i in readings.indices) {
-            val current = readings[i]
-            val src = current.source
-            if (src != GlucoseReadingSource.NIGHTSCOUT && GlucoseReadingSource.cloneTransport(src) == null) {
-                continue
-            }
-            while (
-                windowLeft < i &&
-                current.timestamp - readings[windowLeft].timestamp > REPLICA_TIMESTAMP_TOLERANCE_MS
-            ) {
-                windowLeft++
-            }
-            var bestIndex = -1
-            var bestValueDelta = 0f
-            var j = windowLeft
-            while (j < readings.size) {
-                val candidate = readings[j]
-                if (candidate.timestamp - current.timestamp > REPLICA_TIMESTAMP_TOLERANCE_MS) break
-                if (j != i) {
-                    val valueDelta = replicatedDeliveryValueDelta(current, candidate)
-                    if (
-                        valueDelta != null &&
-                        (bestIndex < 0 || isBetterReplicaPair(
-                            current, candidate, valueDelta,
-                            current, readings[bestIndex], bestValueDelta,
-                            resolver,
-                        ))
-                    ) {
-                        bestIndex = j
-                        bestValueDelta = valueDelta
-                    }
-                }
-                j++
-            }
-            bestPartner[i] = bestIndex
-        }
-
+        val matched = BooleanArray(readings.size)
+        val bestPartner = IntArray(readings.size)
         val collapsed = ArrayList<HistoryReading>(readings.size)
         val winners = LinkedHashSet<HistoryReading>()
         var collapsedAny = false
-        for (i in readings.indices) {
-            val partnerIndex = bestPartner[i]
-            if (partnerIndex >= 0 && bestPartner[partnerIndex] == i) {
-                if (i < partnerIndex) {
+
+        for (round in 0 until REPLICA_MATCH_ROUNDS) {
+            bestPartner.fill(-1)
+            var windowLeft = 0
+            for (i in readings.indices) {
+                if (matched[i]) continue
+                val current = readings[i]
+                val src = current.source
+                if (src != GlucoseReadingSource.NIGHTSCOUT && GlucoseReadingSource.cloneTransport(src) == null) {
+                    continue
+                }
+                while (
+                    windowLeft < i &&
+                    current.timestamp - readings[windowLeft].timestamp > REPLICA_TIMESTAMP_TOLERANCE_MS
+                ) {
+                    windowLeft++
+                }
+                var bestIndex = -1
+                var bestValueDelta = 0f
+                var j = windowLeft
+                while (j < readings.size) {
+                    val candidate = readings[j]
+                    if (candidate.timestamp - current.timestamp > REPLICA_TIMESTAMP_TOLERANCE_MS) break
+                    if (j != i && !matched[j]) {
+                        val valueDelta = replicatedDeliveryValueDelta(current, candidate)
+                        if (
+                            valueDelta != null &&
+                            (bestIndex < 0 || isBetterReplicaPair(
+                                current, candidate, valueDelta,
+                                current, readings[bestIndex], bestValueDelta,
+                                resolver,
+                            ))
+                        ) {
+                            bestIndex = j
+                            bestValueDelta = valueDelta
+                        }
+                    }
+                    j++
+                }
+                bestPartner[i] = bestIndex
+            }
+
+            var matchedInRound = false
+            for (i in readings.indices) {
+                if (matched[i]) continue
+                val partnerIndex = bestPartner[i]
+                if (partnerIndex > i && !matched[partnerIndex] && bestPartner[partnerIndex] == i) {
+                    matched[i] = true
+                    matched[partnerIndex] = true
+                    matchedInRound = true
                     val left = readings[i]
                     val right = readings[partnerIndex]
                     val (nightscout, clone) = if (left.source == GlucoseReadingSource.NIGHTSCOUT) {
@@ -424,7 +437,12 @@ internal object HistoryDisplayMerge {
                     winners.add(merged)
                     collapsedAny = true
                 }
-            } else {
+            }
+            if (!matchedInRound) break
+        }
+
+        for (i in readings.indices) {
+            if (!matched[i]) {
                 collapsed.add(readings[i])
             }
         }
@@ -446,11 +464,16 @@ internal object HistoryDisplayMerge {
     ): Boolean {
         val timeDeltaA = abs(leftA.timestamp - rightA.timestamp)
         val timeDeltaB = abs(leftB.timestamp - rightB.timestamp)
-        if (timeDeltaA != timeDeltaB) return timeDeltaA < timeDeltaB
-        if (valueDeltaA != valueDeltaB) return valueDeltaA < valueDeltaB
+        val closeA = timeDeltaA <= REPLICA_CLOSE_TIMESTAMP_MS
+        val closeB = timeDeltaB <= REPLICA_CLOSE_TIMESTAMP_MS
+        if (closeA != closeB) return closeA
 
         val sameBucketA = leftA.timestamp / SENSOR_MINUTE_BUCKET_MS == rightA.timestamp / SENSOR_MINUTE_BUCKET_MS
         val sameBucketB = leftB.timestamp / SENSOR_MINUTE_BUCKET_MS == rightB.timestamp / SENSOR_MINUTE_BUCKET_MS
+        if (!closeA && sameBucketA != sameBucketB) return sameBucketA
+
+        if (timeDeltaA != timeDeltaB) return timeDeltaA < timeDeltaB
+        if (valueDeltaA != valueDeltaB) return valueDeltaA < valueDeltaB
         if (sameBucketA != sameBucketB) return sameBucketA
 
         val cloneA = if (leftA.source == GlucoseReadingSource.NIGHTSCOUT) rightA else leftA

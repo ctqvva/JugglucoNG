@@ -672,6 +672,38 @@ class HistoryDisplayMergeTests {
         }
     }
 
+    @Test
+    fun mergeReadings_thirtySecondOffsetShrinkingDeltasWithoutPreferredStillCollapsesEveryPair() {
+        val base = 14 * HOUR_MS
+        val rows = listOf(
+            reading(1, base, "X-REMOVED", 120.9f, 120.9f, GlucoseReadingSource.CLONE_TURN, 100L),
+            reading(2, base + 30_000L, "NSF-REMOVED", 120.0f, 120.0f, GlucoseReadingSource.NIGHTSCOUT, 200L),
+            reading(3, base + 60_000L, "X-REMOVED", 120.8f, 120.8f, GlucoseReadingSource.CLONE_TURN, 300L),
+            reading(4, base + 90_000L, "NSF-REMOVED", 120.1f, 120.1f, GlucoseReadingSource.NIGHTSCOUT, 400L),
+            reading(5, base + 120_000L, "X-REMOVED", 120.7f, 120.7f, GlucoseReadingSource.CLONE_TURN, 500L),
+            reading(6, base + 150_000L, "NSF-REMOVED", 120.2f, 120.2f, GlucoseReadingSource.NIGHTSCOUT, 600L),
+        )
+
+        val merged = HistoryDisplayMerge.mergeReadings(rows, preferredSerial = null)
+        assertEquals(3, merged.size)
+        assertEquals(listOf(base, base + 60_000L, base + 120_000L), merged.map(HistoryReading::timestamp))
+    }
+
+    @Test
+    fun mergeReadings_closeTimestampThreeEdgeChainCollapsesBothPairs() {
+        val base = 15 * HOUR_MS
+        val rows = listOf(
+            reading(1, base + 46_000L, "X-CLOSE", 110f, 110f, GlucoseReadingSource.CLONE_TURN, 100L),
+            reading(2, base + 60_000L, "NSF-CLOSE", 110f, 110f, GlucoseReadingSource.NIGHTSCOUT, 200L),
+            reading(3, base + 73_000L, "X-CLOSE", 110f, 110f, GlucoseReadingSource.CLONE_TURN, 300L),
+            reading(4, base + 85_000L, "NSF-CLOSE", 110f, 110f, GlucoseReadingSource.NIGHTSCOUT, 400L),
+        )
+
+        val merged = HistoryDisplayMerge.mergeReadings(rows, preferredSerial = null)
+        assertEquals(2, merged.size)
+        assertEquals(listOf(base + 46_000L, base + 73_000L), merged.map(HistoryReading::timestamp))
+    }
+
     private fun reading(
         id: Long,
         timestamp: Long,
