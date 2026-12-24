@@ -39,6 +39,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -218,6 +219,94 @@ class Libre3GattSessionSimulationTest {
         }
         connect()
         assertTrue(manager.getManagedUiSnapshot(sensorId)!!.recoveryHint.isNotEmpty())
+    }
+
+    @Test fun longHistoryReplayKeepsTheLinkAndCommitsLiveMinutesDuringTheTransfer() {
+        // The minute stream is current, but the history request starts at minute 5 (#1260).
+        field("lastLifeCount").setInt(manager, life - 1)
+        sim.answerControls = false
+        val gatt = connect()
+        assertArrayEquals(Libre3ControlCommand.historicalFrom(5), sim.controls.single())
+        repeat(65) { page ->
+            advance(1_000)
+            sim.sendHistory(65 + page * 30)
+            if (page == 59) sim.sendGlucose(life + 1, 104)
+            settle()
+            if (page == 2) assertTrue(roomWrites.contains(lifeTime(life)))
+        }
+        assertTrue(roomWrites.contains(lifeTime(life + 1)))
+        assertEquals(104f, field("lastReadingMgdl").get(manager) as Float)
+        assertFalse(gatt in sim.closed)
+        assertEquals(0, Libre3Persistence.getLastHistoricLifeCount(context, sensorId))
+        sim.completeControl()
+        settle()
+        assertEquals((life - 16) / 5 * 5, Libre3Persistence.getLastHistoricLifeCount(context, sensorId))
+        assertEquals(Libre3BleManager.Phase.STREAMING, manager.phase)
+    }
+
+    @Test fun stalledHistoryLeavesLiveDataRunningAndRetriesOnlyOnAFreshLink() {
+        field("lastLifeCount").setInt(manager, life - 1)
+        sim.answerControls = false
+        val gatt = connect()
+        sim.sendHistory(65)
+        settle()
+        advance(20_000)
+        sim.sendHistory(65) // A repeated page is not forward progress.
+        sim.sendGlucose(life + 1, 101)
+        settle()
+        advance(11_000)
+        assertFalse(gatt in sim.closed)
+        assertNull(field("controlInFlight").get(manager))
+        sim.completeControl()
+        sim.sendStatus()
+        sim.sendGlucose(life + 2, 102)
+        settle()
+        advance(2_500)
+        assertEquals(1, sim.controls.size)
+        assertEquals(0, Libre3Persistence.getLastHistoricLifeCount(context, sensorId))
+        assertTrue(roomWrites.contains(lifeTime(life + 2)))
+        assertEquals(Libre3BleManager.Phase.STREAMING, manager.phase)
+        manager.onConnectionStateChange(gatt, 19, BluetoothProfile.STATE_DISCONNECTED)
+        settle()
+        sim.reconnect(life + 3, 103)
+        sim.answerControls = true
+        connect()
+        assertArrayEquals(Libre3ControlCommand.historicalFrom(5), sim.controls.single())
+        assertTrue(Libre3Persistence.getLastHistoricLifeCount(context, sensorId) > 0)
+    }
+
+    @Test fun clinicalProgressExtendsOnlyItsOwnDeadlineAndStillAllowsHistory() {
+        sim.answerControls = false
+        val gatt = connect()
+        advance(20_000)
+        sim.sendClinical(life - 2)
+        settle()
+        advance(20_000)
+        sim.sendClinical(life - 1)
+        sim.completeControl()
+        settle()
+        assertEquals(2, sim.controls.size)
+        advance(20_000)
+        sim.sendClinical(life)
+        settle()
+        advance(11_000)
+        assertNull(field("controlInFlight").get(manager))
+        assertFalse(gatt in sim.closed)
+    }
+
+    @Test fun lateWriteAckCannotStartAbandonedHistoryAndLiveWatchdogStillRuns() {
+        // The clinical completion can arrive before Android acknowledges its GATT write.
+        sim.holdControlAck = true
+        val gatt = connect()
+        assertEquals(1, sim.controls.size)
+        advance(31_000)
+        sim.acknowledgeControl()
+        settle()
+        assertEquals(1, sim.controls.size)
+        assertFalse(gatt in sim.closed)
+        advance(270_000)
+        assertTrue(gatt in sim.closed)
+        assertTrue(reconnectScheduled())
     }
 
     @Test fun firstPairStreamsBackfillsAndReconnectsWithCachedAuthorization() {
@@ -699,6 +788,7 @@ class SimulatedLibre3Sensor(private val appStaticPub: ByteArray, private val pin
     val created: MutableList<BluetoothGatt> = Collections.synchronizedList(mutableListOf())
     /** False: requests are recorded and left unanswered. */
     @Volatile var answerControls = true
+    var holdControlAck = false
     /** Every GATT the driver closed. */
     val closed: MutableSet<BluetoothGatt> = Collections.newSetFromMap(java.util.IdentityHashMap())
     fun discover() { hidden = emptyDiscoveries > 0; if (hidden) emptyDiscoveries-- }
@@ -758,14 +848,18 @@ class SimulatedLibre3Sensor(private val appStaticPub: ByteArray, private val pin
         // The sensor streams once the last data CCCD is freshly enabled.
         if (id == Libre3Gatt.PATCH_STATUS) {
             sendGlucose(life, liveMgdl)
-            val status = Libre3Bytes.parseHex("9d280000e0000704e4381300")!!
-            Libre3Bytes.putU16le(status, 2, errorData)
-            Libre3Bytes.putU16le(status, 8, life)
-            notify(Libre3Gatt.PATCH_STATUS, session.encryptInbound(Libre3Channel.PATCH_STATUS, status, inbound++))
+            sendStatus()
         }
     }
 
-    private fun sendGlucose(lifeCount: Int, mgdl: Int) {
+    fun sendStatus() {
+        val status = Libre3Bytes.parseHex("9d280000e0000704e4381300")!!
+        Libre3Bytes.putU16le(status, 2, errorData)
+        Libre3Bytes.putU16le(status, 8, life)
+        notify(Libre3Gatt.PATCH_STATUS, session.encryptInbound(Libre3Channel.PATCH_STATUS, status, inbound++))
+    }
+
+    fun sendGlucose(lifeCount: Int, mgdl: Int) {
         val p = Libre3Bytes.parseHex("e3386200d6ff0000f023d1386c000b62006c00200a9e03113d03100000")!!
         Libre3Bytes.putU16le(p, 0, lifeCount)
         Libre3Bytes.putU16le(p, 2, mgdl)
@@ -788,7 +882,9 @@ class SimulatedLibre3Sensor(private val appStaticPub: ByteArray, private val pin
                 return
             }
         }
-        events += { driver.onCharacteristicWrite(gatt, ch, BluetoothGatt.GATT_SUCCESS) }
+        if (id != Libre3Gatt.PATCH_CONTROL || !holdControlAck) {
+            events += { driver.onCharacteristicWrite(gatt, ch, BluetoothGatt.GATT_SUCCESS) }
+        }
         when (id) {
             Libre3Gatt.SEC_CERT_DATA -> certWrites += value
             Libre3Gatt.SEC_CHALLENGE_DATA -> challengeWrites += value
@@ -846,26 +942,38 @@ class SimulatedLibre3Sensor(private val appStaticPub: ByteArray, private val pin
         }
     }
 
+    fun acknowledgeControl() {
+        driver.onCharacteristicWrite(gatt, characteristic(Libre3Gatt.PATCH_CONTROL), BluetoothGatt.GATT_SUCCESS)
+    }
+
     private fun onControl(frame: ByteArray) {
         val seq = Libre3Bytes.u16le(frame, frame.size - 2)
         val plaintext = Libre3AesCcm(kEnc).decrypt(session.nonce(seq, 0), frame.copyOf(frame.size - 2), 4)
         controls += plaintext
         if (!answerControls) return
         when (plaintext[1].toInt()) {
-            0x01 -> for (minute in listOf(life - 2, life - 1)) { // clinical: the two minutes before now
-                val rec = ByteArray(Libre3ClinicalRecord.SIZE)
-                Libre3Bytes.putU16le(rec, 0, minute)
-                Libre3Bytes.putU16le(rec, 10, 100 + (life - minute))
-                Libre3Bytes.putU16le(rec, 12, 100)
-                notify(Libre3Gatt.CLINICAL_DATA, session.encryptInbound(Libre3Channel.CLINICAL_DATA, rec, inbound++))
-            }
-            0x00 -> { // history: one page of six five-minute values
-                val page = ByteArray(14)
-                Libre3Bytes.putU16le(page, 0, (life - 45) / 5 * 5)
-                for (i in 0 until 6) Libre3Bytes.putU16le(page, 2 + i * 2, 110 + i)
-                notify(Libre3Gatt.HISTORIC_DATA, session.encryptInbound(Libre3Channel.HISTORIC_DATA, page, inbound++))
-            }
+            0x01 -> for (minute in listOf(life - 2, life - 1)) sendClinical(minute)
+            0x00 -> sendHistory((life - 45) / 5 * 5)
         }
+        completeControl()
+    }
+
+    fun sendClinical(minute: Int) {
+        val rec = ByteArray(Libre3ClinicalRecord.SIZE)
+        Libre3Bytes.putU16le(rec, 0, minute)
+        Libre3Bytes.putU16le(rec, 10, 100 + (life - minute))
+        Libre3Bytes.putU16le(rec, 12, 100)
+        notify(Libre3Gatt.CLINICAL_DATA, session.encryptInbound(Libre3Channel.CLINICAL_DATA, rec, inbound++))
+    }
+
+    fun sendHistory(first: Int) {
+        val page = ByteArray(14)
+        Libre3Bytes.putU16le(page, 0, first)
+        for (i in 0 until 6) Libre3Bytes.putU16le(page, 2 + i * 2, 110 + i)
+        notify(Libre3Gatt.HISTORIC_DATA, session.encryptInbound(Libre3Channel.HISTORIC_DATA, page, inbound++))
+    }
+
+    fun completeControl() {
         notify(Libre3Gatt.PATCH_CONTROL, session.encryptInbound(Libre3Channel.PATCH_CONTROL, ByteArray(7), inbound++))
     }
 }
