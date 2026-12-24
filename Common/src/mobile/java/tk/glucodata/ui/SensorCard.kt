@@ -2602,6 +2602,14 @@ fun SensorCard(
                         }
                         }
                     }
+                    if (isLocallyEnabled && !isHandedOff && !sensor.isCloneSource && sensor.recoveryHint.isNotBlank()) {
+                        Text(
+                            text = sensor.recoveryHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        )
+                    }
 //                } // Close Column (content)
 //                } // Close Column (content)
 //            } // Close Row (color indicator wrapper)

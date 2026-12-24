@@ -182,6 +182,44 @@ class Libre3GattSessionSimulationTest {
     private fun lifeTime(lifeCount: Int): Long =
         Libre3Persistence.loadSensor(context, sensorId)!!.startTimeMs + (lifeCount + 1) * 60_000L
 
+    @Test fun onlyRepeatedPeerDropsWithChallengeCommandPendingSuggestAnNfcRescan() {
+        val hint = context.getString(tk.glucodata.R.string.libre3_status_rescan_nfc)
+        fun drop(status: Int, expected: Boolean) {
+            sim.disconnectAtChallengeCommand = status
+            connect()
+            assertEquals(Libre3BleManager.Phase.IDLE, manager.phase)
+            assertEquals(expected, manager.getManagedUiSnapshot(sensorId)!!.recoveryHint == hint)
+            assertTrue(reconnectScheduled())
+        }
+        drop(19, false)
+        drop(19, false)
+        drop(133, false)
+        repeat(3) { drop(19, it == 2) }
+        manager.onNfcRecordUpdated()
+        settle()
+        assertTrue(manager.getManagedUiSnapshot(sensorId)!!.recoveryHint.isEmpty())
+        repeat(3) { drop(19, it == 2) }
+        sim.disconnectAtChallengeCommand = null
+        connect()
+        assertEquals(Libre3BleManager.Phase.STREAMING, manager.phase)
+        assertTrue(manager.getManagedUiSnapshot(sensorId)!!.recoveryHint.isEmpty())
+    }
+
+    @Test fun cachedChallengeDropDoesNotCountTowardFullAuthorizationHint() {
+        val gatt = connect()
+        manager.onConnectionStateChange(gatt, 19, BluetoothProfile.STATE_DISCONNECTED)
+        settle()
+        sim.reconnect(nextLife = life + 1, mgdl = 104)
+        sim.disconnectAtChallengeCommand = 19
+        repeat(3) {
+            connect() // One cached attempt, then two full attempts.
+            assertTrue(manager.getManagedUiSnapshot(sensorId)!!.recoveryHint.isEmpty())
+            assertTrue(reconnectScheduled())
+        }
+        connect()
+        assertTrue(manager.getManagedUiSnapshot(sensorId)!!.recoveryHint.isNotEmpty())
+    }
+
     @Test fun firstPairStreamsBackfillsAndReconnectsWithCachedAuthorization() {
         val gatt = connect()
 
@@ -637,6 +675,7 @@ class SimulatedLibre3Sensor(private val appStaticPub: ByteArray, private val pin
     private val ivEnc = ByteArray(8) { (0x30 + it).toByte() }
     private val session = Libre3DataPlaneSession(kEnc, ivEnc)
     private var liveMgdl = 98
+    var disconnectAtChallengeCommand: Int? = null
     var kAuth: ByteArray? = null
     var appCertificate: ByteArray? = null
     val commands = mutableListOf<Int>()
@@ -743,6 +782,12 @@ class SimulatedLibre3Sensor(private val appStaticPub: ByteArray, private val pin
             return
         }
         val ch = characteristic(id)
+        if (id == Libre3Gatt.SEC_COMMAND_RESPONSE && value.singleOrNull()?.toInt() == 0x08) {
+            disconnectAtChallengeCommand?.let { status ->
+                events += { driver.onConnectionStateChange(gatt, status, BluetoothProfile.STATE_DISCONNECTED) }
+                return
+            }
+        }
         events += { driver.onCharacteristicWrite(gatt, ch, BluetoothGatt.GATT_SUCCESS) }
         when (id) {
             Libre3Gatt.SEC_CERT_DATA -> certWrites += value

@@ -3552,6 +3552,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_status_identity_missing">Ingen Libre 3-appidentitet importerad</string>
     <string name="libre3_status_lingo_identity_missing">Ingen Lingo-appidentitet importerad</string>
     <string name="libre3_status_identity_rejected">Sensorn accepterade inte appidentiteten</string>
+    <string name="libre3_status_rescan_nfc">Skanna sensorn igen via NFC i automatiskt läge med den parkopplade telefonen</string>
     <string name="libre3_managed_receiver_save_failed">Mottagar-ID kunde inte sparas. Kontrollera enhetens lagring och försök igen. NFC-parkoppling är blockerad tills ID har sparats.</string>
 
     <string name="font_weight_light">Lätt</string>

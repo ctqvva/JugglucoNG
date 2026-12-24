@@ -53,6 +53,8 @@ class Libre3BleManager(sensorId: String) :
         /** The sensor kind downstream code (xDrip source name, display) uses for Libre 3. */
         const val SENSOR_GEN = SensorSourceResolver.SENSOR_KIND_LIBRE3
 
+        private const val RESCAN_AFTER_DROPS = 3
+
         const val LOG_LABEL = "Libre3"
 
         private const val RECONNECT_DELAY_MS = 3_000L
@@ -248,6 +250,7 @@ class Libre3BleManager(sensorId: String) :
     @Volatile private var lastReadingMs = 0L
     @Volatile private var lastReadingMgdl = Float.NaN
     @Volatile private var lastRate = Float.NaN
+    @Volatile private var challengeDrops = 0
     @Volatile private var lastNote: String = ""
 
     private val readingLock = Any()
@@ -334,6 +337,9 @@ class Libre3BleManager(sensorId: String) :
             uiFamily = ManagedSensorUiFamily.LIBRE3,
             connectionStatus = getConnectionStatus(),
             detailedStatus = getDetailedBleStatus(),
+            recoveryHint = if (challengeDrops >= RESCAN_AFTER_DROPS && !ended && !waitsForUser() && !pauseRequested()) {
+                text(tk.glucodata.R.string.libre3_status_rescan_nfc)
+            } else "",
             subtitleStatus = subtitle,
             startTimeMs = start,
             officialEndMs = end,
@@ -543,7 +549,7 @@ class Libre3BleManager(sensorId: String) :
         } else ""
         Log.i(TAG, "$sensorId: disconnected status=$status in $phase$progress")
         noteLossOfSignal(System.currentTimeMillis())
-        endLink()
+        endLink(status)
         scheduleReconnect()
     }
 
@@ -796,6 +802,7 @@ class Libre3BleManager(sensorId: String) :
     }
 
     private fun onAuthenticated(done: Libre3Handshake.Action.Authenticated) {
+        challengeDrops = 0
         Log.i(TAG, "$sensorId: authorized (${if (done.viaCache) "cached" else "full"})")
         val context = Applic.app ?: return
         if (credentialRevision != Libre3Persistence.credentialRevision(context)) {
@@ -1387,7 +1394,15 @@ class Libre3BleManager(sensorId: String) :
     }
 
     /** Per-link state goes; persisted marks and the sensor record stay. */
-    private fun endLink() {
+    private fun endLink(disconnectStatus: Int? = null) {
+        // #1252: the peer closed before Android acknowledged the final challenge command.
+        // This is a recovery suggestion only. It cannot establish that the PIN was stale.
+        val write = opInFlight as? GattOp.Write
+        val challengeDrop = disconnectStatus == 19 && !linkIsLingo && phase == Phase.AUTHENTICATING &&
+            handshake?.isFull == true && handshake?.stage == Libre3Handshake.Stage.AWAIT_PHASE6_READY &&
+            write?.uuid == Libre3Gatt.SEC_COMMAND_RESPONSE &&
+            write.value.singleOrNull()?.toInt() == Libre3Handshake.CMD_CHALLENGE_LOAD_DONE
+        challengeDrops = if (challengeDrop) (challengeDrops + 1).coerceAtMost(RESCAN_AFTER_DROPS) else 0
         linkUp = false
         flushBackfill()
         handler.removeCallbacks(setupDeadlineRunnable)

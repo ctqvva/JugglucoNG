@@ -3737,6 +3737,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="libre3_status_identity_missing">Aqoonsiga abka Libre 3 lama soo gelin</string>
     <string name="libre3_status_lingo_identity_missing">Aqoonsiga abka Lingo lama soo gelin</string>
     <string name="libre3_status_identity_rejected">Dareemuhu ma aqbalin aqoonsiga abka</string>
+    <string name="libre3_status_rescan_nfc">Mar kale ku sawir dareemaha NFC adigoo taleefanka lammaan ku jira habka tooska ah</string>
     <string name="libre3_managed_receiver_save_failed">Aqoonsiga qaataha lama kaydin karin. Hubi kaydka qalabka oo mar kale isku day. Isku xirka NFC waa xanniban yahay ilaa aqoonsiga la kaydiyo.</string>
 
     <string name="font_weight_light">Khafiif</string>

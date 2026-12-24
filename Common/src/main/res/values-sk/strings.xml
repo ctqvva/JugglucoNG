@@ -3769,6 +3769,7 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="libre3_status_identity_missing">Nie je importovaná žiadna totožnosť aplikácie Libre 3</string>
     <string name="libre3_status_lingo_identity_missing">Nie je importovaná žiadna totožnosť aplikácie Lingo</string>
     <string name="libre3_status_identity_rejected">Senzor neprijal totožnosť aplikácie</string>
+    <string name="libre3_status_rescan_nfc">Znova načítajte senzor cez NFC v automatickom režime na spárovanom telefóne</string>
     <string name="libre3_managed_receiver_save_failed">ID prijímača sa nepodarilo uložiť. Skontrolujte úložisko zariadenia a skúste to znova. Párovanie cez NFC je zablokované, kým sa ID neuloží.</string>
     <string name="font_weight_light">Tenké</string>
     <string name="font_weight_regular">Normálne</string>
