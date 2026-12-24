@@ -42,6 +42,7 @@ import tk.glucodata.HistoryReplaceOutcome
 import tk.glucodata.HistoryRepositoryAccess
 import tk.glucodata.HistorySyncAccess
 import tk.glucodata.Log
+import tk.glucodata.alerts.AlertRuntimeManager
 import tk.glucodata.logd
 import tk.glucodata.logi
 import tk.glucodata.Natives
@@ -357,6 +358,8 @@ class ICanHealthBleManager(
     private var calibrationAckTimeout: Runnable? = null
     @Volatile private var viewModeValue = 0
     @Volatile private var viewModeInitialized = false
+    // Live packets and recovered history write the pair from different threads. Leaf lock.
+    private val currentReadingLock = Any()
     @Volatile private var latestDriverGlucoseMgdl = Float.NaN
     @Volatile private var latestDriverReadingTimestampMs = 0L
     @Volatile private var mirrorHistoryMergeScheduled = false
@@ -1084,8 +1087,9 @@ class ICanHealthBleManager(
     }
 
     override fun getCurrentSnapshot(maxAgeMillis: Long): ICanHealthCurrentSnapshot? {
-        val timestampMs = latestDriverReadingTimestampMs
-        val glucoseMgdl = latestDriverGlucoseMgdl
+        val (timestampMs, glucoseMgdl) = synchronized(currentReadingLock) {
+            latestDriverReadingTimestampMs to latestDriverGlucoseMgdl
+        }
         if (timestampMs <= 0L || !glucoseMgdl.isFinite() || glucoseMgdl <= 0f) {
             return null
         }
@@ -4172,6 +4176,7 @@ class ICanHealthBleManager(
         var storedRecords = emptyList<ICanHealthHistoryReading>()
         var exhausted = emptyList<ICanHealthHistoryReading>()
         var savedCount = 0
+        val recovered = ArrayList<ICanHealthHistoryReading>()
         historyImport.persistPartial(
             write = { batch ->
                 storeHistoryBatch(batch.records, abandonRefused = Applic.isWearable &&
@@ -4218,10 +4223,13 @@ class ICanHealthBleManager(
                     }
                 }
                 savedCount += storedRecords.size
+                if (repairOutcome == null) recovered.addAll(storedRecords)
                 Log.i(TAG, "iCan history storage stored=${storedRecords.size} settled=${batch.records.size} " +
                     "nativeRefused=${exhausted.size} localRetry=${batch.isRetry}")
             },
         )
+        // Outside the GATT monitor: the alert runtime takes its own lock.
+        publishRecoveredCurrentReading(recovered)
         if (savedCount > 0) {
             if (hasObservedLiveMeasurement()) {
                 scheduleForegroundNotificationRefresh()
@@ -5564,15 +5572,35 @@ class ICanHealthBleManager(
             .getOrDefault(0L)
     }
 
+    /**
+     * A reading recovered after a reconnect is the current one until the next live packet.
+     * Without this the alerts kept evaluating the older live reading until it timed out.
+     */
+    private fun publishRecoveredCurrentReading(recovered: List<ICanHealthHistoryReading>) {
+        val newest = synchronized(currentReadingLock) {
+            ICanHealthHistoryPolicy.newerCurrentReading(
+                recovered, latestDriverReadingTimestampMs, System.currentTimeMillis(), Notify.glucosetimeout,
+            )?.also {
+                latestDriverGlucoseMgdl = it.glucoseMgdl
+                latestDriverReadingTimestampMs = it.timestampMs
+            }
+        } ?: return
+        Log.i(TAG, "Recovered seq=${newest.sequenceNumber} is the current reading; checking alerts")
+        runCatching { AlertRuntimeManager.ensureMonitoring() }
+            .onFailure { Log.stack(TAG, "publishRecoveredCurrentReading", it) }
+    }
+
     private fun rememberDriverCurrentReading(glucoseMgdl: Float, timestampMs: Long) {
         if (!glucoseMgdl.isFinite() || glucoseMgdl <= 0f || timestampMs <= 0L) {
             return
         }
-        if (timestampMs < latestDriverReadingTimestampMs) {
-            return
+        synchronized(currentReadingLock) {
+            if (timestampMs < latestDriverReadingTimestampMs) {
+                return
+            }
+            latestDriverGlucoseMgdl = glucoseMgdl
+            latestDriverReadingTimestampMs = timestampMs
         }
-        latestDriverGlucoseMgdl = glucoseMgdl
-        latestDriverReadingTimestampMs = timestampMs
         if (!hasLocalPersistedRecord()) {
             scheduleMirrorHistoryMerge()
         }

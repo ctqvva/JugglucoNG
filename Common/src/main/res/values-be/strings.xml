@@ -1959,6 +1959,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="cgm_readiness_exact_alarm_title">Дакладныя будзільнікі</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Планаванне дакладных будзільнікаў дазволена.</string>
     <string name="cgm_readiness_exact_alarm_detail">Дазвольце дакладныя будзільнікі для надзейных напамінаў, праверак перападключэння і тэрміновых трывог.</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Трывогі паверх іншых праграм</string>
+    <string name="cgm_readiness_alarm_over_apps_ready_detail">Трывогі могуць адкрывацца на ўвесь экран, калі вы карыстаецеся іншай праграмай.</string>
+    <string name="cgm_readiness_alarm_over_apps_detail">Без гэтага дазволу трывога паказваецца толькі як апавяшчэнне, калі вы карыстаецеся іншай праграмай.</string>
     <string name="cgm_readiness_full_screen_title">Поўнаэкранныя трывогі</string>
     <string name="cgm_readiness_full_screen_ready_detail">Трывогі могуць абуджаць заблакаваны экран.</string>
     <string name="cgm_readiness_full_screen_detail">Без гэтага дазволу трывогі больш не абуджаюць заблакаваны экран і паказваюцца толькі як апавяшчэнне. Android можа адклікаць яго пры кожным абнаўленні праграмы — правярайце пасля абнаўленняў.</string>

@@ -1964,6 +1964,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="cgm_readiness_exact_alarm_title">Точні будильники</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Планування точних будильників дозволено.</string>
     <string name="cgm_readiness_exact_alarm_detail">Дозвольте точні будильники для надійних нагадувань, перевірок перепідключення та термінових тривог.</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Тривоги поверх інших застосунків</string>
+    <string name="cgm_readiness_alarm_over_apps_ready_detail">Тривоги можуть відкриватися на весь екран, коли ви користуєтеся іншим застосунком.</string>
+    <string name="cgm_readiness_alarm_over_apps_detail">Без цього дозволу тривога показується лише як сповіщення, коли ви користуєтеся іншим застосунком.</string>
     <string name="cgm_readiness_full_screen_title">Повноекранні тривоги</string>
     <string name="cgm_readiness_full_screen_ready_detail">Тривоги можуть будити заблокований екран.</string>
     <string name="cgm_readiness_full_screen_detail">Без цього дозволу тривоги більше не будять заблокований екран і показуються лише як сповіщення. Android може відкликати його під час кожного оновлення застосунку — перевіряйте після оновлень.</string>

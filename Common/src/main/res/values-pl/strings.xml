@@ -1913,6 +1913,9 @@
     <string name="cgm_readiness_exact_alarm_title">Dokładne alarmy</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Planowanie dokładnych alarmów jest dozwolone.</string>
     <string name="cgm_readiness_exact_alarm_detail">Zezwól na dokładne alarmy dla niezawodnych przypomnień, kontroli ponownego połączenia i pilnych alertów.</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Alarmy nad innymi aplikacjami</string>
+    <string name="cgm_readiness_alarm_over_apps_ready_detail">Alarmy mogą otwierać się na pełnym ekranie, gdy używasz innej aplikacji.</string>
+    <string name="cgm_readiness_alarm_over_apps_detail">Bez tego uprawnienia alarm pojawia się tylko jako powiadomienie, gdy używasz innej aplikacji.</string>
     <string name="cgm_readiness_full_screen_title">Alarmy pełnoekranowe</string>
     <string name="cgm_readiness_full_screen_ready_detail">Alarmy mogą wybudzać zablokowany ekran.</string>
     <string name="cgm_readiness_full_screen_detail">Bez tego uprawnienia alarmy nie wybudzają już zablokowanego ekranu i pojawiają się tylko jako powiadomienie. Android może je odbierać przy każdej aktualizacji aplikacji – sprawdź je po aktualizacji.</string>
