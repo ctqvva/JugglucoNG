@@ -54,7 +54,7 @@ interface ZikiDriver : ManagedBluetoothSensorDriver {
         return ManagedSensorCurrentSnapshot(
             timeMillis = reading.timeMillis,
             glucoseValue = display,
-            rawGlucoseValue = display,
+            rawGlucoseValue = Float.NaN,
             rate = Float.NaN,
             sensorGen = ZikiBleManager.SENSOR_GEN,
         )
@@ -81,6 +81,11 @@ interface ZikiDriver : ManagedBluetoothSensorDriver {
             detailedStatus = status,
             showConnectionStatusInDetails = true,
             startTimeMs = startMs,
+            officialEndMs = if (startMs > 0L) {
+                startMs + ZikiConstants.SENSOR_LIFETIME_DAYS * 24L * 60L * 60L * 1000L
+            } else {
+                0L
+            },
             expectedEndMs = if (startMs > 0L) {
                 startMs + ZikiConstants.SENSOR_LIFETIME_DAYS * 24L * 60L * 60L * 1000L
             } else {

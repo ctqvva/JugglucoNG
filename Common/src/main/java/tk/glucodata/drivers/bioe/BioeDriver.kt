@@ -3,9 +3,16 @@ package tk.glucodata.drivers.bioe
 import android.content.Context
 import tk.glucodata.SuperGattCallback
 import tk.glucodata.drivers.ManagedBluetoothSensorDriver
+import tk.glucodata.drivers.ManagedSensorCurrentSnapshot
 import tk.glucodata.drivers.ManagedSensorMaintenanceDriver
 import tk.glucodata.drivers.ManagedSensorUiFamily
 import tk.glucodata.drivers.ManagedSensorUiSnapshot
+
+data class BioeCurrentSnapshot(
+    val timeMillis: Long,
+    val glucoseValue: Float,
+    val adc: Int,
+)
 
 interface BioeDriver : ManagedBluetoothSensorDriver, ManagedSensorMaintenanceDriver {
 
@@ -17,6 +24,17 @@ interface BioeDriver : ManagedBluetoothSensorDriver, ManagedSensorMaintenanceDri
 
     fun getConnectionStatus(): String = ""
     fun isConnected(): Boolean = false
+    fun getCurrentSnapshot(maxAgeMillis: Long): BioeCurrentSnapshot? = null
+    override fun getManagedCurrentSnapshot(maxAgeMillis: Long): ManagedSensorCurrentSnapshot? {
+        val snapshot = getCurrentSnapshot(maxAgeMillis) ?: return null
+        return ManagedSensorCurrentSnapshot(
+            timeMillis = snapshot.timeMillis,
+            glucoseValue = snapshot.glucoseValue,
+            rawGlucoseValue = Float.NaN,
+            rate = Float.NaN,
+            sensorGen = BioeConstants.SENSOR_GEN,
+        )
+    }
     fun requestHistoryBackfill(): Boolean = false
     fun getDeviceAddress(): String = ""
     fun getFirmwareInfo(): String = ""

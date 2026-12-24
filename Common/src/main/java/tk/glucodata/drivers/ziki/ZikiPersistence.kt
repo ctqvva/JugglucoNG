@@ -25,6 +25,9 @@ object ZikiPersistence {
     fun sensorCode(context: Context): String? =
         ZikiConstants.normalizeSensorCode(prefs(context).getString(KEY_CODE, null))
 
+    private fun owns(context: Context, expectedCode: String?): Boolean =
+        expectedCode == null || sensorCode(context)?.equals(expectedCode, ignoreCase = true) == true
+
     fun hasSensor(context: Context): Boolean = sensorCode(context) != null
 
     /**
@@ -57,7 +60,8 @@ object ZikiPersistence {
     fun lastAddress(context: Context): String =
         prefs(context).getString(KEY_ADDRESS, "").orEmpty()
 
-    fun setLastAddress(context: Context, address: String?) {
+    fun setLastAddress(context: Context, address: String?, expectedCode: String? = null) {
+        if (!owns(context, expectedCode)) return
         prefs(context).edit().putString(KEY_ADDRESS, address?.trim().orEmpty()).apply()
     }
 
@@ -78,7 +82,8 @@ object ZikiPersistence {
     fun historyCursor(context: Context): Int =
         prefs(context).getInt(KEY_HISTORY_CURSOR, 0).coerceAtLeast(0)
 
-    fun setHistoryCursor(context: Context, cursor: Int) {
+    fun setHistoryCursor(context: Context, cursor: Int, expectedCode: String? = null) {
+        if (!owns(context, expectedCode)) return
         prefs(context).edit().putInt(KEY_HISTORY_CURSOR, cursor.coerceAtLeast(0)).apply()
     }
 
@@ -88,17 +93,24 @@ object ZikiPersistence {
     fun calibrationB(context: Context): Float =
         prefs(context).getFloat(KEY_B, ZikiConstants.DEFAULT_B)
 
-    fun setCalibration(context: Context, k: Float, b: Float) {
+    fun setCalibration(context: Context, k: Float, b: Float, expectedCode: String? = null) {
+        if (!owns(context, expectedCode)) return
         if (!ZikiFormula.isPlausibleCalibration(k, b)) return
         prefs(context).edit().putFloat(KEY_K, k).putFloat(KEY_B, b).apply()
     }
 
     /** The first flash dump also dates the sensor: newest sample is "now", one per minute. */
-    fun noteHistoryWindow(context: Context, totalPoints: Int, newestAtMs: Long): Boolean {
+    fun noteHistoryWindow(
+        context: Context,
+        totalPoints: Int,
+        newestAtMs: Long,
+        expectedCode: String? = null,
+    ): Boolean {
+        if (!owns(context, expectedCode)) return false
         if (totalPoints <= 0 || newestAtMs <= 0L) return false
         val candidate = newestAtMs -
             (totalPoints - 1).toLong() * ZikiConstants.READING_INTERVAL_MINUTES * 60_000L
-        return recordStart(context, candidate, "flash total=$totalPoints newest=$newestAtMs")
+        return recordStart(context, candidate, "flash total=$totalPoints newest=$newestAtMs", expectedCode)
     }
 
     /**
@@ -108,7 +120,13 @@ object ZikiPersistence {
      * patch's rated 15 days (or older than registration minus that window) is
      * discarded rather than shown as the start date.
      */
-    fun noteLiveWindow(context: Context, index: Int, atMs: Long): Boolean {
+    fun noteLiveWindow(
+        context: Context,
+        index: Int,
+        atMs: Long,
+        expectedCode: String? = null,
+    ): Boolean {
+        if (!owns(context, expectedCode)) return false
         if (index < 0 || atMs <= 0L) return false
         val candidate = atMs - index.toLong() * ZikiConstants.READING_INTERVAL_MINUTES * 60_000L
         val stored = prefs(context).getLong(KEY_START_MS, 0L)
@@ -130,11 +148,18 @@ object ZikiPersistence {
         return true
     }
 
-    private fun recordStart(context: Context, candidate: Long, source: String): Boolean {
+    private fun recordStart(
+        context: Context,
+        candidate: Long,
+        source: String,
+        expectedCode: String? = null,
+    ): Boolean {
+        if (!owns(context, expectedCode)) return false
         if (candidate <= 0L) return false
         val stored = prefs(context).getLong(KEY_START_MS, 0L)
+        val baseline = stored.takeIf { it > 0L } ?: registeredAtMs(context)
         val selected = ZikiStartPolicy.selectStartMs(
-            storedStartMs = stored,
+            storedStartMs = baseline,
             candidateMs = candidate,
             nowMs = System.currentTimeMillis(),
         )

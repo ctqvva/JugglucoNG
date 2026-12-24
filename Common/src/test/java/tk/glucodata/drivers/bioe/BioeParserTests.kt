@@ -132,9 +132,10 @@ class BioeParserTests {
         assertEquals(0, BioeParser.clampFlashAdc(-1))
         assertTrue(BioeParser.glucoseMmol(2048, calibration) > 18.0)
         assertEquals(0.0, BioeParser.glucoseMmol(776, calibration), 0.0)
-        assertEquals(776, BioeParser.sanitizeHistoryAdc(9000, null))
-        assertEquals(2048, BioeParser.sanitizeHistoryAdc(9000, 2048))
-        assertEquals(4095, BioeParser.sanitizeHistoryAdc(4095, 2048))
+        assertNull(BioeParser.validHistoryAdc(9000))
+        assertNull(BioeParser.validHistoryAdc(-1))
+        assertEquals(4095, BioeParser.validHistoryAdc(4095))
+        assertEquals(2048, BioeParser.validHistoryAdc(2048))
     }
 
     @Test
@@ -167,5 +168,8 @@ class BioeParserTests {
         assertFalse(BioeCalibration(0.0, -33.0).isUsable)
         assertFalse(BioeCalibration(-1.0, -33.0).isUsable)
         assertTrue(BioeCalibration(0.04, -33.0).isUsable)
+        assertFalse(BioeCalibration(0.04, -33.0, lowCurrentThresholdNa = -1.0).isUsable)
+        assertFalse(BioeCalibration(0.04, -33.0, lowCurrentThresholdNa = Double.NaN).isUsable)
+        assertFalse(BioeCalibration(0.04, -33.0, lowCurrentThresholdNa = Double.POSITIVE_INFINITY).isUsable)
     }
 }

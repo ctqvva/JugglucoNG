@@ -142,9 +142,14 @@ object ScgmParser {
         val parsed = decode(data) ?: return null
         if (parsed.cmd != ScgmConstants.CMD_TERMINAL_INFO || parsed.payload.size < 26) return null
         val codeBytes = parsed.payload.copyOfRange(0, 16)
-        val codeText = String(codeBytes, Charsets.ISO_8859_1).trim().trimEnd(0.toChar()).trim()
+        val printable = codeBytes.all { b -> u(b) in 0x20..0x7E }
+        val codeText = if (printable) {
+            String(codeBytes, Charsets.ISO_8859_1).trim()
+        } else {
+            hex(codeBytes).lowercase(Locale.ROOT)
+        }
         return ScgmTerminalInfo(
-            deviceCode = codeText.ifEmpty { hex(codeBytes).lowercase(Locale.ROOT) },
+            deviceCode = codeText,
             firmware = hex(parsed.payload.copyOfRange(16, 20)).uppercase(Locale.ROOT),
             runTimeMinutes = le16(parsed.payload, 20),
             biasVoltageMv = le16(parsed.payload, 22),
@@ -181,10 +186,18 @@ object ScgmParser {
     fun isLowBattery(batteryMv: Int): Boolean =
         batteryMv != 0 && batteryMv <= ScgmConstants.LOW_BATTERY_MV
 
-    fun historyTimeMs(index: Int, lastPid: Int, lastTimeMs: Long): Long {
+    fun historyTimeMs(
+        index: Int,
+        lastPid: Int,
+        lastTimeMs: Long,
+        useAtMs: Long = 0L,
+    ): Long {
+        if (useAtMs > 0L) {
+            return useAtMs + (index - 1).toLong() * ScgmConstants.SAMPLE_INTERVAL_MS
+        }
         val remainder = lastTimeMs % ScgmConstants.SAMPLE_INTERVAL_MS
         val bucket = lastTimeMs - remainder
-        val minutesBack = maxOf(lastPid - index + 1, 1).toLong()
+        val minutesBack = (lastPid - index + 1).toLong()
         return bucket - minutesBack * ScgmConstants.SAMPLE_INTERVAL_MS + remainder
     }
 

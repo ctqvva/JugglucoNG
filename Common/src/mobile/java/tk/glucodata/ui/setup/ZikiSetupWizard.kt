@@ -111,6 +111,7 @@ fun ZikiSetupWizard(
     var acceptedCalibrationB by remember { mutableStateOf<Float?>(null) }
 
     var scanning by remember { mutableStateOf(false) }
+    var pendingScan by remember { mutableStateOf(false) }
     var devices by remember { mutableStateOf<List<String>>(emptyList()) }
     var scanError by remember { mutableStateOf<BleDeviceScanner.ScanStartError?>(null) }
     var scanPermissionGranted by remember { mutableStateOf(scanner.hasScanPermission()) }
@@ -127,6 +128,8 @@ fun ZikiSetupWizard(
     }
 
     fun startAttach(code: String, k: Float? = null, b: Float? = null) {
+        scanning = false
+        pendingScan = false
         selectedCode = code
         statusMessage = ""
         step = ZikiSetupStep.CONNECTING
@@ -163,7 +166,12 @@ fun ZikiSetupWizard(
         pendingCode = null
         pendingCalibrationK = null
         pendingCalibrationB = null
-        if (pending != null && bluetoothEnabled) startAttach(pending, pendingK, pendingB)
+        if (pending != null) {
+            if (bluetoothEnabled) startAttach(pending, pendingK, pendingB)
+        } else if (pendingScan && bluetoothEnabled && scanPermissionGranted) {
+            pendingScan = false
+            scanning = true
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -182,6 +190,13 @@ fun ZikiSetupWizard(
                 enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
             } else {
                 startAttach(pending, pendingK, pendingB)
+            }
+        } else if (pending == null && pendingScan && scanPermissionGranted) {
+            if (!scanner.isBluetoothEnabled()) {
+                enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            } else {
+                pendingScan = false
+                scanning = true
             }
         }
     }
@@ -209,6 +224,8 @@ fun ZikiSetupWizard(
         requestCode = tk.glucodata.MainActivity.REQUEST_BARCODE,
         title = context.getString(R.string.ziki_sensor),
         onScanResult = { raw ->
+            scanning = false
+            pendingScan = false
             val code = ZikiConstants.normalizeSensorCode(raw)
             if (code == null) {
                 statusMessage = context.getString(R.string.ziki_code_invalid)
@@ -460,7 +477,11 @@ fun ZikiSetupWizard(
 
                     Spacer(Modifier.height(ui.spacerSmall))
                     OutlinedButton(
-                        onClick = { launchQrScan() },
+                        onClick = {
+                            scanning = false
+                            pendingScan = false
+                            launchQrScan()
+                        },
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.fillMaxWidth().heightIn(min = ui.buttonHeight),
                     ) {
@@ -479,9 +500,11 @@ fun ZikiSetupWizard(
                                         scanPermissionGranted = true
                                         scanning = true
                                     } else {
+                                        pendingScan = true
                                         permissionLauncher.launch(required)
                                     }
                                 } else if (!scanner.isBluetoothEnabled()) {
+                                    pendingScan = true
                                     enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
                                 } else {
                                     scanPermissionGranted = true

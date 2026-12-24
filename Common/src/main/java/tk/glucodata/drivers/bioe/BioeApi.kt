@@ -128,7 +128,8 @@ object BioeApi {
 
     fun parseDeviceList(body: String): List<BioeServerDevice> {
         val root = JSONObject(body)
-        val succeeded = root.optBoolean("result", false) || root.optInt("code", -1) == 0
+        val succeeded = (!root.has("result") || root.optBoolean("result", false)) &&
+            (!root.has("code") || root.optInt("code", -1) == 0)
         if (!succeeded) {
             throw BioeApiProtocolException(root.optString("msg").ifBlank { "server returned failure" })
         }

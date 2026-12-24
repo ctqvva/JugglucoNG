@@ -51,6 +51,16 @@ enum class SensorVendor(
             SensorSourceResolver.SENSOR_KIND_CARESENS_AIR -> ISENS
             SensorSourceResolver.SENSOR_KIND_AIDEX,
             LEGACY_AIDEX_STREAM_KIND -> MICROTECH
+            SensorSourceResolver.SENSOR_KIND_MQ -> GLUTEC
+            SensorSourceResolver.SENSOR_KIND_ICAN -> SINOCARE
+            SensorSourceResolver.SENSOR_KIND_ANYTIME -> YUWELL
+            SensorSourceResolver.SENSOR_KIND_OTTAI -> OTTAI
+            SensorSourceResolver.SENSOR_KIND_NIGHTSCOUT -> NIGHTSCOUT
+            SensorSourceResolver.SENSOR_KIND_MEDTRUM -> MEDTRUM
+            SensorSourceResolver.SENSOR_KIND_BIOE,
+            SensorSourceResolver.SENSOR_KIND_SCGM,
+            SensorSourceResolver.SENSOR_KIND_NOVO,
+            SensorSourceResolver.SENSOR_KIND_ZIKI -> BIOECARE
             else -> UNKNOWN
         }
     }
@@ -210,6 +220,16 @@ enum class SensorTypeName(
             SensorSourceResolver.SENSOR_KIND_CARESENS_AIR -> CARESENS_AIR
             SensorSourceResolver.SENSOR_KIND_AIDEX,
             LEGACY_AIDEX_STREAM_KIND -> AIDEX_LINX
+            SensorSourceResolver.SENSOR_KIND_MQ -> MQ
+            SensorSourceResolver.SENSOR_KIND_ICAN -> ICAN_I3
+            SensorSourceResolver.SENSOR_KIND_ANYTIME -> ANYTIME
+            SensorSourceResolver.SENSOR_KIND_OTTAI -> OTTAI_CGM
+            SensorSourceResolver.SENSOR_KIND_NIGHTSCOUT -> NIGHTSCOUT
+            SensorSourceResolver.SENSOR_KIND_MEDTRUM -> MEDTRUM_EASYSENSE
+            SensorSourceResolver.SENSOR_KIND_BIOE -> BIOE_CGM
+            SensorSourceResolver.SENSOR_KIND_SCGM -> SCGM_CGM
+            SensorSourceResolver.SENSOR_KIND_NOVO -> NOVO_CGM
+            SensorSourceResolver.SENSOR_KIND_ZIKI -> ZIKI_CGM
             else -> UNKNOWN
         }
     }

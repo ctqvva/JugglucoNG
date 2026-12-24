@@ -93,6 +93,15 @@ class ScgmParserTests {
     }
 
     @Test
+    fun terminalInfoBinaryCodeFallsBackToFullHex() {
+        val binary = "004142434445464748494a4b4c4d4e4f"
+        val payload = binary + "010203043c00b80b6400"
+        val info = ScgmParser.parseTerminalInfo(raw(16, payload))
+        assertNotNull(info)
+        assertEquals(binary, info!!.deviceCode)
+    }
+
+    @Test
     fun heartbeatStatusIsParsed() {
         assertEquals(1, ScgmParser.parseHeartbeat(raw(0, "01"))!!.status)
         assertNull(ScgmParser.parseHeartbeat(raw(0, "")))
@@ -138,6 +147,8 @@ class ScgmParserTests {
         assertEquals(1_699_999_940_000L, ScgmParser.historyTimeMs(100, 100, lastTime))
         assertEquals(1_699_999_880_000L, ScgmParser.historyTimeMs(99, 100, lastTime))
         assertEquals(1_699_999_340_000L, ScgmParser.historyTimeMs(90, 100, lastTime))
+        assertEquals(1_700_000_000_000L, ScgmParser.historyTimeMs(101, 100, lastTime))
+        assertEquals(1_700_000_000_000L + 99 * 60_000L, ScgmParser.historyTimeMs(100, 0, 0L, 1_700_000_000_000L))
     }
 
     @Test

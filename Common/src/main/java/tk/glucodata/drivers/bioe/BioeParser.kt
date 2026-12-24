@@ -51,7 +51,9 @@ data class BioeCalibration(
     val b: Double,
     val lowCurrentThresholdNa: Double = BioeConstants.DEFAULT_LOW_CURRENT_NA,
 ) {
-    val isUsable: Boolean get() = k.isFinite() && k > 0.0 && b.isFinite()
+    val isUsable: Boolean get() =
+        k.isFinite() && k > 0.0 && b.isFinite() &&
+            lowCurrentThresholdNa.isFinite() && lowCurrentThresholdNa >= 0.0
 }
 
 object BioeParser {
@@ -216,10 +218,8 @@ object BioeParser {
 
     fun clampFlashAdc(word: Int): Int = word.coerceIn(0, BioeConstants.ADC_MAX)
 
-    fun sanitizeHistoryAdc(word: Int, previous: Int?): Int = when (word) {
-        in 0..BioeConstants.ADC_MAX -> word
-        else -> previous ?: BioeConstants.ADC_FALLBACK
-    }
+    /** Invalid history words are skipped instead of inventing a glucose sample. */
+    fun validHistoryAdc(word: Int): Int? = word.takeIf { it in 0..BioeConstants.ADC_MAX }
 
     fun adcToNa(adc: Int): Double =
         (((adc * 1.8 / 4096.0 - 0.34) * 1000.0) / 30.0) * 100.0

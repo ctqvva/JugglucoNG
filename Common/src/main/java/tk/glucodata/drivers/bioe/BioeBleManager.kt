@@ -32,8 +32,8 @@ class BioeBleManager(
         private val FALLBACK_SERVICE = UUID.fromString(BioeConstants.FALLBACK_SERVICE_UUID)
         private val FALLBACK_NOTIFY = UUID.fromString(BioeConstants.FALLBACK_NOTIFY_UUID)
         private const val DISCOVERY_DELAY_MS = 250L
-        private const val MAX_LOCAL_PACKAGES = 32
         private const val MAX_FLASH_GAP_RETRIES = 2
+        private const val FLASH_REPLY_TIMEOUT_MS = 8_000L
         private const val CONNECT_ATTEMPT_TIMEOUT_MS = 30_000L
         private const val CONNECT_RETRY_DELAY_MS = 60_000L
         private const val SCAN_WAIT_TIMEOUT_MS = 30_000L
@@ -65,7 +65,14 @@ class BioeBleManager(
     @Volatile private var useAtMs = 0L
     @Volatile private var latestFlashIndex = 0
     @Volatile private var flashNextOffset = -1
+    @Volatile private var flashInquiryCount = 0
     @Volatile private var flashGapRetries = 0
+    @Volatile private var localNextPackage = -1
+    @Volatile private var localPackageCount = 0
+    @Volatile private var localGapRetries = 0
+    @Volatile private var lastLiveAtMs = 0L
+    @Volatile private var lastLiveMgdl = 0f
+    @Volatile private var lastLiveAdc = -1
     @Volatile private var totalLocalCount = 0
     @Volatile private var firmwareInfo = ""
     @Volatile private var connectScheduled = false
@@ -119,6 +126,74 @@ class BioeBleManager(
         // whole connection instead of retrying on top of an unconfirmed write.
         Log.w(TAG, "No write callback; resetting the link")
         failConnection(gatt)
+    }
+
+    private val flashReplyTimeoutRunnable = Runnable {
+        if (stop || flashNextOffset < 0) return@Runnable
+        if (flashGapRetries >= MAX_FLASH_GAP_RETRIES) {
+            Log.w(TAG, "Flash page $flashNextOffset did not arrive after $flashGapRetries retries")
+            mBluetoothGatt?.let { failConnection(it) }
+            return@Runnable
+        }
+        flashGapRetries++
+        Log.w(TAG, "Flash page $flashNextOffset timed out — re-requesting (attempt $flashGapRetries)")
+        requestFlashPage()
+    }
+
+    private val localReplyTimeoutRunnable = Runnable {
+        if (stop || localNextPackage < 0) return@Runnable
+        if (localGapRetries >= MAX_FLASH_GAP_RETRIES) {
+            Log.w(TAG, "Local package $localNextPackage did not arrive after $localGapRetries retries")
+            mBluetoothGatt?.let { failConnection(it) }
+            return@Runnable
+        }
+        localGapRetries++
+        Log.w(TAG, "Local package $localNextPackage timed out — re-requesting (attempt $localGapRetries)")
+        requestLocalPage()
+    }
+
+    private val livePollRunnable = object : Runnable {
+        override fun run() {
+            if (stop) return
+            if (phase == Phase.STREAMING) {
+                val now = System.currentTimeMillis()
+                val lastLive = lastLiveAtMs.takeIf { it > 0L } ?: connectTime
+                if (now - lastLive > 90_000L) {
+                    Log.i(TAG, "Polling GET_DATA (no live frame for ${(now - lastLive) / 1000}s)")
+                    enqueue(BioeParser.getRealtime())
+                }
+            }
+            mainHandler.postDelayed(this, 60_000L)
+        }
+    }
+
+    private fun armFlashReplyTimeout() {
+        mainHandler.removeCallbacks(flashReplyTimeoutRunnable)
+        mainHandler.postDelayed(flashReplyTimeoutRunnable, FLASH_REPLY_TIMEOUT_MS)
+    }
+
+    private fun clearFlashReplyTimeout() {
+        mainHandler.removeCallbacks(flashReplyTimeoutRunnable)
+    }
+
+    private fun armLocalReplyTimeout() {
+        mainHandler.removeCallbacks(localReplyTimeoutRunnable)
+        mainHandler.postDelayed(localReplyTimeoutRunnable, FLASH_REPLY_TIMEOUT_MS)
+    }
+
+    private fun clearLocalReplyTimeout() {
+        mainHandler.removeCallbacks(localReplyTimeoutRunnable)
+    }
+
+    private fun clearReplyState() {
+        clearFlashReplyTimeout()
+        clearLocalReplyTimeout()
+        flashNextOffset = -1
+        flashGapRetries = 0
+        flashInquiryCount = 0
+        localNextPackage = -1
+        localPackageCount = 0
+        localGapRetries = 0
     }
 
     private fun armSetupTimeout() {
@@ -288,6 +363,8 @@ class BioeBleManager(
         deviceVerified = false
         clearSetupTimeout()
         clearWriteTimeout()
+        clearReplyState()
+        mainHandler.removeCallbacks(livePollRunnable)
         synchronized(rxLock) { rxBuffer.reset() }
         mainHandler.removeCallbacks(scanTimeoutRunnable)
         synchronized(stateLock) {
@@ -367,6 +444,8 @@ class BioeBleManager(
             BluetoothProfile.STATE_DISCONNECTED -> {
                 clearSetupTimeout()
                 clearWriteTimeout()
+                clearReplyState()
+                mainHandler.removeCallbacks(livePollRunnable)
                 synchronized(rxLock) { rxBuffer.reset() }
                 synchronized(stateLock) {
                     txQueue.clear()
@@ -382,6 +461,11 @@ class BioeBleManager(
                 phase = Phase.IDLE
                 runCatching { gatt.close() }
                 if (mBluetoothGatt === gatt) mBluetoothGatt = null
+                if (!stop) {
+                    nextConnectAtMs = System.currentTimeMillis() + CONNECT_RETRY_DELAY_MS
+                    mainHandler.removeCallbacks(reconnectRunnable)
+                    mainHandler.postDelayed(reconnectRunnable, CONNECT_RETRY_DELAY_MS + 500L)
+                }
                 UiRefreshBus.requestStatusRefresh()
             }
         }
@@ -453,6 +537,8 @@ class BioeBleManager(
         enqueue(BioeParser.getVersion())
         enqueue(BioeParser.getSysPara())
         requestHistoryBackfill()
+        mainHandler.removeCallbacks(livePollRunnable)
+        mainHandler.postDelayed(livePollRunnable, 60_000L)
     }
 
     override fun onCharacteristicWrite(
@@ -597,6 +683,7 @@ class BioeBleManager(
     private fun handleRealtime(data: ByteArray) {
         val now = System.currentTimeMillis()
         val sample = BioeParser.parseRealtime(data, now) ?: return
+        lastLiveAtMs = now
         publishLive(sample.adc, now)
     }
 
@@ -605,56 +692,57 @@ class BioeBleManager(
         val count = inquiry.count
         Applic.app?.let { BioeRegistry.setLastFlashCount(it, count) }
         if (count <= 0) {
+            flashNextOffset = -1
+            clearFlashReplyTimeout()
             enqueue(BioeParser.inquireLocalData())
             return
         }
         flashBackfillEndIndex = maxOf(flashBackfillEndIndex, inquiry.latestIndex, count - 1)
         val start = latestFlashIndex.coerceAtLeast(0)
-        if (start >= count) return
-        // Pages are consumed strictly in order: a reply that never arrives keeps
-        // the offset pinned, and the stall path re-requests the missing page.
+        if (start >= count) {
+            flashNextOffset = -1
+            return
+        }
+        // Pages are consumed strictly in order, one request at a time, so a lost
+        // reply keeps the cursor pinned instead of skipping past unseen records.
+        flashInquiryCount = count
         flashNextOffset = start
         flashGapRetries = 0
-        var offset = start
-        while (offset < count) {
-            val chunk = minOf(BioeConstants.MAX_FLASH_REQUEST, count - offset)
-            enqueue(BioeParser.getFlashData(offset, chunk))
-            offset += chunk
-        }
+        requestFlashPage()
+    }
+
+    private fun requestFlashPage() {
+        val offset = flashNextOffset
+        if (offset < 0 || offset >= flashInquiryCount) return
+        val chunk = minOf(BioeConstants.MAX_FLASH_REQUEST, flashInquiryCount - offset)
+        armFlashReplyTimeout()
+        enqueue(BioeParser.getFlashData(offset, chunk))
     }
 
     private fun handleFlashBatch(data: ByteArray) {
         val batch = BioeParser.parseFlashBatch(data) ?: return
-        if (flashNextOffset >= 0 && batch.index != flashNextOffset) {
-            if (batch.index + batch.count <= flashNextOffset) return
-            // A page was lost between the inquiry and this reply: re-request the
-            // missing range instead of skipping it, bounded by retries.
+        val expected = flashNextOffset
+        if (expected >= 0 && batch.index != expected) {
+            if (batch.index + batch.count <= expected) return
             if (flashGapRetries >= MAX_FLASH_GAP_RETRIES) {
-                Log.w(TAG, "Flash gap at $flashNextOffset persists after $flashGapRetries retries")
+                Log.w(TAG, "Flash page $expected missing after $flashGapRetries retries")
+                clearFlashReplyTimeout()
                 mBluetoothGatt?.let { failConnection(it) }
                 return
             }
             flashGapRetries++
-            val gapStart = flashNextOffset
-            val gapEnd = batch.index
-            Log.w(TAG, "Flash gap $gapStart..$gapEnd — re-requesting (attempt $flashGapRetries)")
-            var offset = gapStart
-            while (offset < gapEnd) {
-                val chunk = minOf(BioeConstants.MAX_FLASH_REQUEST, gapEnd - offset)
-                enqueue(BioeParser.getFlashData(offset, chunk))
-                offset += chunk
-            }
+            Log.w(TAG, "Flash page ${batch.index} instead of $expected — re-requesting (attempt $flashGapRetries)")
+            requestFlashPage()
             return
         }
+        clearFlashReplyTimeout()
         flashGapRetries = 0
         val context = Applic.app
         val now = System.currentTimeMillis()
         val endIndex = maxOf(flashBackfillEndIndex, batch.index + batch.count - 1)
         val anchorMs = if (flashBackfillAnchorMs > 0L) flashBackfillAnchorMs else now
-        var previous = if (batch.index > 0) BioeConstants.ADC_FALLBACK else null
-        val samples = batch.adc.mapIndexed { position, word ->
-            val adc = BioeParser.sanitizeHistoryAdc(word, previous)
-            previous = adc
+        val samples = batch.adc.mapIndexedNotNull { position, word ->
+            val adc = BioeParser.validHistoryAdc(word) ?: return@mapIndexedNotNull null
             val index = batch.index + position
             BioeParser.flashTimeMs(index, endIndex, anchorMs, useAtMs) to adc
         }
@@ -664,37 +752,90 @@ class BioeBleManager(
                 mBluetoothGatt?.let { failConnection(it) }
                 return
             }
-            BatchStore.INACTIVE -> return
+            BatchStore.INACTIVE -> {
+                flashNextOffset = -1
+                return
+            }
             BatchStore.STORED, BatchStore.EMPTY -> Unit
         }
         val nextIndex = batch.index + batch.count
-        if (flashNextOffset >= 0) flashNextOffset = nextIndex
+        flashNextOffset = nextIndex
         if (nextIndex > latestFlashIndex) {
             latestFlashIndex = nextIndex
             if (context != null) BioeRegistry.setLastFlashIndex(context, nextIndex)
         }
+        if (flashNextOffset >= flashInquiryCount) {
+            flashNextOffset = -1
+        } else {
+            requestFlashPage()
+        }
     }
 
-    private fun handleLocalInquiry(data: ByteArray) {        val inquiry = BioeParser.parseLocalDataInquiry(data) ?: return
+    private fun handleLocalInquiry(data: ByteArray) {
+        val inquiry = BioeParser.parseLocalDataInquiry(data) ?: return
         totalLocalCount = inquiry.dataCount
         localBackfillAnchorMs = System.currentTimeMillis()
-        if (!inquiry.hasPackage || inquiry.packageCount <= 0) return
-        for (packageIndex in 1..minOf(inquiry.packageCount, MAX_LOCAL_PACKAGES)) {
-            enqueue(BioeParser.getLocalData(packageIndex))
+        if (!inquiry.hasPackage || inquiry.packageCount <= 0) {
+            localNextPackage = -1
+            clearLocalReplyTimeout()
+            return
         }
+        localPackageCount = inquiry.packageCount
+        localNextPackage = 1
+        localGapRetries = 0
+        requestLocalPage()
+    }
+
+    private fun requestLocalPage() {
+        val packageIndex = localNextPackage
+        if (packageIndex <= 0 || packageIndex > localPackageCount) return
+        armLocalReplyTimeout()
+        enqueue(BioeParser.getLocalData(packageIndex))
     }
 
     private fun handleLocalBatch(data: ByteArray) {
         val batch = BioeParser.parseLocalDataBatch(data) ?: return
+        val expected = localNextPackage
+        if (expected >= 0 && batch.packageIndex != expected) {
+            if (localGapRetries >= MAX_FLASH_GAP_RETRIES) {
+                Log.w(TAG, "Local package $expected missing after $localGapRetries retries")
+                clearLocalReplyTimeout()
+                mBluetoothGatt?.let { failConnection(it) }
+                return
+            }
+            localGapRetries++
+            Log.w(TAG, "Local package ${batch.packageIndex} instead of $expected — re-requesting (attempt $localGapRetries)")
+            requestLocalPage()
+            return
+        }
+        clearLocalReplyTimeout()
+        localGapRetries = 0
         val anchorMs = if (localBackfillAnchorMs > 0L) localBackfillAnchorMs else System.currentTimeMillis()
-        var previous: Int? = null
-        val samples = batch.adc.mapIndexed { position, word ->
-            val adc = BioeParser.sanitizeHistoryAdc(word, previous)
-            previous = adc
+        val samples = batch.adc.mapIndexedNotNull { position, word ->
+            val adc = BioeParser.validHistoryAdc(word) ?: return@mapIndexedNotNull null
             val index = batch.sampleIndex(position)
             BioeParser.sampleTimeMs(index, totalLocalCount, anchorMs, useAtMs) to adc
         }
-        storeBatch(samples)
+        when (storeBatch(samples)) {
+            BatchStore.FAILED -> {
+                Log.w(TAG, "Local package ${batch.packageIndex} was not accepted for storage")
+                mBluetoothGatt?.let { failConnection(it) }
+                return
+            }
+            BatchStore.INACTIVE -> {
+                localNextPackage = -1
+                return
+            }
+            BatchStore.STORED, BatchStore.EMPTY -> Unit
+        }
+        if (expected >= 0) {
+            localNextPackage = batch.packageIndex + 1
+            if (localNextPackage > localPackageCount) {
+                localNextPackage = -1
+            } else {
+                requestLocalPage()
+            }
+        }
     }
 
     private fun publishLive(adc: Int, now: Long) {
@@ -705,6 +846,9 @@ class BioeBleManager(
         synchronized(readingLock) {
             if (stop || !deviceVerified) return
             val sensorId = SerialNumber ?: return
+            lastLiveAtMs = now
+            lastLiveMgdl = mgdl
+            lastLiveAdc = adc
             markLocalReadingAccepted(now)
             HistorySyncAccess.storeCurrentReadingAsync(now, mgdl, 0f, 0f, sensorId)
             VirtualGlucoseSensorBridge.mirrorToNative(
@@ -757,6 +901,15 @@ class BioeBleManager(
         return BatchStore.STORED
     }
 
+    override fun getCurrentSnapshot(maxAgeMillis: Long): BioeCurrentSnapshot? {
+        val timeMs = lastLiveAtMs
+        val mgdl = lastLiveMgdl
+        if (timeMs <= 0L || mgdl <= 0f) return null
+        if (maxAgeMillis > 0L && System.currentTimeMillis() - timeMs > maxAgeMillis) return null
+        val display = if (Applic.unit == 1) mgdl / BioeConstants.MGDL_PER_MMOL else mgdl
+        return BioeCurrentSnapshot(timeMs, display, lastLiveAdc)
+    }
+
     override fun requestHistoryBackfill(): Boolean {
         if (phase != Phase.STREAMING) return false
         flashBackfillEndIndex = 0
@@ -769,6 +922,8 @@ class BioeBleManager(
     override fun softDisconnect() {
         setPause(true)
         mainHandler.removeCallbacksAndMessages(null)
+        clearReplyState()
+        synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
             txQueue.clear()
             txInFlight = false
@@ -786,6 +941,8 @@ class BioeBleManager(
     override fun softReconnect() {
         setPause(false)
         mainHandler.removeCallbacksAndMessages(null)
+        clearReplyState()
+        synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
             txQueue.clear()
             txInFlight = false
@@ -805,6 +962,8 @@ class BioeBleManager(
     override fun terminateManagedSensor(wipeData: Boolean) {
         stop = true
         mainHandler.removeCallbacksAndMessages(null)
+        clearReplyState()
+        synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
             txQueue.clear()
             txInFlight = false
@@ -824,6 +983,8 @@ class BioeBleManager(
         phase = Phase.IDLE
         clearSetupTimeout()
         clearWriteTimeout()
+        clearReplyState()
+        mainHandler.removeCallbacks(livePollRunnable)
         synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
             txQueue.clear()

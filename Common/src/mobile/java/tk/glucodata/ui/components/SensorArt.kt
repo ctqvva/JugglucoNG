@@ -411,10 +411,10 @@ internal fun DrawScope.drawSensor(type: SensorType, tones: SensorTones) {
                     SensorType.CARESENS_AIR -> drawCareSensAir(turned)
                     SensorType.MQ -> drawMq(turned)
                     SensorType.MEDTRUM -> drawMedtrum(turned)
-                    SensorType.BIOE -> drawMedtrum(turned)
-                    SensorType.SCGM -> drawOttai(turned)
-                    SensorType.NOVO -> drawMq(turned)
-                    SensorType.ZIKI -> drawMedtrum(turned)
+                    SensorType.BIOE,
+                    SensorType.SCGM,
+                    SensorType.NOVO,
+                    SensorType.ZIKI -> drawGenericPatch(turned)
                 }
             }
         }
@@ -1393,6 +1393,15 @@ private fun DrawScope.drawMq(tones: SensorTones) = seated(tones, 14.5f) {
             drawPath(sidePatch(grey, edge, 14.5f, 0f, notch.first, notch.second, 0f, 2.2f), lerp(grey.wallDeep, grey.ink, 0.35f))
         }
     }
+}
+
+
+/**
+ * Explicitly generic patch for BioeCare families whose real applicator shape has
+ * not been validated against hardware: a plain round patch, not another maker's sensor.
+ */
+private fun DrawScope.drawGenericPatch(tones: SensorTones) = seated(tones, 8f) {
+    part(tones, circle(30f), thickness = 8f, bevel = 6f)
 }
 
 /**

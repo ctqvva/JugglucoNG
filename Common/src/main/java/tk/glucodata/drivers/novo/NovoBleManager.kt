@@ -73,6 +73,8 @@ class NovoBleManager(
     @Volatile private var useAtMs = 0L
     @Volatile private var passwordLow: Byte = 0
     @Volatile private var passwordHigh: Byte = 0
+    @Volatile private var passwordConfigured = false
+    @Volatile private var candidateDeviceName: String? = null
     @Volatile private var historyEndMs = 0L
     @Volatile private var firmwareInfo = ""
     @Volatile private var silentConnectAttempts = 0
@@ -160,6 +162,7 @@ class NovoBleManager(
         val password = NovoRegistry.getPasswordBytes(context)
         passwordLow = password.first
         passwordHigh = password.second
+        passwordConfigured = NovoRegistry.hasPasswordConfigured(context)
     }
 
     override fun getConnectionStatus(): String = getDetailedBleStatus()
@@ -189,18 +192,57 @@ class NovoBleManager(
     override fun matchDeviceName(deviceName: String?, address: String?): Boolean {
         if (isAddressRejected(address)) return false
         val known = mActiveDeviceAddress?.takeIf { it.isNotBlank() }
-        if (known != null && address != null && address.equals(known, ignoreCase = true)) return true
-        return matchesNovoName(deviceName)
+        if (known != null && address != null && address.equals(known, ignoreCase = true)) {
+            if (!deviceName.isNullOrBlank()) candidateDeviceName = deviceName
+            return true
+        }
+        return matchesNovoName(deviceName) && deviceCodeMatches(deviceName)
     }
 
     override fun matchScanResult(result: ScanResult): Boolean {
         if (isAddressRejected(result.device?.address)) return false
         val name = result.device?.name ?: result.scanRecord?.deviceName
-        return matchesNovoName(name)
+        val matched = matchesNovoName(name) && deviceCodeMatches(name)
+        if (matched && !name.isNullOrBlank()) candidateDeviceName = name
+        return matched
     }
 
     private fun matchesNovoName(name: String?): Boolean =
         name?.trim()?.startsWith(NovoConstants.SCAN_NAME_PREFIX, ignoreCase = true) ?: false
+
+    private fun expectedDeviceCode(): String =
+        Applic.app?.let { NovoRegistry.getDeviceCode(it) }.orEmpty().trim().uppercase()
+            .removePrefix(NovoConstants.SENSOR_ID_PREFIX)
+
+    private fun deviceCodeMatches(name: String?): Boolean {
+        val expected = expectedDeviceCode()
+        if (expected.isBlank()) return true
+        val trimmed = name?.trim().orEmpty()
+        if (trimmed.isBlank()) return false
+        val actualHex = NovoCrypto.deviceCodeFromName(trimmed)
+        val tail = trimmed.removePrefix(NovoConstants.SCAN_NAME_PREFIX).uppercase()
+        val expectedTail = expected.removePrefix(NovoConstants.SCAN_NAME_PREFIX)
+        return expected.equals(actualHex, ignoreCase = true) ||
+            expected.equals(trimmed, ignoreCase = true) ||
+            expectedTail.equals(tail, ignoreCase = true)
+    }
+
+    private fun isPersistedAddress(address: String?): Boolean {
+        if (address.isNullOrBlank()) return false
+        val persisted = Applic.app?.let { NovoRegistry.getLastBtAddress(it) }?.trim() ?: return false
+        return persisted.equals(address, ignoreCase = true)
+    }
+
+    private fun verifyConnectedDevice(gatt: BluetoothGatt): Boolean {
+        val address = gatt.device?.address
+        if (isAddressRejected(address)) return false
+        if (isPersistedAddress(address)) return true
+        val name = gatt.device?.name?.takeIf { it.isNotBlank() } ?: candidateDeviceName
+        if (matchesNovoName(name) && deviceCodeMatches(name)) return true
+        rejectAddress(address)
+        Log.w(TAG, "NOVO device rejected: unexpected device code")
+        return false
+    }
 
     private fun scheduleRetry() {
         nextConnectAllowedAtMs = System.currentTimeMillis() + CONNECT_BACKOFF_MS
@@ -260,6 +302,14 @@ class NovoBleManager(
         super.onConnectionStateChange(gatt, status, newState)
         when (newState) {
             BluetoothProfile.STATE_CONNECTED -> {
+                if (!verifyConnectedDevice(gatt)) {
+                    mActiveBluetoothDevice = null
+                    mActiveDeviceAddress = null
+                    Applic.app?.let { NovoRegistry.setLastBtAddress(it, "") }
+                    runCatching { gatt.close() }
+                    resetFailedSession()
+                    return
+                }
                 mBluetoothGatt = gatt
                 mActiveBluetoothDevice = gatt.device
                 gatt.device?.address?.let { address ->
@@ -299,6 +349,7 @@ class NovoBleManager(
                 phase = Phase.IDLE
                 runCatching { closeGattTransport() }
                 if (mBluetoothGatt === gatt) mBluetoothGatt = null
+                if (!stop) scheduleRetry()
                 UiRefreshBus.requestStatusRefresh()
             }
         }
@@ -443,7 +494,7 @@ class NovoBleManager(
         val gatt = mBluetoothGatt ?: return
         val characteristic = writeCharacteristic ?: return
         val frame = pendingRetryFrame ?: txQueue.removeFirstOrNull()?.let { command ->
-            if (command.useDefaultPassword) {
+            if (command.useDefaultPassword || !passwordConfigured) {
                 NovoCrypto.encrypt(command.payload)
             } else {
                 NovoCrypto.encrypt(command.payload, passwordLow, passwordHigh)

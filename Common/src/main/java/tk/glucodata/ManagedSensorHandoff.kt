@@ -69,15 +69,20 @@ object ManagedSensorHandoff {
     fun createOutgoingPayload(context: Context?, refresh: Boolean): ByteArray {
         val ctx = context ?: Applic.app
         val candidates = collectManagedCandidates(ctx)
-        val currentManaged = ManagedCurrentSensor.get()
-            ?.takeIf { id -> ManagedSensorIdentityRegistry.supportsHandoff(id) }
-            ?.takeIf { id -> candidates.any { SensorIdentity.matches(it, id) } }
-            ?: ctx?.let { MedtrumPersistence.getSensorId(it).trim() }
+        val selectedManaged = ManagedCurrentSensor.get()?.takeIf { it.isNotBlank() }
+        val currentManaged = if (selectedManaged != null) {
+            selectedManaged.takeIf { id ->
+                ManagedSensorIdentityRegistry.supportsHandoff(id) &&
+                    candidates.any { SensorIdentity.matches(it, id) }
+            }
+        } else {
+            ctx?.let { MedtrumPersistence.getSensorId(it).trim() }
                 ?.takeIf { id ->
                     id.isNotEmpty() &&
                         MedtrumPersistence.getSerialNumber(ctx) > 0L &&
                         candidates.any { SensorIdentity.matches(it, id) }
                 }
+        }
 
         val root = JSONObject()
             .put("version", VERSION)

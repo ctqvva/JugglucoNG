@@ -18,6 +18,7 @@ object NovoRegistry {
     private const val KEY_USE_AT = "novo_use_at_ms"
     private const val KEY_PASSWORD_LO = "novo_password_lo"
     private const val KEY_PASSWORD_HI = "novo_password_hi"
+    private const val KEY_PASSWORD_CONFIGURED = "novo_password_configured"
     private const val KEY_LAST_FLASH_COUNT = "novo_last_flash_count"
 
     private fun prefs(context: Context): SharedPreferences =
@@ -77,10 +78,20 @@ object NovoRegistry {
     }
 
     fun setPasswordBytes(context: Context, lo: Byte, hi: Byte) {
+        val configured = lo.toInt() != 0 || hi.toInt() != 0
         secrets(context).edit()
             .putInt(KEY_PASSWORD_LO, lo.toInt() and 0xFF)
             .putInt(KEY_PASSWORD_HI, hi.toInt() and 0xFF)
+            .putBoolean(KEY_PASSWORD_CONFIGURED, configured)
             .apply()
+    }
+
+    fun hasPasswordConfigured(context: Context): Boolean {
+        val p = secrets(context)
+        return p.getBoolean(
+            KEY_PASSWORD_CONFIGURED,
+            p.getInt(KEY_PASSWORD_LO, 0) != 0 || p.getInt(KEY_PASSWORD_HI, 0) != 0,
+        )
     }
 
     fun getLastFlashCount(context: Context): Int = prefs(context).getInt(KEY_LAST_FLASH_COUNT, 0)

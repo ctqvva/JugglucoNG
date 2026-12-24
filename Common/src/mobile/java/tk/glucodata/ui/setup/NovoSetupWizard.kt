@@ -92,12 +92,8 @@ fun NovoSetupWizard(
     val passwordsValid =
         (passwordLowInput.isBlank() || passwordLow != null) &&
             (passwordHighInput.isBlank() || passwordHigh != null)
-    // The NOVO driver does not use K/B yet, so blank coefficients must not block setup.
-    val coefficientsValid = when {
-        kInput.isBlank() && bInput.isBlank() -> true
-        kInput.isBlank() || bInput.isBlank() -> false
-        else -> k != null && k > 0.0 && k.isFinite() && b != null && b.isFinite()
-    }
+    val coefficientsValid =
+        k != null && k > 0.0 && k.isFinite() && b != null && b.isFinite()
     val valid = NovoRegistry.isValidDeviceCode(deviceCode) && coefficientsValid && passwordsValid
 
     fun save(calibration: NovoCalibration) {
@@ -161,7 +157,7 @@ fun NovoSetupWizard(
     ) {
         pendingSave?.let { calibration ->
             pendingSave = null
-            save(calibration)
+            if (hasBleScanPermissions(context)) save(calibration)
         }
     }
 
@@ -184,7 +180,7 @@ fun NovoSetupWizard(
     AppScaffold(
         topBar = {
             AppTopBar(
-                title = stringResource(R.string.novo_sensor_desc),
+                title = stringResource(R.string.novo_sensor),
                 onNavigateBack = onDismiss,
                 navigationContentDescription = stringResource(R.string.cancel),
             )
@@ -205,7 +201,7 @@ fun NovoSetupWizard(
                 Spacer(Modifier.height(ui.spacerLarge))
                 SensorWizardHero(
                     SensorType.NOVO,
-                    title = stringResource(R.string.novo_sensor),
+                    title = stringResource(R.string.novo_sensor_desc),
                     compact = rememberSensorHeroCompact(sharesScreen = false),
                 )
                 Spacer(Modifier.height(ui.spacerMedium))
@@ -220,7 +216,9 @@ fun NovoSetupWizard(
                     value = deviceCode,
                     onValueChange = { input ->
                         showError = false
-                        deviceCode = input.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(40)
+                        val filtered = input.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(40)
+                        if (!filtered.equals(deviceCode, ignoreCase = true)) useAtMs = 0L
+                        deviceCode = filtered
                     },
                     label = { Text(stringResource(R.string.novo_device_code_label)) },
                     singleLine = true,

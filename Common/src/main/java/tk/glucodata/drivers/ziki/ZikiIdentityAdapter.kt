@@ -24,7 +24,7 @@ object ZikiIdentityAdapter : ManagedSensorIdentityAdapter {
     }
 
     override fun resolveNativeSensorName(sensorId: String?): String? =
-        ZikiConstants.normalizeSensorCode(sensorId)
+        if (hasPersistedManagedRecord(sensorId)) ZikiConstants.normalizeSensorCode(sensorId) else null
 
     override fun resolveCallbackDataptr(sensorId: String?): Long? =
         if (hasPersistedManagedRecord(sensorId)) 0L else null

@@ -62,6 +62,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tk.glucodata.R
 import tk.glucodata.SensorIdentity
+import tk.glucodata.SensorTypeName
 import tk.glucodata.SensorVendor
 import tk.glucodata.ui.viewmodel.SensorInfo
 import tk.glucodata.ui.symbols.Symbols
@@ -103,7 +104,10 @@ private val TRACE_NOISE_MARKERS = listOf(
  * way to surface it. Two sensors of the same family share a tag; that is better than
  * showing neither.
  */
-internal fun sensorTraceDriverTags(vendor: SensorVendor?): List<String> = when (vendor) {
+internal fun sensorTraceDriverTags(
+    vendor: SensorVendor?,
+    type: SensorTypeName? = null,
+): List<String> = when (vendor) {
     SensorVendor.YUWELL -> listOf("Anytime")
     SensorVendor.OTTAI -> listOf("Ottai")
     SensorVendor.SIBIONICS -> listOf("Sibionics")
@@ -114,7 +118,13 @@ internal fun sensorTraceDriverTags(vendor: SensorVendor?): List<String> = when (
     SensorVendor.ISENS -> listOf("AirGattCallback", "CareSensAirManaged")
     SensorVendor.DEXCOM -> listOf("DexGattCallback")
     SensorVendor.MEDTRUM -> listOf("MedtrumBLE")
-    SensorVendor.BIOECARE -> listOf("Bioe", "SCGM", "Novo", "Ziki")
+    SensorVendor.BIOECARE -> when (type) {
+        SensorTypeName.BIOE_CGM -> listOf("BioeBLE")
+        SensorTypeName.SCGM_CGM -> listOf("ScgmBLE")
+        SensorTypeName.NOVO_CGM -> listOf("NovoBLE")
+        SensorTypeName.ZIKI_CGM -> listOf("ZikiBLE")
+        else -> listOf("BioeBLE", "ScgmBLE", "NovoBLE", "ZikiBLE")
+    }
     else -> emptyList()
 }
 
@@ -234,7 +244,9 @@ internal fun SensorTraceLog(sensor: SensorInfo) {
                 .forEach(::add)
         }
     }
-    val driverTags = remember(sensor.vendor) { sensorTraceDriverTags(sensor.vendor) }
+    val driverTags = remember(sensor.vendor, sensor.sensorType) {
+        sensorTraceDriverTags(sensor.vendor, sensor.sensorType)
+    }
     var lines by remember(sensor.serial) { mutableStateOf<List<String>>(emptyList()) }
 
     LaunchedEffect(context, identifiers, driverTags) {

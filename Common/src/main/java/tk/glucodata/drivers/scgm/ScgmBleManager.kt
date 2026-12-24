@@ -9,6 +9,7 @@ import android.bluetooth.le.ScanResult
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import java.util.UUID
 import tk.glucodata.Applic
@@ -40,6 +41,8 @@ class ScgmBleManager(
         private const val CONNECT_BACKOFF_MS = 60_000L
         private const val SETUP_TIMEOUT_MS = 30_000L
         private const val WRITE_TIMEOUT_MS = 5_000L
+        private const val HISTORY_REPLY_TIMEOUT_MS = 8_000L
+        private const val MAX_HISTORY_PAGE_RETRIES = 2
     }
 
     enum class Phase { IDLE, CONNECTING, DISCOVERING, SUBSCRIBING, STREAMING, ERROR }
@@ -72,7 +75,10 @@ class ScgmBleManager(
     @Volatile private var advDeviceCode = ""
     @Volatile private var deviceVerified = false
     @Volatile private var isReadingHistory = false
-    @Volatile private var pendingHistorySamples = 0
+    @Volatile private var historyExpectedStart = 0
+    @Volatile private var historyEndIndex = 0
+    @Volatile private var historyPageRetries = 0
+    @Volatile private var lastRealtimeAtMs = 0L
     @Volatile private var silentConnectAttempts = 0
     @Volatile private var nextConnectAllowedAtMs = 0L
     @Volatile private var connectScheduled = false
@@ -95,6 +101,8 @@ class ScgmBleManager(
 
     private val stateLock = Any()
     private val readingLock = Any()
+    private val rxLock = Any()
+    private val rxBuffer = ByteArrayOutputStream()
     private var pendingRetryFrame: ByteArray? = null
     private var inFlightFrame: ByteArray? = null
     private var writeRetries = 0
@@ -116,6 +124,41 @@ class ScgmBleManager(
         // whole session instead of retrying on top of an unconfirmed write.
         Log.w(TAG, "No write callback; resetting the session")
         resetFailedSession()
+    }
+
+    private val historyReplyTimeoutRunnable = Runnable {
+        if (stop || !isReadingHistory) return@Runnable
+        if (historyPageRetries >= MAX_HISTORY_PAGE_RETRIES) {
+            Log.w(TAG, "SCGM history page $historyExpectedStart missing after $historyPageRetries retries")
+            resetFailedSession()
+            return@Runnable
+        }
+        historyPageRetries++
+        Log.w(TAG, "SCGM history page $historyExpectedStart timed out — re-requesting (attempt $historyPageRetries)")
+        requestHistoryPage()
+    }
+
+    private val livePollRunnable = object : Runnable {
+        override fun run() {
+            if (stop) return
+            if (phase == Phase.STREAMING && deviceVerified) {
+                val now = System.currentTimeMillis()
+                val lastRealtime = lastRealtimeAtMs.takeIf { it > 0L } ?: connectTime
+                if (now - lastRealtime > 90_000L) {
+                    Log.i(TAG, "Polling current result (no live frame for ${(now - lastRealtime) / 1000}s)")
+                    enqueue(ScgmParser.currentResult())
+                }
+            }
+            mainHandler.postDelayed(this, 60_000L)
+        }
+    }
+
+    private fun clearHistoryState() {
+        mainHandler.removeCallbacks(historyReplyTimeoutRunnable)
+        isReadingHistory = false
+        historyExpectedStart = 0
+        historyEndIndex = 0
+        historyPageRetries = 0
     }
 
     private fun armSetupTimeout() {
@@ -318,8 +361,7 @@ class ScgmBleManager(
                 mainHandler.postDelayed({
                     if (!stop && phase == Phase.DISCOVERING && mBluetoothGatt === gatt) {
                         if (!runCatching { gatt.discoverServices() }.getOrDefault(false)) {
-                            phase = Phase.ERROR
-                            runCatching { closeGattTransport() }
+                            resetFailedSession()
                         }
                     }
                 }, DISCOVERY_DELAY_MS)
@@ -328,6 +370,9 @@ class ScgmBleManager(
             BluetoothProfile.STATE_DISCONNECTED -> {
                 clearSetupTimeout()
                 clearWriteTimeout()
+                clearHistoryState()
+                mainHandler.removeCallbacks(livePollRunnable)
+                synchronized(rxLock) { rxBuffer.reset() }
                 synchronized(stateLock) {
                     txQueue.clear()
                     pendingRetryFrame = null
@@ -340,11 +385,10 @@ class ScgmBleManager(
                 connectScheduled = false
                 mainHandler.removeCallbacks(scanTimeoutRunnable)
                 deviceVerified = false
-                isReadingHistory = false
-                pendingHistorySamples = 0
                 phase = Phase.IDLE
                 runCatching { closeGattTransport() }
                 if (mBluetoothGatt === gatt) mBluetoothGatt = null
+                if (!stop) scheduleRetry()
                 UiRefreshBus.requestStatusRefresh()
             }
         }
@@ -424,6 +468,8 @@ class ScgmBleManager(
         enqueue(ScgmParser.activation())
         enqueue(ScgmParser.terminalInfo())
         enqueue(ScgmParser.currentResult())
+        mainHandler.removeCallbacks(livePollRunnable)
+        mainHandler.postDelayed(livePollRunnable, 60_000L)
     }
 
     override fun onCharacteristicWrite(
@@ -457,8 +503,47 @@ class ScgmBleManager(
     ) {
         if (stop || mBluetoothGatt !== gatt) return
         val data = characteristic.value ?: return
-        handleFrame(data)
+        onNotification(data)
     }
+
+    private fun onNotification(data: ByteArray) {
+        val frames = synchronized(rxLock) {
+            rxBuffer.write(data)
+            val out = ArrayList<ByteArray>()
+            while (true) {
+                val buffer = rxBuffer.toByteArray()
+                if (buffer.isEmpty()) break
+                if (buffer.size < 2) {
+                    // Wait for the rest of a possible preamble split across notifications.
+                    if (u8(buffer[0]) == ScgmConstants.PREAMBLE_0) break
+                    dropRxBytesLocked(buffer, 1)
+                    continue
+                }
+                if (u8(buffer[0]) != ScgmConstants.PREAMBLE_0 ||
+                    u8(buffer[1]) != ScgmConstants.PREAMBLE_1
+                ) {
+                    dropRxBytesLocked(buffer, 1)
+                    continue
+                }
+                if (buffer.size < 4) break
+                val payloadLength = u8(buffer[3])
+                val total = 4 + payloadLength
+                if (buffer.size < total) break
+                out.add(buffer.copyOfRange(0, total))
+                dropRxBytesLocked(buffer, total)
+            }
+            if (rxBuffer.size() > 4096) rxBuffer.reset()
+            out
+        }
+        for (frame in frames) handleFrame(frame)
+    }
+
+    private fun dropRxBytesLocked(buffer: ByteArray, count: Int) {
+        rxBuffer.reset()
+        if (buffer.size > count) rxBuffer.write(buffer, count, buffer.size - count)
+    }
+
+    private fun u8(value: Byte): Int = value.toInt() and 0xFF
 
     private fun enqueue(frame: ByteArray) {
         val chunks = ArrayList<ByteArray>()
@@ -520,6 +605,9 @@ class ScgmBleManager(
     private fun resetFailedSession() {
         clearSetupTimeout()
         clearWriteTimeout()
+        mainHandler.removeCallbacks(historyReplyTimeoutRunnable)
+        mainHandler.removeCallbacks(livePollRunnable)
+        synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
             txQueue.clear()
             pendingRetryFrame = null
@@ -528,7 +616,9 @@ class ScgmBleManager(
             writeRetries = 0
         }
         isReadingHistory = false
-        pendingHistorySamples = 0
+        historyExpectedStart = 0
+        historyEndIndex = 0
+        historyPageRetries = 0
         phase = Phase.ERROR
         runCatching { closeGattTransport() }
         scheduleRetry()
@@ -580,6 +670,7 @@ class ScgmBleManager(
     private fun handleRealtime(data: ByteArray) {
         val now = System.currentTimeMillis()
         val sample = ScgmParser.parseRealtime(data, now) ?: return
+        lastRealtimeAtMs = now
         batteryMv = sample.batteryMv
         val context = Applic.app
         if (sample.index < lastPid) {
@@ -625,20 +716,41 @@ class ScgmBleManager(
         val shouldRead = ScgmParser.shouldRead(inquiry.dataCount, nextBrokePosition, inquiry.latestIndex)
         val remainingCount = if (shouldRead > 0) shouldRead else minOf(gapCount, inquiry.dataCount.coerceAtLeast(1))
         isReadingHistory = true
-        pendingHistorySamples = 0
-        var offset = start
-        var remaining = remainingCount
-        while (offset <= inquiry.latestIndex && remaining > 0) {
-            val count = minOf(ScgmConstants.HISTORY_PAGE_SIZE, remaining, inquiry.latestIndex - offset + 1)
-            enqueue(ScgmParser.historyPage(offset, count))
-            pendingHistorySamples += count
-            offset += count
-            remaining -= count
+        historyExpectedStart = start
+        historyEndIndex = start + remainingCount - 1
+        historyPageRetries = 0
+        requestHistoryPage()
+    }
+
+    private fun requestHistoryPage() {
+        if (!isReadingHistory) return
+        val start = historyExpectedStart
+        if (start > historyEndIndex) {
+            clearHistoryState()
+            return
         }
+        val count = minOf(ScgmConstants.HISTORY_PAGE_SIZE, historyEndIndex - start + 1)
+        mainHandler.removeCallbacks(historyReplyTimeoutRunnable)
+        mainHandler.postDelayed(historyReplyTimeoutRunnable, HISTORY_REPLY_TIMEOUT_MS)
+        enqueue(ScgmParser.historyPage(start, count))
     }
 
     private fun handleHistoryPage(data: ByteArray) {
         val page = ScgmParser.parseHistoryPage(data) ?: return
+        if (!isReadingHistory) return
+        if (page.startIndex != historyExpectedStart) {
+            if (historyPageRetries >= MAX_HISTORY_PAGE_RETRIES) {
+                Log.w(TAG, "History page $historyExpectedStart missing after $historyPageRetries retries")
+                resetFailedSession()
+                return
+            }
+            historyPageRetries++
+            Log.w(TAG, "History page ${page.startIndex} instead of $historyExpectedStart — re-requesting (attempt $historyPageRetries)")
+            requestHistoryPage()
+            return
+        }
+        mainHandler.removeCallbacks(historyReplyTimeoutRunnable)
+        historyPageRetries = 0
         val now = System.currentTimeMillis()
         val referenceTime = liveAnchorTimeMs.takeIf { it > 0L }
             ?: lastTimeMs.takeIf { it > 0L } ?: now
@@ -647,16 +759,18 @@ class ScgmBleManager(
             ?: ScgmParser.lastPidFromBoot(now, bootAtSeconds)
         val samples = page.adc.mapIndexed { position, adc ->
             val index = page.startIndex + 1 + position
-            ScgmParser.historyTimeMs(index, referencePid, referenceTime) to adc
+            ScgmParser.historyTimeMs(index, referencePid, referenceTime, useAtMs) to adc
         }
-        pendingHistorySamples = (pendingHistorySamples - samples.size).coerceAtLeast(0)
         when (storeBatch(samples)) {
             BatchStore.FAILED -> {
                 Log.w(TAG, "History page ${page.startIndex}+${page.count} was not accepted for storage")
                 resetFailedSession()
                 return
             }
-            BatchStore.INACTIVE -> return
+            BatchStore.INACTIVE -> {
+                clearHistoryState()
+                return
+            }
             BatchStore.STORED, BatchStore.EMPTY -> Unit
         }
         val lastIndex = page.startIndex + page.count
@@ -664,7 +778,12 @@ class ScgmBleManager(
             nextBrokePosition = lastIndex + 1
             Applic.app?.let { ScgmRegistry.setNextBrokePosition(it, nextBrokePosition) }
         }
-        if (pendingHistorySamples == 0) isReadingHistory = false
+        historyExpectedStart = lastIndex + 1
+        if (historyExpectedStart > historyEndIndex) {
+            clearHistoryState()
+        } else {
+            requestHistoryPage()
+        }
     }
 
     private fun publishLive(adc: Int, now: Long) {
@@ -742,9 +861,10 @@ class ScgmBleManager(
         nextConnectAllowedAtMs = 0L
         silentConnectAttempts = 0
         deviceVerified = false
-        isReadingHistory = false
-        pendingHistorySamples = 0
+        clearHistoryState()
+        mainHandler.removeCallbacks(livePollRunnable)
         mainHandler.removeCallbacksAndMessages(null)
+        synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
             txQueue.clear()
             pendingRetryFrame = null
@@ -763,9 +883,10 @@ class ScgmBleManager(
         nextConnectAllowedAtMs = 0L
         silentConnectAttempts = 0
         deviceVerified = false
-        isReadingHistory = false
-        pendingHistorySamples = 0
+        clearHistoryState()
+        mainHandler.removeCallbacks(livePollRunnable)
         mainHandler.removeCallbacksAndMessages(null)
+        synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
             txQueue.clear()
             pendingRetryFrame = null
@@ -790,8 +911,9 @@ class ScgmBleManager(
             writeRetries = 0
         }
         deviceVerified = false
-        isReadingHistory = false
-        pendingHistorySamples = 0
+        clearHistoryState()
+        mainHandler.removeCallbacks(livePollRunnable)
+        synchronized(rxLock) { rxBuffer.reset() }
         runCatching { closeGattTransport() }
         if (wipeData) Applic.app?.let { ScgmRegistry.clear(it) }
     }
@@ -813,8 +935,9 @@ class ScgmBleManager(
             writeRetries = 0
         }
         deviceVerified = false
-        isReadingHistory = false
-        pendingHistorySamples = 0
+        clearHistoryState()
+        mainHandler.removeCallbacks(livePollRunnable)
+        synchronized(rxLock) { rxBuffer.reset() }
         runCatching { closeGattTransport() }
     }
 }

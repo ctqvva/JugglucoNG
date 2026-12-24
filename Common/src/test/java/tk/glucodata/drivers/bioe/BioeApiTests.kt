@@ -135,6 +135,13 @@ class BioeApiTests {
             FakeTransport(BioeHttpResult(200, "{\"code\":0}")),
         )
         assertTrue(malformed is BioeApiResult.ProtocolError)
+
+        val conflicting = BioeApi.fetchDevices(
+            token,
+            timestampMs,
+            FakeTransport(BioeHttpResult(200, "{\"code\":401,\"result\":true,\"data\":{\"list\":[]}}")),
+        )
+        assertTrue(conflicting is BioeApiResult.ProtocolError)
     }
 
     @Test

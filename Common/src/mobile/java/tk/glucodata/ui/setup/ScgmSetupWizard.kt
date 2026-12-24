@@ -145,7 +145,7 @@ fun ScgmSetupWizard(
     ) {
         pendingSave?.let { calibration ->
             pendingSave = null
-            save(calibration)
+            if (hasBleScanPermissions(context)) save(calibration)
         }
     }
 
@@ -168,7 +168,7 @@ fun ScgmSetupWizard(
     AppScaffold(
         topBar = {
             AppTopBar(
-                title = stringResource(R.string.scgm_sensor_desc),
+                title = stringResource(R.string.scgm_sensor),
                 onNavigateBack = onDismiss,
                 navigationContentDescription = stringResource(R.string.cancel),
             )
@@ -189,7 +189,7 @@ fun ScgmSetupWizard(
                 Spacer(Modifier.height(ui.spacerLarge))
                 SensorWizardHero(
                     SensorType.SCGM,
-                    title = stringResource(R.string.scgm_sensor),
+                    title = stringResource(R.string.scgm_sensor_desc),
                     compact = rememberSensorHeroCompact(sharesScreen = false),
                 )
                 Spacer(Modifier.height(ui.spacerMedium))
@@ -204,7 +204,9 @@ fun ScgmSetupWizard(
                     value = deviceCode,
                     onValueChange = { input ->
                         showError = false
-                        deviceCode = input.filter { it.isDigit() || it.lowercase() in "abcdef" }.take(40)
+                        val filtered = input.filter { it.isDigit() || it.lowercase() in "abcdef" }.take(40)
+                        if (!filtered.equals(deviceCode, ignoreCase = true)) useAtMs = 0L
+                        deviceCode = filtered
                     },
                     label = { Text(stringResource(R.string.scgm_device_code_label)) },
                     singleLine = true,

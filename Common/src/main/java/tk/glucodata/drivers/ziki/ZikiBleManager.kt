@@ -65,6 +65,7 @@ class ZikiBleManager(
         private const val DISCOVERY_DELAY_MS = 250L
         private const val MAX_DIRECT_FAILURES = 3
         private const val MAX_WRITE_START_RETRIES = 3
+        private const val STABLE_LINK_MS = 120_000L
         private const val MGDL_PER_MMOL = ZikiFormula.MGDL_PER_MMOL
 
         /** How long a known command may wait for its count field before bytes are dropped. */
@@ -137,6 +138,8 @@ class ZikiBleManager(
     private var reconnectAttempts = 0
     private var directFailures = 0
     private var deviceRejected = false
+    private var connectedAtMs = 0L
+    private var liveIndexWrap = 0
 
     private var flashTotal = 0
     private var flashNext = 0
@@ -185,7 +188,9 @@ class ZikiBleManager(
             if (stop || !linkUp) return
             val now = System.currentTimeMillis()
             val lastLive = lastLiveAtMs.takeIf { it > 0L } ?: connectTime
-            if (phase == Phase.STREAMING && now - lastLive > 90_000L) {
+            val pollingPhase = phase == Phase.STREAMING ||
+                (phase == Phase.SYNCING && !syncActive)
+            if (pollingPhase && now - lastLive > 90_000L) {
                 Log.i(TAG, "Polling GET_DATA (no live frame for ${(now - lastLive) / 1000}s)")
                 sendCommand(ZikiProtocol.getRealtime())
             }
@@ -197,6 +202,15 @@ class ZikiBleManager(
         if (stop || phase != Phase.CONNECTING) return@Runnable
         Log.w(TAG, "Connect attempt did not finish in ${ATTEMPT_TIMEOUT_MS / 1000}s")
         runCatching { closeGattTransport() }
+        resetSession()
+        reconnectAttempts++
+        directFailures++
+        if (directFailures >= MAX_DIRECT_FAILURES) {
+            Log.i(TAG, "Forgetting stale address after $directFailures timed-out direct attempts")
+            mActiveBluetoothDevice = null
+            mActiveDeviceAddress = null
+            Applic.app?.let { ZikiPersistence.setLastAddress(it, "") }
+        }
         phase = Phase.ERROR
         scheduleReconnect(nextReconnectDelay())
     }
@@ -345,15 +359,14 @@ class ZikiBleManager(
 
     private fun onLinkConnected(gatt: BluetoothGatt) {
         linkUp = true
-        reconnectAttempts = 0
-        directFailures = 0
+        connectedAtMs = System.currentTimeMillis()
         phase = Phase.DISCOVERING
         mBluetoothGatt = gatt
         mActiveBluetoothDevice = gatt.device
         val address = runCatching { gatt.device?.address }.getOrNull()
         if (!address.isNullOrBlank()) {
             mActiveDeviceAddress = address
-            Applic.app?.let { ZikiPersistence.setLastAddress(it, address) }
+            Applic.app?.let { ZikiPersistence.setLastAddress(it, address, sensorCode) }
         }
         connectTime = System.currentTimeMillis()
         lastFrameAtMs = System.currentTimeMillis()
@@ -529,12 +542,13 @@ class ZikiBleManager(
         if (stop) return
         if (mBluetoothGatt !== gatt) return
         if (characteristic.uuid != writeCharacteristic?.uuid) return
-        if (status != BluetoothGatt.GATT_SUCCESS) {
-            Log.w(TAG, "Command write failed status=$status")
-        } else {
-            Log.d(TAG, "TX done status=$status")
-        }
         handler.removeCallbacks(writeCompletionFallback)
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            Log.w(TAG, "Command write failed status=$status — resetting the link")
+            failLink("command write failed status=$status")
+            return
+        }
+        Log.d(TAG, "TX done status=$status")
         handler.post {
             synchronized(txLock) {
                 txInFlight = false
@@ -652,26 +666,34 @@ class ZikiBleManager(
         }
         val duplicate = lastLiveIndex >= 0 && reading.index == lastLiveIndex
         val stale = lastLiveIndex >= 0 &&
-            reading.index < lastLiveIndex &&
-            lastLiveIndex - reading.index < 100
+            ((reading.index - lastLiveIndex) and 0xFFFF) > 0x8000
         if (duplicate || stale) {
             Log.d(TAG, "Ignoring repeated live index ${reading.index} (adc=$adc)")
             return
         }
+        if (lastLiveIndex >= 0 &&
+            reading.index < lastLiveIndex &&
+            lastLiveIndex - reading.index > 0x8000
+        ) {
+            liveIndexWrap += 0x10000
+        }
+        val effectiveIndex = liveIndexWrap + reading.index
         lastLiveAdc = adc
         lastLiveIndex = reading.index
         lastLiveAtMs = now
         val persistenceContext = Applic.app
         if (persistenceContext != null &&
-            ZikiPersistence.noteLiveWindow(persistenceContext, reading.index, now)
+            ZikiPersistence.noteLiveWindow(persistenceContext, effectiveIndex, now, sensorCode)
         ) {
             cachedStartMs = ZikiPersistence.startTimeMs(persistenceContext)
             Log.i(TAG, "Live index corrected the sensor start to $cachedStartMs")
             UiRefreshBus.requestStatusRefresh()
         }
         lastReading = ZikiCurrentSnapshot(now, mmol, adc, reading.index)
-        directFailures = 0
-        reconnectAttempts = 0
+        if (now - connectedAtMs >= STABLE_LINK_MS) {
+            directFailures = 0
+            reconnectAttempts = 0
+        }
         if (!syncActive && phase != Phase.STREAMING) {
             phase = Phase.STREAMING
             UiRefreshBus.requestStatusRefresh()
@@ -732,7 +754,7 @@ class ZikiBleManager(
         flashPayloadLengthByte = 0
         val context = Applic.app
         if (context != null) {
-            ZikiPersistence.noteHistoryWindow(context, flashTotal, flashNewestAtMs)
+            ZikiPersistence.noteHistoryWindow(context, flashTotal, flashNewestAtMs, sensorCode)
             cachedStartMs = ZikiPersistence.startTimeMs(context)
             Log.i(
                 TAG,
@@ -779,15 +801,22 @@ class ZikiBleManager(
             return
         }
         clearSyncTimeout()
-        syncRetries = 0
         if (chunk.position != flashNext) {
             Log.w(TAG, "Flash chunk position=${chunk.position}, expected=$flashNext")
             if (chunk.position < flashNext) {
                 requestNextFlashChunk()
                 return
             }
-            flashNext = chunk.position
+            // Never skip samples that were not received: retry from flashNext.
+            syncRetries++
+            if (syncRetries > SYNC_RETRIES) {
+                abortHistorySync("position jump")
+            } else {
+                requestNextFlashChunk()
+            }
+            return
         }
+        syncRetries = 0
         val readings = ArrayList<VirtualGlucoseSensorBridge.Reading>(chunk.samples.size)
         val batchStart = System.currentTimeMillis()
         var previousAdc: Int? = null
@@ -827,7 +856,7 @@ class ZikiBleManager(
             }
         }
         flashNext = chunk.position + chunk.samples.size
-        Applic.app?.let { ZikiPersistence.setHistoryCursor(it, flashNext) }
+        Applic.app?.let { ZikiPersistence.setHistoryCursor(it, flashNext, sensorCode) }
         Log.i(
             TAG,
             "Flash chunk ${chunk.position}+${chunk.samples.size} -> stored ${readings.size} " +
@@ -872,7 +901,7 @@ class ZikiBleManager(
         if (!ZikiFormula.isPlausibleCalibration(calibration.k, calibration.b)) return
         calibrationK = calibration.k
         calibrationB = calibration.b
-        Applic.app?.let { ZikiPersistence.setCalibration(it, calibration.k, calibration.b) }
+        Applic.app?.let { ZikiPersistence.setCalibration(it, calibration.k, calibration.b, sensorCode) }
         Log.i(TAG, "Device calibration K=${calibration.k} B=${calibration.b}")
     }
 
@@ -1019,17 +1048,20 @@ class ZikiBleManager(
         mBluetoothGatt = null
         phase = Phase.IDLE
         resetSession()
-        if (wasUp) {
+        val now = System.currentTimeMillis()
+        if (wasUp && now - connectedAtMs >= STABLE_LINK_MS) {
             reconnectAttempts = 0
             directFailures = 0
         } else {
             reconnectAttempts++
-            directFailures++
-            if (directFailures >= MAX_DIRECT_FAILURES) {
-                Log.i(TAG, "Forgetting stale address after $directFailures failed direct attempts")
-                mActiveBluetoothDevice = null
-                mActiveDeviceAddress = null
-                Applic.app?.let { ZikiPersistence.setLastAddress(it, "") }
+            if (!wasUp) {
+                directFailures++
+                if (directFailures >= MAX_DIRECT_FAILURES) {
+                    Log.i(TAG, "Forgetting stale address after $directFailures failed direct attempts")
+                    mActiveBluetoothDevice = null
+                    mActiveDeviceAddress = null
+                    Applic.app?.let { ZikiPersistence.setLastAddress(it, "") }
+                }
             }
         }
         Log.i(TAG, "Disconnected (status=$status, wasUp=$wasUp) — retry in ${nextReconnectDelay()}ms")
