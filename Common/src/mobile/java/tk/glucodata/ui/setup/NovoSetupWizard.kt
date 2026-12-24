@@ -205,13 +205,6 @@ fun NovoSetupWizard(
                     compact = rememberSensorHeroCompact(sharesScreen = false),
                 )
                 Spacer(Modifier.height(ui.spacerMedium))
-                Text(
-                    text = stringResource(R.string.novo_sensor_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(ui.spacerMedium))
                 OutlinedTextField(
                     value = deviceCode,
                     onValueChange = { input ->

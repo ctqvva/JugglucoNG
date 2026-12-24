@@ -187,6 +187,8 @@ fun ZikiSetupWizard(
         if (pending != null && scanPermissionGranted) {
             if (!scanner.isBluetoothEnabled()) {
                 pendingCode = pending
+                pendingCalibrationK = pendingK
+                pendingCalibrationB = pendingB
                 enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
             } else {
                 startAttach(pending, pendingK, pendingB)
