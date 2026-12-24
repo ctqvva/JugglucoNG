@@ -23,12 +23,31 @@ class AlarmWindowFallbackTests {
         posted = compiled.getField("posted").get(null) as MutableList<String>
         posted.clear()
         (compiled.getField("delayed").get(null) as MutableList<*>).clear()
+        (compiled.getField("cancelledLaunches").get(null) as MutableList<*>).clear()
+        queue(-1, null)
     }
 
     private fun schedule(name: String) = compiled.getMethod("schedule", String::class.java).invoke(null, name)
     private fun runDelayed() = compiled.getMethod("runDelayed").invoke(null)
     private fun call(method: String) =
         compiled.getDeclaredMethod(method).apply { isAccessible = true }.invoke(null)
+
+    private fun queue(kind: Int, customId: String?) =
+        compiled.getMethod("queue", Int::class.javaPrimitiveType, String::class.java).invoke(null, kind, customId)
+    private fun cancelledLaunches() = compiled.getField("cancelledLaunches").get(null)
+
+    @Test fun aNewAlertCancelsThePreviousAlarmsQueuedScreenOnce() {
+        queue(0, null)
+        call("supersedeAlarmWindowFallback")
+        call("supersedeAlarmWindowFallback")
+        assertEquals(listOf("0:null"), cancelledLaunches())
+    }
+
+    @Test fun dismissingACustomAlertCancelsItsOwnQueuedScreen() {
+        queue(1, "after lunch")
+        call("cancelAlertNotification")
+        assertEquals(listOf("1:after lunch"), cancelledLaunches())
+    }
 
     @Test fun blockedWindowFallsBackToTheAlarmNotification() {
         schedule("low")
@@ -110,6 +129,8 @@ class AlarmWindowFallbackTests {
             val code = listOf(
                 "private static final long ALARM_WINDOW_CONFIRM_MS",
                 "private static volatile int alarmWindowCheckGeneration",
+                "private static volatile int queuedLaunchKind",
+                "private static volatile String queuedLaunchCustomAlertId",
                 "private static final ThreadLocal<Boolean> buildingTestAlarm"
             ).joinToString("\n", transform = ::field) + "\n" + listOf(
                 "public static void setAlarmUiVisible(boolean visible)",
@@ -125,6 +146,14 @@ class AlarmWindowFallbackTests {
                     public static List<String> posted = new ArrayList<>();
                     public static List<Runnable> delayed = new ArrayList<>();
                     public static boolean alarmUiVisible;
+                    public static List<String> cancelledLaunches = new ArrayList<>();
+                    static void cancelQueuedAlarmActivityLaunch(int kind, String id, String reason) {
+                        cancelledLaunches.add(kind + ":" + id);
+                    }
+                    public static void queue(int kind, String id) {
+                        queuedLaunchKind = kind;
+                        queuedLaunchCustomAlertId = id;
+                    }
                     static int presentedStandardAlertKind = -1;
                     static boolean presentedCustomAlert;
                     static int glucosealarmid = 81432;

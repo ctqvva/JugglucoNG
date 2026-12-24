@@ -1885,7 +1885,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="cgm_readiness_exact_alarm_title">Alarmes exactes</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Planification des alarmes exactes autorisée.</string>
     <string name="cgm_readiness_exact_alarm_detail">Autorisez les alarmes exactes pour rappels fiables, contrôles de reconnexion et alertes urgentes.</string>
-    <string name="cgm_readiness_alarm_over_apps_title">Alarmes par-dessus les autres apps</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Affichage par-dessus les autres apps</string>
     <string name="cgm_readiness_alarm_over_apps_ready_detail">Les alarmes peuvent s’ouvrir en plein écran pendant que vous utilisez une autre app.</string>
     <string name="cgm_readiness_alarm_over_apps_detail">Sans cette autorisation, une alarme n’apparaît que comme notification pendant que vous utilisez une autre app.</string>
     <string name="cgm_readiness_full_screen_title">Alarmes plein écran</string>

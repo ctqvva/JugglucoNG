@@ -1916,7 +1916,7 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="cgm_readiness_exact_alarm_title">Exact alarms</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Exact alarm scheduling is allowed.</string>
     <string name="cgm_readiness_exact_alarm_detail">Allow exact alarms for reliable reminders, reconnect checks, and time-critical alerts.</string>
-    <string name="cgm_readiness_alarm_over_apps_title">Бусад аппын дээрх дохиолол</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Бусад аппын дээр харуулах</string>
     <string name="cgm_readiness_alarm_over_apps_ready_detail">Та өөр апп ашиглаж байхад дохиолол бүтэн дэлгэцээр нээгдэж чадна.</string>
     <string name="cgm_readiness_alarm_over_apps_detail">Энэ зөвшөөрөлгүй бол өөр апп ашиглаж байхад дохиолол зөвхөн мэдэгдэл болж харагдана.</string>
     <string name="cgm_readiness_full_screen_title">Full-screen alarms</string>

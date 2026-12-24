@@ -1879,7 +1879,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="cgm_readiness_exact_alarm_title">Exakta larm</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Schemaläggning av exakta larm är tillåten.</string>
     <string name="cgm_readiness_exact_alarm_detail">Tillåt exakta larm för pålitliga påminnelser, återanslutningskontroller och tidskritiska larm.</string>
-    <string name="cgm_readiness_alarm_over_apps_title">Larm över andra appar</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Visa över andra appar</string>
     <string name="cgm_readiness_alarm_over_apps_ready_detail">Larm kan öppnas i helskärm medan du använder en annan app.</string>
     <string name="cgm_readiness_alarm_over_apps_detail">Utan den här behörigheten visas ett larm bara som en avisering medan du använder en annan app.</string>
     <string name="cgm_readiness_full_screen_title">Helskärmslarm</string>

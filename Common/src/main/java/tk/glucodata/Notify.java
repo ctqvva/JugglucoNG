@@ -1067,6 +1067,8 @@ public class Notify {
     private static final long ALARM_WINDOW_CONFIRM_MS = 2000L;
     private static final Handler alarmWindowCheckHandler = new Handler(Looper.getMainLooper());
     private static volatile int alarmWindowCheckGeneration = 0;
+    private static volatile int queuedLaunchKind = -1;
+    private static volatile String queuedLaunchCustomAlertId = null;
     private static ScheduledFuture<?> delayedAlertEffectSchedule = null;
     private static long delayedAlertEffectGeneration = 0L;
     private static int delayedAlertEffectPriority = Integer.MIN_VALUE;
@@ -2483,6 +2485,12 @@ public class Notify {
      */
     private static void supersedeAlarmWindowFallback() {
         alarmWindowCheckGeneration++;
+        // The previous alarm's queued screen must not open over, or after, what replaces it.
+        final int kind = queuedLaunchKind;
+        if (kind >= 0) {
+            queuedLaunchKind = -1;
+            cancelQueuedAlarmActivityLaunch(kind, queuedLaunchCustomAlertId, "superseded");
+        }
     }
 
     private static void postAlarmNotificationUnlessWindowShows(Runnable postNotification) {
@@ -2581,7 +2589,7 @@ public class Notify {
 
     /**
      * [cancelQueuedLaunch] is false only when a new alarm silences the previous one: by then
-     * the queued launch belongs to the new alarm, and cancelling it would drop its window.
+     * the previous launch is already cancelled and the queued one belongs to the new alarm.
      */
     private static void stopalarmnotsend(boolean send, boolean cancelQueuedLaunch) {
         synchronized (alertEffectLock) {
@@ -3569,6 +3577,8 @@ public class Notify {
             if (doLog) {
                 Log.i(LOG_ID, "Queued AlarmActivity launch kind=" + alertTypeId + " mode=" + deliveryMode);
             }
+            queuedLaunchCustomAlertId = customAlertId;
+            queuedLaunchKind = alertTypeId;
             return true;
         } catch (Throwable e) {
             if (doLog) {

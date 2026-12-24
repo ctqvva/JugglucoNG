@@ -1906,7 +1906,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="cgm_readiness_exact_alarm_title">Kesin alarmlar</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Kesin alarm planlama izinli.</string>
     <string name="cgm_readiness_exact_alarm_detail">Güvenilir hatırlatmalar, yeniden bağlanma kontrolleri ve zaman kritik uyarılar için kesin alarmlara izin verin.</string>
-    <string name="cgm_readiness_alarm_over_apps_title">Diğer uygulamaların üzerinde alarmlar</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Diğer uygulamaların üzerinde göster</string>
     <string name="cgm_readiness_alarm_over_apps_ready_detail">Başka bir uygulama kullanırken alarmlar tam ekran açılabilir.</string>
     <string name="cgm_readiness_alarm_over_apps_detail">Bu izin olmadan, başka bir uygulama kullanırken alarm yalnızca bildirim olarak görünür.</string>
     <string name="cgm_readiness_full_screen_title">Tam ekran alarmlar</string>

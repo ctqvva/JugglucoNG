@@ -2070,7 +2070,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="cgm_readiness_exact_alarm_title">Exakte Alarme</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Exakte Alarmplanung ist erlaubt.</string>
     <string name="cgm_readiness_exact_alarm_detail">Exakte Alarme für zuverlässige Erinnerungen, Wiederverbindungsprüfungen und zeitkritische Alarme erlauben.</string>
-    <string name="cgm_readiness_alarm_over_apps_title">Alarme über anderen Apps</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Über anderen Apps einblenden</string>
     <string name="cgm_readiness_alarm_over_apps_ready_detail">Alarme können im Vollbild erscheinen, während du eine andere App verwendest.</string>
     <string name="cgm_readiness_alarm_over_apps_detail">Ohne diese Berechtigung erscheint ein Alarm nur als Benachrichtigung, während du eine andere App verwendest.</string>
     <string name="cgm_readiness_full_screen_title">Vollbild-Alarme</string>

@@ -761,7 +761,6 @@ private fun buildCgmReadinessSnapshot(
             appNotificationItem(appContext),
             exactAlarmItem(appContext),
             fullScreenIntentItem(appContext),
-            alarmOverOtherAppsItem(appContext),
             batteryOptimizationItem(appContext),
             dndItem(appContext),
             overlayItem(appContext),
@@ -962,26 +961,6 @@ private fun fullScreenIntentItem(context: Context): CgmReadinessItem? {
     )
 }
 
-private fun alarmOverOtherAppsItem(context: Context): CgmReadinessItem? {
-    // Android 10+ drops an activity start from the background unless the app may draw over
-    // others. While another app is in use the alarm then shows only as a notification.
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !isFullScreenDeliveryEnabledForAnyAlert()) return null
-    val ready = Settings.canDrawOverlays(context)
-    return CgmReadinessItem(
-        id = "alarm_over_other_apps",
-        titleRes = R.string.cgm_readiness_alarm_over_apps_title,
-        detailRes = if (ready) {
-            R.string.cgm_readiness_alarm_over_apps_ready_detail
-        } else {
-            R.string.cgm_readiness_alarm_over_apps_detail
-        },
-        status = if (ready) CgmReadinessStatus.Ready else CgmReadinessStatus.Warning,
-        icon = Symbols.PhoneAndroidFilled,
-        action = if (ready) null else CgmReadinessAction.OpenOverlaySettings,
-        actionLabelRes = if (ready) null else R.string.cgm_readiness_open_overlay_action
-    )
-}
-
 private fun isFullScreenDeliveryEnabledForAnyAlert(): Boolean {
     val alerts = AlertType.settingsEntries.map { AlertRepository.loadConfig(it) }
     val customAlerts = runCatching { CustomAlertRepository.getAll() }.getOrDefault(emptyList())
@@ -1038,7 +1017,10 @@ private fun isDndOverrideEnabledForAnyAlert(): Boolean {
 private fun overlayItem(context: Context): CgmReadinessItem? {
     val prefs = context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
     val enabled = prefs.getBoolean(FloatingSettingsRepository.KEY_ENABLED, false)
-    if (!enabled) {
+    // One permission serves both uses, so it gets one row. Alarms are the more important one.
+    val alarmsNeedIt = FullScreenIntentReadiness.alarmsNeedOverlay(
+        Build.VERSION.SDK_INT, isFullScreenDeliveryEnabledForAnyAlert())
+    if (!enabled && !alarmsNeedIt) {
         return CgmReadinessItem(
             id = "overlay",
             titleRes = R.string.cgm_readiness_overlay_title,
@@ -1051,11 +1033,16 @@ private fun overlayItem(context: Context): CgmReadinessItem? {
     val ready = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
     return CgmReadinessItem(
         id = "overlay",
-        titleRes = R.string.cgm_readiness_overlay_title,
-        detailRes = if (ready) {
-            R.string.cgm_readiness_overlay_ready_detail
+        titleRes = if (alarmsNeedIt) {
+            R.string.cgm_readiness_alarm_over_apps_title
         } else {
-            R.string.cgm_readiness_overlay_detail
+            R.string.cgm_readiness_overlay_title
+        },
+        detailRes = when {
+            alarmsNeedIt && ready -> R.string.cgm_readiness_alarm_over_apps_ready_detail
+            alarmsNeedIt -> R.string.cgm_readiness_alarm_over_apps_detail
+            ready -> R.string.cgm_readiness_overlay_ready_detail
+            else -> R.string.cgm_readiness_overlay_detail
         },
         status = if (ready) CgmReadinessStatus.Ready else CgmReadinessStatus.Warning,
         icon = Symbols.PhoneAndroidFilled,

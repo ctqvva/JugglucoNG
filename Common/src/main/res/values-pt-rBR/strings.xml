@@ -1852,7 +1852,7 @@
     <string name="cgm_readiness_exact_alarm_title">Alarmes exatos</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">O agendamento de alarmes exatos está permitido.</string>
     <string name="cgm_readiness_exact_alarm_detail">Permita alarmes exatos para lembretes confiáveis, verificações de reconexão e alertas urgentes.</string>
-    <string name="cgm_readiness_alarm_over_apps_title">Alarmes sobre outros apps</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Sobrepor a outros apps</string>
     <string name="cgm_readiness_alarm_over_apps_ready_detail">Os alarmes podem abrir em tela cheia enquanto você usa outro app.</string>
     <string name="cgm_readiness_alarm_over_apps_detail">Sem esta permissão, um alarme aparece apenas como notificação enquanto você usa outro app.</string>
     <string name="cgm_readiness_full_screen_title">Alarmes em tela cheia</string>

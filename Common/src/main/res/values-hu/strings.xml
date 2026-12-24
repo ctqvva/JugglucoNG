@@ -2380,7 +2380,7 @@ Az OK megnyomása létrehoz egy kapcsolatot ezen a telefonon, és megjelenít eg
     <string name="cgm_readiness_exact_alarm_title">Pontos riasztások</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">A riasztások pontos ütemezése engedélyezett.</string>
     <string name="cgm_readiness_exact_alarm_detail">A pontos riasztások engedélyezése biztosítja az emlékeztetők, az újracsatlakozási ellenőrzések és az időérzékeny riasztások megbízhatóságát.</string>
-    <string name="cgm_readiness_alarm_over_apps_title">Riasztások más alkalmazások felett</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Megjelenítés más alkalmazások felett</string>
     <string name="cgm_readiness_alarm_over_apps_ready_detail">A riasztások teljes képernyőn megnyílhatnak, miközben másik alkalmazást használ.</string>
     <string name="cgm_readiness_alarm_over_apps_detail">Enélkül az engedély nélkül a riasztás csak értesítésként jelenik meg, miközben másik alkalmazást használ.</string>
     <string name="cgm_readiness_full_screen_title">Teljes képernyős riasztások</string>

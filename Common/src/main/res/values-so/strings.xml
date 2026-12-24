@@ -2197,7 +2197,7 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="cgm_readiness_exact_alarm_title">Alaarmiga saxda ah</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Jadwalka digniinta saxda ah waa la oggol yahay.</string>
     <string name="cgm_readiness_exact_alarm_detail">Oggolow digniinaha saxda ah ee xasuusinta la isku halayn karo, jeegaga dib ugu xidhka, iyo digniinaha wakhtiga muhiimka ah.</string>
-    <string name="cgm_readiness_alarm_over_apps_title">Digniinaha abka kale korkiisa</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Ka dul muuqashada abka kale</string>
     <string name="cgm_readiness_alarm_over_apps_ready_detail">Digniinuhu waxay ku furmi karaan shaashad buuxda adigoo isticmaalaya ab kale.</string>
     <string name="cgm_readiness_alarm_over_apps_detail">Oggolaanshahan la’aantiis, digniintu waxay u muuqataa ogeysiis oo keliya markaad isticmaalayso ab kale.</string>
     <string name="cgm_readiness_full_screen_title">Digniinaha shaashadda buuxda</string>
