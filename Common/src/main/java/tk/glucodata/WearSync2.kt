@@ -84,7 +84,7 @@ object WearSync2 {
     private var lastDeepAttemptMs = 0L
     private val pendingSealSyncFromSec = AtomicLong(Long.MAX_VALUE)
     private val sealSyncScheduled = AtomicBoolean(false)
-    private val liveTail = WearTailPushCoalescer(PUSH_THROTTLE_MS)
+    private val liveTailQueue = WearTailPushCoalescer(PUSH_THROTTLE_MS)
     private val watchLiveReceipts = WearLiveReadingReceipts { serial ->
         (SensorIdentity.canonicalSensorId(serial) ?: serial).lowercase(java.util.Locale.ROOT)
     }
@@ -111,7 +111,7 @@ object WearSync2 {
         // Use the same routing test as chunk delivery: a verified requester
         // can still receive live readings when capability discovery is empty.
         if (MessageSender.getMessageSender() == null || MessageSender.historyPeerUnreachable()) return
-        val delay = liveTail.offer(
+        val delay = liveTailQueue.offer(
             tailSensorKey(id), sampleMs, System.currentTimeMillis(), SystemClock.elapsedRealtime(),
             minOf(Notify.glucosetimeout, TAIL_TRIPLES * 60_000L),
         ) ?: return
@@ -135,7 +135,7 @@ object WearSync2 {
 
     private fun scheduleLiveTail(delayMs: Long) {
         executor.schedule({
-            val wake = liveTail.wake(SystemClock.elapsedRealtime())
+            val wake = liveTailQueue.wake(SystemClock.elapsedRealtime())
             if (wake.send) sendLiveTail()
             wake.delayMs?.let(::scheduleLiveTail)
         }, delayMs, TimeUnit.MILLISECONDS)
@@ -146,7 +146,7 @@ object WearSync2 {
         runCatching { serveSince(tailStartSec(), liveTail = true) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
     }
 
-    internal fun lastTailOfferForTests(serial: String): Long = liveTail.lastOfferForTests(tailSensorKey(serial))
+    internal fun lastTailOfferForTests(serial: String): Long = liveTailQueue.lastOfferForTests(tailSensorKey(serial))
 
     /** Tell the watch a sensor was removed on the phone. */
     @JvmStatic
@@ -282,7 +282,7 @@ object WearSync2 {
     internal fun clearPendingSealSyncForTests() {
         pendingSealSyncFromSec.set(Long.MAX_VALUE)
         sealSyncScheduled.set(false)
-        liveTail.clearForTests()
+        liveTailQueue.clearForTests()
     }
 
     private fun schedulePendingSealSync() {
@@ -588,7 +588,7 @@ object WearSync2 {
             }
             chunks++
             index += count
-            if (allowTailInterleave && !final && liveTail.takeReady(SystemClock.elapsedRealtime())) {
+            if (allowTailInterleave && !final && liveTailQueue.takeReady(SystemClock.elapsedRealtime())) {
                 sendLiveTail()
             }
         }
