@@ -103,8 +103,12 @@ fun ZikiSetupWizard(
     var statusMessage by remember { mutableStateOf("") }
     var showCalibration by remember { mutableStateOf(false) }
     var calibrationError by remember { mutableStateOf(false) }
-    var calibrationKInput by remember { mutableStateOf("") }
-    var calibrationBInput by remember { mutableStateOf("") }
+    // Drafts live only inside the dialog; the accepted pair below is what
+    // Confirm actually sends. Cancel/dismiss discards the drafts.
+    var calibrationKDraft by remember { mutableStateOf("") }
+    var calibrationBDraft by remember { mutableStateOf("") }
+    var acceptedCalibrationK by remember { mutableStateOf<Float?>(null) }
+    var acceptedCalibrationB by remember { mutableStateOf<Float?>(null) }
 
     var scanning by remember { mutableStateOf(false) }
     var devices by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -114,12 +118,13 @@ fun ZikiSetupWizard(
 
     val normalized = ZikiConstants.normalizeSensorCode(codeInput)
     val isValid = normalized != null
-    val calibrationK = calibrationKInput.trim().replace(',', '.').toFloatOrNull()
-    val calibrationB = calibrationBInput.trim().replace(',', '.').toFloatOrNull()
-    val calibrationBlank = calibrationKInput.isBlank() && calibrationBInput.isBlank()
-    val calibrationValid = calibrationBlank ||
-        (calibrationK != null && calibrationB != null &&
-            ZikiFormula.isPlausibleCalibration(calibrationK, calibrationB))
+    val acceptedCalibrationBlank =
+        acceptedCalibrationK == null && acceptedCalibrationB == null
+    val calibrationValid = acceptedCalibrationBlank || run {
+        val k = acceptedCalibrationK
+        val b = acceptedCalibrationB
+        k != null && b != null && ZikiFormula.isPlausibleCalibration(k, b)
+    }
 
     fun startAttach(code: String, k: Float? = null, b: Float? = null) {
         selectedCode = code
@@ -148,21 +153,6 @@ fun ZikiSetupWizard(
         }
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { granted ->
-        scanPermissionGranted = hasBleScanPermissions(context)
-        val pending = pendingCode
-        val pendingK = pendingCalibrationK
-        val pendingB = pendingCalibrationB
-        pendingCode = null
-        pendingCalibrationK = null
-        pendingCalibrationB = null
-        if (pending != null && scanPermissionGranted) {
-            startAttach(pending, pendingK, pendingB)
-        }
-    }
-
     val enableBluetoothLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
@@ -174,6 +164,26 @@ fun ZikiSetupWizard(
         pendingCalibrationK = null
         pendingCalibrationB = null
         if (pending != null && bluetoothEnabled) startAttach(pending, pendingK, pendingB)
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted ->
+        scanPermissionGranted = hasBleScanPermissions(context)
+        val pending = pendingCode
+        val pendingK = pendingCalibrationK
+        val pendingB = pendingCalibrationB
+        pendingCode = null
+        pendingCalibrationK = null
+        pendingCalibrationB = null
+        if (pending != null && scanPermissionGranted) {
+            if (!scanner.isBluetoothEnabled()) {
+                pendingCode = pending
+                enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            } else {
+                startAttach(pending, pendingK, pendingB)
+            }
+        }
     }
 
     fun requestPermissionsAndAttach(code: String, k: Float? = null, b: Float? = null) {
@@ -206,8 +216,8 @@ fun ZikiSetupWizard(
                 codeInput = code
                 requestPermissionsAndAttach(
                     code,
-                    if (calibrationBlank) null else calibrationK,
-                    if (calibrationBlank) null else calibrationB,
+                    acceptedCalibrationK,
+                    acceptedCalibrationB,
                 )
             }
         },
@@ -268,7 +278,12 @@ fun ZikiSetupWizard(
 
     if (showCalibration) {
         AlertDialog(
-            onDismissRequest = { showCalibration = false },
+            onDismissRequest = {
+                calibrationKDraft = ""
+                calibrationBDraft = ""
+                calibrationError = false
+                showCalibration = false
+            },
             title = { Text(stringResource(R.string.ziki_calibration_title)) },
             text = {
                 Column {
@@ -279,8 +294,8 @@ fun ZikiSetupWizard(
                     )
                     Spacer(Modifier.height(ui.spacerMedium))
                     OutlinedTextField(
-                        value = calibrationKInput,
-                        onValueChange = { calibrationKInput = it; calibrationError = false },
+                        value = calibrationKDraft,
+                        onValueChange = { calibrationKDraft = it; calibrationError = false },
                         label = { Text(stringResource(R.string.ziki_k_label)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -288,8 +303,8 @@ fun ZikiSetupWizard(
                     )
                     Spacer(Modifier.height(ui.spacerSmall))
                     OutlinedTextField(
-                        value = calibrationBInput,
-                        onValueChange = { calibrationBInput = it; calibrationError = false },
+                        value = calibrationBDraft,
+                        onValueChange = { calibrationBDraft = it; calibrationError = false },
                         label = { Text(stringResource(R.string.ziki_b_label)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -308,11 +323,24 @@ fun ZikiSetupWizard(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (calibrationValid) {
-                            calibrationError = false
-                            showCalibration = false
-                        } else {
-                            calibrationError = true
+                        val blank = calibrationKDraft.isBlank() && calibrationBDraft.isBlank()
+                        val k = calibrationKDraft.trim().replace(',', '.').toFloatOrNull()
+                        val b = calibrationBDraft.trim().replace(',', '.').toFloatOrNull()
+                        when {
+                            blank -> {
+                                acceptedCalibrationK = null
+                                acceptedCalibrationB = null
+                                calibrationError = false
+                                showCalibration = false
+                            }
+                            k != null && b != null &&
+                                ZikiFormula.isPlausibleCalibration(k, b) -> {
+                                acceptedCalibrationK = k
+                                acceptedCalibrationB = b
+                                calibrationError = false
+                                showCalibration = false
+                            }
+                            else -> calibrationError = true
                         }
                     },
                     shapes = ButtonDefaults.shapes(),
@@ -323,7 +351,12 @@ fun ZikiSetupWizard(
             },
             dismissButton = {
                 TextButton(
-                    onClick = { showCalibration = false },
+                    onClick = {
+                        calibrationKDraft = ""
+                        calibrationBDraft = ""
+                        calibrationError = false
+                        showCalibration = false
+                    },
                     shapes = ButtonDefaults.shapes(),
                     contentPadding = ButtonDefaults.TextButtonContentPadding,
                 ) {
@@ -401,8 +434,8 @@ fun ZikiSetupWizard(
                             } else {
                                 requestPermissionsAndAttach(
                                     code,
-                                    if (calibrationBlank) null else calibrationK,
-                                    if (calibrationBlank) null else calibrationB,
+                                    acceptedCalibrationK,
+                                    acceptedCalibrationB,
                                 )
                             }
                         },
@@ -500,8 +533,8 @@ fun ZikiSetupWizard(
                                             scanning = false
                                             requestPermissionsAndAttach(
                                                 code,
-                                                if (calibrationBlank) null else calibrationK,
-                                                if (calibrationBlank) null else calibrationB,
+                                                acceptedCalibrationK,
+                                                acceptedCalibrationB,
                                             )
                                         },
                                     )

@@ -20,7 +20,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,7 +45,12 @@ import tk.glucodata.drivers.bioe.BioeRegistry
 import tk.glucodata.drivers.novo.NovoCalibration
 import tk.glucodata.drivers.novo.NovoConstants
 import tk.glucodata.drivers.novo.NovoRegistry
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.SensorWizardHero
+import tk.glucodata.ui.components.rememberSensorHeroCompact
+import tk.glucodata.ui.components.scrollsUnderTopBar
+import tk.glucodata.ui.components.SensorType
 
 private const val NOVO_WIZARD_TAG = "NovoSetupWizard"
 
@@ -177,10 +181,10 @@ fun NovoSetupWizard(
         if (step == NovoSetupStep.ENTRY) onDismiss() else step = NovoSetupStep.ENTRY
     }
 
-    Scaffold(
+    AppScaffold(
         topBar = {
             AppTopBar(
-                title = stringResource(R.string.novo_sensor),
+                title = stringResource(R.string.novo_sensor_desc),
                 onNavigateBack = onDismiss,
                 navigationContentDescription = stringResource(R.string.cancel),
             )
@@ -191,7 +195,7 @@ fun NovoSetupWizard(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState().scrollsUnderTopBar())
                     .padding(horizontal = ui.horizontalPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Top,
@@ -199,6 +203,12 @@ fun NovoSetupWizard(
                 Spacer(Modifier.height(ui.spacerMedium))
                 tk.glucodata.ui.CgmReadinessSetupBanner(onOpenReadiness = onNavigateToReadiness)
                 Spacer(Modifier.height(ui.spacerLarge))
+                SensorWizardHero(
+                    SensorType.NOVO,
+                    title = stringResource(R.string.novo_sensor),
+                    compact = rememberSensorHeroCompact(sharesScreen = false),
+                )
+                Spacer(Modifier.height(ui.spacerMedium))
                 Text(
                     text = stringResource(R.string.novo_sensor_desc),
                     style = MaterialTheme.typography.bodyMedium,

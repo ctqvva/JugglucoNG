@@ -276,8 +276,7 @@ class NovoBleManager(
                 mainHandler.postDelayed({
                     if (!stop && phase == Phase.DISCOVERING && mBluetoothGatt === gatt) {
                         if (!runCatching { gatt.discoverServices() }.getOrDefault(false)) {
-                            phase = Phase.ERROR
-                            runCatching { closeGattTransport() }
+                            resetFailedSession()
                         }
                     }
                 }, NovoConstants.DISCOVERY_DELAY_MS)
@@ -308,8 +307,7 @@ class NovoBleManager(
     override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
         if (stop || mBluetoothGatt !== gatt) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            phase = Phase.ERROR
-            runCatching { closeGattTransport() }
+            resetFailedSession()
             return
         }
         val cgm = gatt.getService(CGM_SERVICE)
@@ -350,8 +348,7 @@ class NovoBleManager(
         phase = Phase.SUBSCRIBING
         armSetupTimeout()
         if (!enableNotification(gatt, notify)) {
-            phase = Phase.ERROR
-            runCatching { closeGattTransport() }
+            resetFailedSession()
         }
     }
 
@@ -363,8 +360,7 @@ class NovoBleManager(
         if (stop || mBluetoothGatt !== gatt) return
         if (descriptor.uuid != CCCD) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            phase = Phase.ERROR
-            runCatching { closeGattTransport() }
+            resetFailedSession()
             return
         }
         if (notifyCharacteristic == null || descriptor.characteristic?.uuid != notifyCharacteristic?.uuid) return

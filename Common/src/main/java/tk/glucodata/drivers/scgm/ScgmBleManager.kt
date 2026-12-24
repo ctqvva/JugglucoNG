@@ -353,8 +353,7 @@ class ScgmBleManager(
     override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
         if (stop || mBluetoothGatt !== gatt) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            phase = Phase.ERROR
-            runCatching { closeGattTransport() }
+            resetFailedSession()
             return
         }
         var write: BluetoothGattCharacteristic? = null
@@ -403,8 +402,7 @@ class ScgmBleManager(
         phase = Phase.SUBSCRIBING
         armSetupTimeout()
         if (!enableNotification(gatt, notify)) {
-            phase = Phase.ERROR
-            runCatching { closeGattTransport() }
+            resetFailedSession()
         }
     }
 
@@ -416,8 +414,7 @@ class ScgmBleManager(
         if (stop || mBluetoothGatt !== gatt) return
         if (descriptor.uuid != CCCD) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            phase = Phase.ERROR
-            runCatching { closeGattTransport() }
+            resetFailedSession()
             return
         }
         if (notifyCharacteristic == null || descriptor.characteristic?.uuid != notifyCharacteristic?.uuid) return

@@ -33,6 +33,7 @@ class BioeBleManager(
         private val FALLBACK_NOTIFY = UUID.fromString(BioeConstants.FALLBACK_NOTIFY_UUID)
         private const val DISCOVERY_DELAY_MS = 250L
         private const val MAX_LOCAL_PACKAGES = 32
+        private const val MAX_FLASH_GAP_RETRIES = 2
         private const val CONNECT_ATTEMPT_TIMEOUT_MS = 30_000L
         private const val CONNECT_RETRY_DELAY_MS = 60_000L
         private const val SCAN_WAIT_TIMEOUT_MS = 30_000L
@@ -63,6 +64,8 @@ class BioeBleManager(
     )
     @Volatile private var useAtMs = 0L
     @Volatile private var latestFlashIndex = 0
+    @Volatile private var flashNextOffset = -1
+    @Volatile private var flashGapRetries = 0
     @Volatile private var totalLocalCount = 0
     @Volatile private var firmwareInfo = ""
     @Volatile private var connectScheduled = false
@@ -608,6 +611,10 @@ class BioeBleManager(
         flashBackfillEndIndex = maxOf(flashBackfillEndIndex, inquiry.latestIndex, count - 1)
         val start = latestFlashIndex.coerceAtLeast(0)
         if (start >= count) return
+        // Pages are consumed strictly in order: a reply that never arrives keeps
+        // the offset pinned, and the stall path re-requests the missing page.
+        flashNextOffset = start
+        flashGapRetries = 0
         var offset = start
         while (offset < count) {
             val chunk = minOf(BioeConstants.MAX_FLASH_REQUEST, count - offset)
@@ -618,6 +625,28 @@ class BioeBleManager(
 
     private fun handleFlashBatch(data: ByteArray) {
         val batch = BioeParser.parseFlashBatch(data) ?: return
+        if (flashNextOffset >= 0 && batch.index != flashNextOffset) {
+            if (batch.index + batch.count <= flashNextOffset) return
+            // A page was lost between the inquiry and this reply: re-request the
+            // missing range instead of skipping it, bounded by retries.
+            if (flashGapRetries >= MAX_FLASH_GAP_RETRIES) {
+                Log.w(TAG, "Flash gap at $flashNextOffset persists after $flashGapRetries retries")
+                mBluetoothGatt?.let { failConnection(it) }
+                return
+            }
+            flashGapRetries++
+            val gapStart = flashNextOffset
+            val gapEnd = batch.index
+            Log.w(TAG, "Flash gap $gapStart..$gapEnd — re-requesting (attempt $flashGapRetries)")
+            var offset = gapStart
+            while (offset < gapEnd) {
+                val chunk = minOf(BioeConstants.MAX_FLASH_REQUEST, gapEnd - offset)
+                enqueue(BioeParser.getFlashData(offset, chunk))
+                offset += chunk
+            }
+            return
+        }
+        flashGapRetries = 0
         val context = Applic.app
         val now = System.currentTimeMillis()
         val endIndex = maxOf(flashBackfillEndIndex, batch.index + batch.count - 1)
@@ -639,14 +668,14 @@ class BioeBleManager(
             BatchStore.STORED, BatchStore.EMPTY -> Unit
         }
         val nextIndex = batch.index + batch.count
+        if (flashNextOffset >= 0) flashNextOffset = nextIndex
         if (nextIndex > latestFlashIndex) {
             latestFlashIndex = nextIndex
             if (context != null) BioeRegistry.setLastFlashIndex(context, nextIndex)
         }
     }
 
-    private fun handleLocalInquiry(data: ByteArray) {
-        val inquiry = BioeParser.parseLocalDataInquiry(data) ?: return
+    private fun handleLocalInquiry(data: ByteArray) {        val inquiry = BioeParser.parseLocalDataInquiry(data) ?: return
         totalLocalCount = inquiry.dataCount
         localBackfillAnchorMs = System.currentTimeMillis()
         if (!inquiry.hasPackage || inquiry.packageCount <= 0) return

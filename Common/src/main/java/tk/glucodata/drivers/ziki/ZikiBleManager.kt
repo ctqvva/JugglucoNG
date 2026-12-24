@@ -1077,6 +1077,9 @@ class ZikiBleManager(
         handler.removeCallbacks(writeCompletionFallback)
         handler.removeCallbacks(setupTimeoutRunnable)
         handler.removeCallbacks(livePollRunnable)
+        clearSyncTimeout()
+        syncActive = false
+        syncRetries = 0
         synchronized(txLock) {
             txQueue.clear()
             txInFlight = false

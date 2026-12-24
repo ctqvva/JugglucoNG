@@ -20,7 +20,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,7 +44,12 @@ import tk.glucodata.drivers.bioe.BioeApiResult
 import tk.glucodata.drivers.scgm.ScgmCalibration
 import tk.glucodata.drivers.scgm.ScgmConstants
 import tk.glucodata.drivers.scgm.ScgmRegistry
+import tk.glucodata.ui.components.AppScaffold
 import tk.glucodata.ui.components.AppTopBar
+import tk.glucodata.ui.components.SensorWizardHero
+import tk.glucodata.ui.components.rememberSensorHeroCompact
+import tk.glucodata.ui.components.scrollsUnderTopBar
+import tk.glucodata.ui.components.SensorType
 
 private const val SCGM_WIZARD_TAG = "ScgmSetupWizard"
 
@@ -161,10 +165,10 @@ fun ScgmSetupWizard(
         if (step == ScgmSetupStep.ENTRY) onDismiss() else step = ScgmSetupStep.ENTRY
     }
 
-    Scaffold(
+    AppScaffold(
         topBar = {
             AppTopBar(
-                title = stringResource(R.string.scgm_sensor),
+                title = stringResource(R.string.scgm_sensor_desc),
                 onNavigateBack = onDismiss,
                 navigationContentDescription = stringResource(R.string.cancel),
             )
@@ -175,7 +179,7 @@ fun ScgmSetupWizard(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState().scrollsUnderTopBar())
                     .padding(horizontal = ui.horizontalPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Top,
@@ -183,6 +187,12 @@ fun ScgmSetupWizard(
                 Spacer(Modifier.height(ui.spacerMedium))
                 tk.glucodata.ui.CgmReadinessSetupBanner(onOpenReadiness = onNavigateToReadiness)
                 Spacer(Modifier.height(ui.spacerLarge))
+                SensorWizardHero(
+                    SensorType.SCGM,
+                    title = stringResource(R.string.scgm_sensor),
+                    compact = rememberSensorHeroCompact(sharesScreen = false),
+                )
+                Spacer(Modifier.height(ui.spacerMedium))
                 Text(
                     text = stringResource(R.string.scgm_sensor_desc),
                     style = MaterialTheme.typography.bodyMedium,
