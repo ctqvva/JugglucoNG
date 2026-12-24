@@ -490,6 +490,17 @@ class SensorOwnershipPolicyTests {
         // Remembered as of now: the peer later dropping the sensor must not read
         // as a fresh handover and blank the phone again.
         assertEquals(now, held.startedAtMs)
+        // The next two calls used to stop the phone for a full new 3m window.
+        val lost = resolveYieldWindow(Intent.YIELD, false, false, held.startedAtMs, now + 16_000,
+            yieldWindow, yieldRetry, held.completed)
+        assertTrue(decide(intent = Intent.YIELD, yieldUntilMs = lost.deadlineMs))
+        val quiet = resolveYieldWindow(Intent.YIELD, false, false, lost.startedAtMs, now + 30_000,
+            yieldWindow, yieldRetry, lost.completed)
+        assertEquals(0L, quiet.deadlineMs)
+        val retry = resolveYieldWindow(Intent.YIELD, false, false, quiet.startedAtMs, now + yieldRetry,
+            yieldWindow, yieldRetry, quiet.completed)
+        assertEquals(now + yieldRetry + yieldWindow, retry.deadlineMs)
+        assertFalse(retry.completed)
     }
 
     @Test

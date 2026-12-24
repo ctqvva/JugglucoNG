@@ -245,13 +245,19 @@ object WatchInterop {
         val sender = getWearMessageSender() ?: return false
         return try {
             sender.sendnetinfo(nodeId, netInfo)
-            sender.sendbluetooth(nodeId, directOnWatch)
-            WearRoutingRequest.record(nodeId, directOnWatch, enterOnWatch)
+            val changed = directOnWatch != WearRoutingRequest.directRequested(nodeId)
+            val target = if (changed && directOnWatch) SensorIdentity.resolveMainSensor() else WearRoutingRequest.assignedSensor(nodeId)
+            if (changed && !sender.sendDirectRoute(nodeId, directOnWatch, target)) return false
+            WearRoutingRequest.record(nodeId, directOnWatch, enterOnWatch, target)
+            if (changed) {
+                if (directOnWatch) SensorOwnershipRuntime.onDirectRouteChanged()
+                else SensorOwnershipRuntime.requestPhoneOwnership(target)
+            }
             // Keep phone BLE alive during handoff. The watch will claim ownership
             // in its own netinfo only after a connected driver accepts a reading;
             // that existing protocol response then disables phone BLE. Turning
             // direct mode off can safely resume phone BLE immediately.
-            if (!directOnWatch) {
+            if (changed && !directOnWatch) {
                 val context = MainActivity.thisone ?: Applic.app ?: return false
                 Applic.setbluetooth(context, true)
             }
@@ -285,6 +291,7 @@ object WatchInterop {
                 return false
             }
             AutoSensorSwitch.recordProvisioned(nodeId, SensorIdentity.resolveMainSensor())
+            AutoSensorSwitch.provisionIfNeeded(nodeId)
         }
         WearToggleSync.push()
         return true

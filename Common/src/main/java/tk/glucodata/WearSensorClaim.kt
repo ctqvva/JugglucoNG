@@ -36,6 +36,15 @@ object WearSensorClaimStatus {
             Log.w(LOG_ID, "Ignoring invalid watch claim state=${data[0].toInt()} node=$nodeId")
             return
         }
+        // Periodic PHONE_OWNS (or an acquisition timeout on old builds) is not
+        // a user request. Only the watch button carries its target in a trailer.
+        if (state == WearSensorClaimState.PHONE_OWNS && data.size in 2..256) {
+            val serial = String(data, 1, data.size - 1, Charsets.UTF_8)
+            if (WearRoutingRequest.revokeFromWatch(nodeId, serial)) {
+                Applic.app?.let { Applic.setbluetooth(it, true) }
+                SensorOwnershipRuntime.requestPhoneOwnership(serial)
+            }
+        }
         val previous = remoteByNode.put(nodeId, RemoteStatus(state, System.currentTimeMillis()))?.state
         if (previous != state) {
             Log.i(LOG_ID, "watch claim state node=$nodeId ${previous ?: "unknown"} -> $state")
@@ -110,9 +119,13 @@ object WearSensorClaim {
     private var heartbeat: ScheduledFuture<*>? = null
 
     @JvmStatic
-    fun setDirectRequested(enabled: Boolean) {
+    @JvmOverloads
+    fun setDirectRequested(enabled: Boolean, sensorId: String? = null) {
         if (!Applic.isWearable) return
-        storeDirectRequested(enabled)
+        val previousTarget = targetSensor()
+        val wasRequested = isDirectRequested()
+        val target = if (enabled) sensorId?.takeIf(SensorIdentity::isUsableSensorId) ?: previousTarget else null
+        storeDirectRequested(enabled, target)
         synchronized(this) {
             directRequested = enabled
             requestedAtMs = if (enabled) System.currentTimeMillis() else 0L
@@ -127,7 +140,20 @@ object WearSensorClaim {
             )
             if (enabled) scheduleMonitorLocked()
         }
+        SensorOwnershipRuntime.onDirectRouteChanged(
+            returnFromWatch = previousTarget.takeIf { wasRequested && !enabled && AutoSensorSwitch.isEnabled() },
+        )
         publishState()
+    }
+
+    /** The watch UI, unlike a passive status change, revokes the phone's stored route. */
+    fun returnToPhone() {
+        val target = targetSensor() ?: return
+        setDirectRequested(false)
+        if (!AutoSensorSwitch.isEnabled()) {
+            Applic.app?.let { Applic.setbluetooth(it, false) }
+        }
+        MessageSender.sendSensorClaimStatus(target)
     }
 
     @JvmStatic
@@ -147,6 +173,7 @@ object WearSensorClaim {
     @JvmStatic
     fun onLocalReadingAccepted(serial: String?, sampleTimeMs: Long = 0L) {
         if (!Applic.isWearable || serial.isNullOrBlank()) return
+        if (!directRequested || state == WearSensorClaimState.CONNECTED || !prefersSensor(serial)) return
         val acceptedAtMs = System.currentTimeMillis()
         synchronized(this) {
             if (
@@ -171,7 +198,7 @@ object WearSensorClaim {
     @JvmStatic
     fun onLocalGattDisconnected(serial: String?) {
         if (!Applic.isWearable || serial.isNullOrBlank()) return
-        val activeSensor = runCatching { SensorIdentity.resolveMainSensor() }.getOrNull()
+        val activeSensor = targetSensor()
         if (activeSensor != null && !SensorIdentity.matches(activeSensor, serial)) return
 
         var publish = false
@@ -205,22 +232,17 @@ object WearSensorClaim {
             readingAcceptedAt = localReadingAcceptedAtMs
         }
 
-        val now = System.currentTimeMillis()
-        if (now - requestStart >= CLAIM_TIMEOUT_MS) {
+        if (System.currentTimeMillis() - requestStart >= CLAIM_TIMEOUT_MS) {
             synchronized(this) {
                 if (!directRequested || requestedAtMs != requestStart) return
-                directRequested = false
-                requestedAtMs = 0L
-                clearLocalReadingLocked()
+                // Stop polling, not the user's request. A receiver on a 3-minute
+                // cadence can deliver its first live reading just after this deadline.
                 monitor?.cancel(false)
                 monitor = null
-                transitionLocked(WearSensorClaimState.PHONE_OWNS, "local connection scan timed out")
             }
-            publishState()
-            return
         }
 
-        val sensorId = runCatching { SensorIdentity.resolveMainSensor() }.getOrNull()
+        val sensorId = targetSensor()
         if (sensorId.isNullOrBlank()) {
             logWaiting("no active sensor identity")
             return
@@ -302,11 +324,22 @@ object WearSensorClaim {
     private const val PREFS = "wear_sensor_claim"
     private const val KEY_DIRECT_REQUESTED = "direct_requested"
 
-    private fun storeDirectRequested(enabled: Boolean) {
+    private const val KEY_TARGET_SENSOR = "target_sensor"
+
+    private fun targetSensor(): String? = runCatching {
+        Applic.app?.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            ?.getString(KEY_TARGET_SENSOR, null) ?: SensorIdentity.resolveMainSensor()
+    }.getOrNull()
+
+    fun prefersSensor(serial: String): Boolean =
+        isDirectRequested() && targetSensor()?.let { SensorIdentity.matches(serial, it) } == true
+
+    private fun storeDirectRequested(enabled: Boolean, sensorId: String?) {
         runCatching {
             Applic.app?.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
                 ?.edit()
                 ?.putBoolean(KEY_DIRECT_REQUESTED, enabled)
+                ?.putString(KEY_TARGET_SENSOR, sensorId)
                 ?.apply()
         }
     }

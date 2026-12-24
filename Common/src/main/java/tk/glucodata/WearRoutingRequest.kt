@@ -35,13 +35,16 @@ object WearRoutingRequest {
         prefs()?.getBoolean(KEY_ENTER + nodeId, false) ?: false
 
     @JvmStatic
-    fun record(nodeId: String, direct: Boolean, enter: Boolean) {
+    fun assignedSensor(nodeId: String): String? =
+        prefs()?.getString(KEY_SENSOR + nodeId, null) ?: SensorIdentity.resolveMainSensor()
+
+    fun record(nodeId: String, direct: Boolean, enter: Boolean, sensorId: String? = null) {
         val editor = prefs()?.edit()
             ?.putBoolean(KEY_DIRECT + nodeId, direct)
             ?.putBoolean(KEY_ENTER + nodeId, enter)
             ?: return
         if (direct) {
-            SensorIdentity.canonicalSensorId(SensorIdentity.resolveMainSensor())
+            SensorIdentity.canonicalSensorId(sensorId ?: assignedSensor(nodeId))
                 ?.takeIf { it.isNotBlank() }
                 ?.let { editor.putString(KEY_SENSOR + nodeId, it) }
         } else {
@@ -58,6 +61,14 @@ object WearRoutingRequest {
     @JvmStatic
     fun revokeSensor(serial: String): List<DirectSensorRoute> = revokeMatching { assigned ->
         SensorIdentity.matches(assigned, serial)
+    }
+
+    fun revokeFromWatch(nodeId: String, serial: String): Boolean {
+        if (!directRequested(nodeId) || !SensorIdentity.isUsableSensorId(serial)) return false
+        val assigned = assignedSensor(nodeId) ?: return false
+        if (!SensorIdentity.matches(assigned, serial)) return false
+        record(nodeId, false, enterRequested(nodeId))
+        return true
     }
 
     /** Global Wear-off means no watch remains assigned to a sensor. */

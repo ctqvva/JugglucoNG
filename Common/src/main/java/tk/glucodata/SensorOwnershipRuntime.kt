@@ -61,6 +61,13 @@ internal fun resolvePeerGone(
     return undiscoverableForMs >= 0L && undiscoverableForMs >= graceMs
 }
 
+/** Once the phone confirms a fresh local reading the return is complete.
+ * A missing phone must not keep an otherwise capable watch off the sensor. */
+internal fun pendingWatchReturn(startMs: Long, nowMs: Long, windowMs: Long, peerGone: Boolean,
+    peer: SensorOwnershipPolicy.PeerReport?): Boolean =
+    !peerGone && nowMs - startMs in 0 until windowMs &&
+        !(peer?.owns == true && peer.receivedAtMs > startMs && peer.lastReadingMs > 0)
+
 /**
  * When the peer stopped owning a sensor it had owned, after a new report.
  *
@@ -147,6 +154,7 @@ internal data class SensorYieldWindow(
     val deadlineMs: Long,
     /** `%s` stands for the sensor. Null when nothing changed worth saying. */
     val logMessage: String? = null,
+    val completed: Boolean = false,
 )
 
 /**
@@ -169,6 +177,7 @@ internal fun resolveYieldWindow(
     nowMs: Long,
     windowMs: Long,
     retryIntervalMs: Long,
+    completed: Boolean = false,
 ): SensorYieldWindow {
     if (intent != SensorOwnershipPolicy.Intent.YIELD || peerGone) {
         return SensorYieldWindow(startedAtMs = null, deadlineMs = 0L)
@@ -178,7 +187,7 @@ internal fun resolveYieldWindow(
     // moment the peer loses the sensor looks like a fresh handover and opens
     // a new window, so a watch dropping its connection put the phone into a
     // blackout instead of straight back onto the sensor.
-    if (peerOwns) return SensorYieldWindow(startedAtMs = nowMs, deadlineMs = 0L)
+    if (peerOwns) return SensorYieldWindow(startedAtMs = nowMs, deadlineMs = 0L, completed = true)
     if (startedAtMs == null) {
         return SensorYieldWindow(
             startedAtMs = nowMs,
@@ -186,7 +195,7 @@ internal fun resolveYieldWindow(
             logMessage = "handing %s to the watch: standing down for ${windowMs / 1000}s",
         )
     }
-    if (nowMs < startedAtMs + windowMs) {
+    if (!completed && nowMs < startedAtMs + windowMs) {
         return SensorYieldWindow(startedAtMs = startedAtMs, deadlineMs = startedAtMs + windowMs)
     }
     if (nowMs >= startedAtMs + retryIntervalMs) {
@@ -197,7 +206,7 @@ internal fun resolveYieldWindow(
         )
     }
     // Window spent and the peer did not take it: read it ourselves again.
-    return SensorYieldWindow(startedAtMs = startedAtMs, deadlineMs = 0L)
+    return SensorYieldWindow(startedAtMs = startedAtMs, deadlineMs = 0L, completed = completed)
 }
 
 /**
@@ -312,7 +321,10 @@ object SensorOwnershipRuntime {
     internal data class LocalReadingReceipt(val sampleTimeMs: Long, val arrivalTimeMs: Long)
     private val localReadingSeenAt = ConcurrentHashMap<String, LocalReadingReceipt>()
     private val releaseState = SensorOwnershipReleaseState(::key)
-    private val yieldStartedAt = ConcurrentHashMap<String, Long>()
+    private val yieldWindows = ConcurrentHashMap<String, SensorYieldWindow>()
+    // One explicit hand-back to the phone. Auto still takes over if the phone cannot collect.
+    private data class ReturnWindow(val sensor: String, val startMs: Long)
+    private var returningToPhone: ReturnWindow? = null
 
     /** When a peer that was reading a sensor said it stopped; see [resolvePeerStandDownStart]. */
     private val peerOwnsFalseSinceMs = ConcurrentHashMap<String, Long>()
@@ -468,7 +480,7 @@ object SensorOwnershipRuntime {
                     peerReports.clear()
                     peerSerials.clear()
                     peerOwnsFalseSinceMs.clear()
-                    yieldStartedAt.clear()
+                    yieldWindows.clear()
                     resumeReleasedSensors("WearOS companion disabled")
                 }
                 reconcile()
@@ -485,7 +497,7 @@ object SensorOwnershipRuntime {
         executor.execute {
             runCatching {
                 forgetPeerReport(target)
-                yieldStartedAt.remove(key(target))
+                yieldWindows.remove(key(target))
                 if (releaseState.isReleased(target)) {
                     resume(target, "requested on phone")
                 } else if (!holdsSensor(target)) {
@@ -497,6 +509,37 @@ object SensorOwnershipRuntime {
                 UiRefreshBus.requestStatusRefresh()
             }.onFailure { Log.stack(LOG_ID, "requestPhoneOwnership($target)", it) }
         }
+    }
+
+    /** Reconcile a user change now, not at the next minute tick. */
+    @JvmStatic
+    fun onDirectRouteChanged(returnFromWatch: String? = null) {
+        executor.execute {
+            runCatching {
+                if (Applic.isWearable) {
+                    returningToPhone = returnFromWatch?.takeIf { it.isNotBlank() }?.let {
+                        ReturnWindow(it, System.currentTimeMillis())
+                    }
+                }
+                reconcile()
+                announce()
+            }.onFailure { Log.stack(LOG_ID, "direct route change", it) }
+        }
+    }
+
+    /** Newer builds arbitrate each sensor independently. A legacy netinfo claim
+     * must not globally switch off the phone radio while a second driver is active. */
+    @JvmStatic
+    fun keepPhoneRadioForOtherSensors(nodeId: String): Boolean {
+        if (Applic.isWearable) return false
+        val prefs = Applic.app?.getSharedPreferences("wear_routing_request", android.content.Context.MODE_PRIVATE)
+            ?: return false
+        if (!prefs.getBoolean("direct.$nodeId", false)) return false
+        val target = prefs.getString("sensor.$nodeId", null) ?: return false
+        return runCatching { SensorBluetooth.mygatts()?.any {
+            SensorIdentity.isUsableSensorId(it.SerialNumber) && !it.pauseRequested() &&
+                !SensorIdentity.matches(it.SerialNumber, target)
+        } == true }.getOrDefault(false)
     }
 
     /** The peer told us what it is holding. */
@@ -552,13 +595,13 @@ object SensorOwnershipRuntime {
      * up and took the sensor back.
      */
     private fun peerReportFor(serial: String): SensorOwnershipPolicy.PeerReport? {
-        peerReports[key(serial)]?.let { return it }
+        val exact = peerReports[key(serial)]
         return peerSerials.entries
             .asSequence()
             .filter { (_, spelling) -> SensorIdentity.matches(spelling, serial) }
             .mapNotNull { (id, _) -> peerReports[id] }
             // Several spellings of one sensor: trust the most recent word.
-            .maxByOrNull { it.receivedAtMs }
+            .plus(listOfNotNull(exact)).maxByOrNull { it.receivedAtMs }
     }
 
     /**
@@ -627,7 +670,7 @@ object SensorOwnershipRuntime {
         var probed = false
         sensors().forEach { serial ->
             val owns = holdsSensor(serial, now)
-            val newest = localReadings[key(serial)] ?: 0L
+            val newest = localReadingSeenAt[key(serial)]?.sampleTimeMs ?: 0L
             val id = key(serial)
             // The reading time changes every minute by nature, so it is not part
             // of what counts as a change; only ownership is.
@@ -743,10 +786,17 @@ object SensorOwnershipRuntime {
         val peerGone = peerGone(autoSwitch)
         val peerSilentAfterMs =
             if (autoSwitch) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
+        val returning = returningToPhone
+        if (returning != null) {
+            val proof = peerReportFor(returning.sensor)
+            if (!pendingWatchReturn(returning.startMs, now, YIELD_WINDOW_MS, peerGone, proof)) returningToPhone = null
+        }
         sensors().forEach { serial ->
             val id = key(serial)
             val peer = if (companionEnabled && !peerGone) confirmedPeerReportFor(serial, now) else null
-            val intent = intentFor(serial, companionEnabled)
+            val returnUntil = returningToPhone?.takeIf { SensorIdentity.matches(serial, it.sensor) }?.let { it.startMs + YIELD_WINDOW_MS }
+            val intent = if (returnUntil != null) SensorOwnershipPolicy.Intent.YIELD
+                         else intentFor(serial, companionEnabled)
             val holds = holdsSensor(serial, now)
             val shouldRead = SensorOwnershipPolicy.shouldReadLocally(
                 isPhone = !Applic.isWearable,
@@ -756,7 +806,7 @@ object SensorOwnershipRuntime {
                 peer = peer,
                 nowMs = now,
                 peerSilentAfterMs = peerSilentAfterMs,
-                yieldUntilMs = yieldDeadline(id, intent, peer, now, peerGone),
+                yieldUntilMs = returnUntil ?: yieldDeadline(id, intent, peer, now, peerGone),
             )
             val released = releaseState.isReleased(serial)
             when {
@@ -783,7 +833,7 @@ object SensorOwnershipRuntime {
         resolveSensorOwnershipIntent(
             isWearable = Applic.isWearable,
             companionEnabled = companionEnabled,
-            directRequested = Applic.isWearable && WearSensorClaim.isDirectRequested(),
+            directRequested = Applic.isWearable && WearSensorClaim.prefersSensor(serial),
             assignedToWatch = !Applic.isWearable && assignedToWatch(serial),
         )
 
@@ -802,16 +852,18 @@ object SensorOwnershipRuntime {
         now: Long,
         peerGone: Boolean = false,
     ): Long {
+        val previous = yieldWindows[id]
         val window = resolveYieldWindow(
             intent = intent,
             peerOwns = peer?.owns == true,
             peerGone = peerGone,
-            startedAtMs = yieldStartedAt[id],
+            startedAtMs = previous?.startedAtMs,
+            completed = previous?.completed == true,
             nowMs = now,
             windowMs = YIELD_WINDOW_MS,
             retryIntervalMs = YIELD_RETRY_INTERVAL_MS,
         )
-        if (window.startedAtMs == null) yieldStartedAt.remove(id) else yieldStartedAt[id] = window.startedAtMs
+        if (window.startedAtMs == null) yieldWindows.remove(id) else yieldWindows[id] = window
         window.logMessage?.let { Log.i(LOG_ID, it.replace("%s", id)) }
         return window.deadlineMs
     }
@@ -873,7 +925,7 @@ object SensorOwnershipRuntime {
         peerReports.clear()
         peerSerials.clear()
         peerOwnsFalseSinceMs.clear()
-        yieldStartedAt.clear()
+        yieldWindows.clear()
         assignedSensors.forEach { serial ->
             releaseState.resume(serial)
             findGatt(serial)?.let { gatt ->
@@ -894,6 +946,7 @@ object SensorOwnershipRuntime {
         releaseState.release(serial)
         // Readings from before the release prove nothing about holding it later.
         localReadingSeenAt.remove(key(serial))
+        localReadings.remove(key(serial))
         Log.i(LOG_ID, "standing down from $serial: the other device is reading it")
         val gatt = findGatt(serial) ?: return
         runCatching {

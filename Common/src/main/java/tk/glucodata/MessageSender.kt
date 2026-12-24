@@ -379,6 +379,12 @@ private fun nodeSendmessage(node:Node,messagePath: WearMessagePath,data:ByteArra
     public fun sendbluetooth( name:String,on:Boolean) {
         sendbool(WearMessagePath.BLUETOOTH,name,on)
      }
+    // Older releases consume only byte zero. A named route prevents the watch
+    // preferring *all* its drivers when only one sensor was assigned.
+    fun sendDirectRoute(name: String, on: Boolean, sensorId: String?): Boolean {
+        val serial = sensorId?.takeIf(SensorIdentity::isUsableSensorId).orEmpty().toByteArray(Charsets.UTF_8)
+        return nameSendMessageResult(name, WearMessagePath.BLUETOOTH, byteArrayOf(if (on) 1 else 0) + serial)
+    }
     public fun sendSensorHandoff(name:String, data:ByteArray): Boolean {
         return nameSendMessageResult(name, WearMessagePath.SENSOR_HANDOFF, data)
      }
@@ -437,12 +443,14 @@ companion object {
     }
 
     @JvmStatic
-    fun sendSensorClaimStatus() {
+    @JvmOverloads
+    fun sendSensorClaimStatus(returnedSerial: String? = null) {
         if (!isWearable) return
         val sender = messagesender ?: return
         sender.sendmessage(
             WearMessagePath.SENSOR_CLAIM_STATUS,
-            byteArrayOf(WearSensorClaim.currentStateValue().toByte()),
+            byteArrayOf(WearSensorClaim.currentStateValue().toByte()) +
+                (returnedSerial?.takeIf(SensorIdentity::isUsableSensorId)?.toByteArray(Charsets.UTF_8) ?: byteArrayOf()),
         )
     }
 

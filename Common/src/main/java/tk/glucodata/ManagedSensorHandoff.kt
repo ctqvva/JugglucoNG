@@ -14,6 +14,7 @@ import tk.glucodata.drivers.medtrum.MedtrumRegistry
 object ManagedSensorHandoff {
     private const val LOG_ID = "ManagedSensorHandoff"
     private const val VERSION = 1
+    private const val STANDBY_VERSION = 2
     private const val MAIN_PREFS = "tk.glucodata_preferences"
     private const val AIDEX_NATIVE_PREFS = "AiDexNativePrefs"
     // Redundant AiDex PAIR-key vault. Carrying it lets the receiving device (e.g. the watch)
@@ -67,19 +68,23 @@ object ManagedSensorHandoff {
      *   handover needs. Older receivers ignore the key and behave as before.
      */
     fun createOutgoingPayload(context: Context?, refresh: Boolean): ByteArray {
+        return createScopedPayload(context, SensorIdentity.resolveMainSensor(), refresh, standby = false)
+    }
+
+    /** Standby setup must not replace the watch's selected sensor. Version 1
+     * readers reject this envelope instead of silently selecting its lane. */
+    fun createStandbyPayload(context: Context, sensorId: String): ByteArray =
+        createScopedPayload(context, sensorId, refresh = true, standby = true)
+
+    private fun createScopedPayload(context: Context?, target: String?, refresh: Boolean, standby: Boolean): ByteArray {
         val ctx = context ?: Applic.app
-        val candidates = collectManagedCandidates(ctx)
-        val currentManaged = ManagedCurrentSensor.get()
-            ?.takeIf { id -> candidates.any { SensorIdentity.matches(it, id) } }
-            ?: ctx?.let { MedtrumPersistence.getSensorId(it).trim() }
-                ?.takeIf { id ->
-                    id.isNotEmpty() &&
-                        MedtrumPersistence.getSerialNumber(ctx) > 0L &&
-                        candidates.any { SensorIdentity.matches(it, id) }
-                }
+        val candidates = collectManagedCandidates(target)
+        val currentManaged = if (ctx != null && target != null) {
+            ManagedSensorIdentityRegistry.persistedSensorIds(ctx).firstOrNull { SensorIdentity.matches(it, target) }
+        } else null
 
         val root = JSONObject()
-            .put("version", VERSION)
+            .put("version", if (standby) STANDBY_VERSION else VERSION)
             .put("takeover", true)
             .put("managedSensorId", currentManaged ?: JSONObject.NULL)
             .put("refresh", refresh)
@@ -87,7 +92,7 @@ object ManagedSensorHandoff {
         val entries = JSONArray()
         if (ctx != null && candidates.isNotEmpty()) {
             prefsToExport.forEach { prefsName ->
-                exportPrefs(ctx, prefsName, candidates, entries)
+                exportPrefs(ctx, prefsName, candidates, entries, standby)
             }
             exportMedtrumPrefs(ctx, candidates, entries)
         }
@@ -102,7 +107,7 @@ object ManagedSensorHandoff {
             if (libre3.length() > 0) root.put("libre3", libre3)
         }
         // A Dexcom has no preferences to carry; its setup is the scan it came from.
-        DexcomWatchSetup.attach(root, SensorIdentity.resolveMainSensor())
+        if (!standby && target != null) DexcomWatchSetup.attach(root, target)
         // Which namespaces actually travelled is otherwise invisible: a receiver that comes up
         // with no auth material looks exactly like one that was never sent any.
         run {
@@ -122,7 +127,9 @@ object ManagedSensorHandoff {
         if (data == null) return false
         return runCatching {
             val root = JSONObject(String(data, StandardCharsets.UTF_8))
-            if (root.optInt("version", 0) != VERSION || !root.optBoolean("takeover", false)) {
+            val version = root.optInt("version", 0)
+            val standby = version == STANDBY_VERSION
+            if ((!standby && version != VERSION) || !root.optBoolean("takeover", false)) {
                 return@runCatching false
             }
             // Checked here, at apply time, not only when the sender decided to
@@ -133,6 +140,7 @@ object ManagedSensorHandoff {
             // its own.
             val managedSensor = root.optString("managedSensorId", "").trim()
                 .takeIf { it.isNotEmpty() && it != "null" }
+            if (standby && managedSensor == null) return@runCatching false
             val dexcomSerial = DexcomWatchSetup.incomingSerial(root)
             val parts = handoffToApply(managedSensor, dexcomSerial) { SensorOwnershipRuntime.readsLocally(it) }
             if (parts == null) {
@@ -162,6 +170,7 @@ object ManagedSensorHandoff {
             }
             for (index in 0 until entries.length()) {
                 val entry = entries.optJSONObject(index) ?: continue
+                if (standby && entry.optString("key") == KEY_MANAGED_CURRENT) continue
                 if (!applyMedtrum && incomingMedtrumId != null) {
                     val prefsName = entry.optString("prefs")
                     if (prefsName == MEDTRUM_PREFS) continue
@@ -187,7 +196,7 @@ object ManagedSensorHandoff {
             }
             if (parts.managed) importLibre3(ctx, root.optJSONArray("libre3"))
             managedSensor
-                ?.takeIf { parts.managed }
+                ?.takeIf { parts.managed && !standby }
                 ?.takeUnless { incomingMedtrumId != null && !applyMedtrum && SensorIdentity.matches(it, incomingMedtrumId) }
                 ?.let { sensorId ->
                     if (!SensorIdentity.hasNativeSensorBacking(sensorId)) {
@@ -262,7 +271,7 @@ object ManagedSensorHandoff {
             .onFailure { Log.stack(LOG_ID, "handoff deep sync request", it) }
     }
 
-    private fun collectManagedCandidates(context: Context?): Set<String> {
+    private fun collectManagedCandidates(target: String?): Set<String> {
         val out = LinkedHashSet<String>()
         fun add(id: String?) {
             id?.trim()?.takeIf { it.isNotEmpty() }?.let { sensorId ->
@@ -274,22 +283,7 @@ object ManagedSensorHandoff {
             }
         }
 
-        val selected = SensorIdentity.resolveMainSensor()
-        add(ManagedCurrentSensor.get())
-        add(selected)
-        add(Natives.lastsensorname())
-        SensorBluetooth.mygatts()?.forEach { callback ->
-            if (selected == null || SensorIdentity.matches(callback.SerialNumber, selected)) {
-                add(callback.SerialNumber)
-            }
-        }
-        if (context != null) {
-            ManagedSensorIdentityRegistry.persistedSensorIds(context).forEach { persisted ->
-                if (selected == null || SensorIdentity.matches(persisted, selected)) {
-                    add(persisted)
-                }
-            }
-        }
+        add(target)
         return out
     }
 
@@ -297,12 +291,19 @@ object ManagedSensorHandoff {
         context: Context,
         prefsName: String,
         candidates: Set<String>,
-        entries: JSONArray
+        entries: JSONArray,
+        standby: Boolean,
     ) {
         val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         prefs.all.forEach { (key, value) ->
+            if (standby && key == KEY_MANAGED_CURRENT) return@forEach
             if (shouldExportKey(key, value, candidates, prefsName)) {
-                entries.put(encodeEntry(prefsName, key, value))
+                // A roster key may contain several sessions. Only send the
+                // records for the lane guarded by the receiver's ownership proof.
+                val scoped = if (key in managedRecordSetKeys && value is Set<*>) {
+                    value.filterIsInstance<String>().filter { recordMatchesCandidate(it, candidates) }.toSet()
+                } else value
+                entries.put(encodeEntry(prefsName, key, scoped))
             }
         }
     }

@@ -360,8 +360,7 @@ fun SensorScreen(onCalibrate: () -> Unit, onOpenSettings: (() -> Unit)? = null) 
                     WearNavigationRow(
                         stringResource(R.string.wear_return_sensor_to_phone),
                         onClick = {
-                            tk.glucodata.WearSensorClaim.setDirectRequested(false)
-                            // setDirectRequested publishes both the claim state and netinfo.
+                            tk.glucodata.WearSensorClaim.returnToPhone()
                         },
                     )
                 }

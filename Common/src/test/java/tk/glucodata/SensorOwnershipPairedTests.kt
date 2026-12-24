@@ -86,6 +86,19 @@ class SensorOwnershipPairedTests {
     }
 
     @Test
+    fun explicitReturnUnderAutoYieldsOnlyUntilPhoneProvesItOrDeadlineExpires() {
+        val window = 3 * 60_000L
+        fun pending(now: Long, peer: PeerReport? = null, gone: Boolean = false) =
+            pendingWatchReturn(start, now, window, gone, peer)
+        assertTrue(pending(start + 1))
+        assertTrue(pending(start + 100, PeerReport(true, start, start - 1)))
+        assertTrue(pending(start + 100, PeerReport(true, 0, start + 80)))
+        assertFalse(pending(start + 100, PeerReport(true, start + 60, start + 80)))
+        assertFalse(pending(start + window))
+        assertFalse(pending(start + 100, gone = true))
+    }
+
+    @Test
     fun twoIdleDevicesStartingTogetherDoNotBothStandDown() {
         val phone = Device(isPhone = true)
         val watch = Device(isPhone = false)

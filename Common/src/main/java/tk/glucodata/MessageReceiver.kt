@@ -267,7 +267,10 @@ class MessageReceiver: WearableListenerService() {
                         galaxy = isGalaxy(node)
                     }
 
+                    val keepPhoneRadio = !isWearable && Natives.getusebluetooth() &&
+                        SensorOwnershipRuntime.keepPhoneRadioForOtherSensors(sourceId)
                     val applied = Natives.setmynetinfo(name, data, galaxy)
+                    if (keepPhoneRadio && !Natives.getusebluetooth()) Natives.setusebluetooth(true)
                     // setmynetinfo turns the watch's Bluetooth off whenever the
                     // phone says it reads the sensor; automatic switching needs
                     // it on. See AutoSensorSwitch.keepWatchRadioArmed.
@@ -374,7 +377,12 @@ class MessageReceiver: WearableListenerService() {
                     return
                     }
                 if(tk.glucodata.Log.doLog) {Log.i(LOG_ID,"set bluetooth $on  ${data[0]}");}
-                if (isWearable) WearSensorClaim.setDirectRequested(on)
+                if (isWearable) {
+                    val target = data?.takeIf { it.size in 2..256 }?.let {
+                        String(it, 1, it.size - 1, Charsets.UTF_8)
+                    }?.takeIf(SensorIdentity::isUsableSensorId)
+                    WearSensorClaim.setDirectRequested(on, target)
+                }
                 // The phone tells the watch to drop Bluetooth whenever it means
                 // to own the sensor itself -- native netinfo does it on its own,
                 // seconds after any handshake. That is right for the explicit
