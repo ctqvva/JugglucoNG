@@ -38,7 +38,7 @@ class SensorOwnershipPairedTests {
             connectsPerReading = connectsPerReading,
             lastLocalReadingSeenAtMs = seenAt,
             nowMs = now,
-            perReadingFreshMs = 11L * 60_000L,
+            perReadingFreshMs = 5L * 60_000L,
             connectedStaleMs = 20L * 60_000L,
         )
 

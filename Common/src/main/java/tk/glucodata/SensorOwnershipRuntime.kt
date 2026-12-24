@@ -536,7 +536,7 @@ object SensorOwnershipRuntime {
                 if (releaseState.isReleased(target)) {
                     resume(target, "requested on phone")
                 } else if (!holdsSensor(target)) {
-                    findGatt(target)?.let { gatt ->
+                    (findGatt(target) ?: restoreLocalDriver(target))?.let { gatt ->
                         takeLocalLink(gatt)
                     }
                 }
@@ -955,7 +955,7 @@ object SensorOwnershipRuntime {
 
     private fun resume(serial: String, reason: String = "the other device is no longer reading it") {
         releaseState.resume(serial)
-        val gatt = findGatt(serial)
+        val gatt = findGatt(serial) ?: restoreLocalDriver(serial)
         if (gatt == null) {
             // Nothing to reconnect: this device has no driver for the sensor, so
             // arbitration handing it over here achieves nothing. On a watch that
@@ -995,7 +995,7 @@ object SensorOwnershipRuntime {
      * so this is safe to call from every reconciliation.
      */
     private fun nudge(serial: String) {
-        val gatt = findGatt(serial)
+        val gatt = findGatt(serial) ?: restoreLocalDriver(serial)
         if (gatt == null) {
             // Nothing here can read this sensor: on a watch that means Bluetooth
             // never came up or the sensor's record never arrived. Said once per
@@ -1084,6 +1084,20 @@ object SensorOwnershipRuntime {
     private fun findGatt(serial: String): SuperGattCallback? = runCatching {
         SensorBluetooth.mygatts()?.firstOrNull { SensorIdentity.matches(it.SerialNumber, serial) }
     }.getOrNull()
+
+    /**
+     * After a restart the roster can be empty while native storage still names
+     * the sensor. Take-back then has to bring Bluetooth and the callbacks back
+     * before it can reconnect.
+     */
+    private fun restoreLocalDriver(serial: String): SuperGattCallback? {
+        val context = Applic.app ?: return null
+        runCatching { Applic.setbluetooth(context, true) }
+            .onFailure { Log.stack(LOG_ID, "restoreLocalDriver($serial)", it) }
+        runCatching { SensorBluetooth.updateDevices() }
+            .onFailure { Log.stack(LOG_ID, "restoreLocalDriver($serial)", it) }
+        return findGatt(serial)
+    }
 
     /** Whether the peer currently says it is reading [serial]. */
     @JvmStatic

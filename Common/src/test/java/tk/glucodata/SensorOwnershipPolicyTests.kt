@@ -562,7 +562,7 @@ class SensorOwnershipPolicyTests {
         )
     }
 
-    private val perReadingFresh = 11L * 60_000L
+    private val perReadingFresh = 5L * 60_000L
     private val connectedStale = 20L * 60_000L
 
     private fun proof(

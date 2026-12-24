@@ -141,7 +141,7 @@ public class NightPost  {
             1,
             30L,
             TimeUnit.SECONDS,
-            new LinkedBlockingQueue<>(1),
+            new LinkedBlockingQueue<>(4),
             runnable -> {
                 Thread thread = new Thread(runnable, "Nightscout-device-status");
                 thread.setDaemon(true);
