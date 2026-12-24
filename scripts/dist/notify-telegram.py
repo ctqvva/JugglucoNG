@@ -61,39 +61,71 @@ def plain_markdown(line):
 
 
 def sections(body):
-    """Parse simple Markdown notes into ordered headings and complete prose/bullets."""
+    """Parse simple Markdown notes into ordered headings and atomic prose/bullets."""
     groups = [('', [])]
     in_code = False
+    pending = []
+    bullet_indent = None
+    blank = False
+
+    def metadata(line):
+        return (re.match(r'^\**Full [Cc]hangelog\**:', line)
+                or TRANSLATED_INTRO.match(line)
+                or re.match(r'^\[#\d+\]\(', line)
+                or re.fullmatch(PR_URL, line)
+                or re.match(r'^PRs?:\s*' + PR_URL, line))
+
+    def flush():
+        nonlocal pending, bullet_indent, blank
+        if pending and not metadata(pending[0]):
+            line = ' '.join(pending)
+            # GitHub automatically generated notes append authors and individual PR URLs.
+            line = re.sub(r'\s+by @\S+ in ' + PR_URL + r'\s*$', '', line)
+            line = plain_markdown(line)
+            if line:
+                groups[-1][1].append(('• ' if bullet_indent is not None else '') + line)
+        pending = []
+        bullet_indent = None
+        blank = False
+
     for raw in body.splitlines():
+        raw = raw.expandtabs(4)
         line = raw.strip()
+        indent = len(raw) - len(raw.lstrip())
         if line.startswith(('```', '~~~')):
+            flush()
             in_code = not in_code
             continue
-        if in_code or not line or re.fullmatch(r'[-*_]{3,}', line):
+        if in_code:
             continue
-        if re.match(r'^\**Full [Cc]hangelog\**:', line):
+        if not line:
+            blank = True
             continue
-        if TRANSLATED_INTRO.match(line):
-            continue  # Translated rename notices remain on the linked full notes.
+        if re.fullmatch(r'[-*_]{3,}', line):
+            flush()
+            continue
         heading = re.match(r'^#{1,6}\s+(.+)$', line)
         if heading:
+            flush()
             title = plain_markdown(heading[1])
             if title.lower() in ('contributors', 'new contributors'):
                 break  # Full attribution is available in the linked release.
             groups.append((title, []))
             continue
-        if re.match(r'^\[#\d+\]\(', line):
-            continue  # Section-credit walls do not fit Telegram.
-        bullet = re.match(r'^(?:[-*+] |\d+\. )(.+)$', line)
-        if bullet:
-            line = bullet[1]
-        # GitHub automatically generated notes append authors and individual PR URLs.
-        line = re.sub(r'\s+by @\S+ in ' + PR_URL + r'\s*$', '', line)
-        if re.fullmatch(PR_URL, line) or re.match(r'^PRs?:\s*' + PR_URL, line):
-            continue
-        line = plain_markdown(line)
-        if line:
-            groups[-1][1].append(('• ' if bullet else '') + line)
+        bullet = re.match(r'^\s*(?:[-*+]|\d+\.)\s+(.+)$', raw)
+        # A soft-wrapped or indented continuation stays with its opening
+        # paragraph/bullet, so the length cap cannot drop only half an instruction.
+        indented_continuation = bullet_indent is not None and indent >= bullet_indent
+        if bullet and not indented_continuation:
+            flush()
+            bullet_indent = bullet.start(1)
+            pending.append(bullet[1])
+        else:
+            if not indented_continuation and (blank or metadata(line)):
+                flush()
+            pending.append(line)
+            blank = False
+    flush()
     return [group for group in groups if group[1]]
 
 

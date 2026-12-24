@@ -77,6 +77,55 @@ Deutsch: Übersetzung
             if line.startswith('• fix'):
                 self.assertEqual(line.count('🌡'), 120)
 
+    def test_wrapped_paragraphs_and_bullets_are_atomic(self):
+        body = """### Migration
+Install the update over the old app.
+Do not uninstall it first.
+
+- Backup your data before upgrading.
+  Keep a copy of the backup offline.
+- Follow the next step.
+Lazy continuation stays with its opening.
+- Read the migration instructions.
+
+  Only use an approved backup.
+- Last bullet.
+"""
+        self.assertEqual(notify.sections(body), [('Migration', [
+            'Install the update over the old app. Do not uninstall it first.',
+            '• Backup your data before upgrading. Keep a copy of the backup offline.',
+            '• Follow the next step. Lazy continuation stays with its opening.',
+            '• Read the migration instructions. Only use an approved backup.',
+            '• Last bullet.',
+        ])])
+
+    def test_size_cap_never_splits_migration_instruction(self):
+        for marker in ('', '- '):
+            for large_first in (True, False):
+                with self.subTest(marker=marker, large_first=large_first):
+                    # Either half of this item would fit on its own. Together
+                    # they exceed the available budget and must both be omitted.
+                    opening = 'Install the matching APK over the existing app.'
+                    continuation = 'Do not uninstall the existing app.'
+                    padding = 'x' * 3800
+                    if large_first:
+                        opening += ' ' + padding
+                    else:
+                        continuation += ' ' + padding
+                    body = ('### Migration\n' + marker + opening + '\n'
+                            + ('  ' if marker else '') + continuation
+                            + '\n\n### Wear OS\n- A small independent improvement')
+                    result = notify.render(TAG, URL, body)
+                    self.assertLessEqual(notify.units(result), notify.LIMIT)
+                    self.assertNotIn('Install the matching APK', result)
+                    self.assertNotIn('Do not uninstall', result)
+                    self.assertIn('A small independent improvement', result)
+                    self.assertIn('More changes in the full changelog.', result)
+                    # When both fit, both are present in order in the same item.
+                    result = notify.render(TAG, URL, body.replace(padding, ''))
+                    self.assertIn('Install the matching APK', result)
+                    self.assertIn('Do not uninstall', result)
+
     def test_missing_secret_does_not_read_or_post_anything(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(notify, 'api') as api, patch.object(notify, 'send') as send:
             self.assertEqual(notify.main(), 0)
