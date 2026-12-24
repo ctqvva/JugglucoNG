@@ -45,6 +45,14 @@ internal object WearRouteProtocol {
     /** Legacy phones only send a single boolean; never interpret a malformed extension as one. */
     fun decodeLegacyCommand(bytes: ByteArray?): Boolean? = bytes?.singleOrNull()?.let(::decodeBool)
 
+    /** Defaults share the OFF command's revision. An equal OFF is valid when
+     * the separate Bluetooth stop beat this reset; older defaults are not. */
+    fun acceptsDefaults(data: ByteArray?, current: Command?, highestSeen: Long, legacyPeer: Boolean): Boolean {
+        val command = decodeCommand(data)
+        if (command == null) return decodeLegacyCommand(data) == false && (current == null || legacyPeer)
+        return !command.direct && (command.generation > highestSeen || command == current)
+    }
+
     fun encodeReply(state: Int, reply: Reply): ByteArray {
         val serial = reply.serial.orEmpty().toByteArray(Charsets.UTF_8)
         require(state in 0..2 && reply.generation > 0 && serial.size <= MAX_SERIAL_BYTES)

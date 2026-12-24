@@ -228,8 +228,12 @@ public fun startWearOSActivity(nodeName:String) {
     nameSendMessage(nodeName,WearMessagePath.START,data)
     }
 public fun toDefaults(node:Node) {
-    val nodata:ByteArray=byteArrayOf(0)
-    nodeSendmessage(node,WearMessagePath.DEFAULTS,nodata)
+    WearRoutingRequest.clear(node.id)
+    val off = WearRoutingRequest.stopCommand(node.id)
+    val payload = if (off?.direct == false) WearRouteProtocol.encode(off) else byteArrayOf(0)
+    nodeSendmessage(node,WearMessagePath.DEFAULTS,payload)
+    // Retry the OFF even if the native defaults message does not arrive.
+    if (off != null) WearRoutingRequest.scheduleRetry(node.id)
     }
 /*
 private fun startnodedetection(context: Context):String? {

@@ -49,6 +49,23 @@ class WearRouteProtocolTests {
         assertEquals(WearRouteProtocol.Disposition.IGNORE, WearRouteProtocol.classify(null, 203, newer, null))
     }
 
+    @Test fun defaultsMustBeAnOffCommandAndCannotUndoANewerAssignment() {
+        val first = WearRouteProtocol.Command(200, true, sensor)
+        val off = WearRouteProtocol.Command(201, false, sensor)
+        val newer = WearRouteProtocol.Command(202, true, sensor)
+        fun accepts(command: WearRouteProtocol.Command, current: WearRouteProtocol.Command) =
+            WearRouteProtocol.acceptsDefaults(WearRouteProtocol.encode(command), current, current.generation, false)
+        assertTrue(accepts(off, first))
+        assertTrue(accepts(off, off)) // Bluetooth stop arrived before the reset
+        assertFalse(accepts(off, newer)) // delayed reset must not revoke the latest route
+        assertFalse(accepts(newer, off)) // defaults never enable direct mode
+        assertFalse(WearRouteProtocol.acceptsDefaults(byteArrayOf(0), newer, 202, false))
+        assertTrue(WearRouteProtocol.acceptsDefaults(byteArrayOf(0), newer, 202, true))
+        assertTrue(WearRouteProtocol.acceptsDefaults(byteArrayOf(0), null, 0, false))
+        assertFalse(WearRouteProtocol.acceptsDefaults(byteArrayOf(1), null, 0, false))
+        assertFalse(WearRouteProtocol.acceptsDefaults(WearRouteProtocol.encode(off).copyOf(12), first, 200, false))
+    }
+
     @Test fun aReturnNeverStopsTheOnlyCollectorWhenThePhoneCannotAcknowledge() {
         assertEquals(WearRouteProtocol.ReturnDisposition.WAIT_FOR_ACK, WearRouteProtocol.classifyReturn(true, false))
         assertEquals(WearRouteProtocol.ReturnDisposition.WAIT_FOR_ACK, WearRouteProtocol.classifyReturn(true, true))

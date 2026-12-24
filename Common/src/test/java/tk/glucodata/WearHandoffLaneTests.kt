@@ -95,6 +95,20 @@ class WearHandoffLaneTests {
         assertTrue(WearRoutingRequest.enterRequested("watch-a"))
     }
 
+    @Test fun defaultsPersistAnOffRevisionBeforeAnyResetMessageCanBeSent() {
+        val assigned = WearRoutingRequest.record("watch-a", true, true, first)!!
+        WearRoutingRequest.clear("watch-a")
+        val off = WearRoutingRequest.stopCommand("watch-a")!!
+        assertFalse(off.direct)
+        assertTrue(off.generation > assigned.generation)
+        assertEquals(off, WearRoutingRequest.currentCommand("watch-a"))
+        assertFalse(WearRoutingRequest.directRequested("watch-a"))
+        assertFalse(WearRoutingRequest.enterRequested("watch-a"))
+        assertEquals(off, WearRoutingRequest.stopCommand("watch-a"))
+        val next = WearRoutingRequest.record("watch-a", true, false, first)!!
+        assertFalse(WearRouteProtocol.acceptsDefaults(WearRouteProtocol.encode(off), next, next.generation, false))
+    }
+
     @Test fun onlyTheAssignedWatchAndLaneCanRevokeADirectRoute() {
         val route = WearRoutingRequest.record("watch-a", true, true, first)!!
         val returned = WearRouteProtocol.Reply(route.generation, WearRouteProtocol.Kind.RETURN, false, first)

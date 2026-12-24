@@ -345,7 +345,6 @@ object WatchInterop {
         return try {
             sender.toDefaults(node)
             Natives.setWearosdefaults(nodeId, isGalaxy)
-            WearRoutingRequest.clear(nodeId)
             MessageSender.sendDirectSensorStop(nodeId)
             val context = MainActivity.thisone ?: Applic.app ?: return false
             Applic.setbluetooth(context, true)

@@ -111,6 +111,7 @@ class MessageReceiver: WearableListenerService() {
                     if (doLog) {
                         Log.i(LOG_ID, "path==WearMessagePath.DEFAULTS " + source)
                     }
+                    if (isWearable && !WearSensorClaim.onDefaultsMessage(messageEvent.sourceNodeId, data)) return@launch
                     setWearosdefaults(source, true)
                     val context = if (MainActivity.thisone == null) Applic.app else MainActivity.thisone
                     // Defaults do not turn automatic switching off on either
@@ -388,9 +389,11 @@ class MessageReceiver: WearableListenerService() {
                 Natives.setBlueMessage(name,on)
                 }
              WearMessagePath.BLUETOOTH -> {
+                MessageSender.scope.launch(nativeOps) {
+                if (!isWearable && !MessageSender.outgoingAllowed()) return@launch
                 val context=if(MainActivity.thisone==null)Applic.app;else MainActivity.thisone;
                 val on = if (isWearable) WearSensorClaim.onRouteMessage(messageEvent.sourceNodeId, data) else booldata(data)
-                if (on == null) return // an old, duplicate or malformed route must not touch the radio
+                if (on == null) return@launch // an old, duplicate or malformed route must not touch the radio
                 if (tk.glucodata.Log.doLog) Log.i(LOG_ID, "set bluetooth $on")
                 // The phone tells the watch to drop Bluetooth whenever it means
                 // to own the sensor itself -- native netinfo does it on its own,
@@ -408,6 +411,7 @@ class MessageReceiver: WearableListenerService() {
                     Log.i(LOG_ID, "keeping existing watch Bluetooth connections")
                 } else {
                     Applic.setbluetooth(context,on )
+                }
                 }
                 }
              WearMessagePath.ASKFORSTART -> {

@@ -65,15 +65,19 @@ internal fun resolvePeerGone(
     return undiscoverableForMs >= 0L && undiscoverableForMs >= graceMs
 }
 
-/** Once the phone confirms a fresh local reading the return is complete.
- * A missing phone must not keep an otherwise capable watch off the sensor. */
-internal fun pendingWatchReturn(startMs: Long, nowMs: Long, windowMs: Long, peerGone: Boolean,
-    peer: SensorOwnershipPolicy.PeerReport?, previousPeerSampleMs: Long?): Boolean =
-    !peerGone && nowMs - startMs in 0 until windowMs &&
-        // Compare two timestamps from the same peer, never its clock with ours.
-        // A retransmitted old sample or GATT-only status isn't proof of handback.
-        !(peer?.owns == true && peer.receivedAtMs > startMs && previousPeerSampleMs != null &&
-            peer.lastReadingMs > previousPeerSampleMs)
+/** A failed explicit return remains distinct from ordinary standby until the
+ * phone proves it accepted a new reading. Closing the yield window alone is
+ * not enough: a connected phone with no new sample may still advertise owns. */
+internal enum class WatchReturnPhase { WAITING, FALLBACK, COMPLETE }
+
+internal fun watchReturnPhase(startMs: Long, nowMs: Long, windowMs: Long, peerGone: Boolean,
+    peer: SensorOwnershipPolicy.PeerReport?, previousPeerSampleMs: Long?, alreadyFailed: Boolean = false): WatchReturnPhase = when {
+    // Compare peer timestamps only, never the phone clock to the watch clock.
+    !peerGone && peer?.owns == true && peer.receivedAtMs > startMs && previousPeerSampleMs != null &&
+        peer.lastReadingMs > previousPeerSampleMs -> WatchReturnPhase.COMPLETE
+    alreadyFailed || peerGone || nowMs - startMs !in 0 until windowMs -> WatchReturnPhase.FALLBACK
+    else -> WatchReturnPhase.WAITING
+}
 
 /**
  * When the peer stopped owning a sensor it had owned, after a new report.
@@ -343,7 +347,7 @@ object SensorOwnershipRuntime {
     private val releaseState = SensorOwnershipReleaseState(::key)
     private val yieldWindows = ConcurrentHashMap<String, SensorYieldWindow>()
     // One explicit hand-back to the phone. Auto still takes over if the phone cannot collect.
-    private data class ReturnWindow(val sensor: String, val startMs: Long, val peerSampleMs: Long?)
+    private data class ReturnWindow(val sensor: String, val startMs: Long, val peerSampleMs: Long?, val failed: Boolean = false)
     private var returningToPhone: ReturnWindow? = null
 
     /** When a peer that was reading a sensor said it stopped; see [resolvePeerStandDownStart]. */
@@ -812,18 +816,26 @@ object SensorOwnershipRuntime {
         val peerSilentAfterMs =
             if (autoSwitch) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
         val returning = returningToPhone
-        if (returning != null) {
-            val proof = peerReportFor(returning.sensor)
-            if (!pendingWatchReturn(returning.startMs, now, YIELD_WINDOW_MS, peerGone, proof, returning.peerSampleMs)) {
+        val returnPhase = returning?.let {
+            val proof = peerReportFor(it.sensor)
+            val phase = watchReturnPhase(it.startMs, now, YIELD_WINDOW_MS, peerGone, proof, it.peerSampleMs, it.failed)
+            if (phase == WatchReturnPhase.COMPLETE) {
                 returningToPhone = null
-            } else if (returning.peerSampleMs == null && proof != null) {
-                returningToPhone = returning.copy(peerSampleMs = proof.lastReadingMs)
+            } else {
+                returningToPhone = it.copy(peerSampleMs = it.peerSampleMs ?: proof?.lastReadingMs,
+                    failed = phase == WatchReturnPhase.FALLBACK)
             }
+            phase
         }
         sensors().forEach { serial ->
             val id = key(serial)
-            val peer = if (companionEnabled && !peerGone) confirmedPeerReportFor(serial, now) else null
-            val returnUntil = returningToPhone?.takeIf { SensorIdentity.matches(serial, it.sensor) }?.let { it.startMs + YIELD_WINDOW_MS }
+            val returningThisSensor = returning?.let { SensorIdentity.matches(serial, it.sensor) } == true
+            // After a failed handback, allow reacquisition of this sensor even
+            // if the phone still repeats its pre-return/connection-only claim.
+            val failedReturn = returningThisSensor && returnPhase == WatchReturnPhase.FALLBACK
+            val peer = if (companionEnabled && !peerGone && !failedReturn) confirmedPeerReportFor(serial, now) else null
+            val returnUntil = returningToPhone?.takeIf { returningThisSensor && returnPhase == WatchReturnPhase.WAITING }
+                ?.let { it.startMs + YIELD_WINDOW_MS }
             val intent = if (returnUntil != null) SensorOwnershipPolicy.Intent.YIELD
                          else intentFor(serial, companionEnabled)
             val holds = holdsSensor(serial, now)

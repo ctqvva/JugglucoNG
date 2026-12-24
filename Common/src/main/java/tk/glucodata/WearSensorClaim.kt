@@ -221,6 +221,23 @@ object WearSensorClaim {
         return route.direct
     }
 
+    /** Reset persistent direct intent before native defaults can disarm the
+     * radio. A delayed reset cannot override a newer explicit assignment. */
+    @Synchronized
+    internal fun onDefaultsMessage(nodeId: String, data: ByteArray?): Boolean {
+        if (!Applic.isWearable || nodeId.isBlank()) return false
+        val shared = claimPrefs() ?: return false
+        val current = currentRoute()?.takeIf { it.first == nodeId }?.second
+        if (!WearRouteProtocol.acceptsDefaults(data, current, shared.getLong(KEY_SEEN + nodeId, 0L),
+                WearProtocol.supportsRouteControl(nodeId) == false)) return false
+        val command = WearRouteProtocol.decodeCommand(data)
+        if (command != null && command == current) {
+            // OFF was already applied, but native defaults still need to run.
+            return !isDirectRequested()
+        }
+        return onRouteMessage(nodeId, data) == false
+    }
+
     private fun acknowledgeRoute(nodeId: String, command: WearRouteProtocol.Command) {
         MessageSender.scope.launch {
             if (currentRoute() == (nodeId to command) && claimPrefs()?.getLong(KEY_PENDING_RETURN, 0L) != command.generation) MessageSender.getMessageSender()?.sendDirectRouteReply(nodeId,

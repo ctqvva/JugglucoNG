@@ -89,17 +89,22 @@ class SensorOwnershipPairedTests {
     @Test
     fun explicitReturnUnderAutoYieldsOnlyUntilPhoneProvesItOrDeadlineExpires() {
         val window = 3 * 60_000L
-        fun pending(now: Long, peer: PeerReport? = null, gone: Boolean = false) =
-            pendingWatchReturn(start, now, window, gone, peer, start)
-        assertTrue(pending(start + 1))
-        assertTrue(pending(start + 100, PeerReport(true, start, start - 1)))
-        assertTrue(pending(start + 100, PeerReport(true, 0, start + 80)))
-        assertTrue(pending(start + 100, PeerReport(true, start, start + 80))) // repeated old measurement
-        assertTrue(pendingWatchReturn(start, start + 100, window, false, PeerReport(true, 12, start + 80), null))
-        assertFalse(pendingWatchReturn(start, start + 100, window, false, PeerReport(true, 12, start + 80), 11))
-        assertFalse(pending(start + 100, PeerReport(true, start + 60, start + 80)))
-        assertFalse(pending(start + window))
-        assertFalse(pending(start + 100, gone = true))
+        fun phase(now: Long, peer: PeerReport? = null, gone: Boolean = false) =
+            watchReturnPhase(start, now, window, gone, peer, start)
+        assertEquals(WatchReturnPhase.WAITING, phase(start + 1))
+        assertEquals(WatchReturnPhase.WAITING, phase(start + 100, PeerReport(true, start, start - 1)))
+        assertEquals(WatchReturnPhase.WAITING, phase(start + 100, PeerReport(true, 0, start + 80)))
+        assertEquals(WatchReturnPhase.WAITING, phase(start + 100, PeerReport(true, start, start + 80)))
+        assertEquals(WatchReturnPhase.WAITING, watchReturnPhase(start, start + 100, window, false, PeerReport(true, 12, start + 80), null))
+        assertEquals(WatchReturnPhase.COMPLETE, watchReturnPhase(start, start + 100, window, false, PeerReport(true, 12, start + 80), 11))
+        assertEquals(WatchReturnPhase.COMPLETE, phase(start + 100, PeerReport(true, start + 60, start + 80)))
+        assertEquals(WatchReturnPhase.FALLBACK, phase(start + window, PeerReport(true, 0, start + window)))
+        assertEquals(WatchReturnPhase.FALLBACK, phase(start + window + 60_000, PeerReport(true, start, start + window + 60_000)))
+        assertEquals(WatchReturnPhase.FALLBACK, phase(start + 100, gone = true))
+        assertEquals(WatchReturnPhase.FALLBACK, watchReturnPhase(start, start + 101, window, false,
+            PeerReport(true, 0, start + 101), start, alreadyFailed = true)) // reappearing peer cannot extend yield
+
+        assertEquals(WatchReturnPhase.COMPLETE, phase(start + window + 60_000, PeerReport(true, start + 60, start + window + 60_000)))
     }
 
     @Test
