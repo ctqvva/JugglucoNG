@@ -884,7 +884,7 @@ object SensorOwnershipRuntime {
         val previous = yieldWindows[id]
         val window = resolveYieldWindow(
             intent = intent,
-            peerOwns = peer?.owns == true,
+            peerOwns = peer?.hasReadingProof == true,
             peerGone = peerGone,
             startedAtMs = previous?.startedAtMs,
             completed = previous?.completed == true,

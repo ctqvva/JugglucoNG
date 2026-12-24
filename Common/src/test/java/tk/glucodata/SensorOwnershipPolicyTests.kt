@@ -37,6 +37,18 @@ class SensorOwnershipPolicyTests {
     )
 
     @Test
+    fun radioOnlyWatchCannotCompleteDirectHandoverOrKeepPhoneOffAfterTimeout() {
+        val linkOnly = PeerReport(owns = true, lastReadingMs = 0, receivedAtMs = now)
+        val window = resolveYieldWindow(Intent.YIELD, linkOnly.hasReadingProof, false, null, now, 180_000, 900_000)
+        fun reads(t: Long, report: PeerReport) = SensorOwnershipPolicy.shouldReadLocally(
+            true, Intent.YIELD, false, 0, report, t, 300_000, window.deadlineMs,
+        )
+        assertFalse(reads(now + 179_999, linkOnly))
+        assertTrue(reads(now + 180_000, linkOnly))
+        assertFalse(reads(now + 180_000, linkOnly.copy(lastReadingMs = now + 180_000)))
+    }
+
+    @Test
     fun legacyWatchClaimCanRearmAnEligiblePhoneWithoutOverridingAnUnrelatedRadioOff() {
         assertTrue(shouldRestorePhoneCompanionRadio(true, -1))
         assertTrue(shouldRestorePhoneCompanionRadio(false, 1))
