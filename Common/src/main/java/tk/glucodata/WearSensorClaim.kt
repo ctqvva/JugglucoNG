@@ -233,7 +233,9 @@ object WearSensorClaim {
     fun returnToPhone() {
         val target = targetSensor() ?: return
         val current = currentRoute()?.takeIf { it.second.direct && SensorIdentity.matches(it.second.serial, target) }
-        val versioned = current != null && WearProtocol.supportsRouteControl(current.first) != false
+        // An accepted versioned assignment stays authoritative until replaced, regardless
+        // of a later capability announcement. Do not yield on an unacknowledged return.
+        val versioned = current != null
         when (WearRouteProtocol.classifyReturn(versioned, MessageSender.getMessageSender()?.nodes.orEmpty().isNotEmpty())) {
             WearRouteProtocol.ReturnDisposition.WAIT_FOR_ACK -> {
                 val (node, command) = current ?: return
