@@ -59,10 +59,11 @@ class SensorOwnershipPairedTests {
         }
 
         /** One reconcile pass; returns whether this device reads the sensor. */
-        fun reconcile(now: Long): Boolean {
+        fun reconcile(now: Long, intent: Intent = Intent.TAKE, yieldUntilMs: Long = 0L): Boolean {
             val shouldRead = SensorOwnershipPolicy.shouldReadLocally(
                 isPhone = isPhone,
-                intent = Intent.TAKE,
+                intent = intent,
+                yieldUntilMs = yieldUntilMs,
                 localHasConnection = owns(now),
                 localLastReadingMs = lastReadingMs,
                 peer = served(now),
@@ -129,6 +130,59 @@ class SensorOwnershipPairedTests {
         assertFalse(watch.reconcile(drop + 5_000L))
         // ...but a real loss does, once the grace has passed.
         assertTrue(watch.reconcile(drop + confirmMs))
+    }
+
+    @Test
+    fun directRoundTripAndAutomaticLossLeaveTheOtherPhoneSensorCollecting() {
+        val primaryPhone = Device(true)
+        val primaryWatch = Device(false)
+        val secondaryPhone = Device(true)
+        val secondaryWatch = Device(false)
+        for (pair in listOf(primaryPhone to primaryWatch, secondaryPhone to secondaryWatch)) {
+            pair.first.gattConnected = true
+            pair.first.read(start)
+            exchange(pair.first, pair.second, start)
+            assertFalse(pair.second.reconcile(start))
+        }
+        fun checkSecondary(t: Long) {
+            secondaryPhone.read(t)
+            exchange(secondaryPhone, secondaryWatch, t)
+            assertTrue(secondaryPhone.reconcile(t))
+            assertTrue(secondaryPhone.owns(t))
+            assertFalse(secondaryWatch.reconcile(t))
+        }
+        // The user assigns the primary, not the secondary. A grant is a release,
+        // not an assertion that the receiving device already has a measurement.
+        val grant = start + 1_000
+        val window = resolveYieldWindow(Intent.YIELD, false, false, null, grant, 180_000, 900_000)
+        assertFalse(primaryPhone.reconcile(grant, Intent.YIELD, window.deadlineMs))
+        assertTrue(primaryWatch.reconcile(grant, Intent.PREFER))
+        assertFalse(primaryWatch.owns(grant))
+        checkSecondary(grant)
+        val firstWatch = grant + 65_000
+        primaryWatch.gattConnected = true
+        primaryWatch.read(firstWatch)
+        exchange(primaryPhone, primaryWatch, firstWatch)
+        assertFalse(primaryPhone.reconcile(firstWatch, Intent.YIELD))
+        assertTrue(primaryWatch.owns(firstWatch))
+        checkSecondary(firstWatch)
+        // The watch loses the primary. Confirmation debounce ends, and the spent
+        // grant cannot turn into a second three-minute gap on the phone.
+        val acknowledged = resolveYieldWindow(Intent.YIELD, true, false, grant, firstWatch, 180_000, 900_000)
+        primaryWatch.gattConnected = false
+        val drop = firstWatch + 10_000
+        exchange(primaryPhone, primaryWatch, drop)
+        assertFalse(primaryPhone.reconcile(drop + 1, Intent.YIELD))
+        val retry = resolveYieldWindow(Intent.YIELD, false, false, acknowledged.startedAtMs,
+            drop + confirmMs, 180_000, 900_000, acknowledged.completed)
+        assertTrue(primaryPhone.reconcile(drop + confirmMs, Intent.YIELD, retry.deadlineMs))
+        primaryPhone.gattConnected = true
+        primaryPhone.read(drop + confirmMs + 1)
+        exchange(primaryPhone, primaryWatch, drop + confirmMs + 1)
+        // User returns the primary to normal phone ownership; automatic standby waits.
+        assertFalse(primaryWatch.reconcile(drop + confirmMs + 1))
+        assertTrue(primaryPhone.owns(drop + confirmMs + 1))
+        checkSecondary(drop + confirmMs + 1)
     }
 
     @Test
