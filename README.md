@@ -70,9 +70,7 @@ To verify the authenticity of official APKs using AppVerifier or similar tools, 
 - Ottai M8 / X1 (SyAi)
 - Medtrum TouchCare Nano (MD3658)
 
-Abbott Lingo requires a compatible identity file.
-
-Support for individual sensors is community-developed and may change or stop working as manufacturers update firmware, protocols, or online services.
+Support for individual sensors is may change or stop working as manufacturers update firmware, protocols, or online services.
 
 ## Features
 
@@ -105,12 +103,6 @@ New user-facing strings go into `Common/src/main/res/values/strings.xml` and eve
 
 Build helpers live in [scripts/](scripts/README.md), developer tools in `tools/`, and documentation images in `docs/assets/`. Historical root files are preserved in [tools/archive/root-cleanup/](tools/archive/root-cleanup/README.md).
 
-## Links
-
-- [Website](https://glucy.org/)
-- [Discord](https://discord.gg/bmc22btqjP) 
-- [Telegram](https://t.me/glucyorg)
-
 ## Version history
 
 See the [Releases page](https://github.com/ctqvva/Glucy/releases) for the changelog of each Alpha build.
@@ -120,3 +112,9 @@ See the [Releases page](https://github.com/ctqvva/Glucy/releases) for the change
 GPL-3.0 (see [LICENSE.txt](LICENSE.txt)). Forked from [Juggluco](https://github.com/j-kaltes/Juggluco) by Jaap Korthals Altes. Developed by [ctqvva](https://github.com/ctqvva) with contributions from the community.
 
 **Disclaimer:** This software is provided **"as is"**, without warranty of any kind, to the fullest extent permitted by applicable law. Glucy is experimental software and is **not a medical device**. The authors and contributors make no guarantees regarding its accuracy, reliability, availability, or fitness for any particular purpose. Always verify clinically significant readings using the manufacturer's official system or another appropriate method before making treatment decisions.
+
+## Links
+
+- [https://glucy.org](https://glucy.org/)
+- [Discord](https://discord.gg/bmc22btqjP) 
+- [Telegram](https://t.me/glucyorg)
