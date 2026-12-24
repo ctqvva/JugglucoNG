@@ -40,6 +40,9 @@ internal fun resetAlertRepositoryFlags() {
     val lossField = AlertRepository::class.java.getDeclaredField("cachedNativeLossWaitMinutes")
     lossField.isAccessible = true
     lossField.set(AlertRepository, null)
+    val warningsField = AlertRepository::class.java.getDeclaredField("lastRearmMarginWarningByType")
+    warningsField.isAccessible = true
+    (warningsField.get(AlertRepository) as? MutableMap<*, *>)?.clear()
 }
 
 @RunWith(RobolectricTestRunner::class)

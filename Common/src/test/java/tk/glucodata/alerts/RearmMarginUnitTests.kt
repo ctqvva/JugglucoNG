@@ -16,6 +16,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import tk.glucodata.Applic
 import tk.glucodata.Log
+import tk.glucodata.SensorTraceRing
 import tk.glucodata.WearAlertConfigSync
 import tk.glucodata.WearAlertConfigSyncTests
 import tk.glucodata.resetAlertRepositoryFlags
@@ -899,45 +900,114 @@ class RearmMarginUnitTests {
         }
     }
 
+    private fun clearTraceRing() {
+        val reset = SensorTraceRing::class.java.getDeclaredMethod("reset")
+        reset.isAccessible = true
+        reset.invoke(null)
+    }
+
+    private fun alertRepositoryWarnings(): List<String> =
+        SensorTraceRing.snapshot().filter { it.contains(" W/AlertRepository ") }
+
     @Test
-    fun legacyMargin0Point6IsAmbiguousInMgDlModeAndDefaultsInBothUnitsWithoutWriting() {
-        // Arrange: legacy-only 0.6; it lies in the ambiguous
-        // (0, 3.0] range, so it must never be guessed as a unit.
-        seedLegacyMargin(AlertType.VERY_LOW, 0.6f)
-        Applic.unit = 0
+    fun legacyFractionalTenthsInMmolRangeReadAsMmolInBothUnitsWithoutWritingOrWarning() {
+        // Every shipped mg/dL writer emits whole integers (defaults 10/20,
+        // slider step 1, Wear sync round()). Non-integer tenths in (0, 3.0)
+        // — including the old mmol/L defaults 0.6 and 1.1 and custom margins —
+        // can only be mmol/L.
+        for (tenths in 1..29) {
+            if (tenths % 10 == 0) continue
+            val sliderFloat = tenths * 0.1f
+            val expectedMmol = tenths / 10f
+            val expectedMgdl = Math.round(expectedMmol * 18.0182f).toFloat()
 
-        // Act / Assert: mg/dL default (10), and saving the loaded config with a
-        // changed neighbour still writes no canonical key or marker.
-        assertEquals(
-            AlertDefaults.THRESHOLD_REARM_MARGIN_MGDL,
-            loadedMargin(AlertType.VERY_LOW),
-            0.001f,
-        )
-        val loadedMgdl = AlertRepository.loadConfig(AlertType.VERY_LOW)
-        AlertRepository.saveConfig(loadedMgdl.copy(defaultSnoozeMinutes = 25))
+            alertPrefs().edit().clear().commit()
+            resetAlertRepositoryFlags()
+            clearTraceRing()
+            seedLegacyMargin(AlertType.VERY_LOW, sliderFloat)
 
-        assertEquals(25, AlertRepository.loadConfig(AlertType.VERY_LOW).defaultSnoozeMinutes)
-        assertNull(canonicalMargin(AlertType.VERY_LOW))
-        assertTrue(alertPrefs().all[legacyKey(AlertType.VERY_LOW)] is Float)
-        assertLegacyUnchanged(AlertType.VERY_LOW, 0.6f)
-        assertNoMigrationMarker()
+            Applic.unit = 1
+            assertEquals("mmol read for $sliderFloat", expectedMmol, loadedMargin(AlertType.VERY_LOW), 0f)
+            val loadedMmol = AlertRepository.loadConfig(AlertType.VERY_LOW)
+            AlertRepository.saveConfig(loadedMmol.copy(defaultSnoozeMinutes = 25))
+            assertEquals(25, AlertRepository.loadConfig(AlertType.VERY_LOW).defaultSnoozeMinutes)
 
-        // Act / Assert: same in mmol mode (0.6 here is the unit default, not the
-        // stored legacy value being honoured).
-        Applic.unit = 1
-        assertEquals(
-            AlertDefaults.THRESHOLD_REARM_MARGIN_MMOL,
-            loadedMargin(AlertType.VERY_LOW),
-            0.001f,
-        )
-        val loadedMmol = AlertRepository.loadConfig(AlertType.VERY_LOW)
-        AlertRepository.saveConfig(loadedMmol.copy(defaultSnoozeMinutes = 30))
+            Applic.unit = 0
+            assertEquals("mg/dL read for $sliderFloat", expectedMgdl, loadedMargin(AlertType.VERY_LOW), 0f)
+            val loadedMgdl = AlertRepository.loadConfig(AlertType.VERY_LOW)
+            AlertRepository.saveConfig(loadedMgdl.copy(defaultSnoozeMinutes = 30))
+            assertEquals(30, AlertRepository.loadConfig(AlertType.VERY_LOW).defaultSnoozeMinutes)
 
-        assertEquals(30, AlertRepository.loadConfig(AlertType.VERY_LOW).defaultSnoozeMinutes)
-        assertNull(canonicalMargin(AlertType.VERY_LOW))
-        assertTrue(alertPrefs().all[legacyKey(AlertType.VERY_LOW)] is Float)
-        assertLegacyUnchanged(AlertType.VERY_LOW, 0.6f)
-        assertNoMigrationMarker()
+            // Switching back to mmol preserves the exact tenth with no canonical key written.
+            Applic.unit = 1
+            assertEquals("mmol round-trip for $sliderFloat", expectedMmol, loadedMargin(AlertType.VERY_LOW), 0f)
+            assertNull("no canonical key for $sliderFloat", canonicalMargin(AlertType.VERY_LOW))
+            assertTrue(alertPrefs().all[legacyKey(AlertType.VERY_LOW)] is Float)
+            assertLegacyUnchanged(AlertType.VERY_LOW, sliderFloat)
+            assertNoMigrationMarker()
+            assertTrue(
+                "no AlertRepository warnings expected for unambiguous mmol legacy $sliderFloat",
+                alertRepositoryWarnings().isEmpty(),
+            )
+        }
+    }
+
+    @Test
+    fun legacyNonTenthFractionAndWholeIntegersInAmbiguousRangeDefaultAndWarnOnlyOnce() {
+        // Whole integers 1..3 and non-tenth fractions (e.g. 0.1 * 18.0182 = 1.80182)
+        // stay ambiguous and fall back to defaults without spamming the log.
+        for (ambiguous in listOf(1.0f, 2.0f, 3.0f, 1.80182f, 0.25f)) {
+            alertPrefs().edit().clear().commit()
+            resetAlertRepositoryFlags()
+            clearTraceRing()
+            seedLegacyMargin(AlertType.VERY_LOW, ambiguous)
+
+            repeat(5) {
+                Applic.unit = 1
+                assertEquals(
+                    "ambiguous $ambiguous in mmol",
+                    AlertDefaults.THRESHOLD_REARM_MARGIN_MMOL,
+                    loadedMargin(AlertType.VERY_LOW),
+                    0.001f,
+                )
+                Applic.unit = 0
+                assertEquals(
+                    "ambiguous $ambiguous in mg/dL",
+                    AlertDefaults.THRESHOLD_REARM_MARGIN_MGDL,
+                    loadedMargin(AlertType.VERY_LOW),
+                    0.001f,
+                )
+            }
+
+            val warnings = alertRepositoryWarnings()
+            assertEquals(
+                "expected exactly one warning across repeated reads of ambiguous $ambiguous",
+                1,
+                warnings.size,
+            )
+            assertNull(canonicalMargin(AlertType.VERY_LOW))
+            assertLegacyUnchanged(AlertType.VERY_LOW, ambiguous)
+            assertNoMigrationMarker()
+        }
+    }
+
+    @Test
+    fun rearmMarginWarningClearsAfterValidReadAndWarnsOnceAgainIfInvalidReappears() {
+        clearTraceRing()
+        seedLegacyMargin(AlertType.VERY_LOW, 2.0f)
+
+        // Repeated reads warn once.
+        repeat(3) { loadedMargin(AlertType.VERY_LOW) }
+        assertEquals(1, alertRepositoryWarnings().size)
+
+        // Valid canonical write clears the dedup state.
+        seedCanonicalMargin(AlertType.VERY_LOW, 15)
+        assertEquals(0.8f, loadedMargin(AlertType.VERY_LOW), 0.001f)
+
+        // If the canonical key is later corrupted, warn once again (not every read).
+        seedCanonicalMargin(AlertType.VERY_LOW, 99)
+        repeat(3) { loadedMargin(AlertType.VERY_LOW) }
+        assertEquals(2, alertRepositoryWarnings().size)
     }
 
     @Test

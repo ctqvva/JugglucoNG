@@ -3,6 +3,7 @@ package tk.glucodata.alerts
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import java.util.concurrent.ConcurrentHashMap
 import tk.glucodata.Applic
 import tk.glucodata.GlucoseDelta
 import tk.glucodata.Log
@@ -41,6 +42,9 @@ object AlertRepository {
     private var defaultThresholdMigrationDone = false
     @Volatile
     private var cachedNativeLossWaitMinutes: Int? = null
+    // Deduplicates repeated read-time warnings for an unchanged invalid/ambiguous
+    // rearm margin so frequent loadConfig() calls never flood the trace log.
+    private val lastRearmMarginWarningByType = ConcurrentHashMap<AlertType, String>()
     
     // Resolved through the current application each call: Context caches the
     // instance, while a process-wide lazy would keep a stale one if Applic.app is
@@ -96,45 +100,86 @@ object AlertRepository {
      * Reads the rearm margin in display units. Never writes back.
      *
      * The canonical key holds whole mg/dL. The legacy display-unit float key is
-     * only a read-only fallback; its unit is ambiguous, so an unambiguous value
-     * is interpreted as mg/dL without guessing or migrating.
+     * only a read-only fallback: `0` stays `0`, values above 3.0 can only be
+     * mg/dL, and non-integer tenths in (0, 3.0) (such as 0.6 or 1.1) can only
+     * be mmol/L because every mg/dL writer produces whole integers. Whole
+     * integers 1..3 and non-tenth fractions in (0, 3.0] remain ambiguous and
+     * fall back to the type default without guessing or migrating.
      */
     private fun readRearmMargin(type: AlertType, default: Float?, isMmol: Boolean = Applic.unit == 1): Float? {
         val canonicalKey = keyRearmMarginMgdl(type)
         if (prefs.contains(canonicalKey)) {
             val storedMgdl = prefs.getInt(canonicalKey, 0)
             if (storedMgdl < 0 || storedMgdl > MAX_REARM_MARGIN_CANONICAL_MGDL) {
-                Log.w(LOG_ID, "Ignoring implausible rearm margin $storedMgdl mg/dL for $type (max $MAX_REARM_MARGIN_CANONICAL_MGDL)")
+                warnRearmMarginOnce(
+                    type,
+                    "Ignoring implausible rearm margin $storedMgdl mg/dL for $type (max $MAX_REARM_MARGIN_CANONICAL_MGDL)"
+                )
                 return default
             }
+            clearRearmMarginWarning(type)
             return if (isMmol) roundToTenth(storedMgdl / MGDL_PER_MMOL) else storedMgdl.toFloat()
         }
 
         val legacyKey = keyRearmMargin(type)
-        if (!prefs.contains(legacyKey)) return default
+        if (!prefs.contains(legacyKey)) {
+            clearRearmMarginWarning(type)
+            return default
+        }
         val raw = prefs.getFloat(legacyKey, 0f)
         if (!raw.isFinite()) {
-            Log.w(LOG_ID, "Ignoring non-finite legacy rearm margin $raw for $type")
+            warnRearmMarginOnce(type, "Ignoring non-finite legacy rearm margin $raw for $type")
             return default
         }
         if (raw < 0f) {
-            Log.w(LOG_ID, "Ignoring negative legacy rearm margin $raw for $type")
+            warnRearmMarginOnce(type, "Ignoring negative legacy rearm margin $raw for $type")
             return default
         }
         // Explicit opt-out stays 0 in both units.
-        if (raw == 0f) return 0f
+        if (raw == 0f) {
+            clearRearmMarginWarning(type)
+            return 0f
+        }
         if (raw > MAX_REARM_MARGIN_CANONICAL_MGDL) {
-            Log.w(LOG_ID, "Ignoring implausible legacy rearm margin $raw for $type (max $MAX_REARM_MARGIN_CANONICAL_MGDL)")
+            warnRearmMarginOnce(
+                type,
+                "Ignoring implausible legacy rearm margin $raw for $type (max $MAX_REARM_MARGIN_CANONICAL_MGDL)"
+            )
             return default
         }
+        if (isUnambiguousLegacyMmol(raw)) {
+            clearRearmMarginWarning(type)
+            return if (isMmol) roundToTenth(raw) else Math.round(raw * MGDL_PER_MMOL).toFloat()
+        }
         if (raw <= MAX_REARM_MARGIN_MMOL) {
-            // (0, 3.0] fits both the mmol/L and the mg/dL slider range: the unit
-            // is ambiguous, so never guess.
-            Log.w(LOG_ID, "Ignoring ambiguous legacy rearm margin $raw for $type (could be mmol/L or mg/dL)")
+            // Whole integers 1..3 (and non-tenth fractions) in (0, 3.0] cannot be
+            // assigned to a single unit safely, so never guess.
+            warnRearmMarginOnce(
+                type,
+                "Ignoring ambiguous legacy rearm margin $raw for $type (could be mmol/L or mg/dL)"
+            )
             return default
         }
         // Above the mmol slider range the legacy value can only be mg/dL.
+        clearRearmMarginWarning(type)
         return if (isMmol) roundToTenth(raw / MGDL_PER_MMOL) else raw
+    }
+
+    private fun isUnambiguousLegacyMmol(raw: Float): Boolean {
+        if (raw <= 0f || raw >= MAX_REARM_MARGIN_MMOL) return false
+        val tenths = Math.round(raw * 10f)
+        if (tenths <= 0 || tenths % 10 == 0) return false
+        return kotlin.math.abs(raw - tenths / 10f) <= 1e-4f
+    }
+
+    private fun warnRearmMarginOnce(type: AlertType, message: String) {
+        if (lastRearmMarginWarningByType.put(type, message) != message) {
+            Log.w(LOG_ID, message)
+        }
+    }
+
+    private fun clearRearmMarginWarning(type: AlertType) {
+        lastRearmMarginWarningByType.remove(type)
     }
 
     private fun roundToTenth(value: Float): Float = Math.round(value * 10f) / 10f
