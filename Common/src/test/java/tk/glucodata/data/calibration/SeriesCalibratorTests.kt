@@ -69,6 +69,29 @@ class SeriesCalibratorTests {
     }
 
     @Test
+    fun onlyArrivalsBeforeTheMinuteSealsCanAffectItsFallback() {
+        val minute = tk.glucodata.chart.MainSensorOwnership.minuteOf(start)
+        val beforeSeal = minute + hour - 1
+        val atSeal = minute + hour
+        val baseline = CalPoint(110.0, 118.0, minute - 2 * hour) // Legacy: no known arrival.
+        val seen = CalPoint(155.0, 175.0, minute - hour, arrivedAtMs = beforeSeal)
+        // The fingerstick was backdated, but did not arrive until the minute was sealed.
+        val late = CalPoint(95.0, 117.0, minute - hour, arrivedAtMs = atSeal)
+        val points = listOf(baseline, seen, late)
+        val tuning = CalibrationTuning.DEFAULT.copy(lockPastHistory = false, applyToPast = true)
+        val series = SeriesCalibrator(points, baseline, tuning.algorithm, tuning, true, hour)
+        val sample = minute + 45_000
+        val expected = reference(listOf(baseline, seen), 130f, sample, tuning, true)
+        val live = reference(points, 130f, sample, tuning, true)
+        assertTrue(expected != live)
+        assertEquals(live, series.calibrate(130f, sample), 0f)
+        assertEquals(expected, series.calibrateHistorical(130f, sample), 0f)
+        assertEquals(live, series.calibrate(130f, sample), 0f)
+        val followingMinute = sample + 60_000
+        assertEquals(series.calibrate(130f, followingMinute), series.calibrateHistorical(130f, followingMinute), 0f)
+    }
+
+    @Test
     fun resolvesThePointSetOncePerStretchBetweenCalibrations() {
         val series = calibrator(CalibrationTuning.DEFAULT.copy(keepDisabledHistory = true), applyToPast = false)
         var timestamp = start - hour

@@ -157,6 +157,7 @@ private fun JournalEntry.projectedDisplayDelta(
                 )
         }
         JournalEntryType.FINGERSTICK,
+        JournalEntryType.BLOOD_PRESSURE,
         JournalEntryType.TEMP_BASAL,
         JournalEntryType.NOTE -> 0f
     }

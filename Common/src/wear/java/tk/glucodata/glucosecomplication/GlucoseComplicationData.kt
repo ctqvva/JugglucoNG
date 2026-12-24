@@ -11,12 +11,14 @@ import androidx.wear.watchface.complications.data.RangedValueComplicationData
 import androidx.wear.watchface.complications.data.ShortTextComplicationData
 import androidx.wear.watchface.complications.data.SmallImage
 import androidx.wear.watchface.complications.data.SmallImageType
+import androidx.wear.watchface.complications.data.TimeRange
 import tk.glucodata.Applic
 import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.GlucoseRangeColors
 import tk.glucodata.Natives
 import tk.glucodata.Notify
 import tk.glucodata.R
+import java.time.Instant
 import kotlin.math.max
 import kotlin.math.min
 
@@ -47,7 +49,7 @@ internal object GlucoseComplicationData {
 
     fun currentReading(sensor: String? = displaySensor()): Reading? {
         val snapshot = runCatching {
-            CurrentDisplaySource.resolveCurrent(Notify.glucosetimeout, sensor)
+            CurrentDisplaySource.resolveWearSurfaceCurrent(Notify.glucosetimeout, sensor)
         }.getOrNull() ?: return syncedReading(sensor)
         val now = System.currentTimeMillis()
         if (snapshot.timeMillis <= 0L || now - snapshot.timeMillis >= Notify.glucosetimeout) {
@@ -125,6 +127,18 @@ internal object GlucoseComplicationData {
         }.getOrNull()
     }
 
+    /**
+     * When this reading stops being current. Freshness is otherwise only
+     * checked when a provider is asked, and periodic requests are off, so
+     * without a deadline a face can keep showing the last value past
+     * [Notify.glucosetimeout] if no later callback arrives. Preview data
+     * and the no-value form never expire, as in MultiSensorDataSourceService.
+     */
+    private fun validRange(reading: Reading?, preview: Boolean): TimeRange {
+        if (preview || reading == null || reading.timeMillis <= 0L) return TimeRange.ALWAYS
+        return TimeRange.before(Instant.ofEpochMilli(reading.timeMillis + Notify.glucosetimeout))
+    }
+
     fun shortValueData(
         reading: Reading?,
         contentDescription: String,
@@ -132,11 +146,12 @@ internal object GlucoseComplicationData {
         icon: Icon? = null,
         /** Shown above the value by faces that render a title. */
         title: String? = null,
+        preview: Boolean = false,
     ): ShortTextComplicationData {
         val builder = ShortTextComplicationData.Builder(
             text = text(reading?.text ?: noValueText()),
             contentDescription = text(contentDescription),
-        ).setTapAction(tapAction)
+        ).setTapAction(tapAction).setValidTimeRange(validRange(reading, preview))
         title?.let { builder.setTitle(text(it)) }
         if (reading != null && icon != null) {
             builder.setSmallImage(SmallImage.Builder(icon, SmallImageType.PHOTO).build())
@@ -158,11 +173,12 @@ internal object GlucoseComplicationData {
         tapAction: PendingIntent = tapAction(),
         icon: Icon? = null,
         title: String? = null,
+        preview: Boolean = false,
     ): LongTextComplicationData {
         val builder = LongTextComplicationData.Builder(
             text = text(reading?.text ?: noValueText()),
             contentDescription = text(contentDescription),
-        ).setTapAction(tapAction)
+        ).setTapAction(tapAction).setValidTimeRange(validRange(reading, preview))
         title?.let { builder.setTitle(text(it)) }
         icon?.let {
             builder.setSmallImage(SmallImage.Builder(it, SmallImageType.PHOTO).build())
@@ -176,6 +192,7 @@ internal object GlucoseComplicationData {
         contentDescription: String,
         tapAction: PendingIntent = tapAction(),
         icon: Icon? = null,
+        preview: Boolean = false,
     ): RangedValueComplicationData {
         val builder = if (reading == null || !reading.value.isFinite() || reading.value <= 0.0f) {
             RangedValueComplicationData.Builder(
@@ -210,7 +227,8 @@ internal object GlucoseComplicationData {
             builder.setSmallImage(SmallImage.Builder(icon, SmallImageType.PHOTO).build())
             builder.setMonochromaticImage(MonochromaticImage.Builder(icon).build())
         }
-        return builder.setTapAction(tapAction).build()
+        return builder.setTapAction(tapAction)
+            .setValidTimeRange(validRange(reading, preview)).build()
     }
 
     private fun thresholds(isMmol: Boolean): Thresholds {

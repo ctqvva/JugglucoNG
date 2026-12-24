@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,8 +85,9 @@ fun JournalScreen(
             tick++
         }
     }
-    val activity = remember(journal, tick) {
-        WearJournalIobDisplay.of(journal, System.currentTimeMillis())
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val activity = remember(journal, tick, locale) {
+        WearJournalIobDisplay.activeOnly(journal, System.currentTimeMillis(), locale)
     }
 
     ScreenScaffold(timeText = { TimeText() }) {
@@ -93,12 +96,7 @@ fun JournalScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             item {
-                Text(
-                    text = stringResource(R.string.journal_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
+                tk.glucodata.ui.WearSectionTitle(stringResource(R.string.journal_title))
             }
             if (!journal.enabled) {
                 item {
@@ -113,19 +111,7 @@ fun JournalScreen(
                 return@ScalingLazyColumn
             }
             item {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 8.dp),
-                ) {
-                    Button(
-                        onClick = onAddInsulin,
-                        label = { Text(stringResource(R.string.wear_journal_insulin)) },
-                    )
-                    Button(
-                        onClick = onAddCarbs,
-                        label = { Text(stringResource(R.string.wear_journal_carbs)) },
-                    )
-                }
+                JournalTypeButtons(onAddInsulin, onAddCarbs)
             }
             if (!activity.isEmpty) {
                 item { JournalActivityBlock(activity) }
@@ -147,6 +133,24 @@ fun JournalScreen(
                 )
             }
         }
+    }
+}
+
+/** Shared journal entry actions; the dashboard opens only this chooser, not the full journal. */
+@Composable
+private fun JournalTypeButtons(onAddInsulin: () -> Unit, onAddCarbs: () -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(bottom = 8.dp),
+    ) {
+        Button(
+            onClick = onAddInsulin,
+            label = { Text(stringResource(R.string.wear_journal_insulin)) },
+        )
+        Button(
+            onClick = onAddCarbs,
+            label = { Text(stringResource(R.string.wear_journal_carbs)) },
+        )
     }
 }
 
@@ -180,8 +184,8 @@ private fun JournalActivityBlock(activity: WearJournalIobDisplay) {
         if (insulinLine.isNotEmpty()) {
             Text(text = insulinLine, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
-        if (cobLine != null) {
-            Text(text = cobLine, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+        cobLine?.let {
+            Text(text = it, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
     }
 }
@@ -271,6 +275,7 @@ fun JournalEntryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState())
                 .onRotaryScrollEvent { event ->
                     rotaryAccum += event.verticalScrollPixels
                     if (abs(rotaryAccum) > 20f) {
@@ -284,11 +289,9 @@ fun JournalEntryScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text(
-                text = stringResource(
-                    if (isInsulin) R.string.wear_journal_insulin else R.string.wear_journal_carbs,
-                ),
-                style = MaterialTheme.typography.titleMedium,
+            tk.glucodata.ui.WearSectionTitle(
+                text = stringResource(if (isInsulin) R.string.wear_journal_insulin else R.string.wear_journal_carbs),
+                backEnabled = !sending,
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,

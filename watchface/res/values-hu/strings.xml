@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">Glucy számlap</string>
+    <string name="glucose_slot_label">Glükóz</string>
+    <string name="chart_slot_label">Glükóz grafikon</string>
+    <string name="battery_slot_label">Akkumulátor</string>
+    <string name="steps_slot_label">Lépések</string>
+    <string name="date_slot_label">Dátum</string>
+    <string name="additional_slot_label">Komplikációk</string>
+</resources>

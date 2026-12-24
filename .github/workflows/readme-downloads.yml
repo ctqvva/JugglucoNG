@@ -15,7 +15,7 @@ jobs:
       group: readme-downloads
       cancel-in-progress: false
     if: >-
-      github.repository == 'ctqvva/JugglucoNG' &&
+      github.repository_id == '1103477332' && github.repository_owner_id == '3178592' &&
       ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       github.event_name == 'release')
     runs-on: ubuntu-24.04

@@ -6,6 +6,17 @@ import org.junit.Test
 import tk.glucodata.WearSync2
 
 class WearHistoryRepairTests {
+    @Test
+    fun failedDeepTransferRetriesSoonWithoutLiftingTheSuccessfulTransferCooldown() {
+        val attempt = 120_000L
+        assertTrue(WearSync2.deepServeAllowed(attempt, 0, 0, false))
+        assertFalse(WearSync2.deepServeAllowed(attempt + 59_999, attempt, 0, false))
+        assertTrue(WearSync2.deepServeAllowed(attempt + 60_000, attempt, 0, false))
+        assertFalse(WearSync2.deepServeAllowed(attempt + 60_000, attempt, attempt + 1_000, false))
+        assertTrue(WearSync2.deepServeAllowed(attempt + 60_000, attempt, attempt + 1_000, true))
+        assertTrue(WearSync2.deepServeAllowed(attempt + 1_801_000, attempt, attempt + 1_000, false))
+    }
+
     private val now = 1_798_000_000L
     private val end = now - 900
     private val window = WearHistoryRepair.Window(end - WearHistoryRepair.WINDOW_SEC, end)

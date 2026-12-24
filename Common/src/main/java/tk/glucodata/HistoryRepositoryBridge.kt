@@ -124,4 +124,14 @@ interface HistoryRepositoryBridge {
         startTimeMs: Long,
         isMmol: Boolean,
     ): List<GlucosePoint>?
+
+    /**
+     * Only [sensorSerial]'s own stored rows, never imported or unknown-source
+     * history, or null when the query could not be answered.
+     */
+    fun getHistoryForSensorBlocking(
+        sensorSerial: String,
+        startTimeMs: Long,
+        isMmol: Boolean,
+    ): List<GlucosePoint>?
 }

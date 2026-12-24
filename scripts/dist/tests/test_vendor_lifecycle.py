@@ -51,8 +51,12 @@ class Lifecycle(unittest.TestCase):
             for name, content in payload.items():
                 z.writestr(dist.input_entry(name), content)
 
-    def published_rebaseline(self, apk, verify=None, draft=False):
-        data = {'draft': draft, 'published_at': None if draft else '2026-10-04T00:00:00Z', 'assets': [{'browser_download_url': 'https://github.com/ctqvva/JugglucoNG/releases/download/1.2.3-Alpha/JugglucoNG-1.2.3-Alpha.apk'}]}
+    def published_rebaseline(self, apk, verify=None, draft=False, prefix='JugglucoNG'):
+        tag = '1.2.3-Alpha'
+        name = f'{prefix}-{tag}.apk'
+        data = {'tag_name': tag, 'draft': draft, 'published_at': None if draft else '2026-10-04T00:00:00Z',
+                'assets': [{'name': name, 'state': 'uploaded', 'size': apk.stat().st_size,
+                            'browser_download_url': f'https://github.com/{vendor.REPO}/releases/download/{tag}/{name}'}]}
         responses = [BytesIO(json.dumps(data).encode()), BytesIO(apk.read_bytes())]
         with patch.object(vendor.urllib.request, 'urlopen', side_effect=responses), patch.object(dist, 'verify_apk', side_effect=verify):
             vendor.rebaseline('1.2.3-Alpha')
@@ -221,6 +225,10 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Bootstrap state disagrees'):
             vendor.audit_and_restore(self.old_apk)
 
+    def test_rebaseline_accepts_the_glucy_phone_asset(self):
+        self.published_rebaseline(self.old_apk, prefix='Glucy')
+        self.assertTrue(dist.inventory()['source']['url'].endswith('/Glucy-1.2.3-Alpha.apk'))
+
     def test_rebaseline_rejects_draft_wrong_tag_and_wrong_certificate(self):
         before = self.inventory_path.read_bytes()
         with self.assertRaisesRegex(ValueError, 'published release'):
@@ -326,7 +334,7 @@ class Publication(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'owner'):
                 publisher.bootstrap()
             run.assert_not_called()
-        with patch.object(publisher, 'api', side_effect=[{'id': publisher.OWNER_ID}, {'value': 'false'}]), patch.object(publisher.subprocess, 'run') as run:
+        with patch.object(publisher, 'api', side_effect=[{'id': publisher.OWNER_ID}, {'id': 1103477332, 'owner': {'id': 3178592}, 'full_name': 'ctqvva/Glucy'}, {'value': 'false'}]), patch.object(publisher.subprocess, 'run') as run:
             with self.assertRaisesRegex(ValueError, 'redistribution rights'):
                 publisher.bootstrap()
             run.assert_not_called()
@@ -338,7 +346,7 @@ class Publication(unittest.TestCase):
                 publisher.tracked_source('main')
 
     def test_bootstrap_uses_canonical_all_build_and_rechecks_source(self):
-        with patch.object(publisher, 'api', side_effect=[{'id': publisher.OWNER_ID}, {'value': 'true'}, {'sha': 'main'}]), \
+        with patch.object(publisher, 'api', side_effect=[{'id': publisher.OWNER_ID}, {'id': 1103477332, 'owner': {'id': 3178592}, 'full_name': 'ctqvva/Glucy'}, {'value': 'true'}, {'sha': 'main'}]), \
              patch.object(publisher, 'tracked_source') as check, patch.object(publisher, 'preflight'), \
              patch.object(publisher.dist, 'version', return_value=('1.2.3-Alpha', 1023)), \
              patch.object(publisher.dist, 'inputs_check') as inputs, patch.object(publisher.subprocess, 'run') as run, \
@@ -362,13 +370,29 @@ class Publication(unittest.TestCase):
         calls = []
         def run(args, **kwargs):
             calls.append((args, kwargs))
+            if args[:3] == ['gh', 'release', 'upload']:
+                upload = Path(args[-1])
+                self.assertEqual({p.name for p in upload.parent.iterdir()}, {
+                    n.replace('JugglucoNG-', 'Glucy-', 1) for n in names
+                } | {'update-manifest.json'})
+                manifest = json.loads(upload.read_text())
+                self.assertEqual({a['applicationId']: a['file'] for a in manifest['artifacts']}, {
+                    'tk.glucodata.ng': 'Glucy-1.2.3-Alpha.apk',
+                    'tk.glucodata.ng.dub': 'Glucy-1.2.3-Alpha-dub.apk',
+                })
+                for artifact in manifest['artifacts']:
+                    self.assertEqual(artifact['sha256'], dist.digest(b'validated APK fixture'))
+                for name in names:
+                    self.assertEqual((directory / name).read_bytes(), b'validated APK fixture')
+                    self.assertEqual((upload.parent / name.replace('JugglucoNG-', 'Glucy-', 1)).read_bytes(),
+                                     b'validated APK fixture')
             if (fail_tag and args[:2] == ['gh', 'api']) or (fail_upload and args[:3] == ['gh', 'release', 'upload']):
                 raise subprocess.CalledProcessError(1, args)
         with patch.object(dist, 'ROOT', root), patch.object(dist, 'version', return_value=('1.2.3-Alpha', 1023)), \
-             patch.object(dist, 'verify_set'), patch.object(publisher, 'tracked_source'), patch.object(publisher, 'preflight'), \
+             patch.object(dist, 'verify_set'), patch.object(dist, 'verify_apk'), patch.object(publisher, 'tracked_source'), patch.object(publisher, 'preflight'), \
              patch.object(publisher, 'api', return_value={'tag_name': '1.2.2-Alpha', 'draft': False, 'prerelease': False, 'published_at': '2026-09-26T00:00:00Z'}), \
              patch.object(publisher.subprocess, 'check_output', return_value='{}'), patch.object(publisher.subprocess, 'run', side_effect=run), \
-             patch.dict('os.environ', {'TAG': '1.2.3-Alpha', 'GITHUB_REPOSITORY': publisher.REPO, 'GITHUB_SHA': 'main'}, clear=True):
+             patch.dict('os.environ', {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'TAG': '1.2.3-Alpha', 'GITHUB_REPOSITORY': publisher.REPO, 'GITHUB_SHA': 'main'}, clear=True):
             if fail_upload or fail_tag:
                 with self.assertRaises(subprocess.CalledProcessError):
                     publisher.publish()
@@ -393,12 +417,46 @@ class Publication(unittest.TestCase):
 
 
 class ReleaseNotes(unittest.TestCase):
+    def test_committed_release_notes_optional_and_reject_untracked_or_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(['git', 'init', '-q', tmp], check=True)
+            subprocess.run(['git', '-C', tmp, 'config', 'user.name', 'Test'], check=True)
+            subprocess.run(['git', '-C', tmp, 'config', 'user.email', 'test@example.invalid'], check=True)
+            notes = root / 'docs/releases/1.3.4-Alpha.md'
+            notes.parent.mkdir(parents=True)
+            with patch.object(dist, 'ROOT', root):
+                self.assertIsNone(publisher.committed_release_notes('1.3.4-Alpha'))
+                with self.assertRaises(ValueError):
+                    publisher.committed_release_notes('../bad')
+                notes.write_text('Glucy rename')
+                with self.assertRaisesRegex(ValueError, 'committed'):
+                    publisher.committed_release_notes('1.3.4-Alpha')
+                subprocess.run(['git', '-C', tmp, 'add', '.'], check=True)
+                subprocess.run(['git', '-C', tmp, 'commit', '-qm', 'notes'], check=True)
+                self.assertEqual(publisher.committed_release_notes('1.3.4-Alpha'), notes)
+                notes.unlink()
+                notes.symlink_to('/etc/passwd')
+                with self.assertRaisesRegex(ValueError, 'regular file'):
+                    publisher.committed_release_notes('1.3.4-Alpha')
+
+    def test_regular_publisher_passes_tracked_notes_to_shared_publisher(self):
+        env = {'TAG': '1.3.4-Alpha', 'GITHUB_SHA': 'head', 'GITHUB_REPOSITORY': 'ctqvva/Glucy',
+               'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592'}
+        with patch.dict('os.environ', env, clear=True), patch.object(dist, 'version', return_value=('1.3.4-Alpha', 1034)), \
+             patch.object(publisher, 'tracked_source'), patch.object(publisher, 'verified_assets'), \
+             patch.object(publisher, 'stage_versioned_release'), patch.object(publisher, 'preflight'), \
+             patch.object(publisher, 'publish_assets') as publish, \
+             patch.object(publisher, 'committed_release_notes', return_value=Path('docs/releases/1.3.4-Alpha.md')):
+            publisher.publish()
+            self.assertEqual(publish.call_args.kwargs['notes_file'], Path('docs/releases/1.3.4-Alpha.md'))
+
     def test_normal_and_prerelease_notes_use_latest_non_prerelease_endpoint(self):
         stable = {'tag_name': '1.2.2-Alpha', 'draft': False, 'prerelease': False,
                   'published_at': '2026-09-26T00:00:00Z'}
         for prerelease in (False, True):
             with self.subTest(prerelease=prerelease), \
-                 patch.dict('os.environ', {'GITHUB_REPOSITORY': publisher.REPO}, clear=True), \
+                 patch.dict('os.environ', {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'GITHUB_REPOSITORY': publisher.REPO}, clear=True), \
                  patch.object(publisher, 'api', return_value=stable) as api, \
                  patch.object(publisher.subprocess, 'run') as run:
                 publisher.publish_assets('1.2.4-Alpha', 'head', '1.2.4-Alpha', prerelease=prerelease)
@@ -406,8 +464,22 @@ class ReleaseNotes(unittest.TestCase):
                 create = run.call_args_list[1].args[0]
                 self.assertEqual(create[-3:], ['--generate-notes', '--notes-start-tag', '1.2.2-Alpha'])
 
+    def test_publication_uses_renamed_repo_for_every_gh_operation(self):
+        stable = {'tag_name': '1.2.2-Alpha', 'draft': False, 'prerelease': False,
+                  'published_at': '2026-09-26T00:00:00Z'}
+        env = {'GITHUB_REPOSITORY': 'ctqvva/Glucy', 'GITHUB_REPOSITORY_ID': '1103477332',
+               'GITHUB_REPOSITORY_OWNER_ID': '3178592'}
+        with patch.dict('os.environ', env, clear=True), patch.object(publisher, 'api', return_value=stable) as api, \
+             patch.object(publisher.subprocess, 'run') as run:
+            publisher.publish_assets('1.2.4-Alpha', 'head', '1.2.4-Alpha')
+            api.assert_called_once_with('repos/ctqvva/Glucy/releases/latest')
+            self.assertIn('repos/ctqvva/Glucy/git/refs', run.call_args_list[0].args[0])
+            for call in run.call_args_list[1:]:
+                args = call.args[0]
+                self.assertEqual(args[args.index('--repo') + 1], 'ctqvva/Glucy')
+
     def test_custom_nightly_notes_skip_generated_notes_and_baseline_lookup(self):
-        with patch.dict('os.environ', {'GITHUB_REPOSITORY': publisher.REPO}, clear=True), \
+        with patch.dict('os.environ', {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'GITHUB_REPOSITORY': publisher.REPO}, clear=True), \
              patch.object(publisher, 'api') as api, patch.object(publisher.subprocess, 'run') as run:
             publisher.publish_assets('nightly-date-sha', 'head', 'Nightly', prerelease=True,
                                      notes_file=Path('nightly-notes.md'))
@@ -422,7 +494,7 @@ class ReleaseNotes(unittest.TestCase):
                              (dict(invalid, prerelease=False, published_at=None), ValueError),
                              (subprocess.CalledProcessError(1, ['gh', 'api']), subprocess.CalledProcessError)]:
             with self.subTest(value=value), \
-                 patch.dict('os.environ', {'GITHUB_REPOSITORY': publisher.REPO}, clear=True), \
+                 patch.dict('os.environ', {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'GITHUB_REPOSITORY': publisher.REPO}, clear=True), \
                  patch.object(publisher, 'api', side_effect=lambda *args: value) as api, \
                  patch.object(publisher.subprocess, 'run') as run:
                 if isinstance(value, Exception):

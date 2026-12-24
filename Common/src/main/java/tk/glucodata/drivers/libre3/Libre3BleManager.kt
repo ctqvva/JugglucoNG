@@ -53,12 +53,15 @@ class Libre3BleManager(sensorId: String) :
         /** The sensor kind downstream code (xDrip source name, display) uses for Libre 3. */
         const val SENSOR_GEN = SensorSourceResolver.SENSOR_KIND_LIBRE3
 
+        private const val RESCAN_AFTER_DROPS = 3
+
         const val LOG_LABEL = "Libre3"
 
         private const val RECONNECT_DELAY_MS = 3_000L
-        /** Incomplete discoveries in a row before retries slow down and the status says so. */
-        private const val INCOMPLETE_DISCOVERIES_SHOWN = 3
-        private const val INCOMPLETE_DISCOVERY_RETRY_MAX_MS = 5 * 60_000L
+        /** Repeated incomplete discovery or certificate transfer slows subsequent attempts. */
+        private const val SETUP_FAILURES_BEFORE_BACKOFF = 3
+        private const val SETUP_RETRY_MAX_MS = 5 * 60_000L
+        private const val GATT_CONN_TERMINATE_PEER_USER = 19
         private const val DISCOVERY_DELAY_MS = 250L
         /** Discovery, CCCDs and the handshake together; a link that has not streamed by then is retried. */
         private const val SETUP_TIMEOUT_MS = 60_000L
@@ -167,6 +170,7 @@ class Libre3BleManager(sensorId: String) :
     private var credentialRevision = -1L
     private var handshake: Libre3Handshake? = null
     private var handshakeIdentity: Libre3AppIdentity? = null
+    private var certificateLoadDoneWritten = false
     private var session: Libre3DataPlaneSession? = null
     private var glucoseAssembler = Libre3Framing.GlucoseAssembler()
     private var linkIsLingo = false
@@ -238,6 +242,7 @@ class Libre3BleManager(sensorId: String) :
     @Volatile private var deviceRejected = false
     /** Discoveries in a row that did not list every Libre 3 characteristic. */
     @Volatile private var incompleteDiscoveries = 0
+    private var interruptedCertificateTransfers = 0
 
     // ---- UI-facing snapshot (any thread) ----
 
@@ -245,6 +250,7 @@ class Libre3BleManager(sensorId: String) :
     @Volatile private var lastReadingMs = 0L
     @Volatile private var lastReadingMgdl = Float.NaN
     @Volatile private var lastRate = Float.NaN
+    @Volatile private var challengeDrops = 0
     @Volatile private var lastNote: String = ""
 
     private val readingLock = Any()
@@ -281,7 +287,7 @@ class Libre3BleManager(sensorId: String) :
             missingIdentity -> text(missingIdentityStatus())
             identityRejected -> text(tk.glucodata.R.string.libre3_status_identity_rejected)
             deviceRejected -> lastNote.ifBlank { text(tk.glucodata.R.string.libre3_status_certificate_rejected) }
-            incompleteDiscoveries >= INCOMPLETE_DISCOVERIES_SHOWN -> text(tk.glucodata.R.string.libre3_status_services_missing)
+            incompleteDiscoveries >= SETUP_FAILURES_BEFORE_BACKOFF -> text(tk.glucodata.R.string.libre3_status_services_missing)
             mActiveBluetoothDevice == null -> "Searching"
             else -> "Idle"
         }
@@ -331,6 +337,9 @@ class Libre3BleManager(sensorId: String) :
             uiFamily = ManagedSensorUiFamily.LIBRE3,
             connectionStatus = getConnectionStatus(),
             detailedStatus = getDetailedBleStatus(),
+            recoveryHint = if (challengeDrops >= RESCAN_AFTER_DROPS && !ended && !waitsForUser() && !pauseRequested()) {
+                text(tk.glucodata.R.string.libre3_status_rescan_nfc)
+            } else "",
             subtitleStatus = subtitle,
             startTimeMs = start,
             officialEndMs = end,
@@ -499,6 +508,12 @@ class Libre3BleManager(sensorId: String) :
         Log.i(TAG, "$sensorId: connected to ${gatt.device?.address}")
         linkUp = true
         connectTime = System.currentTimeMillis()
+        // Match the legacy Libre 3 callback. A priority hint must never block discovery.
+        try {
+            setpriority(gatt)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "$sensorId: connection priority unavailable (${e.javaClass.simpleName})")
+        }
         handler.removeCallbacks(reconnectRunnable)
         armSetupDeadline()
         phase = Phase.DISCOVERING
@@ -525,10 +540,16 @@ class Libre3BleManager(sensorId: String) :
         }
         runCatching { gatt.close() }
         if (mBluetoothGatt === gatt) mBluetoothGatt = null
-        classifyLinkLossDuringHandshake()
-        Log.i(TAG, "$sensorId: disconnected status=$status in $phase")
+        classifyLinkLossDuringHandshake(status)
+        // Stage and operation labels distinguish incomplete writes from waiting for a
+        // sensor reply. Never include the security payload or pairing material here.
+        val progress = if (phase == Phase.AUTHENTICATING) {
+            val pending = (opInFlight as? GattOp.Write)?.label ?: "none"
+            " stage=${handshake?.stage} pending=$pending"
+        } else ""
+        Log.i(TAG, "$sensorId: disconnected status=$status in $phase$progress")
         noteLossOfSignal(System.currentTimeMillis())
-        endLink()
+        endLink(status)
         scheduleReconnect()
     }
 
@@ -549,7 +570,7 @@ class Libre3BleManager(sensorId: String) :
     }
 
     /** A link that drops mid-handshake says something about the credentials it was offered. */
-    private fun classifyLinkLossDuringHandshake() {
+    private fun classifyLinkLossDuringHandshake(status: Int) {
         val hs = handshake ?: return
         if (hs.stage == Libre3Handshake.Stage.DONE || hs.stage == Libre3Handshake.Stage.FAILED) return
         val ctx = Applic.app ?: return
@@ -561,10 +582,21 @@ class Libre3BleManager(sensorId: String) :
             return
         }
         if (hs.stage == Libre3Handshake.Stage.AWAIT_CERT_ACCEPTED) {
-            // RoundWhiteDiscKit and the legacy flow agree: a sensor that does not accept the app
-            // certificate drops the link right after CertificateLoadDone.
-            noteIdentityRejected(handshakeIdentity?.label ?: "?")
+            // start() enters this stage before the first write. Only infer refusal when
+            // the peer closes after Android confirmed the final CertificateLoadDone write.
+            if (certificateLoadDoneWritten && status == GATT_CONN_TERMINATE_PEER_USER) {
+                Log.w(TAG, "$sensorId: peer disconnected after CertificateLoadDone, inferring refusal")
+                noteIdentityRejected(handshakeIdentity?.label ?: "?")
+            } else {
+                noteInterruptedCertificateTransfer()
+            }
         }
+    }
+
+    private fun noteInterruptedCertificateTransfer() {
+        interruptedCertificateTransfers++
+        val pending = (opInFlight as? GattOp.Write)?.label ?: "waiting for response"
+        Log.w(TAG, "$sensorId: certificate exchange interrupted ($pending), no refusal counted")
     }
 
     private fun noteIdentityRejected(label: String) {
@@ -659,11 +691,16 @@ class Libre3BleManager(sensorId: String) :
     override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
         handler.post {
             if (stop || mBluetoothGatt !== gatt) return@post
+            val write = opInFlight as? GattOp.Write ?: return@post
+            if (characteristic.uuid != write.uuid) return@post
             if (status != BluetoothGatt.GATT_SUCCESS) return@post dropLink("write status $status on ${characteristic.uuid}")
-            if (opInFlight is GattOp.Write) {
-                opInFlight = null
-                pump()
+            if (write.uuid == Libre3Gatt.SEC_COMMAND_RESPONSE &&
+                write.value.singleOrNull()?.toInt() == Libre3Handshake.CMD_CERTIFICATE_LOAD_DONE
+            ) {
+                certificateLoadDoneWritten = true
             }
+            opInFlight = null
+            pump()
         }
     }
 
@@ -765,6 +802,7 @@ class Libre3BleManager(sensorId: String) :
     }
 
     private fun onAuthenticated(done: Libre3Handshake.Action.Authenticated) {
+        challengeDrops = 0
         Log.i(TAG, "$sensorId: authorized (${if (done.viaCache) "cached" else "full"})")
         val context = Applic.app ?: return
         if (credentialRevision != Libre3Persistence.credentialRevision(context)) {
@@ -773,6 +811,7 @@ class Libre3BleManager(sensorId: String) :
             return
         }
         session = Libre3DataPlaneSession(done.session.kEnc, done.session.ivEnc)
+        interruptedCertificateTransfers = 0
         val frameSize = if (linkIsLingo) Libre3Lingo.LIVE_WIRE_SIZE else Libre3Framing.GlucoseAssembler.FRAME_SIZE
         glucoseAssembler = Libre3Framing.GlucoseAssembler(frameSize)
         identityRejections = 0
@@ -1327,9 +1366,9 @@ class Libre3BleManager(sensorId: String) :
     }
 
     private fun reconnectDelayMs(): Long {
-        val slowed = incompleteDiscoveries - INCOMPLETE_DISCOVERIES_SHOWN
+        val slowed = maxOf(incompleteDiscoveries, interruptedCertificateTransfers) - SETUP_FAILURES_BEFORE_BACKOFF
         if (slowed <= 0) return RECONNECT_DELAY_MS
-        return minOf(RECONNECT_DELAY_MS shl minOf(slowed, 8), INCOMPLETE_DISCOVERY_RETRY_MAX_MS)
+        return minOf(RECONNECT_DELAY_MS shl minOf(slowed, 8), SETUP_RETRY_MAX_MS)
     }
 
     private fun failSetup(note: String, stopUntilUser: Boolean) {
@@ -1346,13 +1385,24 @@ class Libre3BleManager(sensorId: String) :
     /** Tear down a link Android will not report the loss of (we close the GATT ourselves). */
     private fun dropLink(reason: String) {
         Log.w(TAG, "$sensorId: dropping link: $reason")
+        if (handshake?.stage == Libre3Handshake.Stage.AWAIT_CERT_ACCEPTED) {
+            noteInterruptedCertificateTransfer()
+        }
         closeGattTransport()
         endLink()
         scheduleReconnect()
     }
 
     /** Per-link state goes; persisted marks and the sensor record stay. */
-    private fun endLink() {
+    private fun endLink(disconnectStatus: Int? = null) {
+        // #1252: the peer closed before Android acknowledged the final challenge command.
+        // This is a recovery suggestion only. It cannot establish that the PIN was stale.
+        val write = opInFlight as? GattOp.Write
+        val challengeDrop = disconnectStatus == 19 && !linkIsLingo && phase == Phase.AUTHENTICATING &&
+            handshake?.isFull == true && handshake?.stage == Libre3Handshake.Stage.AWAIT_PHASE6_READY &&
+            write?.uuid == Libre3Gatt.SEC_COMMAND_RESPONSE &&
+            write.value.singleOrNull()?.toInt() == Libre3Handshake.CMD_CHALLENGE_LOAD_DONE
+        challengeDrops = if (challengeDrop) (challengeDrops + 1).coerceAtMost(RESCAN_AFTER_DROPS) else 0
         linkUp = false
         flushBackfill()
         handler.removeCallbacks(setupDeadlineRunnable)
@@ -1363,6 +1413,7 @@ class Libre3BleManager(sensorId: String) :
         characteristics.clear()
         handshake = null
         handshakeIdentity = null
+        certificateLoadDoneWritten = false
         session = null
         glucoseAssembler.reset()
         controlQueue.clear()
@@ -1406,6 +1457,7 @@ class Libre3BleManager(sensorId: String) :
             missingIdentity = false
             deviceRejected = false
             incompleteDiscoveries = 0
+            interruptedCertificateTransfers = 0
             handler.removeCallbacks(reconnectRunnable)
             closeGattTransport()
             endLink()

@@ -1,7 +1,7 @@
 <resources>
     <string name="language">tr</string>
     <string name="languagename">Dil</string>
-    <string name="app_name">JugglucoNG</string>
+
 
     <string name="ok">Tamam</string>
     <string name="cancel">İptal</string>
@@ -15,7 +15,7 @@
     <string name="kerfstok_missing_message">Kerfstok saate yüklenmiyor. Garmin Connect IQ mağazasından alabilirsiniz.</string>
 
     <string name="alarm_description">Çok düşük veya çok yüksek glikoz</string>
-    <string name="loss_description">Juggluco sensörle bağlantıyı kaybetti.</string>
+    <string name="loss_description">Glucy sensörle bağlantıyı kaybetti.</string>
     <string name="numalarm_description">Hatırlatıcı: Doz, yemek veya egzersiz</string>
     <string name="notification_description">Mevcut glikoz değerini bildirir.</string>
     <string name="ongoing_description">Devam eden program</string>
@@ -215,7 +215,7 @@
  <string name="heartrate">Kalp atış hızı</string>
  <string name="xdripbroadcast">xDrip Yayını</string>
  <string name="sensorpermission">Sensör izni</string>
- <string name="sensorpermissionmessage">Kalp atış hızının görüntülenmesi gerekiyor. Buradan ayarlayın: Cihaz Ayarları, Uygulamalar, Uygulama İzinleri, Juggluco</string>
+ <string name="sensorpermissionmessage">Kalp atış hızının görüntülenmesi gerekiyor. Buradan ayarlayın: Cihaz Ayarları, Uygulamalar, Uygulama İzinleri, Glucy</string>
  <string name="floatglucose">Yüzen Glikoz</string>
 
  <string name="fontsize">Yazı Boyutu</string>
@@ -236,7 +236,7 @@
  <string name="finish">Sonlandır</string>
  <string name="finishsensormessage">Akış için bu sensör kullanımı bırakılsın mı?
 </string>
- 
+
  <string name="email">E-Posta:</string>
  <string name="getaccountid">Hesap Kimliği Al</string>
 
@@ -333,7 +333,7 @@
 <string name="resendwarning">Tüm verilerin tekrar gönderilmesi zaman alır. Libreview ve Kerfstok için sonuçları olabilir.</string>
 <string name="parseip">IP ayrıştırma hatası</string>
 <string name="toomanyhosts">Maksimum ana bilgisayar sayısı aşıldı.</string>
-<string name="senthosts">Juggluco en fazla 6 ana bilgisayara gönderir.</string>
+<string name="senthosts">Glucy en fazla 6 ana bilgisayara gönderir.</string>
    <string name="clampnow">Ekranı Kilitle</string>
     <string name="sendfrom">"Gönderen: "</string>
  <string name="changestartbutton">Başlangıcı değiştir</string>
@@ -363,7 +363,7 @@
    <string name="photomessage">Dexcom G7/ONE+/Flex veya Sibionics (Çin) sensörünün veri matrisini (karekodunu) tarayın.</string>
    <string name="dexfuture">Tahmin (Dexcom)</string>
    <string name="initializing">Başlatılıyor</string> 
-   <string name="startjuggluco">Juggluco telefonda çalışıyor mu?\n\nWIFI ve Bluetooth etkin mi?</string> 
+   <string name="startjuggluco">Glucy telefonda çalışıyor mu?\n\nWIFI ve Bluetooth etkin mi?</string>
    <string name="connected">Bağlandı!</string> 
    <string name="useclose">Kapatma tuşu</string> 
    <string name="filesize">Dosya Boyutu</string> 
@@ -386,7 +386,7 @@
     <string name="autoqrmessage">
 Bu telefondan ev ağınızdaki başka bir telefona veri gönderebilirsiniz.
 Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer telefonda Sol Menü → Fotoğraf ile taradığınızda bağlantı kurulacak ve bu telefondan tüm verileri alacaktır.</string>
-    
+
     <string name="googlescan">Google Tarama</string>
 
  <string name="watch">saat</string>
@@ -462,14 +462,14 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="amounts">Miktarlar</string>
     <string name="scans">Taramalar</string>
     <string name="stream">Akış</string>
-    
+
     <string name="exchanges">Gönder/Al</string>
     <string name="duration_days">gün</string>
     <string name="sensor_state">Status</string>
 
     <!-- Newly Extracted Strings -->
     <string name="import_history">Geçmişi İçe Aktar</string>
-    <string name="import_history_desc">JugglucoNG dışa aktarımından veya CSV dosyasından glikoz verilerini içe aktar</string>
+    <string name="import_history_desc">Glucy dışa aktarımından veya CSV dosyasından glikoz verilerini içe aktar</string>
     <string name="continue_without_sensor">Sensör olmadan devam et</string>
     <string name="continue_without_sensor_desc">İnsülin, yiyecek ve parmak ölçümlerini günlüğe kaydedin</string>
     <string name="get_started_desc">Sensörünüzü ekleyerek başlayın</string>
@@ -520,9 +520,9 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="export_history_title">Geçmişi Dışa Aktar</string>
     <string name="export_history_sub">Okumaları CSV veya metin dosyasına kaydet</string>
     <string name="import_history_title">Geçmişi İçe Aktar</string>
-    <string name="import_history_sub">JugglucoNG dışa aktarımından veya CSV dosyasından glikoz ölçümlerini geri yükle</string>
+    <string name="import_history_sub">Glucy dışa aktarımından veya CSV dosyasından glikoz ölçümlerini geri yükle</string>
     <string name="import_no_glucose">Bu dosyada glikoz verisi yok</string>
-    <string name="import_unsupported_file">Desteklenmeyen dosya. Bir JugglucoNG dışa aktarımı veya glikoz geçmişi CSV dosyası seçin.</string>
+    <string name="import_unsupported_file">Desteklenmeyen dosya. Bir Glucy dışa aktarımı veya glikoz geçmişi CSV dosyası seçin.</string>
     <string name="delete_reading_title">Okuma silinsin mi?</string>
     <string name="delete_reading_confirmation">Bu glikoz okumasını yerel geçmişten kaldır.</string>
     <string name="alert_sound">Uyarı Sesi</string>
@@ -594,7 +594,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="scheduled_backup_acknowledge">Onayla ve en yeni yedeği referans olarak kullan</string>
     <string name="backup_integrity_channel">Yedek bütünlüğü uyarıları</string>
     <string name="backup_integrity_channel_desc">Otomatik yedek önemli ölçüde daha az veri içerebileceğinde kritik uyarılar</string>
-    <string name="backup_integrity_notification_title">JugglucoNG yedeğinizi kontrol edin</string>
+    <string name="backup_integrity_notification_title">Glucy yedeğinizi kontrol edin</string>
     <string name="backup_integrity_notification_text">En yeni yedek beklenmedik biçimde daha küçük. Eski yedekler korundu. İncelemek için yedekleme ayarlarını açın.</string>
     <string name="export_everything">Her şey</string>
     <string name="export_history_data_desc">Glikoz geçmişi, günlük kayıtları ve insülin hazır ayarları</string>
@@ -610,7 +610,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="import_data">Geçmişi İçe Aktar</string>
     <string name="import_data_desc">Yedekleme veya Libreview dosyasını yükle</string>
     <string name="import_data_settings">Verileri/ayarları içe aktar</string>
-    <string name="import_data_settings_desc">Geçmiş CSV veya JugglucoNG dışa aktarımını geri yükle</string>
+    <string name="import_data_settings_desc">Geçmiş CSV veya Glucy dışa aktarımını geri yükle</string>
     <string name="settings_import_confirm_title">Ayarlar içe aktarılsın mı?</string>
     <string name="settings_import_confirm_message">Bu işlem uygulama ayarlarını, kimlik bilgilerini, cihaz anahtarlarını ve mirror yapılandırmasını değiştirir, ardından uygulamayı yeniden başlatır.</string>
     <string name="settings_import_successful">Ayarlar içe aktarıldı. Yeniden başlatılıyor…</string>
@@ -726,6 +726,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="time_range_summary">%1$s - %2$s</string>
     <string name="volume_vibration_profile">Ses/titresim profili</string>
     <string name="ICE">ICE</string>
+    <string name="glucy_former_name">Eski adı JugglucoNG</string>
     <string name="about_text">GPL-3.0 • Fork of Juggluco</string>
     <string name="accuchek_scan_instruction">Accu-Chek SmartGuide sensörünüzdeki veri matrisini tarayın</string>
     <string name="accuchek_setup_title">Accu-Chek Kurulumu</string>
@@ -751,6 +752,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="aidex_setup_title">AiDex / LinX Kurulumu</string>
     <string name="alert_amount">Miktar uyarısı</string>
     <string name="alert_forecast_high">Yüksek tahmini</string>
+    <string name="alert_forecast_detail">%1$s %2$d dk içinde</string>
     <string name="alert_forecast_low">Düşük tahmini</string>
     <string name="alert_high">Yüksek</string>
     <string name="alert_loss">Sinyal kaybı</string>
@@ -851,7 +853,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="libre_setup_libreview_note_title">Libre 3 + LibreView</string>
     <string name="libre_setup_advanced_options_desc">Eşleştirmeden önce deneysel Libre 3 tarama davranışını ayarlayın.</string>
     <string name="libre3_nfc_command_title">Libre 3 NFC komutu</string>
-    <string name="libre3_nfc_command_desc">Juggluco için Libre 3 NFC taraması sırasında hangi komutun gönderileceğini seçin</string>
+    <string name="libre3_nfc_command_desc">Glucy için Libre 3 NFC taraması sırasında hangi komutun gönderileceğini seçin</string>
     <string name="libre3_nfc_command_auto">Otomatik</string>
     <string name="libre3_nfc_command_auto_desc">Juggluco için varsayılan Libre 3 tarama davranışını kullan</string>
     <string name="libre3_nfc_command_activate">A0 Etkinleştir</string>
@@ -1483,6 +1485,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="calibration_from_journal_title">Kan şekeri kayıtlarından kalibre et</string>
     <string name="calibration_from_journal_subtitle">Günlüğe kaydedilen kan şekeri — ölçüm cihazından gelen ya da elle girilen — kalibrasyon noktası olarak da sayılır.</string>
     <string name="calibration_from_journal_badge">Günlükten</string>
+    <string name="calibration_auto_meter_title">Bağlı ölçüm cihazından otomatik kalibrasyon</string>
+    <string name="calibration_auto_meter_subtitle">Bağlı bir ölçüm cihazının değeri otomatik kalibre eder, ancak yalnızca glikoz dengeliyken ve sensör değerine yakınken. Aksi hâlde yalnızca günlükte kalır. Bunu açmak “Kan şekeri kayıtlarından kalibre et” seçeneğini kapatır.</string>
     <string name="sibionics_ble_probe_title">Yakındaki Sibionics BLE (FF30)</string>
     <string name="sibionics_ble_probe_desc">Sensör burada görünüyorsa Bluetooth çalışıyor demektir. Tam kurulum için QR taraması yine de tercih edilir.</string>
     <string name="sibionics_ble_probe_empty">Henüz FF30 Sibionics cihazı bulunamadı.</string>
@@ -1497,7 +1501,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="wear_transport_gms_unavailable">Google Play Services unavailable; Wear transport is disabled.</string>
     <string name="wear_transport_reinit_desc">Force a fresh watch discovery and network sync cycle.</string>
     <string name="wear_watch_app_missing">Saat uygulaması eksik</string>
-    <string name="wear_watch_app_missing_hint">Bu saate Juggluco\'yu yükleyin, ardından yenile\'ye dokunun.</string>
+    <string name="wear_watch_app_missing_hint">Bu saate Glucy\'yu yükleyin, ardından yenile\'ye dokunun.</string>
     <string name="wear_auto_sensor_switch">Sensörü otomatik değiştir</string>
     <string name="wear_auto_sensor_switch_on_desc">Telefon ve saat sensörü kendi aralarında devrediyor; menzilde olan hangisiyse sensörü o okur.</string>
     <string name="wear_auto_sensor_switch_off_desc">Sensörü yalnızca seçtiğiniz cihaz okur.</string>
@@ -1573,7 +1577,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="insight_unstable_days">Sik dengesiz gunler</string>
     <string name="insight_unstable_days_desc">Bu pencerede %1$d gunde zaman araliginda gecirilen sure 50%%\'nin altindaydi.</string>
     <string name="mq_fetch_calibration_on_add">Eklerken uretici oturumunu geri yukle</string>
-    <string name="mq_fetch_calibration_on_add_desc">Bir QR kodu veya kaydedilmis Glutec kimlik bilgileri mevcutsa Juggluco kurulum sirasinda MQ oturum durumunu geri yuklemeyi dener.</string>
+    <string name="mq_fetch_calibration_on_add_desc">Bir QR kodu veya kaydedilmis Glutec kimlik bilgileri mevcutsa Glucy kurulum sirasinda MQ oturum durumunu geri yuklemeyi dener.</string>
     <string name="mq_bootstrap_button">Uretici oturumunu geri yukle</string>
     <string name="mq_bootstrap_dialog_title">Uretici oturumunu geri yukle</string>
     <string name="mq_bootstrap_dialog_desc">Glutec uzerinden uretici oturum durumunu geri yukleyin. Gerekirse sensor QR kodunu buraya girin; hesap, esitleme ve API ayarlari MQ / Glutec hesabinda yer alir.</string>
@@ -1606,9 +1610,9 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="mq_account_session_valid">Oturum gecerli</string>
     <string name="mq_account_session_invalid">Oturum gecersiz</string>
     <string name="mq_manual_calibration_title">Manuel kalibrasyon</string>
-    <string name="mq_manual_calibration_desc">Juggluco icinde yereldir. %1$s cinsinden parmak ucu glikoz degeri girin. Yeni bir MQ canli paketi gerekir.</string>
+    <string name="mq_manual_calibration_desc">Glucy icinde yereldir. %1$s cinsinden parmak ucu glikoz degeri girin. Yeni bir MQ canli paketi gerekir.</string>
     <string name="mq_follower_title">Glutec takipçi</string>
-    <string name="mq_follower_desc">Başka bir Glutec hesabını satıcı bulutu üzerinden takip edin. Açıldığında Juggluco içinde salt okunur bir takipçi sensör oluşturulur.</string>
+    <string name="mq_follower_desc">Başka bir Glutec hesabını satıcı bulutu üzerinden takip edin. Açıldığında Glucy içinde salt okunur bir takipçi sensör oluşturulur.</string>
     <string name="mq_follower_account_label">Takip edilecek hesap</string>
     <string name="mq_follower_account_desc">Takip etmek istediğiniz Glutec telefon numarasını veya hesabını girin.</string>
     <string name="mq_follower_enabled_summary">Takipçi açık</string>
@@ -1642,6 +1646,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="mq_friend_request_rejected_message">Paylaşım isteği reddedildi.</string>
     <string name="mq_friend_request_remark_format">Mesaj: %1$s</string>
     <string name="journal_title">Günlük</string>
+    <string name="wear_journal_on_chart">Grafikte günlük</string>
     <string name="journal_gate_desc">Grafik işaretleri, hızlı işlemler ve insülin etki aralıkları içeren pano odaklı günlüğü etkinleştir</string>
     <string name="predictive_simulation_title">Tahmine dayalı simülasyon</string>
     <string name="predictive_simulation_summary">Trendi, günlük karbonhidratlarını, insülin eğrilerini ve aktiviteyi kullanarak glukozu projekte et</string>
@@ -1752,7 +1757,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="journal_dose_food_component">Yemek %1$s</string>
     <string name="journal_dose_correction_component">Düzeltme %1$s</string>
     <string name="journal_manage_title">Günlük ayarları</string>
-    <string name="journal_manage_desc">İnsülin türlerini ve etki aralıklarını düzenleyin</string>
+    <string name="journal_insulin_library_disabled">İnsülin girişi ve doz önerileri gizli</string>
     <string name="journal_quick_actions">Hızlı kayıt</string>
     <string name="journal_show_tab_title">Günlük sekmesini göster</string>
     <string name="journal_show_tab_desc">Günlüğü alt gezinmeye ekler</string>
@@ -2531,12 +2536,12 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="sensor_handover_multiple_text">Sensörün süresi doldu, ancak birden fazla halef sensör etkin. Otomatik devir atlandı; lütfen elle geçiş yapın.</string>
     <string name="sensor_handover_successor_ready">Halef sensör hazır; süre dolunca otomatik devir devreye girer</string>
     <string name="nightscout_upload_iob">Aktif insülini gönder</string>
-    <string name="nightscout_upload_iob_desc">Nightscout yerine Juggluco’nun IOB değerini kullan</string>
+    <string name="nightscout_upload_iob_desc">Nightscout yerine Glucy’nun IOB değerini kullan</string>
     <string name="journal_iob_source_remote">Verileri yükleyen cihazın değerleri (Nightscout)</string>
     <string name="ottai_cloud_unbind_title">Bu sensörün bağlantısı kalıcı olarak kaldırılsın mı?</string>
-    <string name="ottai_cloud_unbind_message">%1$s bu Ottai hesabından kalıcı olarak kaldırılacak. Hesap artık sensörün kimlik bilgilerini alamayacak ve sensör resmi Ottai uygulamasında çalışmayacak. JugglucoNG’de önceden kaydedilmiş kimlik bilgileri ve sensör durumu değiştirilmeyecek. Bu işlem geri alınamaz.</string>
+    <string name="ottai_cloud_unbind_message">%1$s bu Ottai hesabından kalıcı olarak kaldırılacak. Hesap artık sensörün kimlik bilgilerini alamayacak ve sensör resmi Ottai uygulamasında çalışmayacak. Glucy’de önceden kaydedilmiş kimlik bilgileri ve sensör durumu değiştirilmeyecek. Bu işlem geri alınamaz.</string>
     <string name="ottai_cloud_unbind_confirm">Kalıcı olarak kaldır</string>
-    <string name="ottai_cloud_unbind_success">Sensörün Ottai bağlantısı kalıcı olarak kaldırıldı. JugglucoNG’deki sensör ve kayıtlı bilgiler değiştirilmedi.</string>
+    <string name="ottai_cloud_unbind_success">Sensörün Ottai bağlantısı kalıcı olarak kaldırıldı. Glucy’deki sensör ve kayıtlı bilgiler değiştirilmedi.</string>
     <string name="ottai_cloud_unbind_failed">Sensörün Ottai bağlantısı kaldırılamadı.</string>
     <string name="ottai_disconnect_forget_unbind">Kimlik bilgilerini sil ve bağlantıyı kaldır</string>
     <string name="ottai_disconnect_forget_unbind_desc">Kayıtlı anahtarları siler ve sensörü Ottai hesabından ayırır. Daha sonra yeniden bağlanamaz.</string>
@@ -2650,7 +2655,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="sms_max_per_hour">Saatte en fazla mesaj</string>
     <string name="sms_max_per_day">Günde en fazla mesaj</string>
     <string name="sms_sent_today">Son 24 saatte gönderilen: %1$d</string>
-    <string name="sms_permission_desc">Bu hedefin çalışması için JugglucoNG\'nin SMS gönderme izni gerekir.</string>
+    <string name="sms_permission_desc">Bu hedefin çalışması için Glucy\'nin SMS gönderme izni gerekir.</string>
     <string name="sms_permission_grant">İzin ver</string>
     <string name="sms_no_telephony">Bu cihaz SMS gönderemiyor.</string>
     <string name="sms_preview_title">Önizleme</string>
@@ -2668,7 +2673,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="sms_event_no_data">%1$d dk sensör verisi yok</string>
     <string name="sms_event_all_clear">Tehlike geçti</string>
     <string name="sms_event_relay">Güncelleme (veri bağlantısı yok)</string>
-    <string name="sms_event_test">JugglucoNG test mesajı</string>
+    <string name="sms_event_test">Glucy test mesajı</string>
     <string name="sms_body_no_reading">Henüz ölçüm yok</string>
 
     <!-- In-app updates (GitHub releases) -->
@@ -2708,13 +2713,13 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="app_updates_verifying_title">İndirme doğrulanıyor</string>
     <string name="app_updates_verifying_body">Kurulumdan önce imza ve sürüm denetleniyor.</string>
     <string name="app_updates_ready_title">%1$s kuruluma hazır</string>
-    <string name="app_updates_ready_body">Android onay isteyecek. JugglucoNG kapanıp yeniden açılır; sensör bağlantıları kendiliğinden geri döner.</string>
+    <string name="app_updates_ready_body">Android onay isteyecek. Glucy kapanıp yeniden açılır; sensör bağlantıları kendiliğinden geri döner.</string>
     <string name="app_updates_up_to_date_title">En son sürümü kullanıyorsunuz</string>
     <string name="app_updates_last_checked">Son denetim %1$s</string>
     <string name="app_updates_never_checked">hiç</string>
     <string name="app_updates_error_title">Güncelleme denetimi başarısız</string>
-    <string name="app_updates_permission_title">JugglucoNG\'den kuruluma izin verin</string>
-    <string name="app_updates_permission_body">JugglucoNG kendi güncellemesini kurabilmeden önce Android tek seferlik bir izin ister.</string>
+    <string name="app_updates_permission_title">Glucy\'den kuruluma izin verin</string>
+    <string name="app_updates_permission_body">Glucy kendi güncellemesini kurabilmeden önce Android tek seferlik bir izin ister.</string>
     <string name="app_updates_permission_action">Ayarları aç</string>
     <string name="app_updates_unsupported_store_title">Güncellemeler mağazanızdan gelir</string>
     <string name="app_updates_unsupported_store_body">Bu kopya %1$s tarafından kuruldu; güncellemeleri o yönetiyor.</string>
@@ -2725,11 +2730,11 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="app_updates_error_parse">Güncelleme kaynağı beklenmedik bir yanıt döndürdü.</string>
     <string name="app_updates_error_no_artifact">En son sürümde bu yapı için indirilecek dosya yok.</string>
     <string name="app_updates_error_checksum">İndirilen dosya sağlama toplamıyla uyuşmadı ve silindi.</string>
-    <string name="app_updates_error_signature">İndirilen APK farklı bir anahtarla imzalanmış ve silindi. JugglucoNG\'yi yalnızca resmî sürüm sayfasından kurun.</string>
+    <string name="app_updates_error_signature">İndirilen APK farklı bir anahtarla imzalanmış ve silindi. Glucy\'yi yalnızca resmî sürüm sayfasından kurun.</string>
     <string name="app_updates_error_package">İndirilen APK başka bir uygulamaya ait.</string>
     <string name="app_updates_error_downgrade">O sürüm, kurulu sürümden yeni değil.</string>
     <string name="app_updates_error_storage">İndirme için yeterli boş alan yok.</string>
-    <string name="app_updates_error_install_permission">JugglucoNG\'nin henüz uygulama kurma izni yok.</string>
+    <string name="app_updates_error_install_permission">Glucy\'nin henüz uygulama kurma izni yok.</string>
     <string name="app_updates_error_install_failed">Kurulum tamamlanmadı.</string>
     <string name="app_updates_error_cancelled">Kurulum iptal edildi.</string>
     <string name="app_updates_source_title">Güncelleme kaynağı</string>
@@ -3032,7 +3037,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="wearos_config_title">Wear OS yapılandırması</string>
     <string name="watch_status_section">Saat durumu</string>
     <string name="watch_none_found">Wear OS saati bulunamadı</string>
-    <string name="watch_none_found_hint">Saatte Juggluco’yu açın, ardından yenile’ye dokunun</string>
+    <string name="watch_none_found_hint">Saatte Glucy’yu açın, ardından yenile’ye dokunun</string>
     <string name="watch_routing_section">Yönlendirme</string>
     <string name="watch_enter_amounts">Miktarları saatte gir</string>
     <string name="watch_enter_amounts_on">Saatte yapılan girişler kaydedilir ve telefonla eşitlenir.</string>
@@ -3122,7 +3127,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
 
     <string name="alert_sound_volume">Uyarı sesi düzeyi</string>
     <string name="watch_forwarding_section">Telefon bildirimleriyle</string>
-    <string name="watch_forwarding_title">Glukoz iletimi</string>
+    <string name="watch_forwarding_title">Bildirim iletme</string>
     <string name="watch_forwarding_standard">Standart Android</string>
     <string name="watch_forwarding_alarms_only">Yalnızca alarmlar</string>
     <string name="watch_forwarding_every_reading">Her yeni değer</string>
@@ -3547,7 +3552,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="libre3_managed_receiver_desc">Alıcı kimliği %1$s</string>
     <string name="libre3_managed_identity_none">İndirilmedi</string>
     <string name="libre3_managed_identity_list">Uygulama kimliği kümesi %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">JugglucoNG normalde bu bilgileri bir Libre 3 sensörünü taradığınızda indirir.</string>
+    <string name="libre3_managed_identity_desc">Glucy normalde bu bilgileri bir Libre 3 sensörünü taradığınızda indirir.</string>
     <string name="libre3_managed_receiver_own">Telefonun alıcı kimliği %1$s</string>
     <string name="libre3_managed_receiver_help">Etkin bir sensörü aktarırken aynı alıcı kimliğini kullanın.</string>
     <string name="libre3_managed_credentials">Bağlantı kimlik bilgileri</string>
@@ -3574,6 +3579,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="libre3_status_identity_missing">Libre 3 uygulama kimliği içe aktarılmadı</string>
     <string name="libre3_status_lingo_identity_missing">Lingo uygulama kimliği içe aktarılmadı</string>
     <string name="libre3_status_identity_rejected">Sensör uygulama kimliğini kabul etmedi</string>
+    <string name="libre3_status_rescan_nfc">Eşleştirilmiş telefonda otomatik modda sensörü NFC ile tekrar tarayın</string>
     <string name="libre3_managed_receiver_save_failed">Alıcı kimliği kaydedilemedi. Cihaz depolamasını kontrol edip yeniden deneyin. Kimlik kaydedilene kadar NFC eşleştirmesi engellenir.</string>
 
     <string name="font_weight_light">İnce</string>
@@ -3604,6 +3610,8 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="sensor_status_streaming_awaiting_data">Akış (veri bekleniyor)</string>
     <string name="ottai_status_needs_cloud_bind">Bulut bağlama gerekli</string>
     <string name="anytime_status_fetching_history">Geçmiş alınıyor %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Döngü sonlandırılıyor</string>
+    <string name="anytime_status_end_cycle_failed">Döngü sonlandırılamadı</string>
     <string name="language_available_title">Kullanılabilir diller</string>
 
     <string name="report_style_clinical">Klinik</string>
@@ -3692,7 +3700,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="clarity_read_settings_error">Clarity ayarları okunamıyor</string>
     <string name="clarity_save_settings_error">Clarity ayarları kaydedilemiyor</string>
     <string name="clarity_unavailable">Clarity yüklemesi bu sürümde kullanılamıyor</string>
-    <string name="clarity_warning">Resmi değil: JugglucoNG, Dexcom\'un kendi uygulaması gibi oturum açar ve yükleme yapar. Dexcom bunu istediği zaman değiştirebilir veya engelleyebilir.</string>
+    <string name="clarity_warning">Resmi değil: Glucy, Dexcom\'un kendi uygulaması gibi oturum açar ve yükleme yapar. Dexcom bunu istediği zaman değiştirebilir veya engelleyebilir.</string>
     <string name="dashboard_glucose_chart_dots">Glikoz ölçümlerini nokta olarak göster</string>
     <string name="dashboard_glucose_chart_dot_size">Glikoz grafiğindeki noktaların boyutu</string>
     <!-- FreeStyle Libre 2 reader on a USB cable -->
@@ -3732,4 +3740,121 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="previous_sensor_visible">Grafiklerde göster</string>
     <string name="sensor_line_labels">Grafik çizgilerinde sensör etiketleri</string>
     <string name="previous_sensor_delete_confirm">%1$s için cihazdaki tüm glikoz ölçümleri ve kaydedilen ekran değerleri silinsin mi? Sensör bu listeden kaldırılacak. Bu işlem geri alınamaz.</string>
+    <string name="android_auto_glucose_title">Glukoz</string>
+    <string name="android_auto_loading">Glukoz yükleniyor…</string>
+    <string name="android_auto_no_current_reading">Güncel glukoz ölçümü yok</string>
+    <string name="android_auto_open_phone">Telefonda Glucy uygulamasını açıp sensör bağlantısını kontrol edin.</string>
+    <string name="android_auto_trend">Eğilim %1$s</string>
+    <string name="android_auto_measured_at">Ölçüm saati %1$s · %2$s</string>
+    <string name="android_auto_just_now">az önce</string>
+    <string name="android_auto_minutes_ago">%1$d dk önce</string>
+    <string name="android_auto_refresh">Yenile</string>
+    <string name="health_connect_open_settings">Health Connect ayarları</string>
+    <string name="health_connect_unavailable_toast">Health Connect bu cihazda kullanılamıyor</string>
+    <string name="health_connect_status_connected">Bağlı</string>
+    <string name="health_connect_status_connected_desc">Health Connect ile paylaşılan verileri yönetin</string>
+    <string name="health_connect_status_permissions_needed">İzinler gerekli</string>
+    <string name="health_connect_status_permissions_needed_desc">Etkin veri türleri için Health Connect erişimine izin verin</string>
+    <string name="health_connect_status_update_required">Güncelleme gerekli</string>
+    <string name="health_connect_status_update_required_desc">Veri paylaşmak için Health Connect uygulamasını yükleyin veya güncelleyin</string>
+    <string name="health_connect_status_unavailable">Kullanılamıyor</string>
+    <string name="health_connect_status_unavailable_desc">Health Connect bu cihazda kullanılamıyor</string>
+    <string name="health_connect_status_not_connected">Bağlı değil</string>
+    <string name="health_connect_status_not_connected_desc">Bağlanmak için aşağıdan herhangi bir veri türünü açın</string>
+    <string name="health_connect_grant_permissions">İzinleri ver</string>
+    <string name="health_connect_update_action">Health Connect\'i güncelle</string>
+    <string name="health_connect_export_glucose_title">Kan şekeri</string>
+    <string name="health_connect_export_glucose_desc">Glikoz ölçümlerini Health Connect\'e yaz</string>
+    <string name="health_connect_export_glucose_permission_needed">Health Connect\'te kan şekeri erişimine izin verin</string>
+    <string name="health_connect_import_activity_title">Adımlar ve antrenmanlar</string>
+    <string name="health_connect_activity_permission_needed">Health Connect\'te adım ve egzersiz erişimine izin verin</string>
+    <string name="health_connect_activity_journal_off">İçe aktarılan etkinlikleri görmek için Günlüğü açın</string>
+    <string name="health_connect_import_heart_rate_title">Kalp atış hızı</string>
+    <string name="health_connect_heart_rate_chart_summary">Grafikte: %1$s</string>
+    <string name="health_connect_sync_started">Health Connect\'ten eşitleniyor</string>
+    <string name="health_connect_sync_background_active">Her 15 dk arka plan eşitlemesi</string>
+    <string name="health_connect_sync_foreground_only">Yalnızca ön planda — izinlerden arka plan erişimi verin</string>
+    <string name="health_connect_sync_when_open">Uygulama açıkken eşitlenir</string>
+    <string name="journal_health_connect_manage_desc">Health Connect içe aktarmalarını yönet</string>
+    <string name="health_connect_status_paused">Duraklatıldı</string>
+    <string name="health_connect_status_paused_desc">Önceki ayarları geri yüklemek için açın</string>
+    <string name="health_connect_sync_now_action">Şimdi eşitle</string>
+    <string name="health_connect_import_weight_title">Vücut ağırlığı</string>
+    <string name="health_connect_weight_permission_needed">Health Connect\'te ağırlık erişimine izin verin</string>
+    <string name="health_connect_weight_journal_off">İçe aktarılan ağırlığı kullanmak için Günlüğü açın</string>
+    <string name="journal_import_health_weight_desc">Günlükteki vücut ağırlığını Health Connect\'ten güncel tut</string>
+    <string name="health_connect_section_export">Dışa aktar</string>
+    <string name="health_connect_section_import">İçe aktar</string>
+    <string name="health_connect_manage_permissions_title">İzinleri yönet</string>
+    <string name="health_connect_manage_permissions_with_count">İzinleri yönet (%1$d/%2$d)</string>
+    <string name="glucy_rename_title">JugglucoNG artık Glucy</string>
+    <string name="glucy_rename_body">Yeni ad ve simge. Sensörleriniz, ölçümleriniz ve ayarlarınız değişmedi.</string>
+    <string name="wear_open_status_title">Durum ve ayarlar</string>
+    <string name="wear_reset_defaults_confirm">Bu saatteki Wear OS yönlendirmesi sıfırlanıp sensör bağlantısı telefona döndürülsün mü?</string>
+    <string name="wear_route_via_phone">Telefon üzerinden</string>
+    <string name="wear_detail_node_id">Saat kimliği</string>
+    <string name="wear_detail_history_chunks">%1$s (%2$d parça)</string>
+    <string name="wear_detail_network_info">Ağ bilgisi</string>
+    <string name="wear_updates_title">Saat uygulaması ve güncellemeler</string>
+    <string name="wear_alarms_title">Saat alarmları</string>
+    <string name="wear_setup_watch">Saat kur</string>
+    <string name="wear_sheet_phone_version">Telefon uygulaması</string>
+    <string name="wear_sheet_watch_version">Saat uygulaması</string>
+    <string name="wear_install_steps_heading">Nasıl yüklenir veya güncellenir</string>
+    <string name="wear_status_protocol_mismatch">Uyumsuz saat sürümü</string>
+    <string name="wear_updates_protocol_mismatch">Telefon ve saat uygulamalarını eşleşen sürümlere güncelleyin</string>
+    <string name="wear_watches_section">Saatler</string>
+    <string name="wear_phone_activity">Bu telefondaki Wear OS etkinliği</string>
+    <string name="wear_history_attempt">Son geçmiş aktarımı denemesi</string>
+    <string name="wear_request_queued">İstek sıraya alındı</string>
+    <string name="wear_no_watch_connected_short">Bağlı değil</string>
+    <string name="wear_open_on_watch">Saatinizde Glucy’yi açın</string>
+    <string name="wear_debug_apk">Wear OS hata ayıklama APK’sını kullanın</string>
+    <string name="wear_wireless_debug">Kablosuz hata ayıklamayı açın</string>
+    <string name="wear_install_on_watch">Saate yükleyin</string>
+    <string name="wear_installing">Yükleniyor…</string>
+    <string name="wear_use_installer">ADB veya Wear OS yükleyicisi ile</string>
+    <string name="wear_developer_options">Saat ayarları › Geliştirici seçenekleri</string>
+    <string name="wear_matching_build">Eşleşen Wear OS sürümünü kullanın</string>
+    <string name="wear_same_wifi">İki cihazı da aynı Wi-Fi ağına bağlayın</string>
+    <string name="wear_pair_new">Saatte Yeni cihaz eşleştir seçeneğine dokunun</string>
+    <string name="wear_check_address">Saatinizdeki adresi kontrol edin</string>
+    <string name="wear_disable_debug">Kablosuz hata ayıklamayı kapatın</string>
+    <string name="wear_no_release">Bu sürümle eşleşen bir saat uygulaması bulunamadı.</string>
+    <string name="wear_pair_again">Saatinizde Yeni cihaz eşleştir seçeneğini açıp tekrar deneyin.</string>
+    <string name="wear_last_received">Bu saate son ulaşan veriler</string>
+    <string name="wear_check_watch_build">Saat uygulamasını kontrol et</string>
+    <string name="wear_checking_watch_build">Saat uygulaması kontrol ediliyor…</string>
+    <string name="wear_watch_build_matches">Saat uygulaması telefondaki uygulamayla eşleşiyor</string>
+    <string name="wear_matching_watch_build_available">Saat için eşleşen bir sürüm mevcut</string>
+    <string name="wear_watch_build_newer">Saat uygulaması telefondakinden daha yeni</string>
+    <string name="wear_watch_build_unverified">Saatte yüklü sürüm doğrulanamadı</string>
+    <string name="wear_install_matching_build_action">Eşleşen sürümü yükle</string>
+    <string name="wear_watch_app_installed">Saat uygulaması yüklendi</string>
+    <string name="wear_adb_manage">ADB eşleştirmesi</string>
+    <string name="wear_adb_saved">Eşleştirme kaydedildi</string>
+    <string name="wear_adb_not_saved">Kaydedilmedi</string>
+    <string name="wear_adb_pair_action">Eşleştir ve yeniden yükle</string>
+    <string name="wear_adb_pair_again_action">Tekrar eşleştir ve yeniden yükle</string>
+    <string name="wear_adb_forget">Bu telefondaki eşleştirmeyi unut</string>
+    <string name="wear_adb_forget_on_watch">Saatte: Kablosuz hata ayıklama › Eşleştirilen cihazlar</string>
+    <string name="wear_adb_management_description">Uygulamayı yüklemek için kablosuz hata ayıklama üzerinden eşleştirin</string>
+    <string name="wear_adb_saved_unavailable">Kayıtlı eşleştirme ile tekrar bağlanılamadı. Kablosuz hata ayıklamayı kontrol edin veya tekrar eşleştirin.</string>
+    <string name="wear_adb_completion_description">Kablosuz hata ayıklama açıkken bu eşleştirmeyi 7 gün boyunca yeniden kullanın</string>
+    <string name="wear_adb_keep_updates">Gelecekteki güncellemeler için kaydet</string>
+    <string name="wear_adb_tear_down">Kaydetmeden bitir</string>
+    <string name="wear_adb_forget_confirmation">Kayıtlı eşleştirme bu telefondan kaldırılacak. Saat güncellemelerini yüklemek için cihazları tekrar eşleştirmeniz gerekecek.</string>
+
+    <string name="journal_type_blood_pressure">Tansiyon</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d mmHg</string>
+    <string name="journal_bp_pulse_value">%1$d bpm</string>
+    <string name="journal_dashboard_blood_pressure_desc">İçe aktarılan tansiyon için grafik işaretçileri</string>
+    <string name="health_connect_import_blood_pressure_title">Tansiyon</string>
+    <string name="health_connect_import_blood_pressure_desc">Tansiyon ölçümlerini günlüğe ekle</string>
+    <string name="health_connect_blood_pressure_permission_needed">Health Connect\'te tansiyon erişimine izin verin</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Dinlenme nabzı</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Dinlenme nabzı işaretlerini ve tansiyon nabzını göster</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Health Connect\'te dinlenme nabzı erişimine izin verin</string>
+    <string name="resting_heart_rate_tooltip_value">Dinlenme %1$d bpm</string>
 </resources>

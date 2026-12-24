@@ -1,7 +1,7 @@
 <resources>
     <string name="language">be</string>
     <string name="languagename">Мова</string>
-    <string name="app_name">JugglucoNG</string>
+
 
     <string name="ok">OK</string>
     <string name="cancel">Адмяніць</string>
@@ -15,7 +15,7 @@
     <string name="kerfstok_missing_message">Kerfstok не ўсталёўваецца на гадзіннік. Вы можаце набыць яго ў краме Garmin</string>
 
     <string name="alarm_description">Занадта нізкі або занадта высокі ўзровень глюкозы</string>
-    <string name="loss_description">Juggluco страціў сувязь з датчыкам</string>
+    <string name="loss_description">Glucy страціў сувязь з датчыкам</string>
     <string name="numalarm_description">Напамін пра дозу, ежу або фізічныя практыкаванні</string>
     <string name="notification_description">Паведамляе бягучае значэнне глюкозы</string>
     <string name="ongoing_description">Пастаянная праграма</string>
@@ -215,7 +215,7 @@
  <string name="heartrate">Пульс</string>
  <string name="xdripbroadcast">Tрансляцыя ў AAPS</string>
  <string name="sensorpermission">Для адлюстравання пульса неабходны дазвол датчыкаў</string>
- <string name="sensorpermissionmessage">Усталюйце гэта ў Наладах прылады, Праграмах, Дазволах, Juggluco</string>
+ <string name="sensorpermissionmessage">Усталюйце гэта ў Наладах прылады, Праграмах, Дазволах, Glucy</string>
  <string name="floatglucose">Плав. глюкоза</string>
  <string name="floatglucoseshort">@string/floatglucose</string>
 
@@ -234,7 +234,7 @@
 
  <string name="finish">Спыніць</string>
  <string name="finishsensormessage">Спыніце выкарыстоўваць гэты датчык для перадачы?</string>
- 
+
  <string name="email">E-Mail:</string>
  <string name="getaccountid">Атрымаць ідэнтыфікатар уліковага запісу (ID)</string>
 
@@ -291,7 +291,7 @@
 <string name="system_ui">System UI</string>
 <string name="sensor">Датчык</string>
 <string name="settings">Налады</string>
-<string name="aboutname">Аб Juggluco</string>
+<string name="aboutname">Аб Glucy</string>
 <string name="export">Экспарт</string>
 <string name="mirror">Люстэрка</string>
 <string name="new_amount">Новая сума</string>
@@ -331,7 +331,7 @@
  <string name="resendwarning">Усе дадзеныя будуць адпраўлены зноў, што патрабуе часу і можа мець наступствы для Libreview і Kerfstok</string>
  <string name="parseip">Памылка аналізу IP</string>
  <string name="toomanyhosts">Перавышана максімальная колькасць хостаў</string>
- <string name="senthosts">Juggluco адпраўляе максімум 6 хостам</string>
+ <string name="senthosts">Glucy адпраўляе максімум 6 хостам</string>
 
  <string name="clampnow">Цяпер зацісніце</string>
  <string name="sendfrom">"Даслаць з: "</string>
@@ -358,7 +358,7 @@
 
     <!-- Newly Extracted Strings -->
     <string name="import_history">Імпартаваць гісторыю</string>
-    <string name="import_history_desc">Імпартаваць даныя глюкозы з экспарту JugglucoNG або CSV-файла</string>
+    <string name="import_history_desc">Імпартаваць даныя глюкозы з экспарту Glucy або CSV-файла</string>
     <string name="continue_without_sensor">Працягнуць без датчыка</string>
     <string name="continue_without_sensor_desc">Запісвайце інсулін, ежу і вымярэнні з пальца ў журнал</string>
     <string name="get_started_desc">Пачніце з дадання вашага сэнсара</string>
@@ -409,9 +409,9 @@
     <string name="export_history_title">Экспарт Гісторыі</string>
     <string name="export_history_sub">Захаваць паказанні ў CSV ці тэкст</string>
     <string name="import_history_title">Імпарт Гісторыі</string>
-    <string name="import_history_sub">Аднавіць паказанні глюкозы з экспарту JugglucoNG або CSV-файла</string>
+    <string name="import_history_sub">Аднавіць паказанні глюкозы з экспарту Glucy або CSV-файла</string>
     <string name="import_no_glucose">У гэтым файле няма даных глюкозы</string>
-    <string name="import_unsupported_file">Файл не падтрымліваецца. Выберыце экспарт JugglucoNG або CSV-файл гісторыі глюкозы.</string>
+    <string name="import_unsupported_file">Файл не падтрымліваецца. Выберыце экспарт Glucy або CSV-файл гісторыі глюкозы.</string>
     <string name="delete_reading_title">Выдаліць паказанне?</string>
     <string name="delete_reading_confirmation">Выдаліць гэта паказанне глюкозы з лакальнай гісторыі.</string>
     <string name="alert_sound">Гук Трывогі</string>
@@ -483,7 +483,7 @@
     <string name="scheduled_backup_acknowledge">Пацвердзіць і выкарыстоўваць апошнюю копію як базавую</string>
     <string name="backup_integrity_channel">Папярэджанні пра цэласнасць копій</string>
     <string name="backup_integrity_channel_desc">Крытычныя папярэджанні, калі аўтаматычная копія можа ўтрымліваць значна менш даных</string>
-    <string name="backup_integrity_notification_title">Праверце рэзервовую копію JugglucoNG</string>
+    <string name="backup_integrity_notification_title">Праверце рэзервовую копію Glucy</string>
     <string name="backup_integrity_notification_text">Апошняя копія нечакана паменшылася. Старэйшыя копіі захаваны. Адкрыйце налады рэзервовага капіравання для праверкі.</string>
     <string name="export_everything">Усё</string>
     <string name="export_history_data_desc">Гісторыя глюкозы, запісы журнала і профілі інсуліну</string>
@@ -499,7 +499,7 @@
     <string name="import_data">Імпарт Гісторыі</string>
     <string name="import_data_desc">Загрузіць бэкап ці файл Libreview</string>
     <string name="import_data_settings">Імпартаваць даныя/налады</string>
-    <string name="import_data_settings_desc">Аднавіць CSV гісторыі або экспарт JugglucoNG</string>
+    <string name="import_data_settings_desc">Аднавіць CSV гісторыі або экспарт Glucy</string>
     <string name="settings_import_confirm_title">Імпартаваць налады?</string>
     <string name="settings_import_confirm_message">Гэта заменіць налады праграмы, уліковыя даныя, ключы прылад і канфігурацыю mirror, пасля чаго праграма перазапусціцца.</string>
     <string name="settings_import_successful">Налады імпартаваны. Перазапуск…</string>
@@ -662,6 +662,7 @@
     <string name="time_range_summary">%1$s - %2$s</string>
     <string name="volume_vibration_profile">Профіль гучнасці/вібрацыі</string>
     <string name="ICE">ICE</string>
+    <string name="glucy_former_name">Раней JugglucoNG</string>
     <string name="about_text">GPL-3.0 • Fork of Juggluco</string>
     <string name="accuchek_scan_instruction">Адсканіруйце матрыцу дадзеных на датчыку Accu-Chek SmartGuide</string>
     <string name="accuchek_setup_title">Налада Accu-Chek</string>
@@ -688,6 +689,7 @@
     <string name="aidex_setup_title">Налада AiDex / LinX</string>
     <string name="alert_amount">Апавяшчэнне аб колькасці</string>
     <string name="alert_forecast_high">Прагноз высокага</string>
+    <string name="alert_forecast_detail">%1$s праз %2$d хв</string>
     <string name="alert_forecast_low">Прагноз нізкага</string>
     <string name="alert_high">Высокі</string>
     <string name="alert_loss">Страта сігналу</string>
@@ -806,7 +808,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre_setup_libreview_note_title">Libre 3 + LibreView</string>
     <string name="libre_setup_advanced_options_desc">Наладзьце эксперыментальныя паводзіны сканавання Libre 3 перад спалучэннем.</string>
     <string name="libre3_nfc_command_title">Каманда NFC для Libre 3</string>
-    <string name="libre3_nfc_command_desc">Выберыце, якую каманду Juggluco адпраўляе падчас NFC-сканавання Libre 3</string>
+    <string name="libre3_nfc_command_desc">Выберыце, якую каманду Glucy адпраўляе падчас NFC-сканавання Libre 3</string>
     <string name="libre3_nfc_command_auto">Аўта</string>
     <string name="libre3_nfc_command_auto_desc">Выкарыстоўваць стандартныя паводзіны Juggluco пры сканаванні Libre 3</string>
     <string name="libre3_nfc_command_activate">A0 Актываваць</string>
@@ -1170,7 +1172,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="IOBhelp">Даведка IOB</string>
     <string name="NightPost">Начная пошта</string>
     <string name="Nightscouthelp">Дапамога начнога разведчыка</string>
-    <string name="about">Аб Juggluco</string>
+    <string name="about">Аб Glucy</string>
     <string name="active_positions_randomized">Актыўныя пазіцыі (рандомізірованный)</string>
     <string name="active_time_range">Актыўны дыяпазон часу</string>
     <string name="add_custom_sound">Дадаць уласны гук</string>
@@ -1454,6 +1456,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Калібраваць па запісах глюкозы</string>
     <string name="calibration_from_journal_subtitle">Глюкоза крыві з журнала — з глюкометра ці ўведзеная ўручную — таксама становіцца кропкай каліброўкі.</string>
     <string name="calibration_from_journal_badge">З журнала</string>
+    <string name="calibration_auto_meter_title">Аўтаматычная каліброўка з падлучанага глюкометра</string>
+    <string name="calibration_auto_meter_subtitle">Паказанне падлучанага глюкометра калібруе аўтаматычна, але толькі калі глікемія стабільная і блізкая да значэння датчыка. Інакш яно застаецца толькі ў дзённіку. Уключэнне гэтага адключае «Калібраваць па запісах глюкозы».</string>
     <string name="sibionics_ble_probe_title">Побач Sibionics BLE (FF30)</string>
     <string name="sibionics_ble_probe_desc">Калі датчык з’явіўся тут, Bluetooth працуе. Для поўнай налады ўсё роўна лепш сканаваць QR.</string>
     <string name="sibionics_ble_probe_empty">Прылад Sibionics FF30 пакуль не знойдзена.</string>
@@ -1468,7 +1472,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_transport_gms_unavailable">Google Play Services unavailable; Wear transport is disabled.</string>
     <string name="wear_transport_reinit_desc">Force a fresh watch discovery and network sync cycle.</string>
     <string name="wear_watch_app_missing">Праграма для гадзінніка адсутнічае</string>
-    <string name="wear_watch_app_missing_hint">Усталюйце Juggluco на гэты гадзіннік, потым націсніце абнавіць.</string>
+    <string name="wear_watch_app_missing_hint">Усталюйце Glucy на гэты гадзіннік, потым націсніце абнавіць.</string>
     <string name="wear_auto_sensor_switch">Аўтаматычна пераключаць датчык</string>
     <string name="wear_auto_sensor_switch_on_desc">Тэлефон і гадзіннік самі перадаюць датчык адзін аднаму, таму яго счытвае тая прылада, якая ў зоне дасяжнасці.</string>
     <string name="wear_auto_sensor_switch_off_desc">Датчык счытвае толькі выбраная вамі прылада.</string>
@@ -1603,7 +1607,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="send_to">Адправіць у</string>
     <string name="setup_complete">Наладка завершана</string>
     <string name="shortoff">Выкл</string>
-    <string name="startjuggluco">Juggluco запушчана на тэлефоне?\n\nWIFI і Bluetooth уключаны?</string>
+    <string name="startjuggluco">Glucy запушчана на тэлефоне?\n\nWIFI і Bluetooth уключаны?</string>
     <string name="status_raw_values_received">Падключана, атрыманы неапрацаваныя значэнні</string>
     <string name="status_waiting_for_data">Падключана, чаканне даных…</string>
     <string name="status_sensor_not_found">Датчык побач не знойдзены</string>
@@ -1622,7 +1626,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="veryhighglucoseshort">" Вельмі ВЫСОКІ!"</string>
     <string name="verylowglucoseshort">" Вельмі НІЗКІ!"</string>
     <string name="mq_fetch_calibration_on_add">Аднавіць сесію вытворцы пры даданні</string>
-    <string name="mq_fetch_calibration_on_add_desc">Калі даступны QR-код або захаваныя ўліковыя даныя Glutec, Juggluco паспрабуе аднавіць стан сесіі MQ падчас наладжвання.</string>
+    <string name="mq_fetch_calibration_on_add_desc">Калі даступны QR-код або захаваныя ўліковыя даныя Glutec, Glucy паспрабуе аднавіць стан сесіі MQ падчас наладжвання.</string>
     <string name="mq_bootstrap_button">Аднавіць сесію вытворцы</string>
     <string name="mq_bootstrap_dialog_title">Аднавіць сесію вытворцы</string>
     <string name="mq_bootstrap_dialog_desc">Аднавіце стан сесіі вытворцы праз Glutec. Пры неабходнасці ўвядзіце тут QR-код датчыка; акаўнт, сінхранізацыя і API наладжваюцца ў раздзеле MQ / Glutec.</string>
@@ -1655,9 +1659,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_account_session_valid">Сесія сапраўдная</string>
     <string name="mq_account_session_invalid">Сесія несапраўдная</string>
     <string name="mq_manual_calibration_title">Ручная каліброўка</string>
-    <string name="mq_manual_calibration_desc">Лакальна ў Juggluco. Увядзіце значэнне глюкозы з пальца ў %1$s. Патрабуецца нядаўні жывы пакет MQ.</string>
+    <string name="mq_manual_calibration_desc">Лакальна ў Glucy. Увядзіце значэнне глюкозы з пальца ў %1$s. Патрабуецца нядаўні жывы пакет MQ.</string>
     <string name="mq_follower_title">Сачэнне Glutec</string>
-    <string name="mq_follower_desc">Сачыце за іншым акаўнтам Glutec праз воблака вытворцы. Пры ўключэнні ў Juggluco ствараецца датчык-назіральнік толькі для чытання.</string>
+    <string name="mq_follower_desc">Сачыце за іншым акаўнтам Glutec праз воблака вытворцы. Пры ўключэнні ў Glucy ствараецца датчык-назіральнік толькі для чытання.</string>
     <string name="mq_follower_account_label">Акаўнт для сачэння</string>
     <string name="mq_follower_account_desc">Увядзіце нумар тэлефона або акаўнт Glutec, за якім трэба сачыць.</string>
     <string name="mq_follower_enabled_summary">Сачэнне ўключана</string>
@@ -1691,6 +1695,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_friend_request_rejected_message">Запыт на доступ адхілены.</string>
     <string name="mq_friend_request_remark_format">Паведамленне: %1$s</string>
     <string name="journal_title">Журнал</string>
+    <string name="wear_journal_on_chart">Журнал на графіку</string>
     <string name="journal_gate_desc">Уключыць журнал на панэлі з пазнакамі на графіку, хуткімі дзеяннямі і акном дзеяння інсуліну</string>
     <string name="predictive_simulation_title">Прагнознае мадэляванне</string>
     <string name="predictive_simulation_summary">Прагназаваць глюкозу па трэндзе, вугляводах, крывых інсуліну і актыўнасці</string>
@@ -1801,7 +1806,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dose_food_component">Ежа %1$s</string>
     <string name="journal_dose_correction_component">Карэкцыя %1$s</string>
     <string name="journal_manage_title">Налады журнала</string>
-    <string name="journal_manage_desc">Наладзьце тыпы інсуліну і вокны дзеяння</string>
+    <string name="journal_insulin_library_disabled">Увод інсуліну і падказкі доз схаваны</string>
     <string name="journal_quick_actions">Хуткі запіс</string>
     <string name="journal_show_tab_title">Паказваць укладку журнала</string>
     <string name="journal_show_tab_desc">Дадае Журнал у ніжнюю навігацыю</string>
@@ -2571,12 +2576,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_handover_multiple_text">Сенсар скончыўся, але актыўныя некалькі сенсараў-пераемнікаў. Аўтаматычная перадача прапушчана; пераключыцеся ўручную.</string>
     <string name="sensor_handover_successor_ready">Сенсар-пераемнік гатовы; аўтаматычная перадача спрацуе пры заканчэнні</string>
     <string name="nightscout_upload_iob">Адпраўляць актыўны інсулін</string>
-    <string name="nightscout_upload_iob_desc">Выкарыстоўваць IOB Juggluco замест Nightscout</string>
+    <string name="nightscout_upload_iob_desc">Выкарыстоўваць IOB Glucy замест Nightscout</string>
     <string name="journal_iob_source_remote">Значэнні з прылады, якая адпраўляе даныя (Nightscout)</string>
     <string name="ottai_cloud_unbind_title">Назаўсёды адвязаць гэты датчык?</string>
-    <string name="ottai_cloud_unbind_message">%1$s будзе назаўсёды выдалены з гэтага ўліковага запісу Ottai. Уліковы запіс больш не зможа атрымаць яго ўліковыя даныя, а датчык больш не будзе працаваць у афіцыйнай праграме Ottai. Захаваныя ў JugglucoNG даныя і стан датчыка не зменяцца. Гэта дзеянне нельга адмяніць.</string>
+    <string name="ottai_cloud_unbind_message">%1$s будзе назаўсёды выдалены з гэтага ўліковага запісу Ottai. Уліковы запіс больш не зможа атрымаць яго ўліковыя даныя, а датчык больш не будзе працаваць у афіцыйнай праграме Ottai. Захаваныя ў Glucy даныя і стан датчыка не зменяцца. Гэта дзеянне нельга адмяніць.</string>
     <string name="ottai_cloud_unbind_confirm">Адвязаць назаўсёды</string>
-    <string name="ottai_cloud_unbind_success">Датчык назаўсёды адвязаны ад Ottai. Датчык і захаваныя даныя ў JugglucoNG не былі зменены.</string>
+    <string name="ottai_cloud_unbind_success">Датчык назаўсёды адвязаны ад Ottai. Датчык і захаваныя даныя ў Glucy не былі зменены.</string>
     <string name="ottai_cloud_unbind_failed">Не ўдалося адвязаць датчык ад Ottai.</string>
     <string name="ottai_disconnect_forget_unbind">Выдаліць уліковыя даныя і адвязаць</string>
     <string name="ottai_disconnect_forget_unbind_desc">Выдаляе захаваныя ключы і адвязвае датчык ад уліковага запісу Ottai. Падключыць яго зноў не атрымаецца.</string>
@@ -2692,7 +2697,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sms_max_per_hour">Максімум паведамленняў у гадзіну</string>
     <string name="sms_max_per_day">Максімум паведамленняў у суткі</string>
     <string name="sms_sent_today">Адпраўлена за апошнія 24 гадзіны: %1$d</string>
-    <string name="sms_permission_desc">Каб гэты напрамак працаваў, JugglucoNG патрэбны дазвол на адпраўку SMS.</string>
+    <string name="sms_permission_desc">Каб гэты напрамак працаваў, Glucy патрэбны дазвол на адпраўку SMS.</string>
     <string name="sms_permission_grant">Дазволіць</string>
     <string name="sms_no_telephony">Гэта прылада не можа адпраўляць SMS.</string>
     <string name="sms_preview_title">Перадпрагляд</string>
@@ -2710,7 +2715,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sms_event_no_data">Няма даных сенсара %1$d хв</string>
     <string name="sms_event_all_clear">Адбой</string>
     <string name="sms_event_relay">Абнаўленне (няма перадачы даных)</string>
-    <string name="sms_event_test">Тэставае паведамленне ад JugglucoNG</string>
+    <string name="sms_event_test">Тэставае паведамленне ад Glucy</string>
     <string name="sms_body_no_reading">Паказанняў яшчэ няма</string>
 
     <!-- In-app updates (GitHub releases) -->
@@ -2750,13 +2755,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="app_updates_verifying_title">Праверка спампаванага</string>
     <string name="app_updates_verifying_body">Правяраем подпіс і версію перад усталёўкай.</string>
     <string name="app_updates_ready_title">%1$s гатовая да ўсталёўкі</string>
-    <string name="app_updates_ready_body">Android папросіць пацвярджэнне. JugglucoNG закрыецца і адкрыецца зноў; сувязь з сэнсарамі адновіцца сама.</string>
+    <string name="app_updates_ready_body">Android папросіць пацвярджэнне. Glucy закрыецца і адкрыецца зноў; сувязь з сэнсарамі адновіцца сама.</string>
     <string name="app_updates_up_to_date_title">У вас апошняя версія</string>
     <string name="app_updates_last_checked">Апошняя праверка: %1$s</string>
     <string name="app_updates_never_checked">ніколі</string>
     <string name="app_updates_error_title">Не ўдалося праверыць абнаўленні</string>
-    <string name="app_updates_permission_title">Дазвольце ўсталёўку з JugglucoNG</string>
-    <string name="app_updates_permission_body">Android патрабуе аднаразовага дазволу, каб JugglucoNG мог усталяваць уласнае абнаўленне.</string>
+    <string name="app_updates_permission_title">Дазвольце ўсталёўку з Glucy</string>
+    <string name="app_updates_permission_body">Android патрабуе аднаразовага дазволу, каб Glucy мог усталяваць уласнае абнаўленне.</string>
     <string name="app_updates_permission_action">Адкрыць налады</string>
     <string name="app_updates_unsupported_store_title">Абнаўленні прыходзяць з крамы</string>
     <string name="app_updates_unsupported_store_body">Гэтая копія ўсталявана праз %1$s, які сам кіруе абнаўленнямі.</string>
@@ -2767,11 +2772,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="app_updates_error_parse">Крыніца абнаўленняў вярнула нечаканы адказ.</string>
     <string name="app_updates_error_no_artifact">У апошнім выпуску няма файла для гэтай зборкі.</string>
     <string name="app_updates_error_checksum">Спампаваны файл не супаў з кантрольнай сумай і быў выдалены.</string>
-    <string name="app_updates_error_signature">Спампаваны APK падпісаны іншым ключом і быў выдалены. Усталёўвайце JugglucoNG толькі з афіцыйнай старонкі выпускаў.</string>
+    <string name="app_updates_error_signature">Спампаваны APK падпісаны іншым ключом і быў выдалены. Усталёўвайце Glucy толькі з афіцыйнай старонкі выпускаў.</string>
     <string name="app_updates_error_package">Спампаваны APK належыць іншай праграме.</string>
     <string name="app_updates_error_downgrade">Гэты выпуск не навейшы за ўсталяваную версію.</string>
     <string name="app_updates_error_storage">Недастаткова вольнага месца для спампоўкі.</string>
-    <string name="app_updates_error_install_permission">JugglucoNG пакуль не мае дазволу ўсталёўваць праграмы.</string>
+    <string name="app_updates_error_install_permission">Glucy пакуль не мае дазволу ўсталёўваць праграмы.</string>
     <string name="app_updates_error_install_failed">Усталёўка не завершылася.</string>
     <string name="app_updates_error_cancelled">Усталёўка скасавана.</string>
     <string name="app_updates_source_title">Крыніца абнаўленняў</string>
@@ -3082,7 +3087,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wearos_config_title">Канфігурацыя Wear OS</string>
     <string name="watch_status_section">Стан гадзінніка</string>
     <string name="watch_none_found">Гадзіннікі Wear OS не знойдзены</string>
-    <string name="watch_none_found_hint">Адкрыйце Juggluco на гадзінніку і націсніце «Абнавіць»</string>
+    <string name="watch_none_found_hint">Адкрыйце Glucy на гадзінніку і націсніце «Абнавіць»</string>
     <string name="watch_routing_section">Маршрутызацыя</string>
     <string name="watch_enter_amounts">Уводзіць колькасці на гадзінніку</string>
     <string name="watch_enter_amounts_on">Запісы з гадзінніка захоўваюцца і сінхранізуюцца з тэлефонам.</string>
@@ -3172,7 +3177,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
 
     <string name="alert_sound_volume">Гучнасць гуку трывогі</string>
     <string name="watch_forwarding_section">Праз апавяшчэнні тэлефона</string>
-    <string name="watch_forwarding_title">Перадача паказанняў</string>
+    <string name="watch_forwarding_title">Перасылка апавяшчэнняў</string>
     <string name="watch_forwarding_standard">Стандартны Android</string>
     <string name="watch_forwarding_alarms_only">Толькі трывогі</string>
     <string name="watch_forwarding_every_reading">Кожнае новае паказанне</string>
@@ -3612,7 +3617,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_managed_receiver_desc">ID прыёмніка %1$s</string>
     <string name="libre3_managed_identity_none">Не спампаваныя</string>
     <string name="libre3_managed_identity_list">Набор ключоў %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Звычайна JugglucoNG спампоўвае гэтыя даныя пры сканаванні датчыка Libre 3.</string>
+    <string name="libre3_managed_identity_desc">Звычайна Glucy спампоўвае гэтыя даныя пры сканаванні датчыка Libre 3.</string>
     <string name="libre3_managed_receiver_own">ID прыёмніка тэлефона %1$s</string>
     <string name="libre3_managed_receiver_help">Пры пераносе актыўнага датчыка выкарыстоўвайце той жа ID прыёмніка.</string>
     <string name="libre3_managed_credentials">Даныя для падключэння</string>
@@ -3639,6 +3644,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_status_identity_missing">Ключы праграмы Libre 3 не імпартаваны</string>
     <string name="libre3_status_lingo_identity_missing">Ключы праграмы Lingo не імпартаваны</string>
     <string name="libre3_status_identity_rejected">Сенсар не прыняў ключы праграмы</string>
+    <string name="libre3_status_rescan_nfc">Паўторна адскануйце датчык праз NFC на спалучаным тэлефоне ў рэжыме «Аўта»</string>
     <string name="libre3_managed_receiver_save_failed">Не ўдалося захаваць ID прыёмніка. Праверце памяць прылады і паўтарыце спробу. Спалучэнне праз NFC заблакавана да захавання ID.</string>
 
     <string name="font_weight_light">Светлы</string>
@@ -3669,6 +3675,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">Паток (чаканне даных)</string>
     <string name="ottai_status_needs_cloud_bind">Патрэбна прывязка ў воблаку</string>
     <string name="anytime_status_fetching_history">Загрузка гісторыі %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Завяршэнне цыкла</string>
+    <string name="anytime_status_end_cycle_failed">Не ўдалося завяршыць цыкл</string>
     <string name="language_available_title">Даступныя мовы</string>
 
     <string name="report_style_clinical">Клінічны</string>
@@ -3757,7 +3765,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_read_settings_error">Не ўдаецца прачытаць налады Clarity</string>
     <string name="clarity_save_settings_error">Не ўдаецца захаваць налады Clarity</string>
     <string name="clarity_unavailable">Запампоўка ў Clarity недаступная ў гэтай зборцы</string>
-    <string name="clarity_warning">Неафіцыйна: JugglucoNG уваходзіць і запампоўвае даныя гэтак жа, як праграма Dexcom. Dexcom можа змяніць або заблакаваць гэта ў любы момант.</string>
+    <string name="clarity_warning">Неафіцыйна: Glucy уваходзіць і запампоўвае даныя гэтак жа, як праграма Dexcom. Dexcom можа змяніць або заблакаваць гэта ў любы момант.</string>
     <string name="dashboard_glucose_chart_dots">Паказваць паказанні глюкозы кропкамі</string>
     <string name="dashboard_glucose_chart_dot_size">Памер кропак на графіку глюкозы</string>
     <!-- FreeStyle Libre 2 reader on a USB cable -->
@@ -3797,4 +3805,121 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Паказваць на графіках</string>
     <string name="sensor_line_labels">Подпісы сэнсараў на лініях графіка</string>
     <string name="previous_sensor_delete_confirm">Выдаліць з прылады ўсе паказанні глюкозы і захаваныя значэнні з экрана для %1$s? Сэнсар знікне з гэтага спіса. Адмяніць выдаленне немагчыма.</string>
+    <string name="android_auto_glucose_title">Глюкоза</string>
+    <string name="android_auto_loading">Загрузка глюкозы…</string>
+    <string name="android_auto_no_current_reading">Няма бягучага паказання глюкозы</string>
+    <string name="android_auto_open_phone">Адкрыйце Glucy на тэлефоне і праверце падключэнне датчыка.</string>
+    <string name="android_auto_trend">Трэнд %1$s</string>
+    <string name="android_auto_measured_at">Вымярана ў %1$s · %2$s</string>
+    <string name="android_auto_just_now">толькі што</string>
+    <string name="android_auto_minutes_ago">%1$d хв таму</string>
+    <string name="android_auto_refresh">Абнавіць</string>
+    <string name="health_connect_open_settings">Налады Health Connect</string>
+    <string name="health_connect_unavailable_toast">Health Connect недаступны на гэтай прыладзе</string>
+    <string name="health_connect_status_connected">Падключана</string>
+    <string name="health_connect_status_connected_desc">Кіруйце данымі для абмену з Health Connect</string>
+    <string name="health_connect_status_permissions_needed">Патрэбны дазволы</string>
+    <string name="health_connect_status_permissions_needed_desc">Дазвольце доступ у Health Connect для ўключаных тыпаў даных</string>
+    <string name="health_connect_status_update_required">Патрэбна абнаўленне</string>
+    <string name="health_connect_status_update_required_desc">Усталюйце або абнавіце Health Connect для абмену данымі</string>
+    <string name="health_connect_status_unavailable">Недаступна</string>
+    <string name="health_connect_status_unavailable_desc">Health Connect недаступны на гэтай прыладзе</string>
+    <string name="health_connect_status_not_connected">Не падключана</string>
+    <string name="health_connect_status_not_connected_desc">Уключыце любы тып даных ніжэй для падключэння</string>
+    <string name="health_connect_grant_permissions">Даць дазволы</string>
+    <string name="health_connect_update_action">Абнавіць Health Connect</string>
+    <string name="health_connect_export_glucose_title">Глюкоза крыві</string>
+    <string name="health_connect_export_glucose_desc">Запісваць паказанні глюкозы ў Health Connect</string>
+    <string name="health_connect_export_glucose_permission_needed">Дазвольце доступ да глюкозы ў Health Connect</string>
+    <string name="health_connect_import_activity_title">Крокі і трэніроўкі</string>
+    <string name="health_connect_activity_permission_needed">Дазвольце доступ да крокаў і практыкаванняў у Health Connect</string>
+    <string name="health_connect_activity_journal_off">Уключыце дзённік, каб бачыць імпартаваную актыўнасць</string>
+    <string name="health_connect_import_heart_rate_title">Пульс</string>
+    <string name="health_connect_heart_rate_chart_summary">На графіку: %1$s</string>
+    <string name="health_connect_sync_started">Сінхранізацыя з Health Connect</string>
+    <string name="health_connect_sync_background_active">Фонавая сінхранізацыя кожныя 15 хв</string>
+    <string name="health_connect_sync_foreground_only">Толькі пры адкрытай праграме — дазвольце фонавы доступ</string>
+    <string name="health_connect_sync_when_open">Сінхранізуецца, пакуль праграма адкрыта</string>
+    <string name="journal_health_connect_manage_desc">Кіраваць імпартам з Health Connect</string>
+    <string name="health_connect_status_paused">Прыпынена</string>
+    <string name="health_connect_status_paused_desc">Уключыце, каб аднавіць папярэднія налады</string>
+    <string name="health_connect_sync_now_action">Сінхранізаваць</string>
+    <string name="health_connect_import_weight_title">Маса цела</string>
+    <string name="health_connect_weight_permission_needed">Дазвольце доступ да масы цела ў Health Connect</string>
+    <string name="health_connect_weight_journal_off">Уключыце дзённік, каб выкарыстоўваць імпартаваную масу цела</string>
+    <string name="journal_import_health_weight_desc">Падтрымліваць масу цела ў дзённіку актуальнай з Health Connect</string>
+    <string name="health_connect_section_export">Экспарт</string>
+    <string name="health_connect_section_import">Імпарт</string>
+    <string name="health_connect_manage_permissions_title">Кіраванне дазволамі</string>
+    <string name="health_connect_manage_permissions_with_count">Кіраванне дазволамі (%1$d/%2$d)</string>
+    <string name="glucy_rename_title">JugglucoNG цяпер Glucy (Глюсі)</string>
+    <string name="glucy_rename_body">Новая назва і значок. Вашы датчыкі, паказанні і налады засталіся.</string>
+    <string name="wear_open_status_title">Стан і налады</string>
+    <string name="wear_reset_defaults_confirm">Скінуць маршрутызацыю Wear OS на гэтым гадзінніку і вярнуць падключэнне сэнсара на тэлефон?</string>
+    <string name="wear_route_via_phone">Праз тэлефон</string>
+    <string name="wear_detail_node_id">ID гадзінніка</string>
+    <string name="wear_detail_history_chunks">%1$s (частак: %2$d)</string>
+    <string name="wear_detail_network_info">Сеткавыя даныя</string>
+    <string name="wear_updates_title">Праграма гадзінніка і абнаўленні</string>
+    <string name="wear_alarms_title">Трывогі гадзінніка</string>
+    <string name="wear_setup_watch">Наладзіць гадзіннік</string>
+    <string name="wear_sheet_phone_version">Праграма на тэлефоне</string>
+    <string name="wear_sheet_watch_version">Праграма на гадзінніку</string>
+    <string name="wear_install_steps_heading">Як усталяваць або абнавіць</string>
+    <string name="wear_status_protocol_mismatch">Несумяшчальная версія на гадзінніку</string>
+    <string name="wear_updates_protocol_mismatch">Абнавіце праграмы на тэлефоне і гадзінніку да аднолькавай версіі</string>
+    <string name="wear_watches_section">Гадзіннікі</string>
+    <string name="wear_phone_activity">Актыўнасць Wear OS на гэтым тэлефоне</string>
+    <string name="wear_history_attempt">Апошняя спроба перадачы гісторыі</string>
+    <string name="wear_request_queued">Запыт у чарзе</string>
+    <string name="wear_no_watch_connected_short">Не падключана</string>
+    <string name="wear_open_on_watch">Адкрыйце Glucy на гадзінніку</string>
+    <string name="wear_debug_apk">Выкарыстайце адладачны APK для Wear OS</string>
+    <string name="wear_wireless_debug">Уключыце адладку па Wi-Fi</string>
+    <string name="wear_install_on_watch">Усталюйце APK на гадзіннік</string>
+    <string name="wear_installing">Усталяванне…</string>
+    <string name="wear_use_installer">Праз ADB або ўсталёўшчык Wear OS</string>
+    <string name="wear_developer_options">Налады гадзінніка › Для распрацоўшчыкаў</string>
+    <string name="wear_matching_build">Выкарыстайце адпаведную зборку Wear OS</string>
+    <string name="wear_same_wifi">Падключыце абедзве прылады да адной сеткі Wi-Fi</string>
+    <string name="wear_pair_new">На гадзінніку націсніце «Спалучыць новую прыладу»</string>
+    <string name="wear_check_address">Звярайце адрас на гадзінніку</string>
+    <string name="wear_disable_debug">Выключыце адладку па Wi-Fi</string>
+    <string name="wear_no_release">Для гэтай зборкі няма адпаведнай праграмы для гадзінніка.</string>
+    <string name="wear_pair_again">Адкрыйце «Спалучыць новую прыладу» на гадзінніку і паўтарыце спробу.</string>
+    <string name="wear_last_received">Апошняе атрыманне на гадзінніку</string>
+    <string name="wear_check_watch_build">Праверыць праграму на гадзінніку</string>
+    <string name="wear_checking_watch_build">Правяраецца праграма на гадзінніку…</string>
+    <string name="wear_watch_build_matches">Праграма на гадзінніку адпавядае праграме на тэлефоне</string>
+    <string name="wear_matching_watch_build_available">Даступная адпаведная зборка для гадзінніка</string>
+    <string name="wear_watch_build_newer">Праграма на гадзінніку навейшая за праграму на тэлефоне</string>
+    <string name="wear_watch_build_unverified">Не ўдалося праверыць усталяваную зборку на гадзінніку</string>
+    <string name="wear_install_matching_build_action">Усталяваць адпаведную зборку</string>
+    <string name="wear_watch_app_installed">Праграма ўсталяваная на гадзінніку</string>
+    <string name="wear_adb_manage">Спалучэнне ADB</string>
+    <string name="wear_adb_saved">Спалучэнне захаванае</string>
+    <string name="wear_adb_not_saved">Не захаванае</string>
+    <string name="wear_adb_pair_action">Спалучыць і пераўсталяваць</string>
+    <string name="wear_adb_pair_again_action">Спалучыць нанова і пераўсталяваць</string>
+    <string name="wear_adb_forget">Выдаліць спалучэнне на гэтым тэлефоне</string>
+    <string name="wear_adb_forget_on_watch">На гадзінніку: Адладка па Wi-Fi › Спалучаныя прылады</string>
+    <string name="wear_adb_management_description">Спалучыце прылады праз адладку па Wi-Fi для ўсталявання праграмы</string>
+    <string name="wear_adb_saved_unavailable">Не ўдалося падключыцца праз захаванае спалучэнне. Праверце адладку па Wi-Fi або спалучыце прылады нанова.</string>
+    <string name="wear_adb_completion_description">Выкарыстоўваць гэтае спалучэнне на працягу 7 дзён, пакуль уключаная адладка па Wi-Fi</string>
+    <string name="wear_adb_keep_updates">Захаваць для наступных абнаўленняў</string>
+    <string name="wear_adb_tear_down">Завяршыць без захавання</string>
+    <string name="wear_adb_forget_confirmation">Захаванае спалучэнне будзе выдалена з гэтага тэлефона. Для абнаўлення праграмы на гадзінніку спатрэбіцца спалучыць прылады нанова.</string>
+
+    <string name="journal_type_blood_pressure">Крывяны ціск</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d мм рт. сл.</string>
+    <string name="journal_bp_pulse_value">%1$d уд/хв</string>
+    <string name="journal_dashboard_blood_pressure_desc">Меткі на графіку для імпартаванага артэрыяльнага ціску</string>
+    <string name="health_connect_import_blood_pressure_title">Крывяны ціск</string>
+    <string name="health_connect_import_blood_pressure_desc">Дадаваць вымярэнні ціску ў дзённік</string>
+    <string name="health_connect_blood_pressure_permission_needed">Дазвольце доступ да ціску ў Health Connect</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Пульс у спакоі</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Паказваць маркеры пульсу ў спакоі і пульс з танометра</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Дазвольце доступ да пульсу ў спакоі ў Health Connect</string>
+    <string name="resting_heart_rate_tooltip_value">У спакоі %1$d уд/хв</string>
 </resources>

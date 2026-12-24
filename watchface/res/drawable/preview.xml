@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="450dp"
+    android:height="450dp"
+    android:viewportWidth="450"
+    android:viewportHeight="450">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M225,0a225,225 0 1,0 0.001,0z" />
+    <!-- Time, light -->
+    <path
+        android:fillColor="#FFCFD8DC"
+        android:pathData="M155,34h140v26h-140z" />
+    <!-- Glucose value, bold, with the arrow beside it -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M119,139h142v52h-142z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="10"
+        android:pathData="M276,174 L313,145 M288,145 L315,145 L315,172" />
+    <!-- Target-range band behind the chart -->
+    <path
+        android:fillColor="#334E8A55"
+        android:pathData="M58,228h334v74h-334z" />
+    <path
+        android:strokeColor="#FF69F0AE"
+        android:strokeWidth="7"
+        android:pathData="M58,322 L140,250 L225,292 L310,222 L392,280" />
+    <!-- Bottom slots, inward from the bezel -->
+    <path
+        android:fillColor="#FFB0BEC5"
+        android:pathData="M112,369h92v22h-92z" />
+    <path
+        android:fillColor="#FFB0BEC5"
+        android:pathData="M246,369h92v22h-92z" />
+</vector>

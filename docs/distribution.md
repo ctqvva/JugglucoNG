@@ -211,6 +211,13 @@ if the tester already has a higher versionCode; update the PR's version normally
 if needed. A production-signed PR test build is installable but still needs the
 relevant device/sensor testing. It is not published as a release or updater entry.
 
+For Wear OS setup, a PR phone build includes the matching Wear APK from that
+same build, even for `/build-dist phone`. Local debug phone builds also carry
+their debug companion. This increases the phone APK size and builds the Wear
+variant during packaging. On Android 12 or later, open **Wear OS → Set up a
+watch** and use **Pair new device** on the watch. Published releases and
+nightlies still download the matching companion from their release.
+
 Download the ZIP from the run's **Artifacts** section (7-day retention), or use
 `gh run download <run-id>`. Agents acting through the owner's GitHub credentials
 can use the CLI command. Workflow dispatch requires repository write access,
@@ -279,6 +286,51 @@ same UTC date; the next day's dated tag can retry without overwriting it. Vendor
 bootstrap state blocks remote nightlies until the documented local release and
 new-baseline procedure below is complete.
 
+## glucy.org update mirror
+
+Fresh sideloads enable automatic metadata checks against the official GitHub release feed.
+Checks run at the selected interval (daily by default, or every 2, 3 or 7 days), including
+before the first automatic check; **Check now** remains immediate. Downloads and installation
+remain manual. Existing choices are preserved, and a custom update source requires explicitly
+turning on **Check automatically**.
+
+Once deployed, the independent mirror can be selected under **App updates → Update source**
+by entering `https://glucy.org/updates/stable/update-manifest.json`. The app does not offer
+an unverified preset. GitHub remains the default with its existing SourceForge fallback;
+custom sources are unchanged. The website's `/releases.json` is a separate manual-download
+feed, not an app manifest.
+
+Suggested nginx mapping: serve `/updates/` from `/srv/glucy/updates/` with a
+read-only nginx worker and a separate deploy user. Keep this tree outside the
+website's Git checkout and expose neither staging directories nor credentials.
+
+| Public path | Server path under `/srv/glucy/updates/` | Contents |
+| --- | --- | --- |
+| `/updates/stable/update-manifest.json` | `stable/update-manifest.json` | Schema-1 manifest for the latest non-prerelease |
+| `/updates/releases/<tag>/<file>.apk` | `releases/<tag>/<file>.apk` | Exact signed bytes of each published phone APK |
+
+Seed the mirror before shipping the app preset. Start from an already-published
+regular GitHub release. Copy its phone APKs and schema-1 manifest, keeping the
+application IDs, filenames, version code, sizes and SHA-256 values intact. Set
+each manifest artifact's `url` to `../releases/<tag>/<file>.apk`; optionally
+include the published release notes in the top-level `notes` field. Do not send
+the updater back to GitHub for APK bytes if the mirror is meant to work when
+GitHub is unreachable. Wear is distributed separately and is not in this manifest.
+
+Publish immutable APKs first and verify size and SHA-256 against the GitHub
+manifest, then atomically replace the stable manifest on the same filesystem.
+Serve that manifest as JSON with revalidation (`Cache-Control: no-cache`);
+versioned APKs can be cached. Keep older versioned files available for downloads
+in progress. Verify the public HTTPS JSON and both phone downloads before
+shipping the preset. Never point this feed at nightlies, signed PR builds or
+other prereleases: a standalone manifest has no prerelease filter.
+
+The first mirror can be seeded manually. Automate it separately after successful
+regular release publication, using a deploy credential restricted to this static
+tree, not the Android signing key. Cover manual prerelease promotion as well as
+workflow publication (or reconcile the latest published regular release
+periodically); serialize writes and reject a version-code rollback.
+
 ## Publish a release
 
 1. Commit/merge the desired `appVersionName` and increased `appVersionCode` on main.
@@ -292,9 +344,11 @@ versionCode no greater than a previous release manifest. It builds all four
 APKs through the shared build, verifies the downloaded set again, runs the
 existing `make-update-manifest.sh`, and validates manifest contents against APKs.
 The schema remains 1, with only the two phone entries; Wear stays out of the
-phone updater. Names match existing releases exactly. The default release is
+phone updater. Versioned public files use `Glucy-<tag>*.apk` while internal build and
+nightly filenames remain unchanged. The default release is
 latest even with an `-Alpha` name, matching 1.2.2; prerelease is explicit.
-Generated release notes compare against GitHub's latest published non-prerelease,
+A committed `docs/releases/<tag>.md` supplies the regular release notes when present.
+Otherwise generated release notes compare against GitHub's latest published non-prerelease,
 including when the new version is marked prerelease. Nightlies and other
 prereleases cannot become that changelog baseline. Nightly notes keep their
 separate previous-nightly comparison.
@@ -347,6 +401,57 @@ protected environment is trusted with signing. Ordinary PR/fork CI has no signin
 secrets. Signing workflow/controller runs must come from the main **branch**;
 the explicit owner gate can additionally trust an exact PR snapshot. Requesting
 an APK does not grant approval authority. No signing job has `contents: write`.
+
+### Optional community release announcements
+
+After the regular Release workflow verifies and publishes the complete asset set,
+its separate `notify-telegram` job posts one formatted changelog to the official
+[@glucyorg](https://t.me/glucyorg) channel. It reads the published release notes,
+keeps complete bullets and headings within Telegram's 4096-character limit,
+and links to the full GitHub release. When possible, changes from each section
+are represented. Translated rename notices and verbose PR attribution stay on
+GitHub. The post includes the [discussion group](https://t.me/glucy_chat).
+Nightly/prerelease/draft builds are not announced. The existing 1.3.4 release is
+already posted manually; no backfill or test post is necessary.
+
+To enable the job, create a dedicated bot with [@BotFather](https://t.me/BotFather)
+using `/newbot`. Add it as an administrator **only** in `@glucyorg`, enabling
+**Post Messages** and no other administrative permissions. Do not grant the
+bot access to the discussion group or signing environments. Save the new bot's
+token directly through GitHub Actions' secret UI or the interactive, masked CLI:
+
+```sh
+gh secret set GLUCY_TELEGRAM_BOT_TOKEN --repo ctqvva/Glucy
+```
+
+Never paste the token into chat, commit it, or put it in a command argument. The
+optional repository secret is injected only into the notification step, which
+uses a read-only GitHub token. The publishing and signing steps do not consume
+it. Removing the secret disables announcements. The bot token has no GitHub or
+APK-signing authority.
+
+An unconfigured bot, rejected Telegram request or unavailable Telegram service
+never blocks release publication or README refresh. The notification sends once,
+with no automatic retry: a timed-out request may have been delivered. Rerunning
+jobs from a previous successful publication attempt does not resend. Inspect the
+channel before manually posting after an ambiguous failure. Manual release
+promotion outside the Release workflow is not automatically announced.
+
+Discord uses an independent `notify-discord` job with the same publication
+gate, changelog selection, no-retry behavior, and read-only GitHub token. In
+your designated releases channel, open **Edit Channel → Integrations →
+Webhooks**, create an incoming webhook for release announcements, and copy
+its URL directly into the optional GitHub Actions secret:
+
+```sh
+gh secret set GLUCY_DISCORD_RELEASE_WEBHOOK_URL --repo ctqvva/Glucy
+```
+
+Use the official `https://discord.com/api/webhooks/…` URL; do not share the
+URL in chat or commit it. The webhook needs no server-wide bot privileges.
+One formatted embed links back to the full release, and notifications never
+ping individual users, roles, or everyone. Removing the secret disables
+Discord only. Existing releases are not backfilled.
 
 ## Private JNI inputs: inventory and provenance boundary
 

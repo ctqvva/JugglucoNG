@@ -1,3 +1,5 @@
+import com.android.build.api.artifact.SingleArtifact
+
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.plugin.compose'
@@ -31,10 +33,10 @@ ext {
     // Bump the app version here only. Wear releases use appVersionCode + 1000000
     // so Play accepts both APKs in one release (distinct versionCodes per form
     // factor). Scheme originates on the wearos branch — keep the two in step.
-    appVersionCode = 1033
+    appVersionCode = 1034
     // Base version, without the flavour/build-type suffix chain that gets appended
     // to versionName. Used for the APK filename so it stays readable.
-    appVersionName = '1.3.3-Alpha'
+    appVersionName = '1.3.4-Alpha'
 
     ndkver       = '29.0.14206865'
     CMAKEVERSION = '4.1.2'
@@ -121,7 +123,7 @@ android {
         // be compared against a release tag. The in-app updater needs the bare number.
         buildConfigField 'String', 'BASE_VERSION_NAME', "\"$appVersionName\""
         // GitHub repo the in-app updater reads releases from. Forks change it here.
-        buildConfigField 'String', 'UPDATE_REPO', '"ctqvva/JugglucoNG"'
+        buildConfigField 'String', 'UPDATE_REPO', '"ctqvva/Glucy"'
         // Backup for the above, tried only when GitHub itself cannot be reached. A SourceForge
         // project files URL; empty disables the fallback. Forks change or clear it here.
         buildConfigField 'String', 'UPDATE_BACKUP_SOURCE', '"https://sourceforge.net/projects/jugglucong/files/"'
@@ -216,7 +218,7 @@ android {
         releasedub {
             versionNameSuffix = 'DUB'
             applicationIdSuffix = ".dub"
-            resValue "string", "app_name", "JugglucoNG Dub"
+            resValue "string", "app_name", "Glucy Dub"
             signingConfig = signingConfigs.alg
             minifyEnabled = true
             shrinkResources = true
@@ -235,7 +237,7 @@ android {
         releasedub2 {
             versionNameSuffix = 'DUB2'
             applicationIdSuffix = ".dub2"
-            resValue "string", "app_name", "JugglucoNG Dub 2"
+            resValue "string", "app_name", "Glucy Dub 2"
             signingConfig = signingConfigs.alg
             minifyEnabled = true
             shrinkResources = true
@@ -395,18 +397,201 @@ android {
     }
 }
 
+// A signed PR test build and a local debug build have no corresponding
+// GitHub release. Carry the matching, signed Wear APK only in those builds.
+def bundledWatchTypes = ['debug']
+// dev-build.yml supplies both for PR builds. Tag and nightly jobs do not.
+if (providers.environmentVariable('PR_NUMBER').getOrElse('') ==~ /[1-9][0-9]*/ &&
+        providers.environmentVariable('SOURCE_SHA').getOrElse('') ==~ /[a-f0-9]{40}/) {
+    bundledWatchTypes += ['release', 'releasedub']
+}
+
 // APK filenames. The default is "Common-mobile-release.apk" -- module name first,
 // no version. Produce JugglucoNG-<version>[-wear][-<build type>].apk instead, e.g.
 // JugglucoNG-1.0.9-Alpha.apk / JugglucoNG-1.0.9-Alpha-dub.apk.
 androidComponents {
+    bundledWatchTypes.each { type ->
+        def suffix = type.capitalize()
+        onVariants(selector().withName("wear$suffix")) { variant ->
+            def apk = variant.artifacts.get(SingleArtifact.APK.INSTANCE)
+            def stageWatch = tasks.register("stage${suffix}Watch", Sync) {
+                into(layout.buildDirectory.dir("generated/watch/$type"))
+                from(apk) {
+                    include '*.apk'
+                    into 'assets'
+                    rename { 'wear-companion.apk' }
+                }
+            }
+            // Attach only at packaging. A generated asset source would pull
+            // the Wear NDK build into every phone JVM test.
+            tasks.matching { it.name == "mergeMobile${suffix}JavaResource" }.configureEach {
+                projectJavaRes.from(stageWatch)
+                // AGP's incremental Java resource merger cannot replace an
+                // embedded APK in place ("Unknown file" on a Wear rebuild).
+                // Invalidate only this merge when the companion changes.
+                inputs.files(stageWatch).withPropertyName("bundledWatch")
+                        .withPathSensitivity(PathSensitivity.RELATIVE)
+            }
+        }
+    }
     onVariants(selector().all()) { variant ->
         def buildTypeTag = [release: '', releasedub: 'dub', releasedub2: 'dub2', debug: 'debug']
                 .get(variant.buildType, variant.buildType)
         def isWear = variant.productFlavors.any { flavor -> flavor.second == 'wear' }
+        variant.buildConfigFields.put('BUNDLED_WATCH', new com.android.build.api.variant.BuildConfigField(
+                'boolean', (!isWear && bundledWatchTypes.contains(variant.buildType)).toString(), null))
         def parts = [isWear ? 'wear' : '', buildTypeTag].findAll { it }
         def suffix = parts ? '-' + parts.join('-') : ''
         variant.outputs.each { output ->
             output.outputFileName.set("JugglucoNG-${appVersionName}${suffix}.apk")
+        }
+    }
+}
+
+// Watch Face Push default watch face (watchface/ at the repo root).
+//
+// The WFF face is bundled into every wear variant as
+// assets/default_watchface.apk with its validation token in the
+// manifest (DEFAULT_WATCHFACE_VALIDATION_TOKEN), so the system
+// installs it alongside the app and it appears in the picker carousel
+// like a Play watch face. A standalone sideloaded WFF package is not
+// shipped: on a Xiaomi Watch 5 (Wear OS 6) it installs and can be
+// selected, but then no other face can be selected until it is
+// uninstalled (verified on device, three times).
+//
+// The face package and its preset complication providers are built
+// per variant from the variant's applicationId
+// ("<applicationId>.watchfacepush.glucose"), so .debug/.dub/.dub2
+// builds bundle a face that matches their own providers. The face is
+// signed with the app's signing config and validated with Google's
+// validator-push-cli at build time; the token is bound to the exact
+// APK and app package, so it is generated, never committed.
+configurations {
+    watchFaceValidator
+}
+
+// A real task type with declared inputs/outputs, not a doLast closure:
+// the project builds with the configuration cache on, and a closure
+// capturing the project, the variant or the signing config cannot be
+// serialized into it.
+abstract class BuildWatchFaceTask extends DefaultTask {
+    @org.gradle.api.tasks.OutputDirectory
+    abstract org.gradle.api.file.DirectoryProperty getAssetsDir()
+
+    @org.gradle.api.tasks.OutputDirectory
+    abstract org.gradle.api.file.DirectoryProperty getResDir()
+
+    @org.gradle.api.tasks.InputDirectory
+    abstract org.gradle.api.file.DirectoryProperty getWatchFaceResDir()
+
+    @org.gradle.api.tasks.InputFile
+    abstract org.gradle.api.file.RegularFileProperty getWatchFaceManifest()
+
+    @org.gradle.api.tasks.InputFile
+    abstract org.gradle.api.file.RegularFileProperty getBuildScript()
+
+    @org.gradle.api.tasks.InputFile
+    abstract org.gradle.api.file.RegularFileProperty getValidatorTokenParser()
+
+    @org.gradle.api.tasks.InputFile
+    abstract org.gradle.api.file.RegularFileProperty getValidatorJar()
+
+    @org.gradle.api.tasks.Input
+    abstract org.gradle.api.provider.Property<String> getAppPackage()
+
+    @org.gradle.api.tasks.Input
+    abstract org.gradle.api.provider.Property<String> getAndroidHome()
+
+    @org.gradle.api.tasks.Optional
+    @org.gradle.api.tasks.InputFile
+    abstract org.gradle.api.file.RegularFileProperty getKeystoreFile()
+
+    @org.gradle.api.tasks.Optional
+    @org.gradle.api.tasks.Input
+    abstract org.gradle.api.provider.Property<String> getKeystorePassword()
+
+    @org.gradle.api.tasks.Optional
+    @org.gradle.api.tasks.Input
+    abstract org.gradle.api.provider.Property<String> getKeyAlias()
+
+    @org.gradle.api.tasks.Optional
+    @org.gradle.api.tasks.Input
+    abstract org.gradle.api.provider.Property<String> getKeyPassword()
+
+    @javax.inject.Inject
+    abstract org.gradle.process.ExecOperations getExecOperations()
+
+    @org.gradle.api.tasks.TaskAction
+    void buildFace() {
+        def assets = assetsDir.get().asFile
+        def res = resDir.get().asFile
+        assets.mkdirs()
+        res.mkdirs()
+        execOperations.exec { spec ->
+            spec.commandLine('bash', buildScript.get().asFile.absolutePath)
+            spec.environment('APP_PACKAGE', appPackage.get())
+            spec.environment('OUTPUT_APK',
+                    new File(assets, 'default_watchface.apk').absolutePath)
+            spec.environment('VALIDATOR_JAR',
+                    validatorJar.get().asFile.absolutePath)
+            spec.environment('TOKEN_XML_OUTPUT',
+                    new File(res, 'values/watchface_token.xml').absolutePath)
+            spec.environment('ANDROID_HOME', androidHome.get())
+            spec.environment('KEYSTORE_FILE', keystoreFile.present
+                    ? keystoreFile.get().asFile.absolutePath : '')
+            spec.environment('KEYSTORE_PASSWORD', keystorePassword.getOrElse(''))
+            spec.environment('KEY_ALIAS', keyAlias.getOrElse(''))
+            spec.environment('KEY_PASSWORD', keyPassword.getOrElse(''))
+        }
+    }
+}
+
+// AGP 9 removed android.sdkDirectory; the SDK path comes from
+// androidComponents.sdkComponents as a provider, used as a task input.
+def watchFaceSdkDirectory = androidComponents.sdkComponents.sdkDirectory
+
+androidComponents {
+    onVariants(selector().withFlavor('wearos', 'wear')) { variant ->
+        // Keep the provider: applicationId is only resolved at execution
+        // time, so calling get() here in onVariants is not allowed.
+        def appPackage = variant.applicationId
+        def variantName = variant.name.capitalize()
+        def signing = android.signingConfigs.alg
+        def faceTask = tasks.register(
+                "build${variantName}WatchFace", BuildWatchFaceTask) { task ->
+            task.description = "Builds and validates the bundled Watch Face Push face for ${variant.name}"
+            task.assetsDir.set(layout.buildDirectory.dir(
+                    "generated/watchface/${variant.name}/assets"))
+            task.resDir.set(layout.buildDirectory.dir(
+                    "generated/watchface/${variant.name}/res"))
+            task.watchFaceResDir.set(
+                    rootProject.layout.projectDirectory.dir('watchface/res'))
+            task.watchFaceManifest.set(rootProject.layout.projectDirectory.file(
+                    'watchface/AndroidManifest.xml'))
+            task.buildScript.set(rootProject.layout.projectDirectory.file(
+                    'watchface/build.sh'))
+            task.validatorTokenParser.set(rootProject.layout.projectDirectory.file(
+                    'watchface/validator-token.sh'))
+            task.validatorJar.fileProvider(
+                    configurations.watchFaceValidator.elements.map { locations ->
+                        locations.first().asFile
+                    })
+            task.appPackage.set(appPackage)
+            task.androidHome.set(watchFaceSdkDirectory.map { dir ->
+                dir.asFile.absolutePath
+            })
+            if (signing.storeFile != null && signing.storeFile.exists()) {
+                task.keystoreFile.fileValue(signing.storeFile)
+            }
+            task.keystorePassword.set(signing.storePassword)
+            task.keyAlias.set(signing.keyAlias)
+            task.keyPassword.set(signing.keyPassword)
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(faceTask) { task ->
+            task.assetsDir
+        }
+        variant.sources.res.addGeneratedSourceDirectory(faceTask) { task ->
+            task.resDir
         }
     }
 }
@@ -428,6 +613,12 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Robolectric brings an older, duplicate bcprov under a different artifact
+// name. Use the same provider as the installer in phone tests.
+configurations.matching { it.name.startsWith("mobile") && it.name.contains("UnitTest") }.configureEach {
+    exclude group: 'org.bouncycastle', module: 'bcprov-jdk18on'
+}
+
 dependencies {
     implementation 'org.tukaani:xz:1.10'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
@@ -439,6 +630,13 @@ dependencies {
     implementation 'androidx.compose.ui:ui-graphics'
     implementation 'androidx.compose.ui:ui-tooling-preview'
     implementation 'androidx.compose.material3:material3'
+    // Use the portable SPAKE2 implementation for wireless watch pairing (no JNI).
+    mobileImplementation('com.github.MuntashirAkon:libadb-android:3.1.1') {
+        exclude group: 'com.github.MuntashirAkon.spake2-java', module: 'spake2-android'
+    }
+    mobileImplementation 'com.github.MuntashirAkon.spake2-java:spake2-java:3.0.0'
+    // Build the per-attempt client certificate with libadb's BC provider version.
+    mobileImplementation 'org.bouncycastle:bcpkix-jdk15to18:1.81'
     mobileImplementation 'sh.calvin.reorderable:reorderable:3.1.0'
     implementation 'androidx.compose.ui:ui-text-google-fonts'
     implementation 'androidx.activity:activity-compose:1.13.0'
@@ -470,6 +668,8 @@ dependencies {
     // ---- mobile ----
     mobileImplementation 'com.google.android.material:material:1.14.0'
     mobileImplementation 'androidx.health.connect:connect-client:1.1.0'
+    // Direct Android Auto glucose screen; phone flavour only, never on Wear.
+    mobileImplementation 'androidx.car.app:app:1.8.0'
     mobileImplementation 'com.garmin.connectiq:ciq-companion-app-sdk:2.4.0@aar'
 
     // Room Database for independent history storage
@@ -517,6 +717,10 @@ dependencies {
     wearImplementation 'androidx.wear.compose:compose-foundation:1.6.2'
     wearImplementation 'androidx.wear.compose:compose-navigation:1.6.2'
     wearImplementation 'androidx.wear:wear-ongoing:1.1.0'
+    // Watch Face Push: installs/updates the bundled WFF face
+    // (assets/default_watchface.apk) on Wear OS 6.
+    wearImplementation 'androidx.wear.watchfacepush:watchfacepush:1.0.0'
+    watchFaceValidator 'com.google.android.wearable.watchface.validator:validator-push-cli:1.1.0-alpha01'
 
     // Unit tests
     testImplementation 'junit:junit:4.13.2'

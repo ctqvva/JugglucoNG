@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">Цыферблат Glucy</string>
+    <string name="glucose_slot_label">Глюкоза</string>
+    <string name="chart_slot_label">Графік глюкозы</string>
+    <string name="battery_slot_label">Батарэя</string>
+    <string name="steps_slot_label">Крокі</string>
+    <string name="date_slot_label">Дата</string>
+    <string name="additional_slot_label">Complications</string>
+</resources>

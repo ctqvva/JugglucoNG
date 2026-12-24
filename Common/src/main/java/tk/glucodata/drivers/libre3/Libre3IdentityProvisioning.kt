@@ -122,16 +122,20 @@ object Libre3IdentityProvisioning {
         if (it.protocol != "https") throw ProvisioningException("redirected off https")
     }
 
-    fun httpsGet(url: String): ByteArray {
+    fun httpsGet(url: String): ByteArray = httpsGet(url) { it.openConnection() as HttpURLConnection }
+
+    internal fun httpsGet(url: String, openConnection: (URL) -> HttpURLConnection): ByteArray {
         var target = URL(url)
         repeat(5) {
             if (target.protocol != "https") throw ProvisioningException("source is not https")
-            val connection = target.openConnection() as HttpURLConnection
+            val connection = openConnection(target)
             try {
                 connection.connectTimeout = 15_000
                 connection.readTimeout = 15_000
                 connection.instanceFollowRedirects = false
-                connection.setRequestProperty("Accept", "application/json, application/x-xz, */*")
+                // Arweave negotiates a JSON redirect response without a Location header if JSON
+                // is requested. Accept the opaque archive (or plain JSON) and verify its pin below.
+                connection.setRequestProperty("Accept", "*/*")
                 val code = connection.responseCode
                 if (code in listOf(301, 302, 303, 307, 308)) {
                     val location = connection.getHeaderField("Location") ?: throw ProvisioningException("redirect without location")

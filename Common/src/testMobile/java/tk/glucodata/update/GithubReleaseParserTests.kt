@@ -135,6 +135,22 @@ class GithubReleaseParserTests {
         assertNull(GithubReleaseParser.toAvailableUpdate(release, null, "tk.glucodata.ng", 34))
     }
 
+    @Test
+    fun `renamed phone assets resolve for both installed packages with or without a manifest`() {
+        val assets = DEFAULT_ASSETS.replace("JugglucoNG-1.2.0-Alpha", "Glucy-1.2.0-Alpha") +
+            "," + asset("Glucy-1.2.0-Alpha-wear.apk") + "," + asset("Glucy-1.2.0-Alpha-wear-dub.apk")
+        val release = GithubReleaseParser.parseReleases("[${release(assets = assets)}]").single()
+        val manifest = GithubReleaseParser.parseManifest(MANIFEST.replace("JugglucoNG-", "Glucy-"))!!
+        for ((id, suffix) in listOf("tk.glucodata.ng" to "", "tk.glucodata.ng.dub" to "-dub")) {
+            for (info in listOf(manifest, null)) {
+                val update = GithubReleaseParser.toAvailableUpdate(release, info, id, 34)!!
+                assertEquals("Glucy-1.2.0-Alpha$suffix.apk", update.artifact.fileName)
+                assertEquals(info?.versionCode, update.versionCode)
+                assertEquals(if (info != null) SHA else null, update.artifact.sha256)
+            }
+        }
+    }
+
     private companion object {
         const val SHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 

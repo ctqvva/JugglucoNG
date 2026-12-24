@@ -108,6 +108,18 @@ internal class AiDexAlgorithmController(
         changed
     }
 
+    /**
+     * Drops legacy [AiDexSourceSample.BOOTSTRAP] entries matching [shouldDrop],
+     * leaving direct BLE ([AiDexSourceSample.BROADCAST],
+     * [AiDexSourceSample.HISTORY], [AiDexSourceSample.LIVE]) entries untouched.
+     */
+    fun pruneBootstrapEntries(shouldDrop: (AiDexSourceSample) -> Boolean): Int = synchronized(lock) {
+        if (closed) return@synchronized 0
+        val removed = journal.removeIf { it.origin == AiDexSourceSample.BOOTSTRAP && shouldDrop(it) }
+        if (removed > 0) generation++
+        removed
+    }
+
     /** Must be called with storage/publication in the same lock scope by the adapter. */
     fun live(source: AiDexSourceSample, references: List<AiDexReference>, allowFactoryFallback: Boolean = false): AiDexAlgorithmReading? = synchronized(lock) {
         if (closed) return@synchronized null

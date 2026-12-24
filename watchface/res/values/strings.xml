@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">Glucy watch face</string>
+    <string name="glucose_slot_label">Glucose</string>
+    <string name="chart_slot_label">Glucose chart</string>
+    <string name="battery_slot_label">Battery</string>
+    <string name="steps_slot_label">Steps</string>
+    <string name="date_slot_label">Date</string>
+    <string name="additional_slot_label">Complications</string>
+</resources>

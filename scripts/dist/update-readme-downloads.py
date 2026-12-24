@@ -7,9 +7,12 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import dist
 
 ROOT = Path(__file__).resolve().parents[2]
-REPO = 'ctqvva/JugglucoNG'
+import official_repo
+
+REPO = official_repo.LEGACY_NAME
 START = '<!-- download-links:start -->'
 END = '<!-- download-links:end -->'
 INFO_START = '<!-- download-info:start -->'
@@ -18,7 +21,7 @@ BUTTON_PATH = 'docs/assets/download-android.svg'
 
 
 def api(path, payload=None, paginate=False, method='PUT'):
-    args = ['gh', 'api', f'repos/{REPO}/{path}']
+    args = ['gh', 'api', f'repos/{official_repo.name()}/{path}']
     if paginate:
         args += ['--paginate', '--slurp']
     if payload is not None:
@@ -42,14 +45,9 @@ def links(release):
         raise ValueError('Downloads require a published versioned release')
     result = []
     for key, suffix in [('phone', ''), ('wear', '-wear'), ('phone-dub', '-dub'), ('wear-dub', '-wear-dub')]:
-        name = f'JugglucoNG-{tag}{suffix}.apk'
-        url = f'https://github.com/{REPO}/releases/download/{tag}/{name}'
-        matches = [a for a in release['assets'] if a['name'] == name]
-        if (len(matches) != 1 or matches[0]['state'] != 'uploaded' or matches[0]['size'] <= 0
-                or matches[0]['browser_download_url'] != url):
-            raise ValueError(f'Missing or invalid download asset: {name}')
+        url = dist.published_apk_url(release, official_repo.name(), suffix)
         result.append(f'[download-{key}]: {url}')
-    result.append(f'[download-release]: https://github.com/{REPO}/releases/tag/{tag}')
+    result.append(f'[download-release]: https://github.com/{official_repo.name()}/releases/tag/{tag}')
     return '\n'.join(result)
 
 
@@ -64,9 +62,11 @@ def replace_region(readme, start, end, content):
 
 def rewrite(readme, release):
     tag = release['tag_name']
-    info = (f'[![Download JugglucoNG {tag} for Android]({BUTTON_PATH}?version={tag})][download-phone] '
+    info = (f'[![Download Glucy {tag} for Android]({BUTTON_PATH}?version={tag})][download-phone] '
             '[![Nightly builds](docs/assets/download-nightly.svg)]'
-            f'(https://github.com/{REPO}/releases?q=nightly-&expanded=true)')
+            f'(https://github.com/{official_repo.name()}/releases?q=nightly-&expanded=true) '
+            '[![Add Glucy to Obtainium](docs/assets/download-obtainium.svg)]'
+            f'(https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/{official_repo.name()})')
     readme = replace_region(readme, INFO_START, INFO_END, info)
     return replace_region(readme, START, END, links(release))
 
@@ -91,12 +91,16 @@ def ensure_ci():
             and r['event'] in ('push', 'workflow_dispatch')]
     if runs and (runs[0]['status'] != 'completed' or runs[0]['conclusion'] == 'success'):
         return
-    subprocess.run(['gh', 'workflow', 'run', 'ci.yml', '--repo', REPO, '--ref', 'main'], check=True)
+    subprocess.run(['gh', 'workflow', 'run', 'ci.yml', '--repo', official_repo.name(), '--ref', 'main'], check=True)
 
 
 def update(local=False):
-    if os.environ.get('GITHUB_REPOSITORY', REPO) != REPO:
-        raise ValueError('README download updates require the official repository')
+    if local and 'GITHUB_REPOSITORY' not in os.environ:
+        metadata = json.loads(subprocess.check_output(
+            ['gh', 'api', f'repositories/{official_repo.REPOSITORY_ID}'], text=True))
+        os.environ['GITHUB_REPOSITORY'] = official_repo.canonical(metadata)
+    else:
+        official_repo.require_context()
     # Actions callers share a job lock. Anchor main before release selection as
     # well, so an external writer cannot slip newer links into our base snapshot.
     head = None if local else api('git/ref/heads/main')['object']['sha']

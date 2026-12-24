@@ -69,6 +69,15 @@ object CurrentDisplaySource {
         maxAgeMillis, preferredSensorId, historyWindowMs, localSmoothingMode()
     )
 
+    /** Display-only on a follower watch: history sync can advance independently of the
+     * native/driver current slot. Never change live publication, alarms or local ownership. */
+    internal fun resolveWearSurfaceCurrent(maxAgeMillis: Long, preferredSensorId: String?): Snapshot? =
+        resolveCurrentInternal(
+            maxAgeMillis, preferredSensorId, DEFAULT_HISTORY_WINDOW_MS, localSmoothingMode(),
+            preferWearMirroredHistory = Applic.isWearable && !preferredSensorId.isNullOrBlank() &&
+                runCatching { !SensorOwnershipRuntime.readsLocally(preferredSensorId) }.getOrDefault(false)
+        )?.snapshot
+
     /** Dashboard-only: recovered history is not a new live sample for alerts or exchange. */
     internal fun resolveDashboardCurrent(
         maxAgeMillis: Long,
@@ -139,7 +148,8 @@ object CurrentDisplaySource {
         historyWindowMs: Long,
         smoothingMode: SmoothingMode,
         preferIncomingSample: Boolean = false,
-        dashboardStoredPoint: tk.glucodata.ui.GlucosePoint? = null
+        dashboardStoredPoint: tk.glucodata.ui.GlucosePoint? = null,
+        preferWearMirroredHistory: Boolean = false
     ): ResolvedReading? {
         val resolvedSensorId = preferredSensorId ?: SensorIdentity.resolveMainSensor()
         // History below would otherwise hand the removed sensor's last reading to every surface
@@ -185,7 +195,13 @@ object CurrentDisplaySource {
                         point.sensorSerial != null && SensorIdentity.matches(point.sensorSerial, resolvedSensorId) &&
                         now - point.timestamp in 0L..maxAgeMillis &&
                         ManagedSensorIdentityRegistry.resolvePersistedFamily(resolvedSensorId) == ManagedSensorUiFamily.ICAN
-                }?.timestamp
+                }?.timestamp,
+            wearMirroredStoredTimeMs = recentPoints.lastOrNull()?.takeIf { point ->
+                preferWearMirroredHistory && point.timestamp > 0L &&
+                    now - point.timestamp in 0L..maxAgeMillis &&
+                    (point.sensorSerial == null || SensorIdentity.matches(point.sensorSerial, resolvedSensorId)) &&
+                    GlucoseValuePlausibility.isPlausibleDisplayValue(point.value, isMmol)
+            }?.timestamp
         )
     }
 
@@ -299,7 +315,8 @@ object CurrentDisplaySource {
         preferIncomingSample: Boolean = false,
         nowMillis: Long = System.currentTimeMillis(),
         preserveSameMinuteRaw: Boolean = false,
-        dashboardStoredTimeMs: Long? = null
+        dashboardStoredTimeMs: Long? = null,
+        wearMirroredStoredTimeMs: Long? = null
     ): ResolvedReading? {
         // Native current caches can omit Raw although that same measurement is already
         // in history under its minute-aligned timestamp. Enrich only that minute; an
@@ -322,8 +339,17 @@ object CurrentDisplaySource {
             latestStored.timestamp - current.timeMillis > MATCH_WINDOW_MS &&
             (latestStored.sensorSerial == null || SensorIdentity.matches(latestStored.sensorSerial, sensorId)) &&
             GlucoseValuePlausibility.isPlausibleDisplayValue(latestStored.value, isMmol)
+        // The mirrored, sensor-scoped history is authoritative on a follower watch.
+        // Unlike a recovered phone backfill it may advance by a single minute; the
+        // current JNI/cache slot can lag by several minutes. Use the newer stored
+        // sample only on this display-only route, preserving collapsed-bucket mode.
+        val showWearStored = wearMirroredStoredTimeMs != null && !preferIncomingSample &&
+            !smoothingMode.collapseChunks && current != null && latestStored != null &&
+            latestStored.timestamp == wearMirroredStoredTimeMs && latestStored.timestamp > current.timeMillis &&
+            (latestStored.sensorSerial == null || SensorIdentity.matches(latestStored.sensorSerial, sensorId)) &&
+            GlucoseValuePlausibility.isPlausibleDisplayValue(latestStored.value, isMmol)
         val live = when {
-            showStored -> null
+            showStored || showWearStored -> null
             rawHistory != null -> current?.copy(rawNumericValue = rawHistory.rawValue)
             else -> current
         }
@@ -451,7 +477,7 @@ object CurrentDisplaySource {
         }
     }
 
-    private fun localSmoothingMode(): SmoothingMode {
+    internal fun localSmoothingMode(): SmoothingMode {
         val context = Applic.app
         return localSmoothingMode(
             smoothingMinutes = DataSmoothing.getMinutes(context),
@@ -749,16 +775,18 @@ object CurrentDisplaySource {
         if (current == null || current.timeMillis < historyStart) {
             return points
         }
+        val liveAuto = current.numericValue.takeIf { it.isFinite() && it > 0.1f } ?: Float.NaN
+        val liveRawDirect = current.rawNumericValue.takeIf { it.isFinite() && it > 0.1f }
+        val isNativeSnapshot = current.source == "native"
         val latestHistory = points.lastOrNull()
         if (latestHistory != null &&
             kotlin.math.abs(latestHistory.timestamp - current.timeMillis) <= MATCH_WINDOW_MS &&
             (!preferIncomingSample || latestHistory.timestamp == current.timeMillis) &&
-            hasUsableDisplayLane(latestHistory, viewMode)
+            (hasUsableDisplayLane(latestHistory, viewMode) ||
+                (isNativeSnapshot && !liveAddsMissingLane(latestHistory, liveAuto, liveRawDirect)))
         ) {
             return points
         }
-        val liveAuto = current.numericValue.takeIf { it.isFinite() && it > 0.1f } ?: Float.NaN
-        val liveRawDirect = current.rawNumericValue.takeIf { it.isFinite() && it > 0.1f }
         // liveRawIsFallback signals to preferRicherLivePoint that, on an exact
         // timestamp merge, history's raw should win — the candidate has no real
         // raw to contribute. It is intentionally NOT baked into the candidate's
@@ -786,7 +814,7 @@ object CurrentDisplaySource {
         points.forEach { point ->
             if (!inserted && candidate.timestamp <= point.timestamp) {
                 if (candidate.timestamp == point.timestamp) {
-                    merged.add(preferRicherLivePoint(point, candidate, liveRawIsFallback))
+                    merged.add(preferRicherLivePoint(point, candidate, liveRawIsFallback, isNativeSnapshot))
                     inserted = true
                     return@forEach
                 }
@@ -804,10 +832,16 @@ object CurrentDisplaySource {
     private fun preferRicherLivePoint(
         historyPoint: GlucosePoint,
         livePoint: GlucosePoint,
-        liveRawIsFallback: Boolean
+        liveRawIsFallback: Boolean,
+        preferHistoryAuto: Boolean = false
     ): GlucosePoint {
-        val mergedValue = livePoint.value.takeIf { it.isFinite() && it > 0.1f }
-            ?: historyPoint.value
+        val historyAuto = historyPoint.value.takeIf { it.isFinite() && it > 0.1f }
+        val liveAuto = livePoint.value.takeIf { it.isFinite() && it > 0.1f }
+        val mergedValue = if (preferHistoryAuto && historyAuto != null) {
+            historyAuto
+        } else {
+            liveAuto ?: historyPoint.value
+        }
         val historyRawIsValid = historyPoint.rawValue.isFinite() && historyPoint.rawValue > 0.1f
         val mergedRawValue = if (liveRawIsFallback && historyRawIsValid) {
             historyPoint.rawValue
@@ -818,6 +852,18 @@ object CurrentDisplaySource {
         val merged = GlucosePoint(historyPoint.timestamp, mergedValue, mergedRawValue)
         merged.color = historyPoint.color
         return merged
+    }
+
+    private fun liveAddsMissingLane(
+        historyPoint: GlucosePoint,
+        liveAuto: Float,
+        liveRawDirect: Float?
+    ): Boolean {
+        val historyHasAuto = historyPoint.value.isFinite() && historyPoint.value > 0.1f
+        val historyHasRaw = historyPoint.rawValue.isFinite() && historyPoint.rawValue > 0.1f
+        val liveHasAuto = liveAuto.isFinite() && liveAuto > 0.1f
+        val liveHasRaw = liveRawDirect != null
+        return (!historyHasAuto && liveHasAuto) || (!historyHasRaw && liveHasRaw)
     }
 
     private fun hasUsableDisplayLane(point: GlucosePoint, viewMode: Int): Boolean {

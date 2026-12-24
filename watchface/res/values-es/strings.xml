@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">Esfera Glucy</string>
+    <string name="glucose_slot_label">Glucosa</string>
+    <string name="chart_slot_label">Gráfico de glucosa</string>
+    <string name="battery_slot_label">Batería</string>
+    <string name="steps_slot_label">Pasos</string>
+    <string name="date_slot_label">Fecha</string>
+    <string name="additional_slot_label">Complicaciones</string>
+</resources>

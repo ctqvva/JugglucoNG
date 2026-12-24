@@ -102,13 +102,13 @@ class Selection(unittest.TestCase):
 
 class Publication(unittest.TestCase):
     def env(self):
-        return patch.dict(os.environ, {'GITHUB_REPOSITORY': nightly.REPO,
+        return patch.dict(os.environ, {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'GITHUB_REPOSITORY': nightly.REPO,
                                       'GITHUB_REF': 'refs/heads/main', 'GITHUB_SHA': SHA})
 
     def test_controller_rejects_foreign_repo_and_non_main(self):
         for repo, ref in [('evil/repo', 'refs/heads/main'), (nightly.REPO, 'refs/heads/branch'),
                           (nightly.REPO, 'refs/tags/main')]:
-            with patch.dict(os.environ, {'GITHUB_REPOSITORY': repo, 'GITHUB_REF': ref}), self.assertRaises(ValueError):
+            with patch.dict(os.environ, {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'GITHUB_REPOSITORY': repo, 'GITHUB_REF': ref}), self.assertRaises(ValueError):
                 nightly.trusted_context()
 
     def test_wrong_sha_tag_or_non_nightly_tag_never_publishes(self):
@@ -248,7 +248,7 @@ class RegularReleaseCompatibility(unittest.TestCase):
         preflight = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(preflight)
         pages = [json.dumps([[]]), json.dumps([[release()]])]
-        with patch.dict(os.environ, {'TAG': '1.2.3-Alpha', 'GITHUB_REPOSITORY': nightly.REPO}), \
+        with patch.dict(os.environ, {'GITHUB_REPOSITORY_ID': '1103477332', 'GITHUB_REPOSITORY_OWNER_ID': '3178592', 'TAG': '1.2.3-Alpha', 'GITHUB_REPOSITORY': nightly.REPO}), \
              patch.object(preflight, 'version', return_value=('1.2.3-Alpha', 1023)), \
              patch.object(preflight.subprocess, 'check_output', side_effect=pages), \
              patch.object(preflight.urllib.request, 'urlopen') as download:

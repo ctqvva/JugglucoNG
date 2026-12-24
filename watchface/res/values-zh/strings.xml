@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">Glucy 表盘</string>
+    <string name="glucose_slot_label">血糖</string>
+    <string name="chart_slot_label">血糖图表</string>
+    <string name="battery_slot_label">电池</string>
+    <string name="steps_slot_label">步数</string>
+    <string name="date_slot_label">日期搜索</string>
+    <string name="additional_slot_label">表盘复杂功能</string>
+</resources>

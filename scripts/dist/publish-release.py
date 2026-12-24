@@ -3,13 +3,18 @@
 import argparse
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 import dist
 
-REPO = 'ctqvva/JugglucoNG'
-OWNER_ID = 3178592
+import official_repo
+
+REPO = official_repo.LEGACY_NAME
+OWNER_ID = official_repo.OWNER_ID
 
 
 def api(path):
@@ -30,11 +35,14 @@ def preflight():
 def bootstrap():
     if api('user')['id'] != OWNER_ID:
         raise ValueError('Local bootstrap publication is restricted to the repository owner')
-    if api(f'repos/{REPO}/environments/production-signing/variables/DISTRIBUTION_LICENSE_APPROVED')['value'] != 'true':
+    repo = official_repo.canonical(api(f'repositories/{official_repo.REPOSITORY_ID}'))
+    if api(f'repos/{repo}/environments/production-signing/variables/DISTRIBUTION_LICENSE_APPROVED')['value'] != 'true':
         raise ValueError('Confirm vendor redistribution rights before enabling DISTRIBUTION_LICENSE_APPROVED')
-    sha = api(f'repos/{REPO}/commits/main')['sha']
+    sha = api(f'repos/{repo}/commits/main')['sha']
     tracked_source(sha)
-    os.environ['GITHUB_REPOSITORY'] = REPO
+    os.environ['GITHUB_REPOSITORY'] = repo
+    os.environ['GITHUB_REPOSITORY_ID'] = str(official_repo.REPOSITORY_ID)
+    os.environ['GITHUB_REPOSITORY_OWNER_ID'] = str(official_repo.OWNER_ID)
     os.environ['GITHUB_SHA'] = sha
     os.environ['TAG'] = dist.version()[0]
     preflight()
@@ -62,9 +70,7 @@ def verified_assets():
 
 
 def publish_assets(tag, sha, title, prerelease=False, notes_file=None, directory=None):
-    repo = os.environ['GITHUB_REPOSITORY']
-    if repo != REPO:
-        raise ValueError('Release repository mismatch')
+    repo = official_repo.require_context()
     directory = directory if directory is not None else dist.ROOT / 'build/dist/all'
     if notes_file:
         notes = ['--notes-file', str(notes_file)]
@@ -94,16 +100,51 @@ def publish_assets(tag, sha, title, prerelease=False, notes_file=None, directory
             out.write(message + '\n')
 
 
+def stage_versioned_release(source, destination):
+    """Rename only the public copies; signed build and Nightly inputs stay canonical."""
+    for flavor, build_type in dist.TARGETS['all']:
+        original = source / dist.filename(flavor, build_type)
+        apk = destination / dist.filename(flavor, build_type, prefix='Glucy')
+        shutil.copyfile(original, apk)
+    manifest = dist.manifest(destination, prefix='Glucy')
+    (destination / 'update-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+
+
+def committed_release_notes(tag):
+    """Use optional versioned notes from the verified source, never an input path."""
+    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?', tag):
+        raise ValueError('Release notes require a versioned tag')
+    relative = f'docs/releases/{tag}.md'
+    path = dist.ROOT / relative
+    if not path.exists() and not path.is_symlink():
+        return None
+    if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(dist.ROOT.resolve()):
+        raise ValueError('Release notes must be a regular file in the verified source')
+    try:
+        kind = subprocess.check_output(['git', 'cat-file', '-t', f'HEAD:{relative}'],
+                                       text=True, cwd=dist.ROOT, stderr=subprocess.DEVNULL).strip()
+    except subprocess.CalledProcessError as e:
+        raise ValueError('Release notes must be committed to the verified source') from e
+    if kind != 'blob':
+        raise ValueError('Release notes must be committed to the verified source')
+    return path
+
+
 def publish():
     tag = os.environ['TAG']
-    repo = os.environ['GITHUB_REPOSITORY']
+    official_repo.require_context()
     sha = os.environ['GITHUB_SHA']
-    if repo != REPO or tag != dist.version()[0]:
+    if tag != dist.version()[0]:
         raise ValueError('Release repository/version mismatch')
     tracked_source(sha)
-    verified_assets()
-    preflight()  # Repeat after build/approval, just before publishing.
-    publish_assets(tag, sha, tag, prerelease=os.environ.get('PRERELEASE') == 'true')
+    notes_file = committed_release_notes(tag)
+    source = verified_assets()
+    with tempfile.TemporaryDirectory(prefix='glucy-release-') as tmp:
+        destination = Path(tmp)
+        stage_versioned_release(source, destination)
+        preflight()  # Repeat after build/approval, just before publishing.
+        publish_assets(tag, sha, tag, prerelease=os.environ.get('PRERELEASE') == 'true',
+                       notes_file=notes_file, directory=destination)
 
 
 def main():

@@ -230,11 +230,19 @@ internal class AiDexAlgorithmRuntime(
     }
 
     private fun recoverMissingSources(original: List<AiDexSourceSample>): Boolean {
-        if (!everAdaptive) return false
+        if (!everAdaptive || !HistoryRepositoryAccess.isRegistered()) return false
         val held = original.mapTo(HashSet()) { it.minute }
-        val missing = HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)
-            ?.filter { it.value > 0f && it.timestamp / 60_000L !in held }
-            ?.minOfOrNull { it.timestamp }
+        val stored = HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false)
+            ?: run {
+                Log.w("AiDexAlgorithm", "Could not read sensor history for $serial during source recovery")
+                failed = true
+                roomRepairNeeded = true
+                UiRefreshBus.requestStatusRefresh()
+                return true
+            }
+        val missing = stored
+            .filter { it.value > 0f && it.timestamp / 60_000L !in held }
+            .minOfOrNull { it.timestamp }
         if (missing == null) {
             if (missingSourceTime != null) requestSourceHistory(null)
             missingSourceTime = null
@@ -278,8 +286,15 @@ internal class AiDexAlgorithmRuntime(
         if (controller.isClosed() || controller.requestedSelection != AiDexAlgorithmSelection.STOCK ||
             controller.appliedSelection != AiDexAlgorithmSelection.STOCK) return@synchronized null
         if (HistoryRepositoryAccess.isRegistered()) {
-            val stored = HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)
-                ?.associateBy { it.timestamp / 60_000L } ?: return@synchronized null
+            val stored = HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false)
+                ?.associateBy { it.timestamp / 60_000L }
+                ?: run {
+                    Log.w("AiDexAlgorithm", "Stock repair could not read sensor history for $serial")
+                    failed = true
+                    roomRepairNeeded = true
+                    UiRefreshBus.requestStatusRefresh()
+                    return@synchronized false
+                }
             // Both lanes: backfill can add Raw to a minute whose Auto already matches.
             val stale = controller.journal.snapshot().filter { source ->
                 val held = stored[source.minute] ?: return@filter true
@@ -314,17 +329,28 @@ internal class AiDexAlgorithmRuntime(
         true
     }
 
-    private fun bootstrap() = synchronized(controller.lock) {
+    private fun bootstrap(): Boolean = synchronized(controller.lock) {
         // Until the first Adaptive write, native/Room still contain authentic
         // factory values, including holes collected by a stock-only release.
         // Afterwards every AiDex write passes through the journal first.
-        if (everAdaptive || controller.isClosed() || bootstrappedThisProcess) return@synchronized
-        val held = controller.journal.snapshot().mapTo(HashSet()) { it.minute }
-        val room = HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)
-        val native = if (nativePointer() != 0L) {
-            runCatching { Natives.getGlucoseHistoryForSensor(serial, 0L) }.getOrNull()
-                ?: runCatching { Natives.getGlucoseHistoryForSensor(serial.removePrefix("X-"), 0L) }.getOrNull()
+        if (everAdaptive || controller.isClosed() || bootstrappedThisProcess) return@synchronized true
+        val room = if (HistoryRepositoryAccess.isRegistered()) {
+            HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false) ?: run {
+                Log.w("AiDexAlgorithm", "Bootstrap could not read sensor history for $serial")
+                failed = true
+                roomRepairNeeded = true
+                UiRefreshBus.requestStatusRefresh()
+                return@synchronized false
+            }
         } else null
+        val nativePrimary = if (nativePointer() != 0L) {
+            runCatching { Natives.getGlucoseHistoryForSensor(serial, 0L) }.getOrNull()
+        } else null
+        val native = nativePrimary?.takeIf { it.isNotEmpty() }
+            ?: if (nativePointer() != 0L) {
+                runCatching { Natives.getGlucoseHistoryForSensor(serial.removePrefix("X-"), 0L) }.getOrNull()
+            } else null
+            ?: nativePrimary
         val values = sortedMapOf<Long, Triple<Long, Float, Float>>()
         native?.let { data ->
             for (i in data.indices step 3) if (i + 2 < data.size) {
@@ -332,7 +358,40 @@ internal class AiDexAlgorithmRuntime(
                 values[time / 60_000L] = Triple(time, data[i + 1] / 10f, data[i + 2] / 10f)
             }
         }
-        room?.forEach { values[it.timestamp / 60_000L] = Triple(it.timestamp, it.value, it.rawValue) }
+        room?.forEach { point ->
+            val minute = point.timestamp / 60_000L
+            val nativeRaw = values[minute]?.third?.takeIf { it.isFinite() && it > 0f } ?: 0f
+            val raw = point.rawValue.takeIf { it.isFinite() && it > 0f } ?: nativeRaw
+            values[minute] = Triple(point.timestamp, point.value, raw)
+        }
+        fun bootstrapMatchesSensorHistory(sample: AiDexSourceSample): Boolean {
+            val backed = values[sample.minute] ?: return false
+            val (_, factory, raw) = backed
+            if (!factory.isFinite() || factory !in 1f..1022f) return false
+            if (kotlin.math.abs(sample.factoryMgDl - factory) > STOCK_TOLERANCE_MGDL) return false
+            val expectedRaw = raw.takeIf { it.isFinite() && it in 0f..6553.5f } ?: 0f
+            val sampleRaw = sample.rawMgDl.takeIf { it.isFinite() && it > 0f } ?: 0f
+            return kotlin.math.abs(sampleRaw - expectedRaw) <= STOCK_TOLERANCE_MGDL
+        }
+        // Older builds bootstrapped through the display query, which mixed
+        // imported and unknown-source Room rows into this sensor's journal as
+        // BOOTSTRAP entries. Drop any BOOTSTRAP entry whose minute and values
+        // are not backed by this sensor's own Room or native history before
+        // reconcileStock() runs, so an upgrade never copies or overwrites
+        // genuine sensor readings with imported values.
+        if (room != null) {
+            if (native != null) {
+                val pruned = controller.pruneBootstrapEntries { !bootstrapMatchesSensorHistory(it) }
+                if (pruned > 0) Log.i("AiDexAlgorithm", "Pruned $pruned non-sensor bootstrap minute(s) from journal for $serial")
+            } else if (controller.journal.snapshot().any { it.origin == AiDexSourceSample.BOOTSTRAP && !bootstrapMatchesSensorHistory(it) }) {
+                Log.w("AiDexAlgorithm", "Bootstrap could not verify native history for $serial")
+                failed = true
+                roomRepairNeeded = true
+                UiRefreshBus.requestStatusRefresh()
+                return@synchronized false
+            }
+        }
+        val held = controller.journal.snapshot().mapTo(HashSet()) { it.minute }
         val temperatures = AiDexTemperatureStore.loadTemperatureHistory(context, serial).associate { it.timestampMs to it.temperatureC }
         val first = values.values.firstOrNull()?.first
         if (first != null && epoch == 0L) epoch = sensorStart().takeIf { it > 0L } ?: first
@@ -347,6 +406,7 @@ internal class AiDexAlgorithmRuntime(
             check(prefs.edit().putBoolean(key("algorithmSourceBootstrapped"), true).commit())
             bootstrappedThisProcess = true
         }
+        true
     }
 
     fun requestReplay() {
@@ -362,7 +422,7 @@ internal class AiDexAlgorithmRuntime(
                         replayRequested.set(false)
                         if (controller.isClosed() || historyActive() || resetWaiting) return@execute
                         if (controller.requestedSelection.calibration && !CalibrationAccess.isCalibrationStateLoaded()) return@execute
-                        bootstrap()
+                        if (!bootstrap()) return@repeat
                         // Stock already owns Room/native through the direct writers.
                         // Rewriting the same factory history is work without a result.
                         when (reconcileStock()) {
@@ -396,7 +456,13 @@ internal class AiDexAlgorithmRuntime(
                             if (resetWaiting || historyActive() || nativePointer() != expectedPointer || sensorStart() != expectedStart) return@commit false
                             // Missing originals after a settings-only restore must
                             // never turn derived native values into factory inputs.
-                            val history = HistoryRepositoryAccess.getHistoryForSensor(serial, 0L, false)
+                            val history = if (everAdaptive && HistoryRepositoryAccess.isRegistered()) {
+                                HistoryRepositoryAccess.getSensorOnlyHistory(serial, 0L, false) ?: run {
+                                    Log.w("AiDexAlgorithm", "Could not read sensor history for $serial before commit")
+                                    roomRepairNeeded = true
+                                    return@commit false
+                                }
+                            } else null
                             val held = ticket.sources.mapTo(HashSet()) { source -> source.minute }
                             check(!everAdaptive || history == null || history.none { point -> point.value > 0f && point.timestamp / 60_000L !in held }) {
                                 "Original AiDex history is incomplete"

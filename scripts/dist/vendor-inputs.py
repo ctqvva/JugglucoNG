@@ -10,7 +10,9 @@ import urllib.request
 import zipfile
 import dist
 
-REPO = 'ctqvva/JugglucoNG'
+import official_repo
+
+REPO = official_repo.LEGACY_NAME
 
 
 def write_inventory(data):
@@ -78,16 +80,16 @@ def audit_and_restore(apk=None):
 def rebaseline(tag):
     if tag != dist.version()[0]:
         raise ValueError('Baseline tag must equal current appVersionName; run after publishing that release')
-    url = f'https://github.com/{REPO}/releases/download/{tag}/JugglucoNG-{tag}.apk'
-    request = urllib.request.Request(f'https://api.github.com/repos/{REPO}/releases/tags/{tag}',
+    request = urllib.request.Request(f'https://api.github.com/repositories/{official_repo.REPOSITORY_ID}/releases/tags/{tag}',
                                      headers={'User-Agent': 'JugglucoNG-build'})
     with urllib.request.urlopen(request, timeout=60) as response:
         release = json.load(response)
-    if release['draft'] or not release['published_at'] or not any(a['browser_download_url'] == url for a in release['assets']):
+    if release['draft'] or not release['published_at'] or release['tag_name'] != tag:
         raise ValueError('Baseline must be a published release with its canonical phone APK')
+    url = dist.published_apk_url(release, REPO, '')
     data = dist.inventory()
     with tempfile.TemporaryDirectory(prefix='juggluco-baseline-') as tmp:
-        apk = Path(tmp) / f'JugglucoNG-{tag}.apk'
+        apk = Path(tmp) / url.rsplit('/', 1)[-1]
         with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'JugglucoNG-build'}), timeout=120) as src, apk.open('wb') as out:
             shutil.copyfileobj(src, out)
         # Includes production certificate, version/package, both ABIs, all desired

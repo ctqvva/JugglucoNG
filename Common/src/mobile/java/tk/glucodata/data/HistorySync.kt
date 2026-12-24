@@ -570,17 +570,21 @@ object HistorySync {
     }
 
     private fun loadNativeHistory(serial: String, startSec: Long): LongArray? {
+        var confirmedEmpty: LongArray? = null
         for (nativeName in SensorIdentity.resolveNativeHistorySensorNames(serial).ifEmpty { listOf(serial) }) {
             val exact = try {
                 Natives.getGlucoseHistoryForSensor(nativeName, startSec)
             } catch (_: Throwable) {
                 null
             }
-            if (exact != null) {
+            if (exact != null && exact.isNotEmpty()) {
                 return exact
             }
+            // A known record with no samples in the window answers empty;
+            // keep looking under the other aliases before settling for it.
+            if (exact != null) confirmedEmpty = exact
         }
-        return null
+        return confirmedEmpty
     }
 
     /**

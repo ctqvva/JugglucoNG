@@ -8,6 +8,7 @@ import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.request.ChangesTokenRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -20,6 +21,7 @@ import kotlinx.coroutines.ensureActive
 import tk.glucodata.data.journal.JournalEntryInput
 import tk.glucodata.data.journal.JournalEntrySource
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.data.journal.JournalHumanProfile
 import tk.glucodata.data.journal.JournalIntensity
 import tk.glucodata.data.journal.JournalRepository.ActivityWrite
 
@@ -125,6 +127,46 @@ internal class HealthConnectActivityImporter(
         return counts
     }
 
+    /**
+     * Copies the newest Health Connect weight into the journal body weight. Only a record
+     * newer than the last imported one is applied, so a manual edit is never overwritten by
+     * re-reading the same weigh-in; the next weigh-in takes over again.
+     */
+    suspend fun syncLatestWeight(
+        isEnabled: () -> Boolean,
+        write: (Float) -> Unit,
+        now: Instant = Instant.now(),
+    ): Boolean {
+        suspend fun checkEnabled() {
+            currentCoroutineContext().ensureActive()
+            if (!isEnabled()) throw CancellationException("Health Connect weight import disabled")
+        }
+        checkEnabled()
+        val page = client.readRecords(
+            ReadRecordsRequest(
+                WeightRecord::class,
+                TimeRangeFilter.before(now),
+                ascendingOrder = false,
+                pageSize = 1,
+            )
+        )
+        val record = page.records.firstOrNull() ?: return false
+        val kg = record.weight.inKilograms.toFloat()
+        if (!kg.isFinite() ||
+            kg !in JournalHumanProfile.MIN_BODY_WEIGHT_KG..JournalHumanProfile.MAX_BODY_WEIGHT_KG
+        ) return false
+        val recordTime = record.time.toEpochMilli()
+        val lastImported = preferences.getLong(LAST_WEIGHT_RECORD_TIME, 0L)
+        if (recordTime <= lastImported) return false
+        // A stale newest record must not overwrite a current manual weight, on first
+        // enable or after a disable/re-enable gap. The next weigh-in will be fresh.
+        if (record.time.isBefore(now.minus(Duration.ofDays(WEIGHT_IMPORT_MAX_AGE_DAYS)))) return false
+        checkEnabled()
+        write(kg)
+        preferences.edit().putLong(LAST_WEIGHT_RECORD_TIME, recordTime).apply()
+        return true
+    }
+
     suspend fun repairLegacyExerciseTitles(
         isEnabled: () -> Boolean,
         hasLegacyTitles: suspend (since: Long) -> Boolean,
@@ -217,3 +259,6 @@ private fun Record.stableId(type: String, start: Instant, end: Instant): String 
     val id = metadata.id.takeIf { it.isNotBlank() } ?: "${start.toEpochMilli()}:${end.toEpochMilli()}"
     return "health_connect:$type:$id"
 }
+
+private const val LAST_WEIGHT_RECORD_TIME = "health_connect_weight_last_record_time"
+private const val WEIGHT_IMPORT_MAX_AGE_DAYS = 30L

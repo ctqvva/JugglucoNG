@@ -24,7 +24,13 @@ object ApkVerifier {
     private const val LOG_TAG = "AppUpdate"
 
     /** Null when the file is safe to install; otherwise the reason it is not. */
-    fun verify(context: Context, file: File, update: AvailableUpdate): UpdateError? {
+    fun verify(context: Context, file: File, update: AvailableUpdate): UpdateError? =
+        verify(context, file, update.versionCode, null)
+
+    internal fun verifyWatch(context: Context, file: File, versionCode: Int, versionName: String): UpdateError? =
+        verify(context, file, versionCode, versionName)
+
+    private fun verify(context: Context, file: File, versionCode: Int?, wearVersion: String?): UpdateError? {
         val pm = context.packageManager
         val archive = archiveInfo(pm, file) ?: run {
             Log.w(LOG_TAG, "downloaded update is not a readable APK")
@@ -45,11 +51,21 @@ object ApkVerifier {
             Log.w(LOG_TAG, "refusing downgrade: $candidateCode <= $installedCode")
             return UpdateError.DOWNGRADE
         }
-        update.versionCode?.let { declared ->
+        versionCode?.let { declared ->
             if (declared.toLong() != candidateCode) {
                 Log.w(LOG_TAG, "APK version code $candidateCode does not match manifest $declared")
                 return UpdateError.PACKAGE_MISMATCH
             }
+        }
+
+        // The companion must match the phone's current signers. A historical
+        // key in a rotation lineage is insufficient for the Wear Data Layer.
+        if (wearVersion != null) {
+            if (archive.versionName != wearVersion || Build.VERSION.SDK_INT < 28) return UpdateError.PACKAGE_MISMATCH
+            val phone = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val trusted = phone.signingInfo?.apkContentsSigners?.toSet().orEmpty()
+            val actual = archive.signingInfo?.apkContentsSigners?.toSet().orEmpty()
+            return if (trusted.isNotEmpty() && actual == trusted) null else UpdateError.SIGNATURE
         }
 
         if (!signedLikeInstalledApp(context, file, archive)) {

@@ -38,9 +38,25 @@ def version():
     return name, code
 
 
-def filename(flavor, build_type):
+def filename(flavor, build_type, prefix='JugglucoNG'):
     name, _ = version()
-    return f"JugglucoNG-{name}{'-wear' if flavor == 'wear' else ''}{'-dub' if build_type == 'releasedub' else ''}.apk"
+    return f"{prefix}-{name}{'-wear' if flavor == 'wear' else ''}{'-dub' if build_type == 'releasedub' else ''}.apk"
+
+
+def published_apk_url(release, repo, suffix):
+    """Match one exact version/variant on the official release, including older APK names."""
+    tag = release['tag_name']
+    names = {f'{prefix}-{tag}{suffix}.apk' for prefix in ('Glucy', 'JugglucoNG')}
+    matches = [a for a in release['assets'] if a.get('name') in names]
+    if len(matches) == 1:
+        from official_repo import NAMES
+        asset = matches[0]
+        repositories = NAMES if repo in NAMES else (repo,)
+        urls = {f'https://github.com/{name}/releases/download/{tag}/{asset["name"]}' for name in repositories}
+        url = asset.get('browser_download_url')
+        if (asset.get('state') == 'uploaded' and asset.get('size', 0) > 0 and url in urls):
+            return url
+    raise ValueError(f'Missing or invalid download asset for {tag}{suffix}')
 
 
 def abis():
@@ -265,11 +281,11 @@ def write_build_info(directory, info):
     (directory / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n')
 
 
-def manifest(directory):
+def manifest(directory, prefix='JugglucoNG'):
     name, code = version()
     artifacts = []
     for flavor, build_type in TARGETS['phone-all']:
-        apk = directory / filename(flavor, build_type)
+        apk = directory / filename(flavor, build_type, prefix=prefix)
         if not apk.is_file():
             raise ValueError(f'Missing manifest APK: {apk}')
         verify_apk(apk, flavor, build_type)

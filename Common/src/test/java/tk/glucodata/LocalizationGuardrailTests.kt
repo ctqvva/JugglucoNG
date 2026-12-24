@@ -3,6 +3,7 @@ package tk.glucodata
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -86,6 +87,15 @@ class LocalizationGuardrailTests {
         assertEquals(localeStrings.keys, tags.toSet() - "en")
     }
 
+    @Test
+    fun localizedResourcesDoNotOverrideBuildVariantAppLabels() {
+        assertNotNull("missing default app_name", value(defaultStrings, "app_name"))
+        for ((language, file) in localeStrings) {
+            // A locale-qualified value would win over the default app_name supplied by Dub/Dub 2.
+            assertNull("values-$language: app_name must come from the build variant", value(file, "app_name"))
+        }
+    }
+
     /** Keys added for #1048, and the locales where the English word is also the right one. */
     private val newKeys = listOf(
         "font_weight_light", "font_weight_regular", "font_weight_medium",
@@ -98,7 +108,7 @@ class LocalizationGuardrailTests {
         "sensor_status_discovering", "sensor_status_discovering_services", "sensor_status_subscribing",
         "sensor_status_authenticating", "sensor_status_handshaking", "sensor_status_syncing_time",
         "sensor_status_waiting_for_data", "sensor_status_error", "sensor_status_streaming_awaiting_data",
-        "ottai_status_needs_cloud_bind", "anytime_status_fetching_history",
+        "ottai_status_needs_cloud_bind", "anytime_status_fetching_history", "anytime_status_ending_cycle", "anytime_status_end_cycle_failed",
         "language_available_title",
         "anytime_setup_qr_invalid", "anytime_setup_qr_wrong_label", "anytime_setup_qr_accepted",
         // Seen in English on the sensor card in ten languages, with the dialogs its buttons open.

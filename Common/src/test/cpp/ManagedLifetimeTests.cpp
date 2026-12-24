@@ -1,4 +1,5 @@
-// Lifetime of a managed Libre 3 across day 14 and day 15, on the production Sensoren and
+// Lifetime of a managed Libre 3 across day 14 and day 15, and of a 28-day direct-stream
+// sensor (iCan) across the roster's 14.5-day default, on the production Sensoren and
 // SensorGlucoseData: real headers, real files, nothing re-implemented. Run by
 // tools/test-libre3-lifetime.py, which also builds it for the phone's 4 KB page size.
 #include "sensoren.hpp"
@@ -56,13 +57,22 @@ struct Shell {
       all.setWearDays(name, wearDays);
   }
   sensor *entry() { return all.getsensor(hist->sensorIndex); }
-  bool cloneReaches() {
+  // A second, newer entry in the same roster; hist keeps pointing at the first.
+  SensorGlucoseData *openSecond(const char *name, uint32_t start, unsigned family, int wearDays) {
+    SensorGlucoseData *first = hist;
+    open(name, start, family, wearDays);
+    SensorGlucoseData *second = hist;
+    hist = first;
+    return second;
+  }
+  int cloneCount() {
     sent = 0;
     int first = 0;
     all.update(nullptr, nullptr, 0, first, 1,
                static_cast<int (SensorGlucoseData::*)(crypt_t *, Connect *, int, int, int)>(&Probe::count));
-    return sent == 1;
+    return sent;
   }
+  bool cloneReaches() { return cloneCount() == 1; }
   bool retiredAt(uint32_t now) {
     entry()->finished = 0;
     all.checkinfo(hist->sensorIndex, now, [](const SensorGlucoseData *) { return false; });
@@ -127,6 +137,60 @@ int main(int, char **argv) {
     CHECK(shell.cloneReaches());
     CHECK(!shell.retiredAt(now));
   }
-  std::puts("managed Libre 3 lifetime: ok");
+  // A 28-day direct-stream sensor (iCan, family 3): the roster carries no
+  // wear duration for it, so its roster end is the 14.5-day default, while
+  // the record itself carries 28 days. Clone's live walk must follow the
+  // record, not stop at day 14.5 while the sensor keeps running.
+  for (uint32_t age : {14 * day + day / 2 + minute, 15 * day, 27 * day, 28 * day - minute, 28 * day + minute}) {
+    const std::string what = "28-day direct-stream, minute " + std::to_string(age / minute);
+    Shell shell(root, number++);
+    shell.open("ICAN28TEST000001", now - age, 3, 28);
+    CHECK(shell.hist);
+    CHECK(shell.hist->getstarttime() == now - age);
+    // The record's own end, from wearduration2, is the full 28 days.
+    CHECK(shell.hist->getmaxtime() == now - age + 28 * day);
+    // The roster default is still 14.5 days and must not read as Sibionics.
+    CHECK(shell.entry()->maxtime() == now - age + 14 * day + day / 2);
+    CHECK(!shell.all.isSibionics(shell.hist->sensorIndex));
+    CHECK(shell.cloneReaches() == (age < 28 * day));
+  }
+  {
+    // A newer, already expired entry must not stop live updates for an
+    // older 28-day sensor behind it in the roster.
+    const std::string what = "expired newer entry before 28-day sensor";
+    Shell shell(root, number++);
+    shell.open("ICAN28TEST000001", now - 20 * day, 3, 28);
+    shell.hist->getinfo()->pollcount = 1; // has readings: not an unused slot to reuse
+    SensorGlucoseData *newer = shell.openSecond("0D1234ABC", now - 16 * day,
+                                                SensorGlucoseData::managedLibre3Family, 14);
+    CHECK(newer);
+    CHECK(shell.cloneCount() == 1);
+  }
+  {
+    // An expired Sibionics record kept unfinished by custom calibration:
+    // getmaxtime() rolls its end to now + 7 days for history backfill, but
+    // Clone's live walk must use the record end before that extension, or
+    // the record stays eligible for live sending indefinitely.
+    const std::string what = "expired Sibionics with custom calibration";
+    Shell shell(root, number++);
+    shell.open("SIBIONICS60D0001", now - 60 * day, 0, 0);
+    CHECK(shell.hist);
+    auto *info = shell.hist->getinfo();
+    info->sibionics = true;
+    info->useCustomCalibration = 1;
+    shell.entry()->halfdays = maxdaysSI * 2;
+    CHECK(shell.all.isSibionics(shell.hist->sensorIndex));
+    // checkinfo() leaves it unfinished: the rolling extension is intact.
+    shell.all.checkinfo(shell.hist->sensorIndex, now);
+    CHECK(shell.entry()->finished == 0);
+    CHECK(shell.hist->getmaxtime() > now);
+    CHECK(shell.hist->getmaxtime(false) < now);
+    CHECK(shell.cloneCount() == 0);
+    // Without custom calibration the same record is retired as before.
+    info->useCustomCalibration = 0;
+    CHECK(shell.retiredAt(now));
+    CHECK(shell.cloneCount() == 0);
+  }
+  std::puts("managed lifetime: ok");
   return 0;
 }

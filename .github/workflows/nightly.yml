@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    if: github.repository == 'ctqvva/JugglucoNG' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1103477332' && github.repository_owner_id == '3178592' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -39,7 +39,7 @@ jobs:
   publish:
     needs: [prepare, build]
     if: >-
-      !cancelled() && github.repository == 'ctqvva/JugglucoNG' && github.ref == 'refs/heads/main' &&
+      !cancelled() && github.repository_id == '1103477332' && github.repository_owner_id == '3178592' && github.ref == 'refs/heads/main' &&
       needs.prepare.result == 'success' &&
       (needs.prepare.outputs.build == 'false' || needs.build.result == 'success')
     runs-on: ubuntu-24.04

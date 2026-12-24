@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">Mostrador Glucy</string>
+    <string name="glucose_slot_label">Glicose</string>
+    <string name="chart_slot_label">Gráfico de glicose</string>
+    <string name="battery_slot_label">Bateria</string>
+    <string name="steps_slot_label">Passos</string>
+    <string name="date_slot_label">Data</string>
+    <string name="additional_slot_label">Complicações</string>
+</resources>

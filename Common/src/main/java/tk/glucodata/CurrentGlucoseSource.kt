@@ -118,8 +118,11 @@ object CurrentGlucoseSource {
             .getOrDefault(false)
         val callback = if (stoodDown) null else getFromCallback(now, maxAgeMillis)
         val managed = if (stoodDown) null else getFromManaged(now, maxAgeMillis, targetSensor)
-        val native = if (targetSensor == null || SensorIdentity.hasNativeSensorBacking(targetSensor)) {
-            getFromNative(now, maxAgeMillis)
+        fun readNativeFallback() = if (targetSensor == null || SensorIdentity.hasNativeSensorBacking(targetSensor)) {
+            // The global native slot on a follower changes as sync chunks arrive.
+            // A request for an explicit watch lane must read that lane, not the
+            // last sensor that happened to update.
+            getFromNative(now, maxAgeMillis, targetSensor.takeIf { Applic.isWearable && !preferredSensorId.isNullOrBlank() })
         } else {
             null
         }
@@ -130,7 +133,7 @@ object CurrentGlucoseSource {
             if (callback != null && (targetSensor == null || SensorIdentity.matches(callback.sensorId, targetSensor))) {
                 return enrichWithManagedRaw(callback)
             }
-            return enrichWithManagedRaw(native)
+            return enrichWithManagedRaw(readNativeFallback())
         }
 
         if (managed != null && SensorIdentity.matches(managed.sensorId, preferredSensorId)) {
@@ -139,6 +142,7 @@ object CurrentGlucoseSource {
         if (callback != null && SensorIdentity.matches(callback.sensorId, preferredSensorId)) {
             return enrichWithManagedRaw(callback)
         }
+        val native = readNativeFallback()
         if (native != null && SensorIdentity.matches(native.sensorId, preferredSensorId)) {
             return enrichWithManagedRaw(native)
         }

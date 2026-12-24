@@ -13,18 +13,21 @@ import subprocess
 
 import dist
 
-REPOSITORY = 'ctqvva/JugglucoNG'
+import official_repo
+
+REPOSITORY = official_repo.LEGACY_NAME
 OWNER_ID = 3178592
 REVIEW_ENVIRONMENT = 'production-pr-review'
 CONTROLLER_ROOT = dist.ROOT
 
 
 def api(path):
-    return json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPOSITORY}/{path}'], text=True))
+    return json.loads(subprocess.check_output(['gh', 'api', f'repos/{official_repo.name()}/{path}'], text=True))
 
 
 def trusted_context():
-    if os.environ.get('GITHUB_REPOSITORY') != REPOSITORY or os.environ.get('GITHUB_REF') != 'refs/heads/main':
+    official_repo.require_context()
+    if os.environ.get('GITHUB_REF') != 'refs/heads/main':
         raise ValueError('PR signing controller must run from the official main branch')
 
 
@@ -33,7 +36,8 @@ def snapshot(number):
         raise ValueError('Invalid PR number')
     pr = api(f'pulls/{number}')
     if (pr['state'] != 'open' or pr.get('merged') or pr['base']['ref'] != 'main'
-            or pr['base']['repo']['full_name'] != REPOSITORY):
+            or pr['base']['repo']['id'] != official_repo.REPOSITORY_ID
+            or pr['base']['repo']['owner']['id'] != official_repo.OWNER_ID):
         raise ValueError('Only an open PR targeting official main can request signing')
     if pr.get('mergeable') is False:
         raise ValueError('PR has merge conflicts; rebase before requesting a test APK')
@@ -90,7 +94,7 @@ def verify(source, expected, target):
                                  pr_number=expected['pr_number'], expected_certificate=cert)
     info = dict(expected, target=target, controller_sha=os.environ['GITHUB_SHA'],
                 certificate_sha256=cert, abis=dist.ARM_ABIS, source_kind='owner-approved-pr-head',
-                run_url=f'https://github.com/{REPOSITORY}/actions/runs/{os.environ["GITHUB_RUN_ID"]}')
+                run_url=f'https://github.com/{official_repo.name()}/actions/runs/{os.environ["GITHUB_RUN_ID"]}')
     dist.write_build_info(out, info)
 
 

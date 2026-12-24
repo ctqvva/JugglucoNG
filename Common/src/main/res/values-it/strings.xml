@@ -1,7 +1,7 @@
 <resources>
     <string name="language">it</string>
     <string name="languagename">Lingua</string>
-    <string name="app_name">JugglucoNG</string>
+
 
     <string name="ok">OK</string>
     <string name="cancel">Annulla</string>
@@ -15,7 +15,7 @@
     <string name="kerfstok_missing_message">Kerfstok non è installato sul tuo orologio. Installato dallo store di Garmin connect</string>
 
     <string name="alarm_description">Valore di glucosio troppo basso o troppo alto</string>
-    <string name="loss_description">Juggluco ha perso la connessione con il sensore</string>
+    <string name="loss_description">Glucy ha perso la connessione con il sensore</string>
     <string name="numalarm_description">Promemoria per dose, cibo o esercizio</string>
     <string name="notification_description">Notifica del valore corrente di glucosio</string>
     <string name="ongoing_description">Programma in corso</string>
@@ -288,7 +288,7 @@
 
     <!-- Newly Extracted Strings -->
     <string name="import_history">Importa Cronologia</string>
-    <string name="import_history_desc">Importa i dati del glucosio da un\'esportazione JugglucoNG o da un file CSV</string>
+    <string name="import_history_desc">Importa i dati del glucosio da un\'esportazione Glucy o da un file CSV</string>
     <string name="continue_without_sensor">Continua senza sensore</string>
     <string name="continue_without_sensor_desc">Registra insulina, cibo e punture al dito nel diario</string>
     <string name="get_started_desc">Inizia aggiungendo il tuo sensore</string>
@@ -339,9 +339,9 @@
     <string name="export_history_title">Esporta Cronologia</string>
     <string name="export_history_sub">Salva letture in file CSV o testo</string>
     <string name="import_history_title">Importa Cronologia</string>
-    <string name="import_history_sub">Ripristina le letture del glucosio da un\'esportazione JugglucoNG o da un file CSV</string>
+    <string name="import_history_sub">Ripristina le letture del glucosio da un\'esportazione Glucy o da un file CSV</string>
     <string name="import_no_glucose">Questo file non contiene dati del glucosio</string>
-    <string name="import_unsupported_file">File non supportato. Seleziona un\'esportazione JugglucoNG o una cronologia del glucosio in CSV.</string>
+    <string name="import_unsupported_file">File non supportato. Seleziona un\'esportazione Glucy o una cronologia del glucosio in CSV.</string>
     <string name="delete_reading_title">Eliminare lettura?</string>
     <string name="delete_reading_confirmation">Rimuovere questa lettura del glucosio dalla cronologia locale.</string>
     <string name="alert_sound">Suono Avviso</string>
@@ -413,7 +413,7 @@
     <string name="scheduled_backup_acknowledge">Conferma e usa il backup più recente come riferimento</string>
     <string name="backup_integrity_channel">Avvisi di integrità dei backup</string>
     <string name="backup_integrity_channel_desc">Avvisi critici quando un backup automatico potrebbe contenere molti meno dati</string>
-    <string name="backup_integrity_notification_title">Controlla il backup di JugglucoNG</string>
+    <string name="backup_integrity_notification_title">Controlla il backup di Glucy</string>
     <string name="backup_integrity_notification_text">Il backup più recente è inaspettatamente più piccolo. I backup precedenti sono stati conservati. Apri le impostazioni dei backup per controllarlo.</string>
     <string name="export_everything">Tutto</string>
     <string name="export_history_data_desc">Cronologia glicemia, voci diario e preset insulina</string>
@@ -429,7 +429,7 @@
     <string name="import_data">Importa Cronologia</string>
     <string name="import_data_desc">Carica backup o file Libreview</string>
     <string name="import_data_settings">Importa dati/impostazioni</string>
-    <string name="import_data_settings_desc">Ripristina CSV cronologia o esportazione JugglucoNG</string>
+    <string name="import_data_settings_desc">Ripristina CSV cronologia o esportazione Glucy</string>
     <string name="settings_import_confirm_title">Importare impostazioni?</string>
     <string name="settings_import_confirm_message">Sostituisce impostazioni dell’app, credenziali, chiavi dispositivo e configurazione mirror, poi riavvia l’app.</string>
     <string name="settings_import_successful">Impostazioni importate. Riavvio…</string>
@@ -547,6 +547,7 @@
     <string name="volume_vibration_profile">Profilo volume/vibrazione</string>
     <string name="ICE">ICE</string>
     <string name="USE_ALARM">Alarm is alarm</string>
+    <string name="glucy_former_name">In precedenza JugglucoNG</string>
     <string name="about_text">GPL-3.0 • Fork of Juggluco</string>
     <string name="accuchek_scan_instruction">Scansiona la matrice dei dati sul sensore Accu-Chek SmartGuide</string>
     <string name="accuchek_setup_title">Configurazione Accu-Chek</string>
@@ -573,6 +574,7 @@
     <string name="aidex_setup_title">Configurazione AiDex/LinX</string>
     <string name="alert_amount">Avviso quantità</string>
     <string name="alert_forecast_high">Previsione alto</string>
+    <string name="alert_forecast_detail">%1$s fra %2$d min</string>
     <string name="alert_forecast_low">Previsione basso</string>
     <string name="alert_high">Alto</string>
     <string name="alert_loss">Perdita segnale</string>
@@ -725,7 +727,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre_setup_libreview_note_title">Libre 3 + LibreView</string>
     <string name="libre_setup_advanced_options_desc">Regola il comportamento sperimentale della scansione Libre 3 prima dell\'associazione.</string>
     <string name="libre3_nfc_command_title">Comando NFC Libre 3</string>
-    <string name="libre3_nfc_command_desc">Scegli quale comando Juggluco invia durante la scansione NFC di Libre 3</string>
+    <string name="libre3_nfc_command_desc">Scegli quale comando Glucy invia durante la scansione NFC di Libre 3</string>
     <string name="libre3_nfc_command_auto">Auto</string>
     <string name="libre3_nfc_command_auto_desc">Usa il comportamento di scansione Libre 3 predefinito di Juggluco</string>
     <string name="libre3_nfc_command_activate">A0 Attiva</string>
@@ -886,7 +888,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensornotstreamed">Nothing yet</string>
     <string name="sensors_title">Sensori</string>
     <string name="sensorstreamed"></string>
-    <string name="senthosts">Juggluco sends to maximal 6 hosts</string>
+    <string name="senthosts">Glucy sends to maximal 6 hosts</string>
     <string name="separate">Separate</string>
     <string name="sibionics2">Sibionics 2</string>
     <string name="gs3">Sibionics GS3</string>
@@ -1446,6 +1448,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="calibration_from_journal_title">Calibra dalle voci di glicemia</string>
     <string name="calibration_from_journal_subtitle">La glicemia registrata nel diario, da un misuratore o inserita a mano, conta anche come punto di calibrazione.</string>
     <string name="calibration_from_journal_badge">Dal diario</string>
+    <string name="calibration_auto_meter_title">Calibrazione automatica dal misuratore collegato</string>
+    <string name="calibration_auto_meter_subtitle">Una lettura di un misuratore collegato calibra automaticamente, ma solo con glicemia stabile e vicina al valore del sensore. Altrimenti resta solo nel diario. Attivandola si disattiva «Calibra dalle voci di glicemia».</string>
     <string name="sibionics_ble_probe_title">Sibionics BLE nelle vicinanze (FF30)</string>
     <string name="sibionics_ble_probe_desc">Se il sensore appare qui, il Bluetooth funziona. Per la configurazione completa è comunque consigliata la scansione QR.</string>
     <string name="sibionics_ble_probe_empty">Nessun dispositivo Sibionics FF30 trovato per ora.</string>
@@ -1460,7 +1464,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wear_transport_gms_unavailable">Google Play Services unavailable; Wear transport is disabled.</string>
     <string name="wear_transport_reinit_desc">Force a fresh watch discovery and network sync cycle.</string>
     <string name="wear_watch_app_missing">App per orologio mancante</string>
-    <string name="wear_watch_app_missing_hint">Installa Juggluco su questo orologio, poi tocca aggiorna.</string>
+    <string name="wear_watch_app_missing_hint">Installa Glucy su questo orologio, poi tocca aggiorna.</string>
     <string name="wear_auto_sensor_switch">Cambia sensore automaticamente</string>
     <string name="wear_auto_sensor_switch_on_desc">Telefono e orologio si passano il sensore da soli, così lo legge quello che è nel raggio d\'azione.</string>
     <string name="wear_auto_sensor_switch_off_desc">Solo il dispositivo che scegli legge il sensore.</string>
@@ -1536,7 +1540,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="insight_unstable_days">Giorni instabili frequenti</string>
     <string name="insight_unstable_days_desc">In questa finestra %1$d giorni hanno avuto meno del 50%% di tempo nell’intervallo.</string>
     <string name="mq_fetch_calibration_on_add">Ripristina sessione fornitore all’aggiunta</string>
-    <string name="mq_fetch_calibration_on_add_desc">Se sono disponibili un codice QR o credenziali Glutec salvate, Juggluco prova a ripristinare lo stato della sessione MQ durante la configurazione.</string>
+    <string name="mq_fetch_calibration_on_add_desc">Se sono disponibili un codice QR o credenziali Glutec salvate, Glucy prova a ripristinare lo stato della sessione MQ durante la configurazione.</string>
     <string name="mq_bootstrap_button">Ripristina sessione fornitore</string>
     <string name="mq_bootstrap_dialog_title">Ripristina sessione fornitore</string>
     <string name="mq_bootstrap_dialog_desc">Ripristina lo stato della sessione del fornitore tramite Glutec. Se necessario inserisci qui il QR del sensore; account, sync e API si gestiscono nell’account MQ / Glutec.</string>
@@ -1569,9 +1573,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_account_session_valid">Sessione valida</string>
     <string name="mq_account_session_invalid">Sessione non valida</string>
     <string name="mq_manual_calibration_title">Calibrazione manuale</string>
-    <string name="mq_manual_calibration_desc">Locale a Juggluco. Inserisci un valore glicemico capillare in %1$s. Richiede un pacchetto MQ recente.</string>
+    <string name="mq_manual_calibration_desc">Locale a Glucy. Inserisci un valore glicemico capillare in %1$s. Richiede un pacchetto MQ recente.</string>
     <string name="mq_follower_title">Follower Glutec</string>
-    <string name="mq_follower_desc">Segui un altro account Glutec tramite il cloud del fornitore. Attivandolo viene creato in Juggluco un sensore follower di sola lettura.</string>
+    <string name="mq_follower_desc">Segui un altro account Glutec tramite il cloud del fornitore. Attivandolo viene creato in Glucy un sensore follower di sola lettura.</string>
     <string name="mq_follower_account_label">Account da seguire</string>
     <string name="mq_follower_account_desc">Inserisci il numero di telefono o l\'account Glutec da seguire.</string>
     <string name="mq_follower_enabled_summary">Follower attivo</string>
@@ -1605,6 +1609,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="mq_friend_request_rejected_message">Richiesta di condivisione rifiutata.</string>
     <string name="mq_friend_request_remark_format">Messaggio: %1$s</string>
     <string name="journal_title">Diario</string>
+    <string name="wear_journal_on_chart">Diario sul grafico</string>
     <string name="journal_gate_desc">Attiva un diario nel dashboard con marcatori sul grafico, azioni rapide e finestre di attività dell\'insulina</string>
     <string name="predictive_simulation_title">Simulazione predittiva</string>
     <string name="predictive_simulation_summary">Proietta la glicemia con trend, carboidrati del diario, curve insuliniche e attività</string>
@@ -1715,7 +1720,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_dose_food_component">Cibo %1$s</string>
     <string name="journal_dose_correction_component">Correzione %1$s</string>
     <string name="journal_manage_title">Configurazione diario</string>
-    <string name="journal_manage_desc">Regola tipi di insulina e finestre di attività</string>
+    <string name="journal_insulin_library_disabled">L’inserimento di insulina e i suggerimenti di dose sono nascosti</string>
     <string name="journal_quick_actions">Registrazione rapida</string>
     <string name="journal_show_tab_title">Mostra scheda Diario</string>
     <string name="journal_show_tab_desc">Aggiunge Diario alla navigazione inferiore</string>
@@ -2494,12 +2499,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_handover_multiple_text">Il sensore è scaduto, ma sono attivi più sensori successori. Passaggio automatico saltato; cambia manualmente.</string>
     <string name="sensor_handover_successor_ready">Il sensore successore è pronto; il passaggio automatico interverrà alla scadenza</string>
     <string name="nightscout_upload_iob">Invia insulina attiva</string>
-    <string name="nightscout_upload_iob_desc">Usa la IOB di Juggluco al posto di quella di Nightscout</string>
+    <string name="nightscout_upload_iob_desc">Usa la IOB di Glucy al posto di quella di Nightscout</string>
     <string name="journal_iob_source_remote">Valori dal dispositivo che invia i dati (Nightscout)</string>
     <string name="ottai_cloud_unbind_title">Dissociare definitivamente questo sensore?</string>
-    <string name="ottai_cloud_unbind_message">%1$s verrà rimosso definitivamente da questo account Ottai. L’account non potrà più recuperare le sue credenziali e il sensore non funzionerà più nell’app Ottai ufficiale. Le credenziali e lo stato del sensore già salvati in JugglucoNG non verranno modificati. Questa operazione non può essere annullata.</string>
+    <string name="ottai_cloud_unbind_message">%1$s verrà rimosso definitivamente da questo account Ottai. L’account non potrà più recuperare le sue credenziali e il sensore non funzionerà più nell’app Ottai ufficiale. Le credenziali e lo stato del sensore già salvati in Glucy non verranno modificati. Questa operazione non può essere annullata.</string>
     <string name="ottai_cloud_unbind_confirm">Dissocia definitivamente</string>
-    <string name="ottai_cloud_unbind_success">Sensore dissociato definitivamente da Ottai. Il sensore e le credenziali salvate in JugglucoNG non sono stati modificati.</string>
+    <string name="ottai_cloud_unbind_success">Sensore dissociato definitivamente da Ottai. Il sensore e le credenziali salvate in Glucy non sono stati modificati.</string>
     <string name="ottai_cloud_unbind_failed">Impossibile dissociare il sensore da Ottai.</string>
     <string name="ottai_disconnect_forget_unbind">Rimuovi credenziali e scollega</string>
     <string name="ottai_disconnect_forget_unbind_desc">Elimina le chiavi salvate e scollega il sensore dall’account Ottai. Non potrà più essere connesso.</string>
@@ -2613,7 +2618,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sms_max_per_hour">Max messaggi all\'ora</string>
     <string name="sms_max_per_day">Max messaggi al giorno</string>
     <string name="sms_sent_today">Inviati nelle ultime 24 ore: %1$d</string>
-    <string name="sms_permission_desc">JugglucoNG ha bisogno del permesso di inviare SMS perché questa destinazione funzioni.</string>
+    <string name="sms_permission_desc">Glucy ha bisogno del permesso di inviare SMS perché questa destinazione funzioni.</string>
     <string name="sms_permission_grant">Concedi</string>
     <string name="sms_no_telephony">Questo dispositivo non può inviare SMS.</string>
     <string name="sms_preview_title">Anteprima</string>
@@ -2631,7 +2636,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sms_event_no_data">Nessun dato dal sensore da %1$d min</string>
     <string name="sms_event_all_clear">Cessato allarme</string>
     <string name="sms_event_relay">Aggiornamento (nessuna connessione dati)</string>
-    <string name="sms_event_test">Messaggio di prova da JugglucoNG</string>
+    <string name="sms_event_test">Messaggio di prova da Glucy</string>
     <string name="sms_body_no_reading">Ancora nessuna lettura</string>
 
     <!-- In-app updates (GitHub releases) -->
@@ -2671,13 +2676,13 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="app_updates_verifying_title">Verifica del download</string>
     <string name="app_updates_verifying_body">Controllo di firma e versione prima dell\'installazione.</string>
     <string name="app_updates_ready_title">%1$s pronta per l\'installazione</string>
-    <string name="app_updates_ready_body">Android chiederà conferma. JugglucoNG si chiude e si riapre; le connessioni ai sensori riprendono da sole.</string>
+    <string name="app_updates_ready_body">Android chiederà conferma. Glucy si chiude e si riapre; le connessioni ai sensori riprendono da sole.</string>
     <string name="app_updates_up_to_date_title">Hai già l\'ultima versione</string>
     <string name="app_updates_last_checked">Ultimo controllo %1$s</string>
     <string name="app_updates_never_checked">mai</string>
     <string name="app_updates_error_title">Controllo aggiornamenti non riuscito</string>
-    <string name="app_updates_permission_title">Consenti installazioni da JugglucoNG</string>
-    <string name="app_updates_permission_body">Android richiede un\'autorizzazione una tantum prima che JugglucoNG possa installare il proprio aggiornamento.</string>
+    <string name="app_updates_permission_title">Consenti installazioni da Glucy</string>
+    <string name="app_updates_permission_body">Android richiede un\'autorizzazione una tantum prima che Glucy possa installare il proprio aggiornamento.</string>
     <string name="app_updates_permission_action">Apri impostazioni</string>
     <string name="app_updates_unsupported_store_title">Gli aggiornamenti arrivano dallo store</string>
     <string name="app_updates_unsupported_store_body">Questa copia è stata installata da %1$s, che gestisce da sé gli aggiornamenti.</string>
@@ -2688,11 +2693,11 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="app_updates_error_parse">La sorgente degli aggiornamenti ha restituito qualcosa di inatteso.</string>
     <string name="app_updates_error_no_artifact">L\'ultima versione non ha un file per questa build.</string>
     <string name="app_updates_error_checksum">Il download non corrispondeva al checksum ed è stato eliminato.</string>
-    <string name="app_updates_error_signature">L\'APK scaricato è firmato con un\'altra chiave ed è stato eliminato. Installa JugglucoNG solo dalla pagina ufficiale delle versioni.</string>
+    <string name="app_updates_error_signature">L\'APK scaricato è firmato con un\'altra chiave ed è stato eliminato. Installa Glucy solo dalla pagina ufficiale delle versioni.</string>
     <string name="app_updates_error_package">L\'APK scaricato appartiene a un\'altra app.</string>
     <string name="app_updates_error_downgrade">Quella versione non è più recente di quella installata.</string>
     <string name="app_updates_error_storage">Spazio libero insufficiente per il download.</string>
-    <string name="app_updates_error_install_permission">JugglucoNG non può ancora installare app.</string>
+    <string name="app_updates_error_install_permission">Glucy non può ancora installare app.</string>
     <string name="app_updates_error_install_failed">L\'installazione non è stata completata.</string>
     <string name="app_updates_error_cancelled">Installazione annullata.</string>
     <string name="app_updates_source_title">Sorgente aggiornamenti</string>
@@ -2995,7 +3000,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="wearos_config_title">Configurazione Wear OS</string>
     <string name="watch_status_section">Stato dell’orologio</string>
     <string name="watch_none_found">Nessun orologio Wear OS trovato</string>
-    <string name="watch_none_found_hint">Apri Juggluco sull’orologio, poi tocca Aggiorna</string>
+    <string name="watch_none_found_hint">Apri Glucy sull’orologio, poi tocca Aggiorna</string>
     <string name="watch_routing_section">Instradamento</string>
     <string name="watch_enter_amounts">Inserisci le quantità sull’orologio</string>
     <string name="watch_enter_amounts_on">Le voci inserite sull’orologio vengono salvate e sincronizzate con il telefono.</string>
@@ -3085,7 +3090,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
 
     <string name="alert_sound_volume">Volume del suono di avviso</string>
     <string name="watch_forwarding_section">Tramite le notifiche del telefono</string>
-    <string name="watch_forwarding_title">Inoltro glicemia</string>
+    <string name="watch_forwarding_title">Inoltro notifiche</string>
     <string name="watch_forwarding_standard">Android standard</string>
     <string name="watch_forwarding_alarms_only">Solo allarmi</string>
     <string name="watch_forwarding_every_reading">Ogni nuovo valore</string>
@@ -3511,7 +3516,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_managed_receiver_desc">ID ricevitore %1$s</string>
     <string name="libre3_managed_identity_none">Non scaricate</string>
     <string name="libre3_managed_identity_list">Set di identità %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Di norma JugglucoNG scarica queste credenziali quando esegui la scansione di un sensore Libre 3.</string>
+    <string name="libre3_managed_identity_desc">Di norma Glucy scarica queste credenziali quando esegui la scansione di un sensore Libre 3.</string>
     <string name="libre3_managed_receiver_own">ID ricevitore del telefono %1$s</string>
     <string name="libre3_managed_receiver_help">Usa lo stesso ID ricevitore quando trasferisci un sensore attivo.</string>
     <string name="libre3_managed_credentials">Credenziali di connessione</string>
@@ -3538,6 +3543,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="libre3_status_identity_missing">Nessuna identità Libre 3 importata</string>
     <string name="libre3_status_lingo_identity_missing">Nessuna identità dell’app Lingo importata</string>
     <string name="libre3_status_identity_rejected">Il sensore non ha accettato l’identità dell’app</string>
+    <string name="libre3_status_rescan_nfc">Scansiona di nuovo il sensore tramite NFC in modalità automatica con il telefono associato</string>
     <string name="libre3_managed_receiver_save_failed">Impossibile salvare l’ID ricevitore. Controlla lo spazio sul dispositivo e riprova. L’associazione NFC resta bloccata finché l’ID non viene salvato.</string>
 
     <string name="font_weight_light">Leggero</string>
@@ -3568,6 +3574,8 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="sensor_status_streaming_awaiting_data">Streaming (in attesa di dati)</string>
     <string name="ottai_status_needs_cloud_bind">Serve il collegamento cloud</string>
     <string name="anytime_status_fetching_history">Recupero cronologia %1$d/%2$d</string>
+    <string name="anytime_status_ending_cycle">Chiusura del ciclo</string>
+    <string name="anytime_status_end_cycle_failed">Impossibile chiudere il ciclo</string>
     <string name="language_available_title">Lingue disponibili</string>
 
     <string name="report_style_clinical">Clinico</string>
@@ -3656,7 +3664,7 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="clarity_read_settings_error">Impossibile leggere le impostazioni di Clarity</string>
     <string name="clarity_save_settings_error">Impossibile salvare le impostazioni di Clarity</string>
     <string name="clarity_unavailable">Il caricamento su Clarity non è disponibile in questa versione</string>
-    <string name="clarity_warning">Non ufficiale: JugglucoNG accede e carica i dati come l\'app di Dexcom stessa. Dexcom può modificarlo o bloccarlo in qualsiasi momento.</string>
+    <string name="clarity_warning">Non ufficiale: Glucy accede e carica i dati come l\'app di Dexcom stessa. Dexcom può modificarlo o bloccarlo in qualsiasi momento.</string>
     <string name="dashboard_glucose_chart_dots">Mostra le letture del glucosio come punti</string>
     <string name="dashboard_glucose_chart_dot_size">Dimensione dei punti nel grafico del glucosio</string>
     <!-- FreeStyle Libre 2 reader on a USB cable -->
@@ -3696,4 +3704,121 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="previous_sensor_visible">Mostra nei grafici</string>
     <string name="sensor_line_labels">Etichette dei sensori sulle curve</string>
     <string name="previous_sensor_delete_confirm">Eliminare tutte le letture locali del glucosio e i valori visualizzati salvati per %1$s? Il sensore verrà rimosso da questo elenco. La modifica è irreversibile.</string>
+    <string name="android_auto_glucose_title">Glucosio</string>
+    <string name="android_auto_loading">Caricamento glucosio…</string>
+    <string name="android_auto_no_current_reading">Nessuna lettura attuale del glucosio</string>
+    <string name="android_auto_open_phone">Apri Glucy sul telefono e controlla la connessione del sensore.</string>
+    <string name="android_auto_trend">Andamento %1$s</string>
+    <string name="android_auto_measured_at">Misurato alle %1$s · %2$s</string>
+    <string name="android_auto_just_now">proprio ora</string>
+    <string name="android_auto_minutes_ago">%1$d min fa</string>
+    <string name="android_auto_refresh">Aggiorna</string>
+    <string name="health_connect_open_settings">Impostazioni Connessione Salute</string>
+    <string name="health_connect_unavailable_toast">Connessione Salute non è disponibile su questo dispositivo</string>
+    <string name="health_connect_status_connected">Connesso</string>
+    <string name="health_connect_status_connected_desc">Gestisci i dati condivisi con Connessione Salute</string>
+    <string name="health_connect_status_permissions_needed">Autorizzazioni richieste</string>
+    <string name="health_connect_status_permissions_needed_desc">Consenti l\'accesso in Connessione Salute per i tipi di dati attivi</string>
+    <string name="health_connect_status_update_required">Aggiornamento richiesto</string>
+    <string name="health_connect_status_update_required_desc">Installa o aggiorna Connessione Salute per condividere i dati</string>
+    <string name="health_connect_status_unavailable">Non disponibile</string>
+    <string name="health_connect_status_unavailable_desc">Connessione Salute non è disponibile su questo dispositivo</string>
+    <string name="health_connect_status_not_connected">Non connesso</string>
+    <string name="health_connect_status_not_connected_desc">Attiva un tipo di dati qui sotto per connetterti</string>
+    <string name="health_connect_grant_permissions">Concedi autorizzazioni</string>
+    <string name="health_connect_update_action">Aggiorna Connessione Salute</string>
+    <string name="health_connect_export_glucose_title">Glicemia</string>
+    <string name="health_connect_export_glucose_desc">Scrivi le letture di glicemia in Connessione Salute</string>
+    <string name="health_connect_export_glucose_permission_needed">Consenti l\'accesso alla glicemia in Connessione Salute</string>
+    <string name="health_connect_import_activity_title">Passi e allenamenti</string>
+    <string name="health_connect_activity_permission_needed">Consenti l\'accesso a passi ed esercizi in Connessione Salute</string>
+    <string name="health_connect_activity_journal_off">Attiva il diario per vedere allenamenti e passi importati</string>
+    <string name="health_connect_import_heart_rate_title">Frequenza cardiaca</string>
+    <string name="health_connect_heart_rate_chart_summary">Sul grafico: %1$s</string>
+    <string name="health_connect_sync_started">Sincronizzazione da Connessione Salute</string>
+    <string name="health_connect_sync_background_active">Sincronizzazione in background ogni 15 min</string>
+    <string name="health_connect_sync_foreground_only">Solo in primo piano — consenti l\'accesso in background</string>
+    <string name="health_connect_sync_when_open">Si sincronizza mentre l\'app è aperta</string>
+    <string name="journal_health_connect_manage_desc">Gestisci importazioni da Connessione Salute</string>
+    <string name="health_connect_status_paused">In pausa</string>
+    <string name="health_connect_status_paused_desc">Riattiva per ripristinare le impostazioni precedenti</string>
+    <string name="health_connect_sync_now_action">Sincronizza</string>
+    <string name="health_connect_import_weight_title">Peso corporeo</string>
+    <string name="health_connect_weight_permission_needed">Consenti l\'accesso al peso in Connessione Salute</string>
+    <string name="health_connect_weight_journal_off">Attiva il diario per usare il peso corporeo importato</string>
+    <string name="journal_import_health_weight_desc">Mantenere aggiornato il peso corporeo del diario da Health Connect</string>
+    <string name="health_connect_section_export">Esporta</string>
+    <string name="health_connect_section_import">Importa</string>
+    <string name="health_connect_manage_permissions_title">Gestisci autorizzazioni</string>
+    <string name="health_connect_manage_permissions_with_count">Gestisci autorizzazioni (%1$d/%2$d)</string>
+    <string name="glucy_rename_title">JugglucoNG ora si chiama Glucy</string>
+    <string name="glucy_rename_body">Nuovo nome e nuova icona. Sensori, letture e impostazioni restano invariati.</string>
+    <string name="wear_open_status_title">Stato e impostazioni</string>
+    <string name="wear_reset_defaults_confirm">Ripristinare il routing Wear OS su questo orologio e riportare la connessione del sensore al telefono?</string>
+    <string name="wear_route_via_phone">Tramite telefono</string>
+    <string name="wear_detail_node_id">ID orologio</string>
+    <string name="wear_detail_history_chunks">%1$s (%2$d blocchi)</string>
+    <string name="wear_detail_network_info">Info di rete</string>
+    <string name="wear_updates_title">App orologio e aggiornamenti</string>
+    <string name="wear_alarms_title">Allarmi orologio</string>
+    <string name="wear_setup_watch">Configura un orologio</string>
+    <string name="wear_sheet_phone_version">App telefono</string>
+    <string name="wear_sheet_watch_version">App orologio</string>
+    <string name="wear_install_steps_heading">Come installare o aggiornare</string>
+    <string name="wear_status_protocol_mismatch">Versione orologio incompatibile</string>
+    <string name="wear_updates_protocol_mismatch">Aggiorna telefono e orologio a versioni corrispondenti</string>
+    <string name="wear_watches_section">Orologi</string>
+    <string name="wear_phone_activity">Attività Wear OS su questo telefono</string>
+    <string name="wear_history_attempt">Ultimo tentativo di trasferimento della cronologia</string>
+    <string name="wear_request_queued">Richiesta in coda</string>
+    <string name="wear_no_watch_connected_short">Non connesso</string>
+    <string name="wear_open_on_watch">Apri Glucy sull’orologio</string>
+    <string name="wear_debug_apk">Usa l’APK di debug per Wear OS</string>
+    <string name="wear_wireless_debug">Attiva il debug wireless</string>
+    <string name="wear_install_on_watch">Installa sull’orologio</string>
+    <string name="wear_installing">Installazione…</string>
+    <string name="wear_use_installer">Con ADB o un programma di installazione Wear OS</string>
+    <string name="wear_developer_options">Impostazioni orologio › Opzioni sviluppatore</string>
+    <string name="wear_matching_build">Usa la build Wear OS corrispondente</string>
+    <string name="wear_same_wifi">Connetti entrambi i dispositivi alla stessa rete Wi-Fi</string>
+    <string name="wear_pair_new">Sull’orologio tocca Associa nuovo dispositivo</string>
+    <string name="wear_check_address">Controlla l’indirizzo sull’orologio</string>
+    <string name="wear_disable_debug">Disattiva il debug wireless</string>
+    <string name="wear_no_release">Nessuna app per orologio corrisponde a questa build.</string>
+    <string name="wear_pair_again">Apri Associa nuovo dispositivo sull’orologio e riprova.</string>
+    <string name="wear_last_received">Ultima ricezione su questo orologio</string>
+    <string name="wear_check_watch_build">Controlla l’app dell’orologio</string>
+    <string name="wear_checking_watch_build">Controllo dell’app dell’orologio…</string>
+    <string name="wear_watch_build_matches">L’app dell’orologio corrisponde a quella del telefono</string>
+    <string name="wear_matching_watch_build_available">È disponibile una versione corrispondente per l’orologio</string>
+    <string name="wear_watch_build_newer">L’app dell’orologio è più recente di quella del telefono</string>
+    <string name="wear_watch_build_unverified">Impossibile verificare la versione installata sull’orologio</string>
+    <string name="wear_install_matching_build_action">Installa la versione corrispondente</string>
+    <string name="wear_watch_app_installed">App installata sull’orologio</string>
+    <string name="wear_adb_manage">Associazione ADB</string>
+    <string name="wear_adb_saved">Associazione salvata</string>
+    <string name="wear_adb_not_saved">Non salvata</string>
+    <string name="wear_adb_pair_action">Associa e reinstalla</string>
+    <string name="wear_adb_pair_again_action">Associa di nuovo e reinstalla</string>
+    <string name="wear_adb_forget">Dimentica l’associazione su questo telefono</string>
+    <string name="wear_adb_forget_on_watch">Sull’orologio: Debug wireless › Dispositivi associati</string>
+    <string name="wear_adb_management_description">Associa tramite debug wireless per installare l’app</string>
+    <string name="wear_adb_saved_unavailable">Impossibile riconnettersi con l’associazione salvata. Controlla il debug wireless o associa di nuovo i dispositivi.</string>
+    <string name="wear_adb_completion_description">Riutilizza questa associazione per 7 giorni finché il debug wireless è attivo</string>
+    <string name="wear_adb_keep_updates">Salva per gli aggiornamenti futuri</string>
+    <string name="wear_adb_tear_down">Termina senza salvare</string>
+    <string name="wear_adb_forget_confirmation">L’associazione salvata verrà rimossa da questo telefono. Dovrai associare di nuovo i dispositivi per aggiornare l’app dell’orologio.</string>
+
+    <string name="journal_type_blood_pressure">Pressione sanguigna</string>
+    <string name="journal_bp_value_mmhg">%1$d/%2$d mmHg</string>
+    <string name="journal_bp_pulse_value">%1$d bpm</string>
+    <string name="journal_dashboard_blood_pressure_desc">Indicatori sul grafico per la pressione arteriosa importata</string>
+    <string name="health_connect_import_blood_pressure_title">Pressione sanguigna</string>
+    <string name="health_connect_import_blood_pressure_desc">Aggiungi le misurazioni della pressione al diario</string>
+    <string name="health_connect_blood_pressure_permission_needed">Consenti l\'accesso alla pressione in Connessione Salute</string>
+
+    <string name="health_connect_import_resting_heart_rate_title">Frequenza a riposo</string>
+    <string name="health_connect_import_resting_heart_rate_desc">Mostra i marcatori della frequenza a riposo e il polso della pressione</string>
+    <string name="health_connect_resting_heart_rate_permission_needed">Consenti la frequenza a riposo in Connessione Salute</string>
+    <string name="resting_heart_rate_tooltip_value">A riposo %1$d bpm</string>
 </resources>

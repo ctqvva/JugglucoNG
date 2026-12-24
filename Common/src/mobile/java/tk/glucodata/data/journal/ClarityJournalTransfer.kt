@@ -125,6 +125,7 @@ object ClarityJournalTransfer {
                     textOnly = true,
                 )
             }
+            JournalEntryType.BLOOD_PRESSURE,
             JournalEntryType.TEMP_BASAL -> null
         }
     }

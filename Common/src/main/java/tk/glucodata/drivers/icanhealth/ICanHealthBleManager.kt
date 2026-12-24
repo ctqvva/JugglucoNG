@@ -1478,6 +1478,19 @@ class ICanHealthBleManager(
         }
     }
 
+    @Synchronized
+    override fun disconnect() {
+        // Ownership release pauses the driver before disconnecting. A
+        // paused callback ignores Android's disconnect completion, so waiting
+        // for it would leave the old GATT and STREAMING phase behind.
+        if (stop) {
+            close()
+            setUiStatus(UiStatusKind.NONE)
+        } else {
+            super.disconnect()
+        }
+    }
+
     protected override fun connectionAttemptTimeoutMillis(): Long = CONNECTION_ATTEMPT_TIMEOUT_MS
 
     protected override fun onConnectionAttemptTimeout() {
@@ -3999,7 +4012,7 @@ class ICanHealthBleManager(
         }
         return runCatching {
             val name = resolveExistingNativeSensorName(sensorId) ?: return@runCatching LongArray(0)
-            // The native API uses an exclusive lower bound and null for an empty result.
+            // The native API uses an exclusive lower bound; empty means no samples.
             val history = Natives.getGlucoseHistoryForSensor(name, (startMs / 1000L - 1).coerceAtLeast(0L))
                 ?: return@runCatching LongArray(0)
             history.indices.step(3).asSequence()
@@ -5379,6 +5392,18 @@ class ICanHealthBleManager(
             0L
         }
         if (currentNativeStartSec in 1 until windowStartSec) {
+            // The phone's short native mirror can be rebuilt from Room. On
+            // Wear this is the history store itself, and an iCan shell can
+            // have substantially more capacity than the phone mirror window.
+            if (Applic.isWearable) {
+                val capacity = Natives.getSensorStreamCapacity(nativeName)
+                // A failed lookup isn't evidence that the store is full.
+                if (capacity <= 0 ||
+                    ICanHealthHistoryPolicy.nativeSlotFits(currentNativeStartSec, anchorTimestampSec, capacity)
+                ) {
+                    return currentNativeStartSec
+                }
+            }
             Log.i(TAG, "Rebasing iCan native mirror window from $currentNativeStartSec to $windowStartSec for $nativeName")
             Natives.rebaseDirectStreamWindow(nativeName, windowStartSec)
         }

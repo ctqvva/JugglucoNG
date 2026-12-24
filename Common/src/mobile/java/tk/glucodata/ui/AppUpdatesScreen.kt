@@ -5,6 +5,8 @@ package tk.glucodata.ui
 import androidx.compose.material3.ButtonDefaults
 import android.text.format.DateUtils
 import android.text.format.Formatter
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -29,6 +32,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,7 +42,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -57,11 +63,13 @@ import tk.glucodata.ui.components.SettingsItem
 import tk.glucodata.ui.components.SettingsSwitchItem
 import tk.glucodata.update.AppUpdateController
 import tk.glucodata.update.AppUpdateUiState
+import tk.glucodata.update.UpdateAutoCheckPolicy
 import tk.glucodata.update.UpdateEligibility
 import tk.glucodata.update.UpdateError
 import tk.glucodata.update.UpdateSource
 import tk.glucodata.update.UpdateStage
 import tk.glucodata.ui.symbols.Symbols
+import tk.glucodata.ui.util.rememberDisplayDurationDays
 
 /**
  * "App updates" — the detail screen behind the Data management entry.
@@ -75,6 +83,7 @@ fun AppUpdatesScreen(navController: NavController) {
     val context = LocalContext.current
     val state by AppUpdateController.state.collectAsStateWithLifecycle()
     var showSourceDialog by remember { mutableStateOf(false) }
+    var showIntervalDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { AppUpdateController.initialize(context) }
 
@@ -176,6 +185,15 @@ fun AppUpdatesScreen(navController: NavController) {
                 onCheckedChange = { AppUpdateController.setAutoCheckEnabled(context, it) }
             )
             SettingsItem(
+                title = stringResource(R.string.interval),
+                subtitle = rememberDisplayDurationDays(state.autoCheckIntervalHours / 24),
+                searchAnchor = SettingsSearchAnchors.forRow(R.string.interval),
+                icon = Symbols.ScheduleFilled,
+                iconTint = MaterialTheme.colorScheme.secondary,
+                position = CardPosition.MIDDLE,
+                onClick = { showIntervalDialog = true },
+            )
+            SettingsItem(
                 title = stringResource(R.string.app_updates_source_title),
                 searchAnchor = SettingsSearchAnchors.forRow(R.string.app_updates_source_title),
                 subtitle = state.updateSource,
@@ -202,6 +220,37 @@ fun AppUpdatesScreen(navController: NavController) {
                 }
             }
         }
+    }
+
+    if (showIntervalDialog) {
+        AlertDialog(
+            onDismissRequest = { showIntervalDialog = false },
+            title = { Text(stringResource(R.string.interval)) },
+            text = {
+                Column(Modifier.selectableGroup()) {
+                    UpdateAutoCheckPolicy.INTERVAL_HOURS.forEach { hours ->
+                        val selected = state.autoCheckIntervalHours == hours
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .selectable(selected = selected, role = Role.RadioButton, onClick = {
+                                    AppUpdateController.setAutoCheckIntervalHours(context, hours)
+                                    showIntervalDialog = false
+                                }),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = selected, onClick = null)
+                            Spacer(Modifier.width(16.dp))
+                            Text(rememberDisplayDurationDays(hours / 24))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showIntervalDialog = false }, shapes = ButtonDefaults.shapes(), contentPadding = ButtonDefaults.TextButtonContentPadding) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 
     if (showSourceDialog) {

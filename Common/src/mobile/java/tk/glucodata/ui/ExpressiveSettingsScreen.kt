@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
@@ -76,6 +77,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tk.glucodata.BuildConfig
 import tk.glucodata.DataSmoothing
+import tk.glucodata.GlucoseMeterManager
 import tk.glucodata.Natives
 import tk.glucodata.R
 import tk.glucodata.SensorBluetooth
@@ -97,6 +99,8 @@ import tk.glucodata.ui.viewmodel.PredictionAnalysisViewModel
 import tk.glucodata.ui.components.*
 import kotlin.math.roundToInt
 import tk.glucodata.ui.symbols.Symbols
+
+private const val GLUCY_WEBSITE_HOST = "glucy.org"
 
 /**
  * The Settings tab. Rows in one group are joined into a single card stack
@@ -186,7 +190,7 @@ fun ExpressiveSettingsScreen(
     val insulinPensEnabled by tk.glucodata.InsulinPenManager.enabled.collectAsStateWithLifecycle()
     var webServerActive by remember { mutableStateOf(Natives.getusexdripwebserver()) }
     var nightscoutActive by remember { mutableStateOf(isNightscoutActive(context)) }
-    var healthConnectEnabled by remember { mutableStateOf(PhoneAppsSettings.healthConnectEnabled()) }
+    var healthConnectEnabled by remember { mutableStateOf(HealthConnectSettings.glucoseExportEnabled()) }
     var otherTrendConsumer by remember { mutableStateOf(PhoneAppsSettings.hasOtherTrendConsumer()) }
 
     // Auto-refresh data when screen becomes active (e.g. returning from Alerts screen)
@@ -199,7 +203,7 @@ fun ExpressiveSettingsScreen(
                 aodServiceEnabled = isAodAccessibilityEnabled(context)
                 webServerActive = Natives.getusexdripwebserver()
                 nightscoutActive = isNightscoutActive(context)
-                healthConnectEnabled = PhoneAppsSettings.healthConnectEnabled()
+                healthConnectEnabled = HealthConnectSettings.glucoseExportEnabled()
                 otherTrendConsumer = PhoneAppsSettings.hasOtherTrendConsumer()
             }
         }
@@ -248,13 +252,26 @@ fun ExpressiveSettingsScreen(
     val notificationChartEnabled by viewModel.notificationChartEnabled.collectAsStateWithLifecycle()
     val notificationRows = remember(context) { SettingsSearchIndex.notificationRows(context) }
     val hiddenRows = remember(context) { SettingsSearchIndex.hiddenRows(context) }
+    val autoMeterCalibration by CalibrationManager.autoMeterCalibration.collectAsStateWithLifecycle()
+    val hasConfiguredMeter by produceState(false, context) {
+        value = withContext(Dispatchers.IO) {
+            CalibrationManager.init(context.applicationContext)
+            GlucoseMeterManager.configuredMeters().isNotEmpty()
+        }
+    }
+    val showAutoMeterCalibration = hasConfiguredMeter || autoMeterCalibration
     val doseHints by viewModel.stateDoseHintEnabled.collectAsStateWithLifecycle()
     val healthConnectActivity by viewModel.journalHealthConnectActivityEnabled.collectAsStateWithLifecycle()
+    val healthConnectWeight by viewModel.journalHealthConnectWeightEnabled.collectAsStateWithLifecycle()
+    val healthConnectBloodPressure by viewModel.journalHealthConnectBloodPressureEnabled.collectAsStateWithLifecycle()
+    val healthConnectRestingHeartRate by viewModel.journalHealthConnectRestingHeartRateEnabled.collectAsStateWithLifecycle()
+    val heartRateChartView by viewModel.heartRateChartView.collectAsStateWithLifecycle()
+    val heartRateEnabled = heartRateChartView != HeartRateChartView.OFF
     val chartDotsEnabled = GlucoseChartDots.enabled
     val searchCandidates = remember(
         context, searchLocales, showLibre3, showLibreView, showDexcomShare, showClarity, showMqAccount, showOttaiSettings,
         showLibre2Identity, showAppTrend, nightscoutUploadMode, journalEnabled, journalQuickAddButton, showLumiflex, showSyai,
-        notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity
+        notificationChartEnabled, doseHints, chartDotsEnabled, healthConnectActivity, heartRateEnabled, showAutoMeterCalibration
     ) {
         SettingsSearchIndex.resolve(context) { condition ->
             when (condition) {
@@ -265,7 +282,8 @@ fun ExpressiveSettingsScreen(
                 SettingsSearchCondition.CLARITY_JOURNAL -> showClarity && journalEnabled
                 SettingsSearchCondition.MQ_ACCOUNT -> showMqAccount
                 SettingsSearchCondition.OTTAI -> showOttaiSettings
-                SettingsSearchCondition.HEALTH_CONNECT -> PhoneAppsSettings.healthConnectSupported
+                SettingsSearchCondition.HEALTH_CONNECT -> HealthConnectSettings.isSupported
+                SettingsSearchCondition.HEALTH_CONNECT_HEART_RATE -> HealthConnectSettings.isSupported && heartRateEnabled
                 SettingsSearchCondition.LIBRE2_IDENTITY -> showLibre2Identity
                 SettingsSearchCondition.APP_TREND -> showAppTrend
                 SettingsSearchCondition.NIGHTSCOUT_UPLOAD -> nightscoutUploadMode
@@ -278,7 +296,6 @@ fun ExpressiveSettingsScreen(
                     hiddenRows.nightscoutFollowSendsTreatments
                 }
                 SettingsSearchCondition.JOURNAL_QUICK_ADD -> journalEnabled && journalQuickAddButton
-                SettingsSearchCondition.JOURNAL_HEALTH_ACTIVITY -> journalEnabled && healthConnectActivity
                 SettingsSearchCondition.SYAI -> showSyai
                 SettingsSearchCondition.LUMIFLEX -> showLumiflex
                 SettingsSearchCondition.GLUCOSE_CHART_DOTS -> chartDotsEnabled
@@ -293,6 +310,7 @@ fun ExpressiveSettingsScreen(
                 SettingsSearchCondition.CLONE_CUSTOM_SERVER -> hiddenRows.customCloneServer
                 SettingsSearchCondition.CLONE_CUSTOM_RENDEZVOUS -> hiddenRows.customRendezvous
                 SettingsSearchCondition.APP_UPDATES_SUPPORTED -> hiddenRows.appUpdatesSupported
+                SettingsSearchCondition.CONNECTED_METER -> showAutoMeterCalibration
             }
         }
     }
@@ -346,17 +364,22 @@ fun ExpressiveSettingsScreen(
             }
         }.joinToString(" · ")
     }
-    // Names of the apps on this phone that currently receive readings, so the row
+    // Names of the apps on this phone that currently receive broadcasts, so the row
     // answers "who gets my glucose?" without opening it.
     val phoneAppsLabel = buildList {
         if (xdripEnabled) add(stringResource(R.string.settings_app_name_xdrip))
         if (xdripFollowerEnabled) add(stringResource(R.string.xdrip_follower_title))
         if (patchedLibreEnabled) add(stringResource(R.string.settings_app_name_patched_libre))
         if (glucodataBroadcastEnabled) add(stringResource(R.string.settings_app_name_glucodata))
-        if (healthConnectEnabled) {
-            add(stringResource(R.string.health_connect_title))
-        }
     }.joinToString(" · ").ifEmpty { stringResource(R.string.settings_phone_apps_none) }
+    val healthConnectLabel = buildList {
+        if (healthConnectEnabled) add(stringResource(R.string.health_connect_export_glucose_title))
+        if (healthConnectActivity) add(stringResource(R.string.health_connect_import_activity_title))
+        if (healthConnectWeight) add(stringResource(R.string.health_connect_import_weight_title))
+        if (healthConnectBloodPressure) add(stringResource(R.string.health_connect_import_blood_pressure_title))
+        if (heartRateEnabled) add(stringResource(R.string.health_connect_import_heart_rate_title))
+        if (healthConnectRestingHeartRate) add(stringResource(R.string.health_connect_import_resting_heart_rate_title))
+    }.joinToString(" · ").ifEmpty { stringResource(R.string.settings_health_connect_desc) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -704,6 +727,19 @@ fun ExpressiveSettingsScreen(
                 position = CardPosition.TOP,
                 onClick = { navController.navigate("settings/phone-apps") }
             )
+        }
+        if (HealthConnectSettings.isSupported) {
+            item(key = "sharing_health_connect", contentType = "settings_row") {
+                SettingsItem(
+                    title = stringResource(R.string.health_connect_title),
+                    subtitle = healthConnectLabel,
+                    icon = Symbols.HealthAndSafetyFilled,
+                    iconTint = MaterialTheme.colorScheme.secondary,
+                    position = CardPosition.MIDDLE,
+                    modifier = rowGapModifier,
+                    onClick = { navController.navigate("settings/health-connect") }
+                )
+            }
         }
         item(key = "sharing_nightscout", contentType = "settings_nav_switch") {
             SettingsNavSwitchItem(
@@ -1055,13 +1091,24 @@ fun ExpressiveSettingsScreen(
 
         // === ABOUT ===
         item(key = "about") {
+            val uriHandler = LocalUriHandler.current
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                tk.glucodata.ui.components.GlucyLockup(
+                    badgeSize = 40.dp,
+                    wordmarkColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.glucy_former_name),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(8.dp))
                 // ui-guardrails: allow text_literal - a version number, the same in every language
@@ -1070,6 +1117,16 @@ fun ExpressiveSettingsScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                TextButton(
+                    onClick = {
+                        runCatching { uriHandler.openUri("https://$GLUCY_WEBSITE_HOST/") }
+                            .onFailure { Toast.makeText(context, R.string.wentwrong, Toast.LENGTH_SHORT).show() }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = ButtonDefaults.TextButtonContentPadding,
+                ) {
+                    Text(GLUCY_WEBSITE_HOST)
+                }
             }
         }
     }

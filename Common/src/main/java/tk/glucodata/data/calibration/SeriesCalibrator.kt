@@ -32,11 +32,16 @@ internal class SeriesCalibrator(
     private val algorithm: String,
     private val tuning: CalibrationTuning,
     private val applyToPast: Boolean,
+    private val historyGraceMs: Long? = null,
 ) {
     private val sortedTimestamps: LongArray =
         LongArray(allPoints.size) { allPoints[it].timestamp }.also { it.sort() }
-    private val resolvedByRank = HashMap<Int, List<CalPoint>>()
+    private val sortedArrivals = if (historyGraceMs != null) {
+        allPoints.map { it.arrivedAtMs }.filter { it > 0L }.sorted().toLongArray()
+    } else LongArray(0)
+    private val resolvedByRank = HashMap<Long, List<CalPoint>>()
     private val results = LongFloatResultCache()
+    private val historicalResults by lazy(LazyThreadSafetyMode.NONE) { LongFloatResultCache() }
 
     /**
      * Same contract as `CalibrationManager.getCalibratedValue`: a value that is
@@ -51,14 +56,38 @@ internal class SeriesCalibrator(
         if (!value.isFinite() || value <= 0f) return value
         val valueBits = java.lang.Float.floatToRawIntBits(value)
         results.get(timestamp, valueBits)?.let { return it }
-        val calibrated = compute(value, timestamp)
+        val calibrated = compute(value, timestamp, Long.MAX_VALUE)
         results.put(timestamp, valueBits, calibrated)
         return calibrated
     }
 
-    private fun compute(value: Float, timestamp: Long): Float {
-        val points = resolvedByRank.getOrPut(rankOf(timestamp)) {
-            CalibrationMath.resolvePointsForTimestamp(allPoints, timestamp, earliestPoint, tuning)
+    /** Display fallback for a minute that has no recorded value. */
+    @Synchronized
+    fun calibrateHistorical(value: Float, timestamp: Long): Float {
+        val graceMs = historyGraceMs ?: return calibrate(value, timestamp)
+        if (!value.isFinite() || value <= 0f) return value
+        // Match ReadingDisplay: the record seals at the grace boundary of
+        // its minute, not at the grace boundary of the sample's seconds.
+        val cutoff = tk.glucodata.chart.MainSensorOwnership.minuteOf(timestamp) + graceMs - 1L
+        if (sortedArrivals.isEmpty() || sortedArrivals.last() <= cutoff) return calibrate(value, timestamp)
+        val valueBits = java.lang.Float.floatToRawIntBits(value)
+        historicalResults.get(timestamp, valueBits)?.let { return it }
+        return compute(value, timestamp, cutoff).also { historicalResults.put(timestamp, valueBits, it) }
+    }
+
+    private fun compute(value: Float, timestamp: Long, cutoff: Long): Float {
+        // A fingerstick's anchor time is not the time it became available.
+        // Old unseen readings ignore a later arrival just as sealed ones do.
+        val arrivalRank = rankOf(cutoff, sortedArrivals)
+        val rank = (rankOf(timestamp, sortedTimestamps).toLong() shl 32) or arrivalRank.toLong()
+        val points = resolvedByRank.getOrPut(rank) {
+            val available = if (arrivalRank == sortedArrivals.size) allPoints else {
+                allPoints.filter { it.arrivedAtMs <= cutoff }
+            }
+            val earliest = if (available === allPoints) earliestPoint else {
+                available.filter { it.isEnabled }.minByOrNull { it.timestamp }
+            }
+            CalibrationMath.resolvePointsForTimestamp(available, timestamp, earliest, tuning)
         }
         if (points.isEmpty()) return value
         val computation = CalibrationMath.computeAlgorithm(
@@ -82,12 +111,12 @@ internal class SeriesCalibrator(
     }
 
     /** How many calibration points are at or before [timestamp]. */
-    private fun rankOf(timestamp: Long): Int {
+    private fun rankOf(timestamp: Long, timestamps: LongArray): Int {
         var low = 0
-        var high = sortedTimestamps.size
+        var high = timestamps.size
         while (low < high) {
             val mid = (low + high) ushr 1
-            if (sortedTimestamps[mid] <= timestamp) low = mid + 1 else high = mid
+            if (timestamps[mid] <= timestamp) low = mid + 1 else high = mid
         }
         return low
     }

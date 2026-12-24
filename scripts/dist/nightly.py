@@ -13,18 +13,20 @@ import tempfile
 
 import dist
 
-REPO = 'ctqvva/JugglucoNG'
+import official_repo
+
+REPO = official_repo.LEGACY_NAME
 KEEP = 3
 TAG_PATTERN = r'nightly-(\d{4}-\d{2}-\d{2})-([0-9a-f]{12})'
 MARKER_PATTERN = r'<!-- juggluco-nightly:([0-9a-f]{40}) -->'
 
 
 def api(path):
-    return json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPO}/{path}'], text=True))
+    return json.loads(subprocess.check_output(['gh', 'api', f'repos/{official_repo.name()}/{path}'], text=True))
 
 
 def releases():
-    pages = json.loads(subprocess.check_output(['gh', 'api', '--paginate', '--slurp', f'repos/{REPO}/releases'], text=True))
+    pages = json.loads(subprocess.check_output(['gh', 'api', '--paginate', '--slurp', f'repos/{official_repo.name()}/releases'], text=True))
     return [r for page in pages for r in page]
 
 
@@ -133,7 +135,8 @@ def decision(sha, day, items):
 
 
 def trusted_context():
-    if os.environ.get('GITHUB_REPOSITORY') != REPO or os.environ.get('GITHUB_REF') != 'refs/heads/main':
+    official_repo.require_context()
+    if os.environ.get('GITHUB_REF') != 'refs/heads/main':
         raise ValueError('Nightlies run only from the official main branch')
     return os.environ['GITHUB_SHA']
 
@@ -149,15 +152,15 @@ def summary(message):
 def notes(sha, tag, previous):
     day = re.fullmatch(TAG_PATTERN, tag)[1]
     version, code = dist.version()
-    changes = (f'https://github.com/{REPO}/compare/{previous["tag_name"]}...{sha}' if previous
-               else f'https://github.com/{REPO}/commit/{sha}')
+    changes = (f'https://github.com/{official_repo.name()}/compare/{previous["tag_name"]}...{sha}' if previous
+               else f'https://github.com/{official_repo.name()}/commit/{sha}')
     changes_label = 'Changes since the previous nightly' if previous else 'Source commit (first nightly)'
     return f'''<!-- juggluco-nightly:{sha} -->
 > **Experimental nightly — for testing only.** Automatically built from merged main changes.
 > May contain untested changes affecting readings, alarms or sensor connectivity.
 > Do not rely on this build for treatment decisions or critical alarms.
 
-Nightly **{day} (UTC)**, source [{sha}](https://github.com/{REPO}/commit/{sha}).
+Nightly **{day} (UTC)**, source [{sha}](https://github.com/{official_repo.name()}/commit/{sha}).
 [{changes_label}]({changes}).
 
 These production-signed APKs replace the matching existing installation and keep its data.
@@ -181,7 +184,7 @@ def prune(items):
         if f'/download/{tag}/' in pinned:
             continue
         source_sha(release)  # Metadata/tag must still identify the same snapshot.
-        subprocess.run(['gh', 'release', 'delete', tag, '--repo', REPO, '--cleanup-tag', '--yes'], check=True)
+        subprocess.run(['gh', 'release', 'delete', tag, '--repo', official_repo.name(), '--cleanup-tag', '--yes'], check=True)
 
 
 def publication_helper():

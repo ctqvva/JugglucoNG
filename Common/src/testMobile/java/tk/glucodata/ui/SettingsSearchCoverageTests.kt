@@ -44,13 +44,13 @@ class SettingsSearchCoverageTests {
         )
         because(
             "a status line or a list entry, not a setting",
-            "app_updates_installed_title", "app_updates_latest_title", "config", "status", "watch_none_found",
+            "app_updates_installed_title", "app_updates_latest_title",
             "garmin_sdk_ready", "garmin_registered", "garmin_last_send", "garmin_last_received",
             "garmin_queued_messages", "glucose_meters_other", "insulin_pens_none", "insulin_pen_name",
         )
         because(
             "an action or a way into a sub-list, found through the screen that holds it",
-            "api_source_settings_title", "lumiflex_manage_followers",
+            "api_source_settings_title", "lumiflex_manage_followers", "advanced_title",
             "mq_follower_settings_title", "sensor_handover_old_action_title", "sendnow",
         )
         because(

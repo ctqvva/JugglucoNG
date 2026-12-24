@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  No Category element: the documented default groups this face with the
+  other uncategorised faces at the bottom of the picker. Declaring the
+  sample's literal CATEGORY_EMPTY is one of the things the standalone
+  sideloaded package had when the Xiaomi Watch 5 picker locked onto it
+  (verified on device), so the category is left unset.
+
+  Editable is true so the two bottom complication slots can be changed
+  in the watch-face editor; they default to the system watch-battery
+  and step-count providers. The glucose and chart slots stay fixed
+  (isCustomizable="FALSE" in watchface.xml): they are the point of
+  this face, preset to the JugglucoNG providers. The picker lock-in
+  happened with a standalone sideloaded package, editable and fixed
+  alike; this face is delivered by Watch Face Push instead, and
+  switching away from it in the picker still needs confirming on the
+  Xiaomi Watch 5 once a nightly carries it.
+-->
+<WatchFaceInfo>
+    <Preview value="@drawable/preview" />
+    <Editable value="true" />
+    <MultipleInstancesAllowed value="false" />
+</WatchFaceInfo>

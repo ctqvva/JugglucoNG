@@ -27,8 +27,14 @@ Carbohydrate is counted the way a European label counts it: without the fibre.
   holds the names. To add a food, add a line to both and run the script.
 - **Open Food Facts**: © Open Food Facts contributors, Open Database License. Read through the
   project's public API.
-- **Food tables**: McCance and Widdowson's Composition of Foods Integrated Dataset, compiled
-  into the native library by upstream Juggluco.
+- **Food tables**: McCance and Widdowson's Composition of Foods Integrated Dataset 2021
+  (CoFID), compiled into the native library by upstream Juggluco. Contains public sector
+  information licensed under the Open Government Licence v3.0. The names are English;
+  `Common/src/mobile/assets/foods/reference_names.tsv` adds a name per app language, keyed by
+  the exact English label (one `en` column plus one column per language, so far `es`). The
+  translations are ours, machine-assisted and reviewed, not part of CoFID; values and food
+  identity (`ref:<id>`) are unchanged. `ReferenceFoodsTests` checks the table covers every
+  label in `Common/src/main/cpp/foods/alldata.dat`.
 
 ## Importing your own table
 
