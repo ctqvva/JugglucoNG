@@ -96,12 +96,35 @@ class Libre3ProvisioningTest {
         assertTrue(runCatching { Libre3IdentityProvisioning.decodeDownload(large) }.isFailure)
     }
 
-    @Test fun publicDefaultDownloadMatchesThePinnedBundleWhenExplicitlyRequested() {
+    @Test fun publicPrimaryMirrorMatchesThePinnedBundleWhenExplicitlyRequested() {
         org.junit.Assume.assumeTrue(System.getenv("LIBRE3_VERIFY_PUBLIC_SOURCE") == "1")
-        val source = Libre3IdentityProvisioning.defaultSource
+        val default = Libre3IdentityProvisioning.defaultSource
+        val source = default.copy(urls = listOf(default.urls.first()))
         val data = Libre3IdentityProvisioning.fetch(source)
         assertEquals(source.sha256, Libre3IdentityProvisioning.sha256Hex(data))
         assertTrue(Libre3IdentityProvisioning.validate(data, source.sha256).isNotEmpty())
+    }
+
+    @Test fun downloadAcceptsOpaqueContentAcrossGatewayRedirect() {
+        val requests = mutableListOf<String>()
+        val payload = Libre3IdentityProvisioning.httpsGet("https://example.test/identity") { url ->
+            object : java.net.HttpURLConnection(url) {
+                override fun connect() = Unit
+                override fun disconnect() = Unit
+                override fun usingProxy() = false
+                override fun getResponseCode(): Int {
+                    requests += getRequestProperty("Accept")
+                    return if (url.host == "example.test") 302 else 200
+                }
+                override fun getHeaderField(name: String): String? =
+                    if (name == "Location" && !getRequestProperty("Accept").contains("application/json"))
+                        "//bundle.example.test/identity" else null
+                override fun getContentLengthLong() = bytes.size.toLong()
+                override fun getInputStream() = ByteArrayInputStream(bytes)
+            }
+        }
+        assertEquals(listOf("*/*", "*/*"), requests)
+        assertTrue(payload.contentEquals(bytes))
     }
 
     @Test fun redirectsMustStayOnHttps() {
