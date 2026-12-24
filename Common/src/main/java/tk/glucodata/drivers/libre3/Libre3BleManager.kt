@@ -502,6 +502,12 @@ class Libre3BleManager(sensorId: String) :
         Log.i(TAG, "$sensorId: connected to ${gatt.device?.address}")
         linkUp = true
         connectTime = System.currentTimeMillis()
+        // Match the legacy Libre 3 callback. A priority hint must never block discovery.
+        try {
+            setpriority(gatt)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "$sensorId: connection priority unavailable (${e.javaClass.simpleName})")
+        }
         handler.removeCallbacks(reconnectRunnable)
         armSetupDeadline()
         phase = Phase.DISCOVERING
@@ -529,7 +535,13 @@ class Libre3BleManager(sensorId: String) :
         runCatching { gatt.close() }
         if (mBluetoothGatt === gatt) mBluetoothGatt = null
         classifyLinkLossDuringHandshake(status)
-        Log.i(TAG, "$sensorId: disconnected status=$status in $phase")
+        // Stage and operation labels distinguish incomplete writes from waiting for a
+        // sensor reply. Never include the security payload or pairing material here.
+        val progress = if (phase == Phase.AUTHENTICATING) {
+            val pending = (opInFlight as? GattOp.Write)?.label ?: "none"
+            " stage=${handshake?.stage} pending=$pending"
+        } else ""
+        Log.i(TAG, "$sensorId: disconnected status=$status in $phase$progress")
         noteLossOfSignal(System.currentTimeMillis())
         endLink()
         scheduleReconnect()
