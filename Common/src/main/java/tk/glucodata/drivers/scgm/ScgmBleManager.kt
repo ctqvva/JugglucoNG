@@ -79,6 +79,8 @@ class ScgmBleManager(
     @Volatile private var historyEndIndex = 0
     @Volatile private var historyPageRetries = 0
     @Volatile private var lastRealtimeAtMs = 0L
+    @Volatile private var latestNativeReading: VirtualGlucoseSensorBridge.Reading? = null
+    @Volatile private var historyNativeWindowPending = true
     @Volatile private var silentConnectAttempts = 0
     @Volatile private var nextConnectAllowedAtMs = 0L
     @Volatile private var connectScheduled = false
@@ -128,6 +130,11 @@ class ScgmBleManager(
 
     private val historyReplyTimeoutRunnable = Runnable {
         if (stop || !isReadingHistory) return@Runnable
+        if (synchronized(rxLock) { rxBuffer.size() > 0 }) {
+            Log.w(TAG, "Incomplete SCGM history reply before timeout — resetting session")
+            resetFailedSession()
+            return@Runnable
+        }
         if (historyPageRetries >= MAX_HISTORY_PAGE_RETRIES) {
             Log.w(TAG, "SCGM history page $historyExpectedStart missing after $historyPageRetries retries")
             resetFailedSession()
@@ -151,6 +158,36 @@ class ScgmBleManager(
             }
             mainHandler.postDelayed(this, 60_000L)
         }
+    }
+
+    private val nativeWindowFallbackRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (stop || !historyNativeWindowPending) return
+            if (isReadingHistory) {
+                mainHandler.postDelayed(nativeWindowFallbackRunnable, 10_000L)
+                return
+            }
+            historyNativeWindowPending = false
+            mirrorLatestReadingToNative()
+        }
+    }
+
+    private fun mirrorLatestReadingToNative() {
+        val sensorId = SerialNumber ?: return
+        val reading = latestNativeReading ?: return
+        VirtualGlucoseSensorBridge.mirrorToNative(
+            sensorId,
+            listOf(reading),
+            "SCGM",
+            ManagedSensorUiFamily.SCGM,
+        )
+    }
+
+    private fun markHistoryNativeWindowReady() {
+        if (!historyNativeWindowPending) return
+        historyNativeWindowPending = false
+        mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
+        mirrorLatestReadingToNative()
     }
 
     private fun clearHistoryState() {
@@ -470,6 +507,8 @@ class ScgmBleManager(
         enqueue(ScgmParser.currentResult())
         mainHandler.removeCallbacks(livePollRunnable)
         mainHandler.postDelayed(livePollRunnable, 60_000L)
+        mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
+        mainHandler.postDelayed(nativeWindowFallbackRunnable, 10_000L)
     }
 
     override fun onCharacteristicWrite(
@@ -607,6 +646,7 @@ class ScgmBleManager(
         clearWriteTimeout()
         mainHandler.removeCallbacks(historyReplyTimeoutRunnable)
         mainHandler.removeCallbacks(livePollRunnable)
+        mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
         synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
             txQueue.clear()
@@ -711,7 +751,10 @@ class ScgmBleManager(
         }
         val oldestRetained = (inquiry.latestIndex - inquiry.dataCount + 1).coerceAtLeast(1)
         val start = maxOf(requested, oldestRetained)
-        if (start > inquiry.latestIndex) return
+        if (start > inquiry.latestIndex) {
+            markHistoryNativeWindowReady()
+            return
+        }
         val gapCount = inquiry.latestIndex - start + 1
         val shouldRead = ScgmParser.shouldRead(inquiry.dataCount, nextBrokePosition, inquiry.latestIndex)
         val remainingCount = if (shouldRead > 0) shouldRead else minOf(gapCount, inquiry.dataCount.coerceAtLeast(1))
@@ -758,7 +801,7 @@ class ScgmBleManager(
             ?: lastPid.takeIf { it > 0 }
             ?: ScgmParser.lastPidFromBoot(now, bootAtSeconds)
         val samples = page.adc.mapIndexed { position, adc ->
-            val index = page.startIndex + 1 + position
+            val index = page.startIndex + position
             ScgmParser.historyTimeMs(index, referencePid, referenceTime, useAtMs) to adc
         }
         when (storeBatch(samples)) {
@@ -771,15 +814,17 @@ class ScgmBleManager(
                 clearHistoryState()
                 return
             }
-            BatchStore.STORED, BatchStore.EMPTY -> Unit
+            BatchStore.STORED -> markHistoryNativeWindowReady()
+            BatchStore.EMPTY -> Unit
         }
-        val lastIndex = page.startIndex + page.count
-        if (lastIndex >= nextBrokePosition) {
-            nextBrokePosition = lastIndex + 1
+        val nextPosition = page.startIndex + page.count
+        if (nextPosition >= nextBrokePosition) {
+            nextBrokePosition = nextPosition
             Applic.app?.let { ScgmRegistry.setNextBrokePosition(it, nextBrokePosition) }
         }
-        historyExpectedStart = lastIndex + 1
+        historyExpectedStart = nextPosition
         if (historyExpectedStart > historyEndIndex) {
+            markHistoryNativeWindowReady()
             clearHistoryState()
         } else {
             requestHistoryPage()
@@ -792,17 +837,21 @@ class ScgmBleManager(
         if (mmol <= 0.0) return
         val mgdl = (mmol * ScgmConstants.MGDL_PER_MMOL).toFloat()
         if (mgdl !in 1f..600f) return
+        val reading = VirtualGlucoseSensorBridge.Reading(now, mgdl)
         synchronized(readingLock) {
             if (stop) return
             val sensorId = SerialNumber ?: return
+            latestNativeReading = reading
             markLocalReadingAccepted(now)
             HistorySyncAccess.storeCurrentReadingAsync(now, mgdl, 0f, 0f, sensorId)
-            VirtualGlucoseSensorBridge.mirrorToNative(
-                sensorId,
-                listOf(VirtualGlucoseSensorBridge.Reading(now, mgdl)),
-                "SCGM",
-                ManagedSensorUiFamily.SCGM,
-            )
+            if (!historyNativeWindowPending) {
+                VirtualGlucoseSensorBridge.mirrorToNative(
+                    sensorId,
+                    listOf(reading),
+                    "SCGM",
+                    ManagedSensorUiFamily.SCGM,
+                )
+            }
             SuperGattCallback.processExternalCurrentReading(
                 sensorId,
                 LiveReadingLanes.stock(ScgmParser.displayValue(mmol, Applic.unit), Float.NaN),
@@ -837,12 +886,16 @@ class ScgmBleManager(
             ) {
                 return BatchStore.FAILED
             }
-            VirtualGlucoseSensorBridge.mirrorToNative(
+            val mirrored = VirtualGlucoseSensorBridge.mirrorToNativeCounted(
                 sensorId,
                 decoded.map { VirtualGlucoseSensorBridge.Reading(it.first, it.second) },
                 "SCGM history",
                 ManagedSensorUiFamily.SCGM,
             )
+            if (!mirrored.complete) {
+                Log.w(TAG, "Native mirror accepted ${mirrored.stored}/${mirrored.writable} SCGM history points")
+                return BatchStore.FAILED
+            }
         }
         UiRefreshBus.requestDataRefresh()
         return BatchStore.STORED
@@ -863,6 +916,7 @@ class ScgmBleManager(
         deviceVerified = false
         clearHistoryState()
         mainHandler.removeCallbacks(livePollRunnable)
+        mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
         mainHandler.removeCallbacksAndMessages(null)
         synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
@@ -885,6 +939,7 @@ class ScgmBleManager(
         deviceVerified = false
         clearHistoryState()
         mainHandler.removeCallbacks(livePollRunnable)
+        mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
         mainHandler.removeCallbacksAndMessages(null)
         synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
@@ -913,6 +968,7 @@ class ScgmBleManager(
         deviceVerified = false
         clearHistoryState()
         mainHandler.removeCallbacks(livePollRunnable)
+        mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
         synchronized(rxLock) { rxBuffer.reset() }
         runCatching { closeGattTransport() }
         if (wipeData) Applic.app?.let { ScgmRegistry.clear(it) }
@@ -937,6 +993,7 @@ class ScgmBleManager(
         deviceVerified = false
         clearHistoryState()
         mainHandler.removeCallbacks(livePollRunnable)
+        mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
         synchronized(rxLock) { rxBuffer.reset() }
         runCatching { closeGattTransport() }
     }

@@ -121,6 +121,12 @@ class ZikiBleManager(
     private var lastReading: ZikiCurrentSnapshot? = null
 
     @Volatile
+    private var latestNativeReading: VirtualGlucoseSensorBridge.Reading? = null
+
+    @Volatile
+    private var historyNativeWindowPending = true
+
+    @Volatile
     private var lastLiveAdc = -1
 
     @Volatile
@@ -163,6 +169,18 @@ class ZikiBleManager(
             // callback for this one would clear the replacement's in-flight flag.
             Log.w(TAG, "No write callback; resetting the link")
             failLink("write callback timeout")
+        }
+    }
+
+    private val nativeWindowFallbackRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (stop || !historyNativeWindowPending) return
+            if (syncActive) {
+                handler.postDelayed(nativeWindowFallbackRunnable, 10_000L)
+                return
+            }
+            historyNativeWindowPending = false
+            mirrorLatestReadingToNative()
         }
     }
 
@@ -527,6 +545,8 @@ class ZikiBleManager(
         }, 150L)
         handler.removeCallbacks(livePollRunnable)
         handler.postDelayed(livePollRunnable, 60_000L)
+        handler.removeCallbacks(nativeWindowFallbackRunnable)
+        handler.postDelayed(nativeWindowFallbackRunnable, 10_000L)
         UiRefreshBus.requestStatusRefresh()
     }
 
@@ -706,18 +726,39 @@ class ZikiBleManager(
         publishCurrent(now, mmol, adc)
     }
 
+    private fun mirrorLatestReadingToNative() {
+        val reading = latestNativeReading ?: return
+        VirtualGlucoseSensorBridge.mirrorToNative(
+            sensorCode,
+            listOf(reading),
+            "Ziki",
+            ManagedSensorUiFamily.ZIKI,
+        )
+    }
+
+    private fun markHistoryNativeWindowReady() {
+        if (!historyNativeWindowPending) return
+        historyNativeWindowPending = false
+        handler.removeCallbacks(nativeWindowFallbackRunnable)
+        mirrorLatestReadingToNative()
+    }
+
     private fun publishCurrent(timestampMs: Long, mmol: Float, adc: Int) {
         val mgdl = mmol * MGDL_PER_MMOL
+        val reading = VirtualGlucoseSensorBridge.Reading(timestampMs = timestampMs, glucoseMgdl = mgdl)
         synchronized(readingLock) {
             if (stop) return
             markLocalReadingAccepted(timestampMs)
             HistorySyncAccess.storeCurrentReadingAsync(timestampMs, mgdl, 0f, 0f, sensorCode)
-            VirtualGlucoseSensorBridge.mirrorToNative(
-                sensorCode,
-                listOf(VirtualGlucoseSensorBridge.Reading(timestampMs = timestampMs, glucoseMgdl = mgdl)),
-                "Ziki",
-                ManagedSensorUiFamily.ZIKI,
-            )
+            latestNativeReading = reading
+            if (!historyNativeWindowPending) {
+                VirtualGlucoseSensorBridge.mirrorToNative(
+                    sensorCode,
+                    listOf(reading),
+                    "Ziki",
+                    ManagedSensorUiFamily.ZIKI,
+                )
+            }
             reviveRemovedMirror()
             val live = if (Applic.unit == 1) mmol else mgdl
             SuperGattCallback.processExternalCurrentReading(
@@ -746,6 +787,7 @@ class ZikiBleManager(
             Log.i(TAG, "No flash history")
             syncActive = false
             phase = Phase.STREAMING
+            markHistoryNativeWindowReady()
             UiRefreshBus.requestStatusRefresh()
             return
         }
@@ -774,6 +816,7 @@ class ZikiBleManager(
         if (start >= flashTotal) {
             syncActive = false
             phase = Phase.STREAMING
+            markHistoryNativeWindowReady()
             UiRefreshBus.requestStatusRefresh()
             return
         }
@@ -848,6 +891,7 @@ class ZikiBleManager(
                     nativeFamily = ManagedSensorUiFamily.ZIKI,
                     failOnStorageError = true,
                 )
+                markHistoryNativeWindowReady()
             } catch (t: Throwable) {
                 // Do not advance the cursor over a page Room refused to store.
                 Log.e(TAG, "Flash page ${chunk.position} storage failed: ${t.message}")
@@ -874,6 +918,7 @@ class ZikiBleManager(
         syncActive = false
         syncRetries = 0
         phase = Phase.STREAMING
+        markHistoryNativeWindowReady()
         Log.i(TAG, "Flash history complete at $flashNext/$flashTotal")
         UiRefreshBus.requestStatusRefresh()
         UiRefreshBus.requestDataRefresh()
@@ -884,6 +929,7 @@ class ZikiBleManager(
         syncActive = false
         syncRetries = 0
         phase = Phase.STREAMING
+        markHistoryNativeWindowReady()
         Log.w(TAG, "Flash sync aborted: $reason (cursor=$flashNext/$flashTotal)")
         UiRefreshBus.requestStatusRefresh()
     }
@@ -1109,6 +1155,7 @@ class ZikiBleManager(
         handler.removeCallbacks(writeCompletionFallback)
         handler.removeCallbacks(setupTimeoutRunnable)
         handler.removeCallbacks(livePollRunnable)
+        handler.removeCallbacks(nativeWindowFallbackRunnable)
         clearSyncTimeout()
         syncActive = false
         syncRetries = 0

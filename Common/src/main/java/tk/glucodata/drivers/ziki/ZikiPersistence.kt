@@ -99,6 +99,11 @@ object ZikiPersistence {
         prefs(context).edit().putFloat(KEY_K, k).putFloat(KEY_B, b).apply()
     }
 
+    fun resetCalibration(context: Context, expectedCode: String? = null) {
+        if (!owns(context, expectedCode)) return
+        prefs(context).edit().remove(KEY_K).remove(KEY_B).apply()
+    }
+
     /** The first flash dump also dates the sensor: newest sample is "now", one per minute. */
     fun noteHistoryWindow(
         context: Context,
@@ -157,9 +162,8 @@ object ZikiPersistence {
         if (!owns(context, expectedCode)) return false
         if (candidate <= 0L) return false
         val stored = prefs(context).getLong(KEY_START_MS, 0L)
-        val baseline = stored.takeIf { it > 0L } ?: registeredAtMs(context)
         val selected = ZikiStartPolicy.selectStartMs(
-            storedStartMs = baseline,
+            storedStartMs = stored,
             candidateMs = candidate,
             nowMs = System.currentTimeMillis(),
         )

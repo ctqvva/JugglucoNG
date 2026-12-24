@@ -47,10 +47,18 @@ object ZikiRegistry {
         }
         ZikiPersistence.setSensorCode(context, code)
         retireAliasRecords(code)
-        if (calibrationK != null && calibrationB != null &&
+        val calibrationPair = if (calibrationK != null && calibrationB != null &&
             ZikiFormula.isPlausibleCalibration(calibrationK, calibrationB)
         ) {
-            ZikiPersistence.setCalibration(context, calibrationK, calibrationB)
+            calibrationK to calibrationB
+        } else {
+            null
+        }
+        if (calibrationPair != null) {
+            ZikiPersistence.setCalibration(context, calibrationPair.first, calibrationPair.second)
+        } else if (calibrationK == null && calibrationB == null) {
+            // Explicit blank pair: clear any saved calibration and restore built-in defaults.
+            ZikiPersistence.resetCalibration(context)
         }
 
         val blue = SensorBluetooth.blueone ?: return code
@@ -62,8 +70,11 @@ object ZikiRegistry {
         }
         if (SensorBluetooth.blueone === blue) {
             if (existing != null) {
-                if (calibrationK != null && calibrationB != null) {
-                    existing.applyCalibration(calibrationK, calibrationB)
+                when {
+                    calibrationPair != null ->
+                        existing.applyCalibration(calibrationPair.first, calibrationPair.second)
+                    calibrationK == null && calibrationB == null ->
+                        existing.applyCalibration(ZikiConstants.DEFAULT_K, ZikiConstants.DEFAULT_B)
                 }
                 Log.i(TAG, "Retrying existing Ziki driver for $code")
                 existing.softReconnect()

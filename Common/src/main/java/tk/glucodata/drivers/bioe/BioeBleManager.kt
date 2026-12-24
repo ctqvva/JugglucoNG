@@ -71,8 +71,11 @@ class BioeBleManager(
     @Volatile private var localPackageCount = 0
     @Volatile private var localGapRetries = 0
     @Volatile private var lastLiveAtMs = 0L
+    @Volatile private var lastLiveFrameAtMs = 0L
     @Volatile private var lastLiveMgdl = 0f
     @Volatile private var lastLiveAdc = -1
+    @Volatile private var latestNativeReading: VirtualGlucoseSensorBridge.Reading? = null
+    @Volatile private var historyNativeWindowPending = true
     @Volatile private var totalLocalCount = 0
     @Volatile private var firmwareInfo = ""
     @Volatile private var connectScheduled = false
@@ -130,6 +133,11 @@ class BioeBleManager(
 
     private val flashReplyTimeoutRunnable = Runnable {
         if (stop || flashNextOffset < 0) return@Runnable
+        if (synchronized(rxLock) { rxBuffer.size() > 0 }) {
+            Log.w(TAG, "Incomplete flash reply before timeout — resetting the link")
+            mBluetoothGatt?.let { failConnection(it) }
+            return@Runnable
+        }
         if (flashGapRetries >= MAX_FLASH_GAP_RETRIES) {
             Log.w(TAG, "Flash page $flashNextOffset did not arrive after $flashGapRetries retries")
             mBluetoothGatt?.let { failConnection(it) }
@@ -142,6 +150,11 @@ class BioeBleManager(
 
     private val localReplyTimeoutRunnable = Runnable {
         if (stop || localNextPackage < 0) return@Runnable
+        if (synchronized(rxLock) { rxBuffer.size() > 0 }) {
+            Log.w(TAG, "Incomplete local reply before timeout — resetting the link")
+            mBluetoothGatt?.let { failConnection(it) }
+            return@Runnable
+        }
         if (localGapRetries >= MAX_FLASH_GAP_RETRIES) {
             Log.w(TAG, "Local package $localNextPackage did not arrive after $localGapRetries retries")
             mBluetoothGatt?.let { failConnection(it) }
@@ -157,7 +170,7 @@ class BioeBleManager(
             if (stop) return
             if (phase == Phase.STREAMING) {
                 val now = System.currentTimeMillis()
-                val lastLive = lastLiveAtMs.takeIf { it > 0L } ?: connectTime
+                val lastLive = lastLiveFrameAtMs.takeIf { it > 0L } ?: connectTime
                 if (now - lastLive > 90_000L) {
                     Log.i(TAG, "Polling GET_DATA (no live frame for ${(now - lastLive) / 1000}s)")
                     enqueue(BioeParser.getRealtime())
@@ -165,6 +178,36 @@ class BioeBleManager(
             }
             mainHandler.postDelayed(this, 60_000L)
         }
+    }
+
+    private val nativeWindowFallbackRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (stop || !historyNativeWindowPending) return
+            if (flashNextOffset >= 0 || localNextPackage >= 0) {
+                mainHandler.postDelayed(nativeWindowFallbackRunnable, 10_000L)
+                return
+            }
+            historyNativeWindowPending = false
+            mirrorLatestReadingToNative()
+        }
+    }
+
+    private fun mirrorLatestReadingToNative() {
+        val sensorId = SerialNumber ?: return
+        val reading = latestNativeReading ?: return
+        VirtualGlucoseSensorBridge.mirrorToNative(
+            sensorId,
+            listOf(reading),
+            "BioE",
+            ManagedSensorUiFamily.BIOE,
+        )
+    }
+
+    private fun markHistoryNativeWindowReady() {
+        if (!historyNativeWindowPending) return
+        historyNativeWindowPending = false
+        mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
+        mirrorLatestReadingToNative()
     }
 
     private fun armFlashReplyTimeout() {
@@ -365,6 +408,7 @@ class BioeBleManager(
         clearWriteTimeout()
         clearReplyState()
         mainHandler.removeCallbacks(livePollRunnable)
+        mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
         synchronized(rxLock) { rxBuffer.reset() }
         mainHandler.removeCallbacks(scanTimeoutRunnable)
         synchronized(stateLock) {
@@ -446,6 +490,7 @@ class BioeBleManager(
                 clearWriteTimeout()
                 clearReplyState()
                 mainHandler.removeCallbacks(livePollRunnable)
+                mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
                 synchronized(rxLock) { rxBuffer.reset() }
                 synchronized(stateLock) {
                     txQueue.clear()
@@ -539,6 +584,8 @@ class BioeBleManager(
         requestHistoryBackfill()
         mainHandler.removeCallbacks(livePollRunnable)
         mainHandler.postDelayed(livePollRunnable, 60_000L)
+        mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
+        mainHandler.postDelayed(nativeWindowFallbackRunnable, 10_000L)
     }
 
     override fun onCharacteristicWrite(
@@ -683,7 +730,7 @@ class BioeBleManager(
     private fun handleRealtime(data: ByteArray) {
         val now = System.currentTimeMillis()
         val sample = BioeParser.parseRealtime(data, now) ?: return
-        lastLiveAtMs = now
+        lastLiveFrameAtMs = now
         publishLive(sample.adc, now)
     }
 
@@ -694,6 +741,7 @@ class BioeBleManager(
         if (count <= 0) {
             flashNextOffset = -1
             clearFlashReplyTimeout()
+            markHistoryNativeWindowReady()
             enqueue(BioeParser.inquireLocalData())
             return
         }
@@ -701,6 +749,7 @@ class BioeBleManager(
         val start = latestFlashIndex.coerceAtLeast(0)
         if (start >= count) {
             flashNextOffset = -1
+            markHistoryNativeWindowReady()
             return
         }
         // Pages are consumed strictly in order, one request at a time, so a lost
@@ -756,7 +805,8 @@ class BioeBleManager(
                 flashNextOffset = -1
                 return
             }
-            BatchStore.STORED, BatchStore.EMPTY -> Unit
+            BatchStore.STORED -> markHistoryNativeWindowReady()
+            BatchStore.EMPTY -> Unit
         }
         val nextIndex = batch.index + batch.count
         flashNextOffset = nextIndex
@@ -766,6 +816,7 @@ class BioeBleManager(
         }
         if (flashNextOffset >= flashInquiryCount) {
             flashNextOffset = -1
+            markHistoryNativeWindowReady()
         } else {
             requestFlashPage()
         }
@@ -778,6 +829,7 @@ class BioeBleManager(
         if (!inquiry.hasPackage || inquiry.packageCount <= 0) {
             localNextPackage = -1
             clearLocalReplyTimeout()
+            markHistoryNativeWindowReady()
             return
         }
         localPackageCount = inquiry.packageCount
@@ -826,12 +878,14 @@ class BioeBleManager(
                 localNextPackage = -1
                 return
             }
-            BatchStore.STORED, BatchStore.EMPTY -> Unit
+            BatchStore.STORED -> markHistoryNativeWindowReady()
+            BatchStore.EMPTY -> Unit
         }
         if (expected >= 0) {
             localNextPackage = batch.packageIndex + 1
             if (localNextPackage > localPackageCount) {
                 localNextPackage = -1
+                markHistoryNativeWindowReady()
             } else {
                 requestLocalPage()
             }
@@ -843,20 +897,24 @@ class BioeBleManager(
         if (mmol <= 0.0) return
         val mgdl = (mmol * BioeConstants.MGDL_PER_MMOL).toFloat()
         if (mgdl !in 1f..600f) return
+        val reading = VirtualGlucoseSensorBridge.Reading(now, mgdl)
         synchronized(readingLock) {
             if (stop || !deviceVerified) return
             val sensorId = SerialNumber ?: return
             lastLiveAtMs = now
             lastLiveMgdl = mgdl
             lastLiveAdc = adc
+            latestNativeReading = reading
             markLocalReadingAccepted(now)
             HistorySyncAccess.storeCurrentReadingAsync(now, mgdl, 0f, 0f, sensorId)
-            VirtualGlucoseSensorBridge.mirrorToNative(
-                sensorId,
-                listOf(VirtualGlucoseSensorBridge.Reading(now, mgdl)),
-                "BioE",
-                ManagedSensorUiFamily.BIOE,
-            )
+            if (!historyNativeWindowPending) {
+                VirtualGlucoseSensorBridge.mirrorToNative(
+                    sensorId,
+                    listOf(reading),
+                    "BioE",
+                    ManagedSensorUiFamily.BIOE,
+                )
+            }
             SuperGattCallback.processExternalCurrentReading(
                 sensorId,
                 LiveReadingLanes.stock(BioeParser.displayValue(mmol, Applic.unit), Float.NaN),
@@ -890,12 +948,16 @@ class BioeBleManager(
             ) {
                 return BatchStore.FAILED
             }
-            VirtualGlucoseSensorBridge.mirrorToNative(
+            val mirrored = VirtualGlucoseSensorBridge.mirrorToNativeCounted(
                 sensorId,
                 decoded.map { VirtualGlucoseSensorBridge.Reading(it.first, it.second) },
                 "BioE history",
                 ManagedSensorUiFamily.BIOE,
             )
+            if (!mirrored.complete) {
+                Log.w(TAG, "Native mirror accepted ${mirrored.stored}/${mirrored.writable} BioE history points")
+                return BatchStore.FAILED
+            }
         }
         UiRefreshBus.requestDataRefresh()
         return BatchStore.STORED
@@ -985,6 +1047,7 @@ class BioeBleManager(
         clearWriteTimeout()
         clearReplyState()
         mainHandler.removeCallbacks(livePollRunnable)
+        mainHandler.removeCallbacks(nativeWindowFallbackRunnable)
         synchronized(rxLock) { rxBuffer.reset() }
         synchronized(stateLock) {
             txQueue.clear()

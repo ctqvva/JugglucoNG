@@ -71,8 +71,16 @@ object VirtualGlucoseSensorBridge {
         nativeFamily: ManagedSensorUiFamily,
         primaryIsResolved: Boolean = true,
     ): VirtualSensorNativeMirror.Result = synchronized(mirrorLock) {
+        val windowMinutes = when (nativeFamily) {
+            ManagedSensorUiFamily.LIBRE3 -> 32 * 24 * 60
+            ManagedSensorUiFamily.BIOE,
+            ManagedSensorUiFamily.SCGM,
+            ManagedSensorUiFamily.NOVO,
+            ManagedSensorUiFamily.ZIKI -> 16 * 24 * 60
+            else -> VirtualSensorNativeMirror.WINDOW_MINUTES
+        }
         val result = runCatching { nativeMirror.mirrorCounted(sensorSerial, readings, logLabel, primaryIsResolved,
-            windowMinutes = if (nativeFamily == ManagedSensorUiFamily.LIBRE3) 32 * 24 * 60 else VirtualSensorNativeMirror.WINDOW_MINUTES,
+            windowMinutes = windowMinutes,
             allowRebase = nativeFamily != ManagedSensorUiFamily.LIBRE3) }
             .onFailure { Log.stack(TAG, "mirrorIntoNative($sensorSerial)", it) }
             .getOrDefault(VirtualSensorNativeMirror.Result(0, readings.size))
