@@ -157,7 +157,7 @@ internal fun OttaiFirmwareDialogContent(
     var working by remember { mutableStateOf(false) }
     var discardFailed by remember { mutableStateOf(false) }
     val stage = state?.stage
-    val installReady = stage == OttaiFirmwareStage.READY
+    val installReady = stage == OttaiFirmwareStage.READY && state?.linkClosed != true
     val canPrepare = state?.canPrepareNow == true
     val expired = state?.errorCode?.contains(OttaiCloudClient.BIZ_TOKEN_INVALID, true) == true
     LaunchedEffect(stage) {
@@ -172,6 +172,12 @@ internal fun OttaiFirmwareDialogContent(
             }
         }
     }
+    LaunchedEffect(state?.linkClosed) {
+        if (state?.linkClosed == true) {
+            if (action != FirmwareAction.DISCARD) working = false
+            action = null
+        }
+    }
     LaunchedEffect(closeWhenIdle, working) { if (closeWhenIdle && !working) onLeave() }
 
     val selected = action
@@ -181,7 +187,8 @@ internal fun OttaiFirmwareDialogContent(
     val canChooseMode = state == null && !loading && !pending && !managed
     val retry = if (state == null && pending && !managed && !loading && recoveryMode != null) {
         { onMode(recoveryMode) }
-    } else if (!managed && stage in setOf(OttaiFirmwareStage.FAILED, OttaiFirmwareStage.CHECK_FAILED)) onRetry else null
+    } else if (!managed &&
+        (stage in setOf(OttaiFirmwareStage.FAILED, OttaiFirmwareStage.CHECK_FAILED) || state?.linkClosed == true)) onRetry else null
 
     val primary = when {
         expired && onSignIn != null -> R.string.ottai_login_button to onSignIn
@@ -225,6 +232,7 @@ internal fun OttaiFirmwareDialogContent(
                     }))
                     else -> {
                         status?.let { Text(it) }
+                        if (state?.linkClosed == true) Text(stringResource(R.string.ottai_ota_link_closed))
                         if (checkRunning) LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                         if (canChooseMode) {
                             AdaptiveButtonRow {

@@ -400,6 +400,9 @@ internal class OttaiFirmwareSession private constructor(
                     retriedInitialConnect = true
                     log("connection_timeout_retry=wait_for_advertisement")
                     connect(done, afterTimeout = true)
+                } else if (linkEstablished && controller.state.stage in setOf(OttaiFirmwareStage.READY,
+                        OttaiFirmwareStage.NO_UPDATE, OttaiFirmwareStage.PREPARATION_READY)) {
+                    controller.linkLost("disconnected_status=$status")
                 } else {
                     failConnection(if (initialTimeout) OTTAI_SETUP_LINK_TIMEOUT else "disconnected_status=$status")
                 }
