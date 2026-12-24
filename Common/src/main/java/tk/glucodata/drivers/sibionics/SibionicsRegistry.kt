@@ -695,6 +695,36 @@ object SibionicsRegistry {
         SensorIdentity.invalidateCaches()
     }
 
+    internal data class HandoffCheckpoint(val startMs: Long, val nextIndex: Int, val state: ByteArray?) {
+        fun advances(localStartMs: Long, localNextIndex: Int): Boolean =
+            startMs > 0L && startMs == localStartMs && nextIndex > maxOf(1, localNextIndex)
+    }
+
+    /** These three fields belong to the same session and cursor. Do not import
+     * them independently over a pre-provisioned GS1 callback's local state. */
+    internal fun handoffCheckpointKeys(sensorId: String): Set<String> = setOf(
+        PREF_START_TIME_PREFIX + sensorId,
+        PREF_LAST_INDEX_PREFIX + sensorId,
+        PREF_ALGORITHM_STATE_PREFIX + sensorId,
+    )
+
+    internal fun incomingCheckpoint(sensorId: String, entries: Map<String, Any>): HandoffCheckpoint? {
+        val start = entries[PREF_START_TIME_PREFIX + sensorId] as? Long ?: return null
+        val index = entries[PREF_LAST_INDEX_PREFIX + sensorId] as? Int ?: return null
+        if (start <= 0L || index <= 1) return null
+        val encoded = entries[PREF_ALGORITHM_STATE_PREFIX + sensorId] as? String
+        val state = encoded?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
+        return HandoffCheckpoint(start, index, state)
+    }
+
+    internal fun saveHandoffCheckpoint(context: Context, sensorId: String, checkpoint: HandoffCheckpoint) {
+        prefs(context).edit().apply {
+            putInt(PREF_LAST_INDEX_PREFIX + sensorId, checkpoint.nextIndex)
+            if (checkpoint.state == null) remove(PREF_ALGORITHM_STATE_PREFIX + sensorId)
+            else putString(PREF_ALGORITHM_STATE_PREFIX + sensorId, Base64.getEncoder().encodeToString(checkpoint.state))
+        }.apply()
+    }
+
     fun loadLastIndex(context: Context, sensorId: String): Int =
         prefs(context).getInt(PREF_LAST_INDEX_PREFIX + sensorId, 0)
 

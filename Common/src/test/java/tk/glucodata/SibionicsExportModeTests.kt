@@ -14,6 +14,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import tk.glucodata.drivers.ManagedSensorViewModeStore
 import tk.glucodata.drivers.sibionics.SibionicsBleManager
+import tk.glucodata.drivers.sibionics.SibionicsRegistry
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = NativeHistoryTestApplication::class,
@@ -48,6 +49,44 @@ class SibionicsExportModeTests {
     }
 
     private fun driver() = SibionicsBleManager(sensor, 0L).also { drivers += it }
+
+    @Test
+    fun provisionedCallbackRefreshesNewerSameSessionCheckpointAtConnectionBoundary() {
+        val registry = tk.glucodata.drivers.sibionics.SibionicsRegistry
+        val context = Applic.app
+        val start = 1_760_000_000_000L
+        registry.saveStartTimeMs(context, sensor, start)
+        val algorithm = tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext(sensor)
+        val variant = registry.loadVariant(context, sensor)
+        val shortCode = registry.loadShortCode(context, sensor)
+        val sensitivity = tk.glucodata.drivers.sibionics.SibionicsSensitivity.sensitivityFor(
+            shortCode, variant, registry.loadProbeCode(context, sensor),
+        )
+        algorithm.configure(shortCode, sensitivity, variant)
+        val state = algorithm.snapshot()
+        registry.saveAlgorithmCheckpoint(context, sensor, 10, state)
+        val callback = driver()
+        callback.restoreFromPersistence(context)
+        SensorBluetooth.gattcallbacks.add(callback)
+        val cursor = SibionicsBleManager::class.java.getDeclaredField("lastIndex").apply { isAccessible = true }
+        val consume = SibionicsBleManager::class.java.getDeclaredMethod("consumeHandoffCheckpoint").apply { isAccessible = true }
+        assertEquals(10, cursor.getInt(callback))
+        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 15, state))
+        // Provisioning must not mutate the callback until a new connection starts.
+        assertEquals(10, cursor.getInt(callback))
+        consume.invoke(callback)
+        assertEquals(15, cursor.getInt(callback))
+        assertEquals(15, registry.loadLastIndex(context, sensor))
+        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 12, state))
+        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start + 60_000, 20, state))
+        consume.invoke(callback)
+        assertEquals(15, cursor.getInt(callback))
+        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 16, null))
+        consume.invoke(callback)
+        val recovery = SibionicsBleManager::class.java.getDeclaredField("startupRecoveryIndex").apply { isAccessible = true }
+        assertEquals(16, recovery.getInt(callback))
+        assertEquals(null, registry.loadAlgorithmState(context, sensor))
+    }
 
     @Test
     fun liveDriverWinsAndSwitchingPrimaryUpdatesNativeDespiteZeroUiPointer() {

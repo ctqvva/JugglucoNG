@@ -531,6 +531,57 @@ class SibionicsBleManager(
                 ?: SerialNumber
         )
 
+    private var pendingHandoffCheckpoint: SibionicsRegistry.HandoffCheckpoint? = null
+
+    @Synchronized
+    internal fun stageHandoffCheckpoint(checkpoint: SibionicsRegistry.HandoffCheckpoint) {
+        if (!checkpoint.advances(startTimeMs, maxOf(lastIndex, startupRecoveryIndex, rehydrationTargetIndex))) return
+        if (checkpoint.nextIndex <= (pendingHandoffCheckpoint?.nextIndex ?: 0)) return
+        pendingHandoffCheckpoint = checkpoint
+    }
+
+    /** Only consume a peer checkpoint at a new connection boundary. Never
+     * replace a running algorithm or mark a peer sample as locally received. */
+    private fun consumeHandoffCheckpoint() {
+        val checkpoint = pendingHandoffCheckpoint ?: return
+        if (mBluetoothGatt != null || phase != Phase.IDLE ||
+            SensorOwnershipRuntime.readsLocally(SerialNumber)) return
+        pendingHandoffCheckpoint = null
+        val context = Applic.app ?: return
+        if (!checkpoint.advances(startTimeMs, maxOf(lastIndex, startupRecoveryIndex, rehydrationTargetIndex,
+                SibionicsRegistry.loadLastIndex(context, SerialNumber)))) return
+        // A checkpoint is tied to factory calibration and algorithm selection.
+        // Leave the known local cursor intact when setup no longer agrees.
+        if (variant != SibionicsRegistry.loadVariant(context, SerialNumber) ||
+            shortCode != SibionicsRegistry.loadShortCode(context, SerialNumber) ||
+            probeCode != SibionicsRegistry.loadProbeCode(context, SerialNumber) ||
+            sensitivityOverride != SibionicsRegistry.loadAlgorithmSensitivityOverride(context, SerialNumber) ||
+            algorithmSelection != SibionicsRegistry.loadAlgorithmSelection(context, SerialNumber)) return
+        rebuildGeneration++
+        handler.removeCallbacks(rebuildLaunchRunnable)
+        startupRecoveryGeneration++
+        startupRecoveryRunning = false
+        val replacement = SibionicsAlgorithmContext(SerialNumber).apply {
+            configure(shortCode, sensitivity, variant, algorithmSelection)
+        }
+        val exact = replacement.restore(checkpoint.state) && replacement.hasExactContinuation(checkpoint.nextIndex)
+        algorithmRehydrating = false
+        rehydrationExpectedIndex = -1
+        rehydrationTargetIndex = 0
+        historyTransferActive = false
+        lastIndex = checkpoint.nextIndex
+        lastLiveAlgorithmIndexSeen = if (exact) lastIndex - 1 else -1
+        startupRecoveryIndex = if (exact) 0 else lastIndex
+        algorithmStateDirty = false
+        lastIndexDirty = false
+        if (exact) synchronized(algorithmLock) { algorithm = replacement }
+        // A missing/unusable snapshot must replay exact source inputs, not
+        // pretend that the old algorithm has already processed the new cursor.
+        SibionicsRegistry.saveHandoffCheckpoint(context, SerialNumber, if (exact) checkpoint else checkpoint.copy(state = null))
+        forceInitialLocalRebuild = algorithmSelection != SibionicsAlgorithmSelection.STOCK
+        rebuildAfterNextSourceSample = forceInitialLocalRebuild
+    }
+
     @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
         if (stop) return false
@@ -558,6 +609,7 @@ class SibionicsBleManager(
             noteLink(SibionicsLinkNotice.NOT_RESPONDING)
             prepareForReconnect()
         }
+        consumeHandoffCheckpoint()
         if (mActiveBluetoothDevice == null) {
             hydrateBluetoothDeviceFromAddress()
         }

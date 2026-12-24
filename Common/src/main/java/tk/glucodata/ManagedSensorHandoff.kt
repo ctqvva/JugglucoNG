@@ -10,6 +10,8 @@ import org.json.JSONObject
 import tk.glucodata.drivers.ManagedSensorIdentityRegistry
 import tk.glucodata.drivers.medtrum.MedtrumPersistence
 import tk.glucodata.drivers.medtrum.MedtrumRegistry
+import tk.glucodata.drivers.sibionics.SibionicsRegistry
+import tk.glucodata.drivers.sibionics.SibionicsBleManager
 
 object ManagedSensorHandoff {
     private const val LOG_ID = "ManagedSensorHandoff"
@@ -160,6 +162,14 @@ object ManagedSensorHandoff {
                 runCatching { Natives.finishSensorById(localMedtrumId) }
                     .onFailure { Log.stack(LOG_ID, "finishPreviousMedtrumMirror", it) }
             }
+            // Existing GS1 callbacks keep a private in-memory cursor. Transfer the
+            // complete checkpoint to that callback, not just its preferences.
+            val existingSibi = managedSensor?.takeIf { parts.managed }?.let { sensorId ->
+                SensorBluetooth.mygatts()?.filterIsInstance<SibionicsBleManager>()
+                    ?.firstOrNull { it.SerialNumber == sensorId }
+            }
+            val sibiKeys = existingSibi?.let { SibionicsRegistry.handoffCheckpointKeys(it.SerialNumber) }.orEmpty()
+            val sibiFields = HashMap<String, Any>()
             for (index in 0 until entries.length()) {
                 val entry = entries.optJSONObject(index) ?: continue
                 if (!applyMedtrum && incomingMedtrumId != null) {
@@ -172,7 +182,21 @@ object ManagedSensorHandoff {
                         continue
                     }
                 }
+                if (entry.optString("prefs") == MAIN_PREFS && entry.optString("key") in sibiKeys) {
+                    val key = entry.optString("key")
+                    when (entry.optString("type")) {
+                        "int" -> sibiFields[key] = entry.optInt("value")
+                        "long" -> sibiFields[key] = entry.optLong("value")
+                        "string" -> sibiFields[key] = entry.optString("value")
+                    }
+                    continue
+                }
                 importEntry(ctx, entry)
+            }
+            existingSibi?.let { driver ->
+                SibionicsRegistry.incomingCheckpoint(driver.SerialNumber, sibiFields)?.let {
+                    driver.stageHandoffCheckpoint(it)
+                }
             }
             if (applyMedtrum) {
                 val transferredAddr = MedtrumPersistence.getLastBtAddress(ctx).takeIf { it.isNotBlank() }
