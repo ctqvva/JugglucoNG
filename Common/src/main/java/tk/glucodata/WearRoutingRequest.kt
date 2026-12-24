@@ -1,114 +1,194 @@
 package tk.glucodata
 
 import android.content.Context
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * What the user asked each watch to do, as opposed to what the watch has since
- * proved it is doing.
- *
- * Direct-sensor routing is a two-phase protocol: the phone asks, the watch only
- * claims ownership once a connected driver has accepted a reading, and phone BLE
- * keeps running in between. The config screen used to bind its switches straight
- * to the confirmed native state, so every toggle sprang back to off within a
- * second and the request looked like it had been ignored. Remembering the
- * request lets the switch hold while the status line reports the real phase.
+ * proved it is doing. Each explicit route change has a durable phone-authored
+ * revision; acknowledgements concern the command, not BLE ownership.
  */
 object WearRoutingRequest {
     private const val PREFS = "wear_routing_request"
     private const val KEY_DIRECT = "direct."
     private const val KEY_ENTER = "enter."
     private const val KEY_SENSOR = "sensor."
+    private const val KEY_GENERATION = "route.generation."
+    private const val KEY_COMMAND_DIRECT = "route.direct."
+    private const val KEY_COMMAND_SENSOR = "route.sensor."
+    private const val KEY_ACK = "route.ack."
+    private const val RETRY_MS = 60_000L
+    private val retrying = ConcurrentHashMap.newKeySet<String>()
+    private val lastHandshakeSendMs = ConcurrentHashMap<String, Long>()
 
-    private fun prefs() = Applic.app
-        ?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun prefs() = Applic.app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    data class DirectSensorRoute(
-        val nodeId: String,
-    )
+    data class DirectSensorRoute(val nodeId: String)
 
-    @JvmStatic
-    fun directRequested(nodeId: String): Boolean =
-        prefs()?.getBoolean(KEY_DIRECT + nodeId, false) ?: false
+    @JvmStatic fun directRequested(nodeId: String): Boolean = prefs()?.getBoolean(KEY_DIRECT + nodeId, false) ?: false
+    @JvmStatic fun enterRequested(nodeId: String): Boolean = prefs()?.getBoolean(KEY_ENTER + nodeId, false) ?: false
+    @JvmStatic fun assignedSensor(nodeId: String): String? = prefs()?.getString(KEY_SENSOR + nodeId, null) ?: SensorIdentity.resolveMainSensor()
 
-    @JvmStatic
-    fun enterRequested(nodeId: String): Boolean =
-        prefs()?.getBoolean(KEY_ENTER + nodeId, false) ?: false
-
-    @JvmStatic
-    fun assignedSensor(nodeId: String): String? =
-        prefs()?.getString(KEY_SENSOR + nodeId, null) ?: SensorIdentity.resolveMainSensor()
-
-    fun record(nodeId: String, direct: Boolean, enter: Boolean, sensorId: String? = null) {
-        val editor = prefs()?.edit()
-            ?.putBoolean(KEY_DIRECT + nodeId, direct)
-            ?.putBoolean(KEY_ENTER + nodeId, enter)
-            ?: return
-        if (direct) {
-            SensorIdentity.canonicalSensorId(sensorId ?: assignedSensor(nodeId))
-                ?.takeIf { it.isNotBlank() }
-                ?.let { editor.putString(KEY_SENSOR + nodeId, it) }
-        } else {
-            editor.remove(KEY_SENSOR + nodeId)
+    /** Migration: an old build persisted the route but no revision. Preserve it and give it an ID. */
+    @Synchronized
+    internal fun currentCommand(nodeId: String): WearRouteProtocol.Command? {
+        val shared = prefs() ?: return null
+        val generation = shared.getLong(KEY_GENERATION + nodeId, 0L)
+        val direct = directRequested(nodeId)
+        val target = if (direct) assignedSensor(nodeId)?.let(SensorIdentity::canonicalSensorId) else shared.getString(KEY_COMMAND_SENSOR + nodeId, null)
+        if (direct && !SensorIdentity.isUsableSensorId(target)) return null
+        if (generation <= 0L && !direct) return null
+        val storedDirect = shared.getBoolean(KEY_COMMAND_DIRECT + nodeId, false)
+        val storedTarget = shared.getString(KEY_COMMAND_SENSOR + nodeId, null)
+        if (generation > 0L && storedDirect == direct && (!direct || storedTarget == target)) {
+            return WearRouteProtocol.Command(generation, direct, storedTarget)
         }
-        editor.apply()
+        // Also notices a preference changed by a downgraded legacy phone; do not
+        // reuse the old command revision for a new desired state.
+        return writeRoute(nodeId, direct, enterRequested(nodeId), target, generation)
     }
 
-    /**
-     * Revoke every direct route for [serial] and return the watches that need a
-     * stop command. The in-memory preference change is immediate, so ownership
-     * arbitration cannot release the phone again while the command is in flight.
-     */
-    @JvmStatic
-    fun revokeSensor(serial: String): List<DirectSensorRoute> = revokeMatching { assigned ->
-        SensorIdentity.matches(assigned, serial)
+    /** Record intent before transmitting; a peer can reply before the send Task completes. */
+    @Synchronized
+    internal fun record(nodeId: String, direct: Boolean, enter: Boolean, sensorId: String? = null): WearRouteProtocol.Command? {
+        val shared = prefs() ?: return null
+        val old = currentCommand(nodeId)
+        val target = if (direct) SensorIdentity.canonicalSensorId(sensorId ?: assignedSensor(nodeId)) else old?.serial ?: sensorId
+        if (direct && !SensorIdentity.isUsableSensorId(target)) return null
+        if (old == null && !direct) {
+            shared.edit().putBoolean(KEY_DIRECT + nodeId, false).putBoolean(KEY_ENTER + nodeId, enter).remove(KEY_SENSOR + nodeId).apply()
+            return null
+        }
+        if (old != null && old.direct == direct && (!direct || old.serial == target)) {
+            shared.edit().putBoolean(KEY_ENTER + nodeId, enter).apply()
+            return old
+        }
+        return writeRoute(nodeId, direct, enter, target, old?.generation ?: shared.getLong(KEY_GENERATION + nodeId, 0L))
     }
 
-    fun revokeFromWatch(nodeId: String, serial: String): Boolean {
-        if (!directRequested(nodeId) || !SensorIdentity.isUsableSensorId(serial)) return false
-        val assigned = assignedSensor(nodeId) ?: return false
-        if (!SensorIdentity.matches(assigned, serial)) return false
-        record(nodeId, false, enterRequested(nodeId))
+    private fun writeRoute(nodeId: String, direct: Boolean, enter: Boolean, target: String?, previous: Long): WearRouteProtocol.Command? {
+        val shared = prefs() ?: return null
+        val generation = WearRouteProtocol.nextGeneration(previous, System.currentTimeMillis())
+        val editor = shared.edit().putBoolean(KEY_DIRECT + nodeId, direct).putBoolean(KEY_ENTER + nodeId, enter)
+            .putLong(KEY_GENERATION + nodeId, generation).putBoolean(KEY_COMMAND_DIRECT + nodeId, direct)
+            .putString(KEY_COMMAND_SENSOR + nodeId, target).remove(KEY_ACK + nodeId)
+        if (direct) editor.putString(KEY_SENSOR + nodeId, target) else editor.remove(KEY_SENSOR + nodeId)
+        // This revision must survive a process restart before the peer can accept it.
+        return if (editor.commit()) WearRouteProtocol.Command(generation, direct, target) else null
+    }
+
+    /** A return must name the exact current assignment, not just the same sensor. */
+    @Synchronized
+    internal fun revokeFromWatch(nodeId: String, reply: WearRouteProtocol.Reply): Boolean {
+        if (reply.kind != WearRouteProtocol.Kind.RETURN || !SensorIdentity.isUsableSensorId(reply.serial)) return false
+        val current = currentCommand(nodeId)
+        if (current == null) {
+            // Phone prefs were cleared or this watch once held a legacy route.
+            // The authoritative state is OFF. Reply with a newer OFF revision
+            // so the watch is not stuck waiting forever, but do not claim a
+            // successful targeted revocation of a route we do not possess.
+            if (!directRequested(nodeId) && reply.generation in 1 until Long.MAX_VALUE) {
+                writeRoute(nodeId, false, enterRequested(nodeId), reply.serial, reply.generation)
+            }
+            return false
+        }
+        if (!WearRouteProtocol.matchesReply(current, reply)) return false
+        return record(nodeId, false, enterRequested(nodeId), current.serial)?.direct == false
+    }
+
+    @Synchronized
+    internal fun acknowledge(nodeId: String, reply: WearRouteProtocol.Reply): Boolean {
+        val current = currentCommand(nodeId) ?: return false
+        if (reply.kind != WearRouteProtocol.Kind.ACK || !WearRouteProtocol.matchesReply(current, reply)) return false
+        prefs()?.edit()?.putLong(KEY_ACK + nodeId, current.generation)?.apply()
         return true
     }
 
-    /** Global Wear-off means no watch remains assigned to a sensor. */
-    @JvmStatic
-    fun revokeAllDirectSensors(): List<DirectSensorRoute> = revokeMatching { true }
+    private fun acknowledged(nodeId: String, generation: Long): Boolean = prefs()?.getLong(KEY_ACK + nodeId, 0L) == generation
 
-    private fun revokeMatching(matches: (String) -> Boolean): List<DirectSensorRoute> {
-        val shared = prefs() ?: return emptyList()
-        val snapshot = shared.all
-        val routes = snapshot.entries
-            .asSequence()
-            .filter { (key, value) -> key.startsWith(KEY_DIRECT) && value == true }
-            .mapNotNull { (key, _) ->
-                val nodeId = key.removePrefix(KEY_DIRECT).takeIf { it.isNotBlank() }
-                    ?: return@mapNotNull null
-                val assigned = (snapshot[KEY_SENSOR + nodeId] as? String)
-                    ?.takeIf { it.isNotBlank() }
-                    ?: SensorIdentity.resolveMainSensor()
-                    ?: ""
-                if (!matches(assigned)) return@mapNotNull null
-                DirectSensorRoute(nodeId = nodeId)
-            }
-            .toList()
-        if (routes.isEmpty()) return routes
-        val editor = shared.edit()
-        routes.forEach { route ->
-            editor.putBoolean(KEY_DIRECT + route.nodeId, false)
-            editor.remove(KEY_SENSOR + route.nodeId)
+    /** The current command is also the return acknowledgement: a newer OFF revision
+     * supersedes any delayed ON for the returned assignment. A stale return receives
+     * the current command without changing it. */
+    internal fun sendCurrent(nodeId: String, force: Boolean = false) {
+        if (Applic.isWearable || !MessageSender.outgoingAllowed()) return
+        val current = currentCommand(nodeId) ?: return
+        if (!force && acknowledged(nodeId, current.generation)) return
+        MessageSender.scope.launch {
+            if (!MessageSender.outgoingAllowed() || currentCommand(nodeId) != current) return@launch
+            MessageSender.getMessageSender()?.sendDirectRoute(nodeId, current)
         }
-        editor.apply()
-        return routes
+        scheduleRetry(nodeId)
     }
 
-    /** Dropped when routing is reset to defaults, so nothing stale is shown. */
-    @JvmStatic
-    fun clear(nodeId: String) {
-        prefs()?.edit()
-            ?.remove(KEY_DIRECT + nodeId)
-            ?.remove(KEY_ENTER + nodeId)
-            ?.remove(KEY_SENSOR + nodeId)
-            ?.apply()
+    /** New peers can acknowledge and therefore receive idempotent retries. Old
+     * watches only get the actual user command, not repeated monitor resets. */
+    internal fun onPeerAvailable(nodeId: String, reconnected: Boolean = false) {
+        val supported = WearProtocol.supportsRouteControl(nodeId) ?: return
+        // Legacy watches cannot acknowledge; resend only on discovery, never in
+        // the periodic retry loop. New watches can safely receive a repeated
+        // command on a fresh handshake (e.g. app data was cleared).
+        if (!supported && !reconnected) return
+        val now = System.currentTimeMillis()
+        val previous = lastHandshakeSendMs.put(nodeId, now)
+        if (previous != null && now - previous in 0 until 5_000L) return
+        sendCurrent(nodeId, force = reconnected)
+    }
+
+    internal fun scheduleRetry(nodeId: String) {
+        if (WearProtocol.supportsRouteControl(nodeId) != true || !retrying.add(nodeId)) return
+        MessageSender.scope.launch {
+            try {
+                while (MessageSender.outgoingAllowed() && WearProtocol.supportsRouteControl(nodeId) == true) {
+                    delay(RETRY_MS)
+                    val command = currentCommand(nodeId) ?: break
+                    if (acknowledged(nodeId, command.generation) || !MessageSender.outgoingAllowed() ||
+                        WearProtocol.supportsRouteControl(nodeId) != true) break
+                    val sender = MessageSender.getMessageSender() ?: break
+                    if (sender.nodes?.any { it.id == nodeId } != true) break // discovery/handshake re-arms on reconnect
+                    sender.sendDirectRoute(nodeId, command)
+                }
+            } finally {
+                retrying.remove(nodeId)
+                // A new command can be recorded just while the old ack ends this
+                // loop. Recheck after relinquishing the per-node retry slot.
+                val pending = currentCommand(nodeId)
+                if (pending != null && !acknowledged(nodeId, pending.generation) && MessageSender.outgoingAllowed() &&
+                    MessageSender.getMessageSender()?.nodes?.any { it.id == nodeId } == true) scheduleRetry(nodeId)
+            }
+        }
+    }
+
+    /** An explicit global/direct stop is a command even when no assignment was
+     * recorded locally (e.g. migrated prefs); never emit an unordered stop when possible. */
+    @Synchronized
+    internal fun stopCommand(nodeId: String): WearRouteProtocol.Command? {
+        val current = currentCommand(nodeId)
+        if (current != null) return if (current.direct) record(nodeId, false, enterRequested(nodeId), current.serial) else current
+        return writeRoute(nodeId, false, enterRequested(nodeId), null, prefs()?.getLong(KEY_GENERATION + nodeId, 0L) ?: 0L)
+    }
+
+    /** Revoke every direct route for [serial]; leave a durable OFF tombstone. */
+    @JvmStatic fun revokeSensor(serial: String): List<DirectSensorRoute> = revokeMatching { assigned -> SensorIdentity.matches(assigned, serial) }
+    @JvmStatic fun revokeAllDirectSensors(): List<DirectSensorRoute> = revokeMatching { true }
+
+    @Synchronized
+    private fun revokeMatching(matches: (String) -> Boolean): List<DirectSensorRoute> {
+        val shared = prefs() ?: return emptyList()
+        val routes = shared.all.entries.asSequence().filter { (key, value) -> key.startsWith(KEY_DIRECT) && value == true }
+            .mapNotNull { (key, _) ->
+                val nodeId = key.removePrefix(KEY_DIRECT).takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val assigned = assignedSensor(nodeId) ?: ""
+                if (!matches(assigned)) return@mapNotNull null
+                DirectSensorRoute(nodeId)
+            }.toList()
+        return routes.filter { route -> record(route.nodeId, false, enterRequested(route.nodeId), assignedSensor(route.nodeId))?.direct == false }
+    }
+
+    /** Defaults invalidate the current assignment but must never erase its generation. */
+    @JvmStatic @Synchronized fun clear(nodeId: String) {
+        record(nodeId, false, false, assignedSensor(nodeId))
+        prefs()?.edit()?.remove(KEY_ENTER + nodeId)?.apply()
     }
 }

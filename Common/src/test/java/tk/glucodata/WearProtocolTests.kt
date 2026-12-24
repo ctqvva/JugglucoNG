@@ -80,11 +80,14 @@ class WearProtocolTests {
         assertEquals(WearProtocol.Peer(WearProtocol.VERSION, BuildConfig.BASE_VERSION_NAME),
             WearProtocol.peerReports.value["A"])
         assertEquals(WearProtocol.Peer(2, "other"), WearProtocol.peerReports.value["B"])
+        assertEquals(true, WearProtocol.supportsRouteControl("A"))
+        assertEquals(false, WearProtocol.supportsRouteControl("B"))
         assertNull(WearProtocol.peerReports.value["C"])
 
         // A legacy handshake after a downgrade must clear the old release.
         WearProtocol.onPeerVersionReport("v:1".toByteArray(), "A")
         assertNull(WearProtocol.peerReports.value.getValue("A").release)
+        assertEquals(false, WearProtocol.supportsRouteControl("A"))
         WearProtocol.onPeerVersionReport("v:1\napp:bad value".toByteArray(), "B")
         assertNull(WearProtocol.peerReports.value.getValue("B").release)
     }

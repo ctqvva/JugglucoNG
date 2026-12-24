@@ -132,9 +132,16 @@ class MessageReceiver: WearableListenerService() {
             WearMessagePath.PROTOCOL -> {
                 // Each side advertises its protocol version on the handshake; a mismatch is logged
                 // here instead of the peers silently disagreeing about message shapes.
+                val knownRouteCapability = WearProtocol.supportsRouteControl(messageEvent.sourceNodeId)
                 WearProtocol.onPeerVersionReport(data, messageEvent.sourceNodeId)
-                if (isWearable) WearSync2.onPhoneProtocol(messageEvent.sourceNodeId, data)
-                else if (WearProtocol.supportsHistoryRepair(data)) MessageSender.sendProtocol(messageEvent.sourceNodeId)
+                if (isWearable) {
+                    WearSync2.onPhoneProtocol(messageEvent.sourceNodeId, data)
+                    WearSensorClaim.onRoutePeerAvailable(messageEvent.sourceNodeId)
+                } else {
+                    WearRoutingRequest.onPeerAvailable(messageEvent.sourceNodeId,
+                        reconnected = WearProtocol.supportsRouteControl(messageEvent.sourceNodeId) == true || knownRouteCapability == null)
+                    if (WearProtocol.supportsHistoryRepair(data)) MessageSender.sendProtocol(messageEvent.sourceNodeId)
+                }
                 WearAlertSync.pushTo(messageEvent.sourceNodeId)
                 }
             WearMessagePath.DATA   -> {
@@ -382,18 +389,9 @@ class MessageReceiver: WearableListenerService() {
                 }
              WearMessagePath.BLUETOOTH -> {
                 val context=if(MainActivity.thisone==null)Applic.app;else MainActivity.thisone;
-                val on=booldata(data)
-                if(on==null) {
-                    Log.w(LOG_ID,"ignoring /bluetooth with an unusable payload")
-                    return
-                    }
-                if(tk.glucodata.Log.doLog) {Log.i(LOG_ID,"set bluetooth $on  ${data[0]}");}
-                if (isWearable) {
-                    val target = data?.takeIf { it.size in 2..256 }?.let {
-                        String(it, 1, it.size - 1, Charsets.UTF_8)
-                    }?.takeIf(SensorIdentity::isUsableSensorId)
-                    WearSensorClaim.setDirectRequested(on, target)
-                }
+                val on = if (isWearable) WearSensorClaim.onRouteMessage(messageEvent.sourceNodeId, data) else booldata(data)
+                if (on == null) return // an old, duplicate or malformed route must not touch the radio
+                if (tk.glucodata.Log.doLog) Log.i(LOG_ID, "set bluetooth $on")
                 // The phone tells the watch to drop Bluetooth whenever it means
                 // to own the sensor itself -- native netinfo does it on its own,
                 // seconds after any handshake. That is right for the explicit
@@ -405,6 +403,9 @@ class MessageReceiver: WearableListenerService() {
                 // phone is the one reading.
                 if (isWearable && !on && AutoSensorSwitch.isEnabled()) {
                     Log.i(LOG_ID, "keeping watch Bluetooth up: automatic sensor switching is on")
+                } else if (isWearable && on && Natives.getusebluetooth() && SensorBluetooth.blueone?.bluetoothStarted == true) {
+                    // A route change between two active sensors need not tear down other working drivers.
+                    Log.i(LOG_ID, "keeping existing watch Bluetooth connections")
                 } else {
                     Applic.setbluetooth(context,on )
                 }

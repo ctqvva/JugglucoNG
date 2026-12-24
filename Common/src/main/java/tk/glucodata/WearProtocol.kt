@@ -29,11 +29,13 @@ object WearProtocol {
     // intact for older peers. The release name excludes phone/watch suffixes.
     internal data class Peer(val protocol: Int, val release: String?)
     private val reports = MutableStateFlow<Map<String, Peer>>(emptyMap())
+    private val routeControl = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    internal fun supportsRouteControl(nodeId: String): Boolean? = routeControl[nodeId]
     internal val peerReports = reports.asStateFlow()
     private val releasePattern = Regex("[A-Za-z0-9._+-]{1,64}")
 
     fun handshake(): ByteArray =
-        "${versionLine()}\n${tk.glucodata.wear.WearHistoryRepair.CAPABILITY}\napp:${BuildConfig.BASE_VERSION_NAME}".toByteArray(Charsets.UTF_8)
+        "${versionLine()}\n${tk.glucodata.wear.WearHistoryRepair.CAPABILITY}\napp:${BuildConfig.BASE_VERSION_NAME}\n${WearRouteProtocol.CAPABILITY}".toByteArray(Charsets.UTF_8)
 
     internal fun supportsHistoryRepair(data: ByteArray?): Boolean {
         val text = data?.toString(Charsets.UTF_8) ?: return false
@@ -99,6 +101,7 @@ object WearProtocol {
             val release = text.lineSequence().firstOrNull { it.startsWith("app:") }
                 ?.removePrefix("app:")?.takeIf(releasePattern::matches)
             reports.update { it + (nodeId to Peer(version, release)) }
+            routeControl[nodeId] = text.lineSequence().any { it == WearRouteProtocol.CAPABILITY }
         }
         peerVersion = version
         if (version != VERSION) {
@@ -110,6 +113,7 @@ object WearProtocol {
     /** Test seam: forget the peer so a case starts from "unknown". */
     internal fun resetForTest() {
         reports.value = emptyMap()
+        routeControl.clear()
         peerVersion = null
     }
 }

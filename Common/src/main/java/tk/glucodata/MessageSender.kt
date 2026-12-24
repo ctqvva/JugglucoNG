@@ -148,6 +148,8 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
             // re-enables sync and a watch reading locally has no history request.
             for (id in reachableIds - previousIds) {
                 nameSendMessage(id, WearMessagePath.PROTOCOL, WearProtocol.handshake())
+                if (isWearable) WearSensorClaim.onRoutePeerAvailable(id)
+                else WearRoutingRequest.onPeerAvailable(id, reconnected = true)
             }
         }
         sendnetinfo();
@@ -381,10 +383,12 @@ private fun nodeSendmessage(node:Node,messagePath: WearMessagePath,data:ByteArra
      }
     // Older releases consume only byte zero. A named route prevents the watch
     // preferring *all* its drivers when only one sensor was assigned.
-    fun sendDirectRoute(name: String, on: Boolean, sensorId: String?): Boolean {
-        val serial = sensorId?.takeIf(SensorIdentity::isUsableSensorId).orEmpty().toByteArray(Charsets.UTF_8)
-        return nameSendMessageResult(name, WearMessagePath.BLUETOOTH, byteArrayOf(if (on) 1 else 0) + serial)
-    }
+    internal fun sendDirectRoute(name: String, command: WearRouteProtocol.Command): Boolean =
+        nameSendMessageResult(name, WearMessagePath.BLUETOOTH, WearRouteProtocol.encode(command), timeoutSeconds = 5L)
+
+    internal fun sendDirectRouteReply(name: String, reply: WearRouteProtocol.Reply): Boolean =
+        nameSendMessageResult(name, WearMessagePath.SENSOR_CLAIM_STATUS,
+            WearRouteProtocol.encodeReply(WearSensorClaim.currentStateValue(), reply), timeoutSeconds = 5L)
     public fun sendSensorHandoff(name:String, data:ByteArray): Boolean {
         return nameSendMessageResult(name, WearMessagePath.SENSOR_HANDOFF, data)
      }
@@ -443,15 +447,9 @@ companion object {
     }
 
     @JvmStatic
-    @JvmOverloads
-    fun sendSensorClaimStatus(returnedSerial: String? = null) {
+    fun sendSensorClaimStatus() {
         if (!isWearable) return
-        val sender = messagesender ?: return
-        sender.sendmessage(
-            WearMessagePath.SENSOR_CLAIM_STATUS,
-            byteArrayOf(WearSensorClaim.currentStateValue().toByte()) +
-                (returnedSerial?.takeIf(SensorIdentity::isUsableSensorId)?.toByteArray(Charsets.UTF_8) ?: byteArrayOf()),
-        )
+        messagesender?.sendmessage(WearMessagePath.SENSOR_CLAIM_STATUS, byteArrayOf(WearSensorClaim.currentStateValue().toByte()))
     }
 
     @JvmStatic
@@ -533,11 +531,16 @@ companion object {
         val context = Applic.app ?: return false
         if (!GoogleServices.isPlayServicesAvailable(context)) return false
         return runCatching {
+            // The caller may have already revoked the route, or be recovering
+            // stale disabled-companion prefs. Persist the OFF revision first.
+            val off = WearRoutingRequest.stopCommand(nodeId)
+            val payload = if (off?.direct == false) WearRouteProtocol.encode(off) else byteArrayOf(0)
             Wearable.getMessageClient(context)
-                .sendMessage(nodeId, WearMessagePath.BLUETOOTH.wire, byteArrayOf(0))
+                .sendMessage(nodeId, WearMessagePath.BLUETOOTH.wire, payload)
                 .addOnFailureListener { th ->
                     Log.stack(LOG_ID, "stop direct sensor on $nodeId", th)
                 }
+            if (outgoingAllowed() && off != null) WearRoutingRequest.scheduleRetry(nodeId)
             true
         }.onFailure { th ->
             Log.stack(LOG_ID, "queue direct sensor stop on $nodeId", th)

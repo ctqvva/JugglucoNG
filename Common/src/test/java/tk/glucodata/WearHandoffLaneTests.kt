@@ -23,6 +23,7 @@ class WearHandoffLaneTests {
     @Before fun init() {
         Applic.app = RuntimeEnvironment.getApplication() as NativeHistoryTestApplication
         prefs.edit().clear().commit()
+        Applic.app.getSharedPreferences("wear_routing_request", Context.MODE_PRIVATE).edit().clear().commit()
         SensorBluetooth.gattcallbacks.clear()
         ManagedCurrentSensor.invalidate()
         SensorIdentity.invalidateCaches()
@@ -71,12 +72,36 @@ class WearHandoffLaneTests {
         }
     }
 
-    @Test fun onlyTheAssignedWatchAndLaneCanRevokeADirectRoute() {
-        WearRoutingRequest.record("watch-a", true, true, first)
-        assertFalse(WearRoutingRequest.revokeFromWatch("watch-b", first))
-        assertFalse(WearRoutingRequest.revokeFromWatch("watch-a", second))
+    @Test fun staleReturnForSameSensorCannotRevokeNewAssignmentAndOffRevisionAcknowledgesReturn() {
+        val old = WearRoutingRequest.record("watch-a", true, true, first)!!
+        val returned = WearRouteProtocol.Reply(old.generation, WearRouteProtocol.Kind.RETURN, false, first)
+        val stopped = WearRoutingRequest.record("watch-a", false, true, first)!!
+        val current = WearRoutingRequest.record("watch-a", true, true, first)!!
+        assertTrue(old.generation < stopped.generation && stopped.generation < current.generation)
+        assertFalse(WearRoutingRequest.revokeFromWatch("watch-a", returned))
+        assertEquals(current, WearRoutingRequest.currentCommand("watch-a"))
+        assertFalse(WearRoutingRequest.revokeFromWatch("watch-b", returned.copy(generation = current.generation)))
+        assertFalse(WearRoutingRequest.revokeFromWatch("watch-a", returned.copy(generation = current.generation, serial = second)))
         assertTrue(WearRoutingRequest.directRequested("watch-a"))
-        assertTrue(WearRoutingRequest.revokeFromWatch("watch-a", first))
+        assertFalse(WearRoutingRequest.acknowledge("watch-a", WearRouteProtocol.Reply(old.generation, WearRouteProtocol.Kind.ACK, true, first)))
+        assertTrue(WearRoutingRequest.acknowledge("watch-a", WearRouteProtocol.Reply(current.generation, WearRouteProtocol.Kind.ACK, true, first)))
+        assertTrue(WearRoutingRequest.revokeFromWatch("watch-a", returned.copy(generation = current.generation)))
+        val ack = WearRoutingRequest.currentCommand("watch-a")!!
+        assertFalse(ack.direct)
+        assertTrue(ack.generation > current.generation)
+        assertFalse(WearRoutingRequest.revokeFromWatch("watch-a", returned.copy(generation = current.generation)))
+        assertEquals(ack, WearRoutingRequest.currentCommand("watch-a"))
+        assertTrue(WearRoutingRequest.acknowledge("watch-a", WearRouteProtocol.Reply(ack.generation, WearRouteProtocol.Kind.ACK, false, first)))
+        assertTrue(WearRoutingRequest.enterRequested("watch-a"))
+    }
+
+    @Test fun onlyTheAssignedWatchAndLaneCanRevokeADirectRoute() {
+        val route = WearRoutingRequest.record("watch-a", true, true, first)!!
+        val returned = WearRouteProtocol.Reply(route.generation, WearRouteProtocol.Kind.RETURN, false, first)
+        assertFalse(WearRoutingRequest.revokeFromWatch("watch-b", returned))
+        assertFalse(WearRoutingRequest.revokeFromWatch("watch-a", returned.copy(serial = second)))
+        assertTrue(WearRoutingRequest.directRequested("watch-a"))
+        assertTrue(WearRoutingRequest.revokeFromWatch("watch-a", returned))
         assertFalse(WearRoutingRequest.directRequested("watch-a"))
         assertTrue(WearRoutingRequest.enterRequested("watch-a"))
     }

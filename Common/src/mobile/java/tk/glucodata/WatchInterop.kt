@@ -244,11 +244,16 @@ object WatchInterop {
 
         val sender = getWearMessageSender() ?: return false
         return try {
-            sender.sendnetinfo(nodeId, netInfo)
             val changed = directOnWatch != WearRoutingRequest.directRequested(nodeId)
             val target = if (changed && directOnWatch) SensorIdentity.resolveMainSensor() else WearRoutingRequest.assignedSensor(nodeId)
-            if (changed && !sender.sendDirectRoute(nodeId, directOnWatch, target)) return false
-            WearRoutingRequest.record(nodeId, directOnWatch, enterOnWatch, target)
+            // An incoming claim/netinfo can beat the send Task's return. Persist
+            // the authoritative route before sending either message.
+            val command = WearRoutingRequest.record(nodeId, directOnWatch, enterOnWatch, target)
+            if (changed && command == null) return false
+            sender.sendnetinfo(nodeId, netInfo)
+            val delivered = if (changed && command != null) {
+                sender.sendDirectRoute(nodeId, command).also { WearRoutingRequest.scheduleRetry(nodeId) }
+            } else true
             if (changed) {
                 if (directOnWatch) SensorOwnershipRuntime.onDirectRouteChanged()
                 else SensorOwnershipRuntime.requestPhoneOwnership(target)
@@ -261,7 +266,7 @@ object WatchInterop {
                 val context = MainActivity.thisone ?: Applic.app ?: return false
                 Applic.setbluetooth(context, true)
             }
-            true
+            delivered
         } catch (_: Throwable) {
             false
         }
@@ -337,6 +342,7 @@ object WatchInterop {
             sender.toDefaults(node)
             Natives.setWearosdefaults(nodeId, isGalaxy)
             WearRoutingRequest.clear(nodeId)
+            MessageSender.sendDirectSensorStop(nodeId)
             val context = MainActivity.thisone ?: Applic.app ?: return false
             Applic.setbluetooth(context, true)
             true
