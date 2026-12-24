@@ -144,10 +144,10 @@ class ScgmParserTests {
     fun historyTimestampsStepBackWholeMinutesFromLastTime() {
         val lastTime = 1_700_000_000_000L
         assertEquals(20_000L, lastTime % 60_000L)
-        assertEquals(1_699_999_940_000L, ScgmParser.historyTimeMs(100, 100, lastTime))
-        assertEquals(1_699_999_880_000L, ScgmParser.historyTimeMs(99, 100, lastTime))
-        assertEquals(1_699_999_340_000L, ScgmParser.historyTimeMs(90, 100, lastTime))
-        assertEquals(1_700_000_000_000L, ScgmParser.historyTimeMs(101, 100, lastTime))
+        assertEquals(1_700_000_000_000L, ScgmParser.historyTimeMs(100, 100, lastTime))
+        assertEquals(1_699_999_940_000L, ScgmParser.historyTimeMs(99, 100, lastTime))
+        assertEquals(1_699_999_400_000L, ScgmParser.historyTimeMs(90, 100, lastTime))
+        assertEquals(1_700_000_060_000L, ScgmParser.historyTimeMs(101, 100, lastTime))
         assertEquals(1_700_000_000_000L + 99 * 60_000L, ScgmParser.historyTimeMs(100, 0, 0L, 1_700_000_000_000L))
     }
 

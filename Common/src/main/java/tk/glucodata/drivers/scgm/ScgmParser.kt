@@ -197,7 +197,7 @@ object ScgmParser {
         }
         val remainder = lastTimeMs % ScgmConstants.SAMPLE_INTERVAL_MS
         val bucket = lastTimeMs - remainder
-        val minutesBack = (lastPid - index + 1).toLong()
+        val minutesBack = (lastPid - index).toLong()
         return bucket - minutesBack * ScgmConstants.SAMPLE_INTERVAL_MS + remainder
     }
 
