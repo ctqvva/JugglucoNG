@@ -402,6 +402,57 @@ secrets. Signing workflow/controller runs must come from the main **branch**;
 the explicit owner gate can additionally trust an exact PR snapshot. Requesting
 an APK does not grant approval authority. No signing job has `contents: write`.
 
+### Optional community release announcements
+
+After the regular Release workflow verifies and publishes the complete asset set,
+its separate `notify-telegram` job posts one formatted changelog to the official
+[@glucyorg](https://t.me/glucyorg) channel. It reads the published release notes,
+keeps complete bullets and headings within Telegram's 4096-character limit,
+and links to the full GitHub release. When possible, changes from each section
+are represented. Translated rename notices and verbose PR attribution stay on
+GitHub. The post includes the [discussion group](https://t.me/glucy_chat).
+Nightly/prerelease/draft builds are not announced. The existing 1.3.4 release is
+already posted manually; no backfill or test post is necessary.
+
+To enable the job, create a dedicated bot with [@BotFather](https://t.me/BotFather)
+using `/newbot`. Add it as an administrator **only** in `@glucyorg`, enabling
+**Post Messages** and no other administrative permissions. Do not grant the
+bot access to the discussion group or signing environments. Save the new bot's
+token directly through GitHub Actions' secret UI or the interactive, masked CLI:
+
+```sh
+gh secret set GLUCY_TELEGRAM_BOT_TOKEN --repo ctqvva/Glucy
+```
+
+Never paste the token into chat, commit it, or put it in a command argument. The
+optional repository secret is injected only into the notification step, which
+uses a read-only GitHub token. The publishing and signing steps do not consume
+it. Removing the secret disables announcements. The bot token has no GitHub or
+APK-signing authority.
+
+An unconfigured bot, rejected Telegram request or unavailable Telegram service
+never blocks release publication or README refresh. The notification sends once,
+with no automatic retry: a timed-out request may have been delivered. Rerunning
+jobs from a previous successful publication attempt does not resend. Inspect the
+channel before manually posting after an ambiguous failure. Manual release
+promotion outside the Release workflow is not automatically announced.
+
+Discord uses an independent `notify-discord` job with the same publication
+gate, changelog selection, no-retry behavior, and read-only GitHub token. In
+your designated releases channel, open **Edit Channel → Integrations →
+Webhooks**, create an incoming webhook for release announcements, and copy
+its URL directly into the optional GitHub Actions secret:
+
+```sh
+gh secret set GLUCY_DISCORD_RELEASE_WEBHOOK_URL --repo ctqvva/Glucy
+```
+
+Use the official `https://discord.com/api/webhooks/…` URL; do not share the
+URL in chat or commit it. The webhook needs no server-wide bot privileges.
+One formatted embed links back to the full release, and notifications never
+ping individual users, roles, or everyone. Removing the secret disables
+Discord only. Existing releases are not backfilled.
+
 ## Private JNI inputs: inventory and provenance boundary
 
 The initial `scripts/dist/build-inputs.json` inventories **32 files / 43,099,388 bytes**:
