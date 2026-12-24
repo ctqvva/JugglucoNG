@@ -77,9 +77,12 @@ internal class SibionicsSampleJournal(
     }
 
     @Synchronized
-    fun timestampFor(index: Int): Long? {
+    fun timestampFor(index: Int): Long? = sampleFor(index)?.timestampMs
+
+    @Synchronized
+    fun sampleFor(index: Int): SibionicsSourceSample? {
         ensureLoaded()
-        return samples[index]?.timestampMs
+        return samples[index]
     }
 
     @Synchronized

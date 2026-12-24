@@ -1477,26 +1477,22 @@ class SibionicsBleManager(
         val packetTimes = entries.sortedBy { it.index }.map { entry ->
             entry to sanitizeSampleTime(entry.eventTimeMs(now))
         }
-        val sessionSamples = packetTimes.map { (entry, eventMs) ->
-            SibionicsSessionPolicy.SessionSample(entry.index, eventMs, entry.isLive)
-        }
-        if (!checkSessionRestart(sessionSamples)) return
+        if (restartDownloadPending) return
         // A retransmitted Chinese record gets a different receipt-relative time.
-        // Reuse an observed time for that exact index, including sync evidence from
-        // the other device while it owned the sensor. Never extrapolate unseen
-        // indices from the activation date (sensor clocks can pause or drift).
+        // Read exact-index evidence before classifying a session restart, which
+        // would irreversibly clear it. Never extrapolate an unseen index's date.
         val peerTimes = Applic.app?.let { context ->
             runCatching { SibionicsPeerTimeline.resolve(SibionicsPeerTimeline.fileFor(context, SerialNumber, startTimeMs), startTimeMs, entries, now) }
                 .onFailure { Log.stack(SibionicsConstants.TAG, "read peer timestamp evidence", it) }.getOrNull()
         }.orEmpty()
-        val resolved = HashMap<Int, Long>()
-        val ordered = packetTimes.map { (entry, packetMs) ->
-            val time = SibionicsPeerTimeline.resolveChineseEntry(
-                entry, packetMs, resolved[entry.index] ?: sampleJournal?.timestampFor(entry.index), peerTimes[entry.index], now,
-            )
-            resolved.putIfAbsent(entry.index, time.timestampMs)
-            entry to time
-        }
+        val localSamples = entries.mapNotNull { entry -> sampleJournal?.sampleFor(entry.index)?.let { entry.index to it } }.toMap()
+        val knownCursor = if (algorithmRehydrating) maxOf(lastIndex, rehydrationTargetIndex) else lastIndex
+        val plan = SibionicsPeerTimeline.planChineseBatch(
+            packetTimes, localSamples, peerTimes, variant.ordinal, startTimeMs, knownCursor,
+            latestReadingTimeMs, algorithmRehydrating, now,
+        )
+        if (!applySessionRestart(plan.sessionSamples, knownCursor, plan.restartedAtMs)) return
+        val ordered = plan.ordered
         // Counted after the session check, so a restart's reset of the counters
         // does not wipe the page that proved it.
         updateChineseHistoryProgress(ordered.map { (entry, _) -> entry })
@@ -1625,7 +1621,12 @@ class SibionicsBleManager(
             lastSeenMs = latestReadingTimeMs,
             isRehydrating = algorithmRehydrating,
             nowMs = System.currentTimeMillis(),
-        ) ?: return true
+        )
+        return applySessionRestart(samples, knownCursor, restartedAtMs)
+    }
+
+    private fun applySessionRestart(samples: List<SibionicsSessionPolicy.SessionSample>, knownCursor: Int, restartedAtMs: Long?): Boolean {
+        if (restartedAtMs == null) return true
         Log.i(
             SibionicsConstants.TAG,
             "sensor session restarted: new start=$restartedAtMs previous start=$startTimeMs " +
