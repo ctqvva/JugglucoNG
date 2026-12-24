@@ -141,7 +141,7 @@ object ManagedSensorHandoff {
             val managedSensor = root.optString("managedSensorId", "").trim()
                 .takeIf { it.isNotEmpty() && it != "null" }
             if (standby && managedSensor == null) return@runCatching false
-            val dexcomSerial = DexcomWatchSetup.incomingSerial(root)
+            val dexcomSerial = if (standby) null else DexcomWatchSetup.incomingSerial(root)
             val parts = handoffToApply(managedSensor, dexcomSerial) { SensorOwnershipRuntime.readsLocally(it) }
             if (parts == null) {
                 Log.i(LOG_ID, "handoff ignored: already reading ${managedSensor ?: dexcomSerial} here")
@@ -153,6 +153,7 @@ object ManagedSensorHandoff {
             val applyMedtrum = incomingMedtrumId != null && shouldApplyMedtrumHandoff(
                 localMedtrumId = localMedtrumId,
                 incomingMedtrumId = incomingMedtrumId,
+                standby = standby,
                 readsHere = { SensorOwnershipRuntime.readsLocally(it) },
             )
             if (incomingMedtrumId != null && !applyMedtrum) {
@@ -503,7 +504,11 @@ internal fun shouldApplyMedtrumHandoff(
     localMedtrumId: String?,
     incomingMedtrumId: String?,
     readsHere: (String) -> Boolean,
+    standby: Boolean = false,
 ): Boolean {
+    // The watch has one Medtrum slot. Background provisioning is never a
+    // request to retire or finish its existing transmitter, even between readings.
+    if (standby && localMedtrumId != null && !SensorIdentity.matches(localMedtrumId, incomingMedtrumId)) return false
     if (localMedtrumId != null && readsHere(localMedtrumId)) return false
     if (incomingMedtrumId != null && readsHere(incomingMedtrumId)) return false
     return true
