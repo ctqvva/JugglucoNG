@@ -91,6 +91,7 @@ internal object HistoryDisplayMerge {
     fun mergeReadings(
         readings: List<HistoryReading>,
         preferredSerial: String?,
+        isSealedStatsOwner: ((HistoryReading) -> Boolean)? = null,
         statsOwnership: ((List<HistoryReading>) -> MainSensorOwnership)? = null,
     ): List<HistoryReading> {
         if (readings.isEmpty()) return emptyList()
@@ -105,7 +106,13 @@ internal object HistoryDisplayMerge {
         }
 
         val coalesced = collapseLogicalSensorBuckets(readings, resolver, logicalResolver)
-        return mergeCoalesced(coalesced, resolver, RowCoverage(coalesced, resolver, logicalResolver), statsOwnership)
+        return mergeCoalesced(
+            coalesced = coalesced,
+            resolver = resolver,
+            coverage = RowCoverage(coalesced, resolver, logicalResolver),
+            isSealedStatsOwner = isSealedStatsOwner,
+            statsOwnership = statsOwnership,
+        )
     }
 
     /**
@@ -172,13 +179,14 @@ internal object HistoryDisplayMerge {
         coalesced: List<HistoryReading>,
         resolver: PreferredMatchResolver,
         coverage: DominanceCoverage,
+        isSealedStatsOwner: ((HistoryReading) -> Boolean)? = null,
         statsOwnership: ((List<HistoryReading>) -> MainSensorOwnership)? = null,
     ): List<HistoryReading> {
         // A Nightscout pull and Clone can persist the same physical reading under
         // different virtual sensors. Preserve the first delivery's transport
         // provenance while keeping the owning sensor's identity so late Clone
         // catch-up or arrival-order flips do not fragment the preferred curve.
-        val stableDeliveries = collapseEquivalentDeliveries(coalesced, resolver, coverage)
+        val stableDeliveries = collapseEquivalentDeliveries(coalesced, resolver, coverage, isSealedStatsOwner)
         val filtered = applyPreferredOverlapDominance(
             stableDeliveries.readings,
             resolver,
@@ -315,130 +323,155 @@ internal object HistoryDisplayMerge {
         return byBucket.values.sortedBy { it.timestamp }
     }
 
-    private data class ReplicaPairCandidate(
-        val nightscoutIndex: Int,
-        val cloneIndex: Int,
-        val timeDeltaMs: Long,
-        val valueDeltaMgdl: Float,
-        val clonePreferred: Boolean,
-        val firstOrder: Long,
-        val minId: Long,
-    )
-
+    /**
+     * Pairs Nightscout and Clone deliveries of the same physical reading 1-to-1
+     * using mutual-best matching within [REPLICA_TIMESTAMP_TOLERANCE_MS] and
+     * [REPLICA_VALUE_TOLERANCE_MGDL].
+     *
+     * Mutual-best matching inspects only each row's ±30s neighbors and its best
+     * candidate's ±30s neighbors (total radius ≤ 60s, well inside
+     * [WINDOW_PADDING_MS]). Unlike global cluster sorting, a long chain of
+     * 30s-offset readings cannot propagate pairing changes from outside the
+     * loaded window into [mergeWindow].
+     */
     private fun collapseEquivalentDeliveries(
         readings: List<HistoryReading>,
         resolver: PreferredMatchResolver,
         coverage: DominanceCoverage,
+        isSealedStatsOwner: ((HistoryReading) -> Boolean)? = null,
     ): StableDeliveryCollapse {
         if (readings.size < 2) return StableDeliveryCollapse(readings, emptySet())
+
+        var hasNightscout = false
+        var hasClone = false
+        for (reading in readings) {
+            val src = reading.source
+            if (src == GlucoseReadingSource.NIGHTSCOUT) {
+                hasNightscout = true
+            } else if (GlucoseReadingSource.cloneTransport(src) != null) {
+                hasClone = true
+            }
+            if (hasNightscout && hasClone) break
+        }
+        if (!hasNightscout || !hasClone) {
+            return StableDeliveryCollapse(readings, emptySet())
+        }
+
+        val bestPartner = IntArray(readings.size) { -1 }
+        var windowLeft = 0
+        for (i in readings.indices) {
+            val current = readings[i]
+            val src = current.source
+            if (src != GlucoseReadingSource.NIGHTSCOUT && GlucoseReadingSource.cloneTransport(src) == null) {
+                continue
+            }
+            while (
+                windowLeft < i &&
+                current.timestamp - readings[windowLeft].timestamp > REPLICA_TIMESTAMP_TOLERANCE_MS
+            ) {
+                windowLeft++
+            }
+            var bestIndex = -1
+            var bestValueDelta = 0f
+            var j = windowLeft
+            while (j < readings.size) {
+                val candidate = readings[j]
+                if (candidate.timestamp - current.timestamp > REPLICA_TIMESTAMP_TOLERANCE_MS) break
+                if (j != i) {
+                    val valueDelta = replicatedDeliveryValueDelta(current, candidate)
+                    if (
+                        valueDelta != null &&
+                        (bestIndex < 0 || isBetterReplicaPair(
+                            current, candidate, valueDelta,
+                            current, readings[bestIndex], bestValueDelta,
+                            resolver,
+                        ))
+                    ) {
+                        bestIndex = j
+                        bestValueDelta = valueDelta
+                    }
+                }
+                j++
+            }
+            bestPartner[i] = bestIndex
+        }
 
         val collapsed = ArrayList<HistoryReading>(readings.size)
         val winners = LinkedHashSet<HistoryReading>()
         var collapsedAny = false
-
-        var clusterStart = 0
-        while (clusterStart < readings.size) {
-            var clusterEnd = clusterStart + 1
-            while (
-                clusterEnd < readings.size &&
-                readings[clusterEnd].timestamp - readings[clusterEnd - 1].timestamp <= REPLICA_TIMESTAMP_TOLERANCE_MS
-            ) {
-                clusterEnd++
-            }
-            val clusterSize = clusterEnd - clusterStart
-            if (clusterSize == 1) {
-                collapsed.add(readings[clusterStart])
-                clusterStart = clusterEnd
-                continue
-            }
-
-            var hasNightscout = false
-            var hasClone = false
-            for (i in clusterStart until clusterEnd) {
-                val src = readings[i].source
-                if (src == GlucoseReadingSource.NIGHTSCOUT) {
-                    hasNightscout = true
-                } else if (GlucoseReadingSource.cloneTransport(src) != null) {
-                    hasClone = true
-                }
-            }
-            if (!hasNightscout || !hasClone) {
-                for (i in clusterStart until clusterEnd) collapsed.add(readings[i])
-                clusterStart = clusterEnd
-                continue
-            }
-
-            val candidates = ArrayList<ReplicaPairCandidate>()
-            for (i in clusterStart until clusterEnd) {
-                val left = readings[i]
-                for (j in (i + 1) until clusterEnd) {
-                    val right = readings[j]
-                    val timeDelta = right.timestamp - left.timestamp
-                    if (timeDelta > REPLICA_TIMESTAMP_TOLERANCE_MS) break
-                    val valueDelta = replicatedDeliveryValueDelta(left, right) ?: continue
-                    val (nightscoutIndex, cloneIndex) = if (left.source == GlucoseReadingSource.NIGHTSCOUT) {
-                        i to j
+        for (i in readings.indices) {
+            val partnerIndex = bestPartner[i]
+            if (partnerIndex >= 0 && bestPartner[partnerIndex] == i) {
+                if (i < partnerIndex) {
+                    val left = readings[i]
+                    val right = readings[partnerIndex]
+                    val (nightscout, clone) = if (left.source == GlucoseReadingSource.NIGHTSCOUT) {
+                        left to right
                     } else {
-                        j to i
+                        right to left
                     }
-                    val clone = readings[cloneIndex]
-                    candidates.add(
-                        ReplicaPairCandidate(
-                            nightscoutIndex = nightscoutIndex,
-                            cloneIndex = cloneIndex,
-                            timeDeltaMs = timeDelta,
-                            valueDeltaMgdl = valueDelta,
-                            clonePreferred = resolver.matches(clone.sensorSerial),
-                            firstOrder = minOf(firstDeliveryOrder(left), firstDeliveryOrder(right)),
-                            minId = minOf(left.id, right.id),
-                        ),
+                    val firstDelivery = chooseFirstDelivery(nightscout, clone, resolver)
+                    val carrier = chooseReplicaCarrier(
+                        nightscout = nightscout,
+                        clone = clone,
+                        firstDelivery = firstDelivery,
+                        resolver = resolver,
+                        coverage = coverage,
+                        isSealedStatsOwner = isSealedStatsOwner,
                     )
+                    val merged = mergeReplicaDelivery(carrier, firstDelivery)
+                    collapsed.add(merged)
+                    winners.add(merged)
+                    collapsedAny = true
                 }
+            } else {
+                collapsed.add(readings[i])
             }
-
-            if (candidates.isEmpty()) {
-                for (i in clusterStart until clusterEnd) collapsed.add(readings[i])
-                clusterStart = clusterEnd
-                continue
-            }
-
-            candidates.sortWith(
-                compareBy<ReplicaPairCandidate> { it.timeDeltaMs }
-                    .thenBy { it.valueDeltaMgdl }
-                    .thenBy { if (it.clonePreferred) 0 else 1 }
-                    .thenBy { it.firstOrder }
-                    .thenBy { it.minId },
-            )
-
-            val consumed = BooleanArray(clusterSize)
-            for (pair in candidates) {
-                val nLocal = pair.nightscoutIndex - clusterStart
-                val cLocal = pair.cloneIndex - clusterStart
-                if (consumed[nLocal] || consumed[cLocal]) continue
-                consumed[nLocal] = true
-                consumed[cLocal] = true
-
-                val nightscout = readings[pair.nightscoutIndex]
-                val clone = readings[pair.cloneIndex]
-                val firstDelivery = chooseFirstDelivery(nightscout, clone, resolver)
-                val carrier = chooseReplicaCarrier(nightscout, clone, firstDelivery, resolver, coverage)
-                val merged = mergeReplicaDelivery(carrier, firstDelivery)
-                collapsed.add(merged)
-                winners.add(merged)
-                collapsedAny = true
-            }
-            for (i in clusterStart until clusterEnd) {
-                if (!consumed[i - clusterStart]) {
-                    collapsed.add(readings[i])
-                }
-            }
-            clusterStart = clusterEnd
         }
 
         if (collapsedAny) {
             collapsed.sortBy(HistoryReading::timestamp)
         }
         return StableDeliveryCollapse(collapsed, winners)
+    }
+
+    private fun isBetterReplicaPair(
+        leftA: HistoryReading,
+        rightA: HistoryReading,
+        valueDeltaA: Float,
+        leftB: HistoryReading,
+        rightB: HistoryReading,
+        valueDeltaB: Float,
+        resolver: PreferredMatchResolver,
+    ): Boolean {
+        val timeDeltaA = abs(leftA.timestamp - rightA.timestamp)
+        val timeDeltaB = abs(leftB.timestamp - rightB.timestamp)
+        if (timeDeltaA != timeDeltaB) return timeDeltaA < timeDeltaB
+        if (valueDeltaA != valueDeltaB) return valueDeltaA < valueDeltaB
+
+        val sameBucketA = leftA.timestamp / SENSOR_MINUTE_BUCKET_MS == rightA.timestamp / SENSOR_MINUTE_BUCKET_MS
+        val sameBucketB = leftB.timestamp / SENSOR_MINUTE_BUCKET_MS == rightB.timestamp / SENSOR_MINUTE_BUCKET_MS
+        if (sameBucketA != sameBucketB) return sameBucketA
+
+        val cloneA = if (leftA.source == GlucoseReadingSource.NIGHTSCOUT) rightA else leftA
+        val cloneB = if (leftB.source == GlucoseReadingSource.NIGHTSCOUT) rightB else leftB
+        val prefA = resolver.matches(cloneA.sensorSerial)
+        val prefB = resolver.matches(cloneB.sensorSerial)
+        if (prefA != prefB) return prefA
+
+        val firstOrderA = minOf(firstDeliveryOrder(leftA), firstDeliveryOrder(rightA))
+        val firstOrderB = minOf(firstDeliveryOrder(leftB), firstDeliveryOrder(rightB))
+        if (firstOrderA != firstOrderB) return firstOrderA < firstOrderB
+
+        val minIdA = minOf(leftA.id, rightA.id)
+        val minIdB = minOf(leftB.id, rightB.id)
+        if (minIdA != minIdB) return minIdA < minIdB
+
+        val maxIdA = maxOf(leftA.id, rightA.id)
+        val maxIdB = maxOf(leftB.id, rightB.id)
+        if (maxIdA != maxIdB) return maxIdA < maxIdB
+
+        return minOf(leftA.timestamp, rightA.timestamp) < minOf(leftB.timestamp, rightB.timestamp)
     }
 
     private fun replicatedDeliveryValueDelta(left: HistoryReading, right: HistoryReading): Float? {
@@ -486,7 +519,18 @@ internal object HistoryDisplayMerge {
         firstDelivery: HistoryReading,
         resolver: PreferredMatchResolver,
         coverage: DominanceCoverage,
+        isSealedStatsOwner: ((HistoryReading) -> Boolean)? = null,
     ): HistoryReading {
+        if (isSealedStatsOwner != null) {
+            // Preserve the exact sealed source for statistics when the first
+            // delivery supplied and sealed a minute (e.g. Nightscout during a
+            // long Clone outage before Clone caught up), or when the Clone row
+            // sealed while preferred and preference later changed. A recovered
+            // record naming a discarded second-arriving Nightscout copy still
+            // cannot override the first-arriving Clone row.
+            if (isSealedStatsOwner(firstDelivery)) return firstDelivery
+            if (isSealedStatsOwner(clone)) return clone
+        }
         val nightscoutPreferred = resolver.matches(nightscout.sensorSerial)
         val clonePreferred = resolver.matches(clone.sensorSerial)
         if (nightscoutPreferred != clonePreferred) {

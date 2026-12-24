@@ -381,6 +381,33 @@ class SmoothedRecordedHistoryTests {
         }
     }
 
+    @Test fun nightscoutSealedDuringCloneOutageKeepsSealedStatsValueAfterLateCloneCatchUp() = runBlocking {
+        val minute = 60_000L
+        val start = base + 100 * minute
+        val follower = readings.first().copy(
+            timestamp = start,
+            sensorSerial = "NSF-TEST",
+            value = 110f,
+            source = tk.glucodata.GlucoseReadingSource.NIGHTSCOUT,
+            firstStoredAt = start + 30_000L,
+        )
+        // Clone catches up hours later after the Nightscout minute has already sealed.
+        val lateClone = follower.copy(
+            sensorSerial = serial,
+            value = 110f,
+            rawValue = 107f,
+            source = tk.glucodata.GlucoseReadingSource.CLONE_TURN,
+            firstStoredAt = start + 4L * 60L * minute,
+        )
+        database.historyDao().insertAll(listOf(follower, lateClone))
+        database.readingDisplayDao().sealAll(listOf(ReadingDisplay(start, follower.sensorSerial, 145f, 0, 0, start)))
+
+        val point = repository.getDisplayHistoryForStats(serial, start).single()
+        assertEquals(follower.sensorSerial, point.sensorSerial)
+        assertEquals(145f, point.sealedDisplayValue)
+        assertEquals(listOf(point), repository.getDisplayHistoryFlowForStats(serial, start).first())
+    }
+
     @Test fun visibleRecordedEndpointReconcilesOneRevisableSampleAcrossGrace() = runBlocking {
         val minute = 60_000L
         val start = ReadingDisplay.minuteOf(System.currentTimeMillis() - ReadingDisplay.sealGraceMs()) - minute

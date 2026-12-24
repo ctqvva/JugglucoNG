@@ -184,6 +184,70 @@ class HistoryDisplayMergeWindowTests {
         }
     }
 
+    /**
+     * Regression for window-edge leakage in 30s-offset 1-minute chains:
+     * two 1-minute streams offset by exactly 30s with shrinking value deltas
+     * form a contiguous chain of ≤30s edges. Rows beyond [HistoryDisplayMerge.WINDOW_PADDING_MS]
+     * must never alter pairings inside the viewed window.
+     */
+    @Test
+    fun mergeWindowAgreesWithMergeReadingsAcrossThirtySecondOffsetShrinkingChain() {
+        val rows = ArrayList<HistoryReading>()
+        var id = 1L
+        val count = 20
+        for (minute in 0 until count) {
+            val cloneTs = ORIGIN + minute * MINUTE_MS
+            val nsTs = cloneTs + 30_000L
+            // Shrinking deltas along the alternating chain: |A_i - B_i| > |B_i - A_{i+1}| > ...
+            val cloneVal = 120f + (count - minute) * 0.04f
+            val nsVal = 120f - (count - minute) * 0.03f
+            rows.add(
+                HistoryReading(
+                    id = id++,
+                    timestamp = cloneTs,
+                    sensorSerial = "X-CHAIN",
+                    value = cloneVal,
+                    rawValue = cloneVal - 1f,
+                    rate = null,
+                    source = GlucoseReadingSource.CLONE_TURN,
+                    firstStoredAt = cloneTs + 5_000L,
+                ),
+            )
+            rows.add(
+                HistoryReading(
+                    id = id++,
+                    timestamp = nsTs,
+                    sensorSerial = "NSF-CHAIN",
+                    value = nsVal,
+                    rawValue = nsVal,
+                    rate = null,
+                    source = GlucoseReadingSource.NIGHTSCOUT,
+                    firstStoredAt = nsTs + 5_000L,
+                ),
+            )
+        }
+        val store = Store(rows.sortedBy { it.timestamp })
+        val windows = listOf(
+            ORIGIN to ORIGIN + 4 * MINUTE_MS,
+            ORIGIN + 2 * MINUTE_MS to ORIGIN + 8 * MINUTE_MS,
+            ORIGIN + 5 * MINUTE_MS to ORIGIN + 12 * MINUTE_MS,
+            ORIGIN + 10 * MINUTE_MS to ORIGIN + 19 * MINUTE_MS,
+        )
+        for (preferred in listOf(null, "X-CHAIN", "NSF-CHAIN", "X-QUIET")) {
+            for ((start, end) in windows) {
+                val whole = HistoryDisplayMerge.mergeReadings(store.rows, preferred)
+                    .filter { it.timestamp in start..end }
+                val padded = store.rows.filter {
+                    it.timestamp >= start - HistoryDisplayMerge.WINDOW_PADDING_MS &&
+                        it.timestamp <= end + HistoryDisplayMerge.WINDOW_PADDING_MS
+                }
+                val window = HistoryDisplayMerge.mergeWindow(padded, preferred, store.index)
+                    .filter { it.timestamp in start..end }
+                assertEquals("preferred=$preferred window=[$start,$end]", whole, window)
+            }
+        }
+    }
+
     @Test
     fun aSingleSensorStoreTakesTheSingleSensorPathFromTheCoverageNotTheWindow() {
         val rows = (0 until 600).map { i ->
