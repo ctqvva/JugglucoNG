@@ -8,6 +8,7 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -126,6 +127,31 @@ class ICanHealthWearHistoryTests {
         set("currentSequenceObservedAtMs", observedAt)
         set("sessionStartEpochMs", anchor - tail * 60_000L)
         assertEquals(tail - 6, queryForStart())
+    }
+
+    @Test fun reacquiredWatchRecognizesThePhonesAlternatePhaseWithoutInventingCoverage() {
+        val sequence = 480
+        val now = System.currentTimeMillis()
+        val edge = (now / 1_000L - 540L) * 1_000L
+        val peerPhase = edge + 180_000L + 68_000L
+        val peerTail = edge + 540_000L
+        val imported = listOf(edge, peerPhase, peerTail).map { it / 1_000L }
+        ICanWearHistoryNatives.rows += imported
+        set("persistedCoveredSequence", sequence)
+        set("persistedCoveredTimestampMs", edge)
+        set("currentSequenceNumber", sequence + 9)
+        set("currentSequenceObservedAtMs", now)
+        set("sessionStartEpochMs", edge - sequence * 60_000L + 68_000L)
+
+        assertEquals(sequence + 6, queryForStart())
+        assertEquals(setOf(sequence, sequence + 3, sequence + 9), get("coveredHistorySequences"))
+        // Inspection must not add or rewrite native readings. Returned history
+        // for the missing sequence will be dated on the established cadence.
+        assertEquals(imported, ICanWearHistoryNatives.rows.toList())
+        val resolve = manager.javaClass.getDeclaredMethod("resolveHistoryTimestampMs", Int::class.java, Long::class.java)
+            .apply { isAccessible = true }
+        assertEquals(edge + 360_000L, resolve.invoke(manager, sequence + 6, now))
+        assertNull(resolve.invoke(manager, sequence + 12, now))
     }
 
     @Test fun anEmptyNativeStoreAllowsTheInitialPull() {
