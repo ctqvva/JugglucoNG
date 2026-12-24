@@ -105,9 +105,11 @@ New user-facing strings go into `Common/src/main/res/values/strings.xml` and eve
 
 Build helpers live in [scripts/](scripts/README.md), developer tools in `tools/`, and documentation images in `docs/assets/`. Historical root files are preserved in [tools/archive/root-cleanup/](tools/archive/root-cleanup/README.md).
 
-## Community
+## Links
 
-[Website](https://glucy.org/) · [Discord](https://discord.gg/bmc22btqjP) · [Telegram](https://t.me/glucyorg)
+- [Website](https://glucy.org/)
+- [Discord](https://discord.gg/bmc22btqjP) 
+- [Telegram](https://t.me/glucyorg)
 
 ## Version history
 
