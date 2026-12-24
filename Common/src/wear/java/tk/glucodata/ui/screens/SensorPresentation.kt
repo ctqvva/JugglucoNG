@@ -106,7 +106,7 @@ internal fun loadWearSensorPresentation(sensorId: String, nowMs: Long): WearSens
     return WearSensorPresentation(
         displayName = SensorDisplayName.resolve(sensorId, managedSnapshot = managed),
         connectionStatus = managed?.connectionStatus?.trim().orEmpty(),
-        detailedStatus = managed?.detailedStatus?.trim().orEmpty(),
+        detailedStatus = managed?.recoveryHint?.takeIf { it.isNotBlank() } ?: managed?.detailedStatus?.trim().orEmpty(),
         dayValueText = lifecycle.dayValueText,
         lifecycleProgress = lifecycle.progress,
         startTimeMs = lifecycle.startTimeMs,

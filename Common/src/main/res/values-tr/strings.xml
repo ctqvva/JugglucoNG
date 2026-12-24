@@ -3579,6 +3579,7 @@ Tamam\'a basmak bağlantı için QR kod görüntüleyecektir. QR kodu diğer tel
     <string name="libre3_status_identity_missing">Libre 3 uygulama kimliği içe aktarılmadı</string>
     <string name="libre3_status_lingo_identity_missing">Lingo uygulama kimliği içe aktarılmadı</string>
     <string name="libre3_status_identity_rejected">Sensör uygulama kimliğini kabul etmedi</string>
+    <string name="libre3_status_rescan_nfc">Eşleştirilmiş telefonda otomatik modda sensörü NFC ile tekrar tarayın</string>
     <string name="libre3_managed_receiver_save_failed">Alıcı kimliği kaydedilemedi. Cihaz depolamasını kontrol edip yeniden deneyin. Kimlik kaydedilene kadar NFC eşleştirmesi engellenir.</string>
 
     <string name="font_weight_light">İnce</string>

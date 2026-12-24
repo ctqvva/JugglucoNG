@@ -3594,6 +3594,7 @@ Als je op OK drukt, wordt er een verbinding gemaakt op deze telefoon en wordt er
     <string name="libre3_status_identity_missing">Geen Libre 3-app-identiteit geïmporteerd</string>
     <string name="libre3_status_lingo_identity_missing">Geen Lingo-app-identiteit geïmporteerd</string>
     <string name="libre3_status_identity_rejected">Sensor heeft de app-identiteit geweigerd</string>
+    <string name="libre3_status_rescan_nfc">Scan de sensor opnieuw via NFC in de automatische modus met de gekoppelde telefoon</string>
     <string name="libre3_managed_receiver_save_failed">De ontvanger-ID kon niet worden opgeslagen. Controleer de apparaatopslag en probeer opnieuw. NFC-koppeling blijft geblokkeerd totdat de ID is opgeslagen.</string>
 
     <string name="font_weight_light">Licht</string>
