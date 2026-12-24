@@ -41,6 +41,12 @@ internal fun resolveSensorOwnershipIntent(
     else -> SensorOwnershipPolicy.Intent.TAKE
 }
 
+/** Manual automatic handback temporarily prefers the phone for that lane;
+ * an explicit assignment to the watch always takes precedence. */
+internal fun phoneReturnIntent(ordinary: SensorOwnershipPolicy.Intent, untilMs: Long?, nowMs: Long): SensorOwnershipPolicy.Intent =
+    if (ordinary == SensorOwnershipPolicy.Intent.TAKE && untilMs != null && untilMs > nowMs)
+        SensorOwnershipPolicy.Intent.PREFER else ordinary
+
 /**
  * Whether the other device should be treated as gone rather than merely quiet.
  *
@@ -348,7 +354,8 @@ object SensorOwnershipRuntime {
     private val yieldWindows = ConcurrentHashMap<String, SensorYieldWindow>()
     // One explicit hand-back to the phone. Auto still takes over if the phone cannot collect.
     private data class ReturnWindow(val sensor: String, val startMs: Long, val peerSampleMs: Long?, val failed: Boolean = false)
-    private var returningToPhone: ReturnWindow? = null
+    private val returningToPhone = mutableMapOf<String, ReturnWindow>() // ownership executor only
+    private val phoneReturnUntil = mutableMapOf<String, Long>() // per lane, bounded, not a Direct preference
 
     /** When a peer that was reading a sensor said it stopped; see [resolvePeerStandDownStart]. */
     private val peerOwnsFalseSinceMs = ConcurrentHashMap<String, Long>()
@@ -516,13 +523,16 @@ object SensorOwnershipRuntime {
 
     /** User explicitly revoked a handoff from the sensor card. */
     @JvmStatic
-    fun requestPhoneOwnership(serial: String?) {
+    @JvmOverloads
+    fun requestPhoneOwnership(serial: String?, preferTemporarily: Boolean = false) {
         if (Applic.isWearable) return
         val target = serial?.trim()?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return
         executor.execute {
             runCatching {
                 forgetPeerReport(target)
                 yieldWindows.remove(key(target))
+                if (preferTemporarily) phoneReturnUntil[key(target)] = System.currentTimeMillis() + YIELD_WINDOW_MS
+                else phoneReturnUntil.remove(key(target))
                 if (releaseState.isReleased(target)) {
                     resume(target, "requested on phone")
                 } else if (!holdsSensor(target)) {
@@ -542,13 +552,30 @@ object SensorOwnershipRuntime {
         executor.execute {
             runCatching {
                 if (Applic.isWearable) {
-                    returningToPhone = returnFromWatch?.takeIf { it.isNotBlank() }?.let {
-                        ReturnWindow(it, System.currentTimeMillis(), peerReportFor(it)?.lastReadingMs)
+                    // A later explicit Direct assignment wins for its sensor,
+                    // without cancelling an unrelated automatic handback.
+                    returningToPhone.entries.removeAll { WearSensorClaim.prefersSensor(it.value.sensor) }
+                    returnFromWatch?.takeIf { it.isNotBlank() }?.let {
+                        returningToPhone[key(it)] = ReturnWindow(it, System.currentTimeMillis(), peerReportFor(it)?.lastReadingMs)
                     }
                 }
                 reconcile()
                 announce()
             }.onFailure { Log.stack(LOG_ID, "direct route change", it) }
+        }
+    }
+
+    /** A phone-side return for an automatically acquired lane has no Direct
+     * preference to revoke. Yield this sensor only, never the watch's radio. */
+    internal fun requestAutomaticWatchReturn(serial: String) {
+        if (!Applic.isWearable || !SensorIdentity.isUsableSensorId(serial)) return
+        executor.execute {
+            runCatching {
+                if (!autoSwitchEnabled() || WearSensorClaim.prefersSensor(serial) || findGatt(serial) == null) return@runCatching
+                returningToPhone[key(serial)] = ReturnWindow(serial, System.currentTimeMillis(), peerReportFor(serial)?.lastReadingMs)
+                reconcile()
+                announce()
+            }.onFailure { Log.stack(LOG_ID, "automatic handback", it) }
         }
     }
 
@@ -815,29 +842,35 @@ object SensorOwnershipRuntime {
         val peerGone = peerGone(autoSwitch)
         val peerSilentAfterMs =
             if (autoSwitch) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
-        val returning = returningToPhone
-        val returnPhase = returning?.let {
-            val proof = peerReportFor(it.sensor)
-            val phase = watchReturnPhase(it.startMs, now, YIELD_WINDOW_MS, peerGone, proof, it.peerSampleMs, it.failed)
-            if (phase == WatchReturnPhase.COMPLETE) {
-                returningToPhone = null
-            } else {
-                returningToPhone = it.copy(peerSampleMs = it.peerSampleMs ?: proof?.lastReadingMs,
-                    failed = phase == WatchReturnPhase.FALLBACK)
+        if (!autoSwitch) returningToPhone.clear()
+        phoneReturnUntil.entries.removeAll { !autoSwitch || it.value <= now }
+        val phases = mutableMapOf<String, WatchReturnPhase>()
+        val iterator = returningToPhone.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            val window = entry.value
+            val proof = peerReportFor(window.sensor)
+            val phase = watchReturnPhase(window.startMs, now, YIELD_WINDOW_MS, peerGone, proof,
+                window.peerSampleMs, window.failed)
+            if (phase == WatchReturnPhase.COMPLETE || WearSensorClaim.prefersSensor(window.sensor)) iterator.remove()
+            else {
+                entry.setValue(window.copy(peerSampleMs = window.peerSampleMs ?: proof?.lastReadingMs,
+                    failed = phase == WatchReturnPhase.FALLBACK))
+                phases[entry.key] = phase
             }
-            phase
         }
         sensors().forEach { serial ->
             val id = key(serial)
-            val returningThisSensor = returning?.let { SensorIdentity.matches(serial, it.sensor) } == true
+            val returning = returningToPhone[id] ?: returningToPhone.values.firstOrNull { SensorIdentity.matches(serial, it.sensor) }
+            val returnPhase = returning?.let { phases[key(it.sensor)] }
             // After a failed handback, allow reacquisition of this sensor even
             // if the phone still repeats its pre-return/connection-only claim.
-            val failedReturn = returningThisSensor && returnPhase == WatchReturnPhase.FALLBACK
-            val peer = if (companionEnabled && !peerGone && !failedReturn) confirmedPeerReportFor(serial, now) else null
-            val returnUntil = returningToPhone?.takeIf { returningThisSensor && returnPhase == WatchReturnPhase.WAITING }
-                ?.let { it.startMs + YIELD_WINDOW_MS }
+            val peer = if (companionEnabled && !peerGone && returnPhase != WatchReturnPhase.FALLBACK) confirmedPeerReportFor(serial, now) else null
+            val returnUntil = returning?.takeIf { returnPhase == WatchReturnPhase.WAITING }?.let { it.startMs + YIELD_WINDOW_MS }
+            val ordinaryIntent = intentFor(serial, companionEnabled)
             val intent = if (returnUntil != null) SensorOwnershipPolicy.Intent.YIELD
-                         else intentFor(serial, companionEnabled)
+                         else if (!Applic.isWearable) phoneReturnIntent(ordinaryIntent, phoneReturnUntil[id], now)
+                         else ordinaryIntent
             val holds = holdsSensor(serial, now)
             val shouldRead = SensorOwnershipPolicy.shouldReadLocally(
                 isPhone = !Applic.isWearable,

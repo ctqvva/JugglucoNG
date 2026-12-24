@@ -390,6 +390,9 @@ private fun nodeSendmessage(node:Node,messagePath: WearMessagePath,data:ByteArra
     internal fun sendDirectRoute(name: String, command: WearRouteProtocol.Command): Boolean =
         nameSendMessageResult(name, WearMessagePath.BLUETOOTH, WearRouteProtocol.encode(command), timeoutSeconds = 5L)
 
+    internal fun sendAutoReturn(name: String, frame: WearRouteProtocol.AutoReturn): Boolean =
+        nameSendMessageResult(name, WearMessagePath.SYNC2_RETURN, WearRouteProtocol.encodeAutoReturn(frame), timeoutSeconds = 5L)
+
     internal fun sendDirectRouteReply(name: String, reply: WearRouteProtocol.Reply): Boolean =
         nameSendMessageResult(name, WearMessagePath.SENSOR_CLAIM_STATUS,
             WearRouteProtocol.encodeReply(WearSensorClaim.currentStateValue(), reply), timeoutSeconds = 5L)

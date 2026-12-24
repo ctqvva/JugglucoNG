@@ -206,6 +206,7 @@ class MessageReceiver: WearableListenerService() {
                 // Both devices arbitrate, so neither side is gated here.
                 SensorOwnershipRuntime.onPeerReport(data)
             }
+            WearMessagePath.SYNC2_RETURN -> WearAutoReturn.onMessage(messageEvent.sourceNodeId, data)
             WearMessagePath.SYNC2_JOURNAL_CMD -> {
                 if (!isWearable) WearJournalSync.onCommand(data)
             }

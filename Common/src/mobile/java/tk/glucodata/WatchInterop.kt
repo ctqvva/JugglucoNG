@@ -326,8 +326,11 @@ object WatchInterop {
         return try {
             val routes = WearRoutingRequest.revokeSensor(serial)
             routes.forEach { route -> MessageSender.sendDirectSensorStop(route.nodeId) }
-            SensorOwnershipRuntime.requestPhoneOwnership(serial)
-            Applic.setbluetooth(app, true)
+            val auto = AutoSensorSwitch.isEnabled()
+            SensorOwnershipRuntime.requestPhoneOwnership(serial, preferTemporarily = auto)
+            if (!Natives.getusebluetooth() || SensorBluetooth.blueone?.bluetoothStarted != true)
+                Applic.setbluetooth(app, true)
+            if (auto) WearAutoReturn.request(serial, routes.map { it.nodeId }.toSet())
             true
         } catch (th: Throwable) {
             Log.stack("WatchInterop", "returnSensorToPhone($serial)", th)

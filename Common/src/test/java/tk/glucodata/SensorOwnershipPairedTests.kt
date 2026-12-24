@@ -88,6 +88,34 @@ class SensorOwnershipPairedTests {
     }
 
     @Test
+    fun automaticSecondaryCanReturnWithoutDisruptingAnUnrelatedDirectLane() {
+        val phone = Device(isPhone = true)
+        val watch = Device(isPhone = false)
+        val otherWatchLane = Device(isPhone = false)
+        watch.gattConnected = true
+        watch.read(start)
+        otherWatchLane.gattConnected = true
+        otherWatchLane.read(start)
+        exchange(phone, watch, start)
+        assertFalse(phone.reconcile(start))
+        assertTrue(watch.reconcile(start))
+        val deadline = start + 180_000L
+        // The phone's per-sensor return command makes the automatic lane
+        // yield, while it prefers acquisition on the phone for the bounded window.
+        assertTrue(phone.reconcile(start + 1, phoneReturnIntent(Intent.TAKE, deadline, start + 1)))
+        assertFalse(watch.reconcile(start + 1, Intent.YIELD, deadline))
+        assertTrue(otherWatchLane.reconcile(start + 1, Intent.PREFER))
+        assertEquals(Intent.YIELD, phoneReturnIntent(Intent.YIELD, deadline, start + 1)) // Direct wins
+        assertEquals(Intent.TAKE, phoneReturnIntent(Intent.TAKE, null, start + 1)) // other lane unchanged
+        phone.gattConnected = true
+        phone.read(start + 60_000L)
+        exchange(phone, watch, start + 60_000L)
+        assertTrue(phone.reconcile(start + 60_000L, Intent.PREFER))
+        assertFalse(watch.reconcile(start + 60_000L))
+        assertEquals(Intent.TAKE, phoneReturnIntent(Intent.TAKE, deadline, deadline))
+    }
+
+    @Test
     fun explicitReturnUnderAutoYieldsOnlyUntilPhoneProvesItOrDeadlineExpires() {
         val window = 3 * 60_000L
         fun phase(now: Long, peer: PeerReport? = null, gone: Boolean = false) =

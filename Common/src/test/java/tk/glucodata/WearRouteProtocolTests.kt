@@ -49,6 +49,22 @@ class WearRouteProtocolTests {
         assertEquals(WearRouteProtocol.Disposition.IGNORE, WearRouteProtocol.classify(null, 203, newer, null))
     }
 
+    @Test fun automaticHandbackIsScopedAndRetriesDoNotReopenItsWindow() {
+        val request = WearRouteProtocol.AutoReturn(200, next)
+        val ack = request.copy(ack = true)
+        assertEquals(request, WearRouteProtocol.decodeAutoReturn(WearRouteProtocol.encodeAutoReturn(request)))
+        assertEquals(ack, WearRouteProtocol.decodeAutoReturn(WearRouteProtocol.encodeAutoReturn(ack)))
+        assertNull(WearRouteProtocol.decodeAutoReturn(byteArrayOf(1, 0)))
+        assertNull(WearRouteProtocol.decodeAutoReturn(WearRouteProtocol.encodeAutoReturn(request).also { it[0] = 2 }))
+        assertTrue(WearRouteProtocol.matchesAutoReturnAck(request, ack))
+        assertFalse(WearRouteProtocol.matchesAutoReturnAck(request, ack.copy(serial = sensor)))
+        assertFalse(WearRouteProtocol.matchesAutoReturnAck(request, ack.copy(generation = 201)))
+        assertEquals(WearRouteProtocol.AutoReturnDisposition.APPLY, WearRouteProtocol.classifyAutoReturn(200, 0, false))
+        assertEquals(WearRouteProtocol.AutoReturnDisposition.ACK_ONLY, WearRouteProtocol.classifyAutoReturn(200, 200, false))
+        assertEquals(WearRouteProtocol.AutoReturnDisposition.IGNORE, WearRouteProtocol.classifyAutoReturn(199, 200, false))
+        assertEquals(WearRouteProtocol.AutoReturnDisposition.ACK_ONLY, WearRouteProtocol.classifyAutoReturn(201, 200, true))
+    }
+
     @Test fun defaultsMustBeAnOffCommandAndCannotUndoANewerAssignment() {
         val first = WearRouteProtocol.Command(200, true, sensor)
         val off = WearRouteProtocol.Command(201, false, sensor)

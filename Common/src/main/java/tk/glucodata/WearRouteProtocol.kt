@@ -53,6 +53,36 @@ internal object WearRouteProtocol {
         return !command.direct && (command.generation > highestSeen || command == current)
     }
 
+    /** Per-sensor automatic handback; unlike /bluetooth it never changes the
+     * Direct assignment or either device's global radio. */
+    const val AUTO_RETURN_CAPABILITY = "lane-return-1"
+    data class AutoReturn(val generation: Long, val serial: String, val ack: Boolean = false)
+    fun encodeAutoReturn(frame: AutoReturn): ByteArray {
+        val serial = frame.serial.toByteArray(Charsets.UTF_8)
+        require(frame.generation > 0 && serial.size in 1..MAX_SERIAL_BYTES)
+        return ByteBuffer.allocate(10 + serial.size).put(1).put(if (frame.ack) 1 else 0)
+            .putLong(frame.generation).put(serial).array()
+    }
+    fun decodeAutoReturn(data: ByteArray?): AutoReturn? {
+        if (data == null || data.size !in 11..(10 + MAX_SERIAL_BYTES)) return null
+        val buf = ByteBuffer.wrap(data)
+        if (buf.get().toInt() != 1) return null
+        val ack = decodeBool(buf.get()) ?: return null
+        val generation = buf.long
+        val serial = readSerial(buf) ?: return null
+        if (generation <= 0L) return null
+        return AutoReturn(generation, serial, ack)
+    }
+
+    enum class AutoReturnDisposition { APPLY, ACK_ONLY, IGNORE }
+    fun classifyAutoReturn(generation: Long, highestSeen: Long, directAssigned: Boolean): AutoReturnDisposition = when {
+        generation < highestSeen -> AutoReturnDisposition.IGNORE
+        generation == highestSeen || directAssigned -> AutoReturnDisposition.ACK_ONLY
+        else -> AutoReturnDisposition.APPLY
+    }
+    fun matchesAutoReturnAck(request: AutoReturn, reply: AutoReturn): Boolean =
+        !request.ack && reply.ack && request.generation == reply.generation && request.serial == reply.serial
+
     fun encodeReply(state: Int, reply: Reply): ByteArray {
         val serial = reply.serial.orEmpty().toByteArray(Charsets.UTF_8)
         require(state in 0..2 && reply.generation > 0 && serial.size <= MAX_SERIAL_BYTES)
