@@ -1524,11 +1524,11 @@ class SibionicsBleManager(
         storeAndPublish(emitted)
         maybeScheduleInitialLocalRebuild()
         val hasLive = ordered.any { (_, time) -> time.live }
-        if (!hasLive) {
+        if (!plan.reachedHistoryEnd) {
             historyTransferActive = true
             lastHistoryPageMs = System.currentTimeMillis()
         }
-        updateHistoryStatus(resultHasLive = hasLive)
+        updateHistoryStatus(resultHasLive = hasLive, reachedHistoryEnd = plan.reachedHistoryEnd)
         afterEntryBatch(hasLive)
     }
 
@@ -1730,15 +1730,14 @@ class SibionicsBleManager(
     private fun isV120Current(entry: SibionicsProtocol.V120Entry, now: Long): Boolean =
         entry.eventTimeMs in (now - 90_000L)..(now + MAX_FUTURE_DRIFT_MS)
 
-    private fun updateHistoryStatus(resultHasLive: Boolean) {
-        if (resultHasLive) {
+    private fun updateHistoryStatus(resultHasLive: Boolean, reachedHistoryEnd: Boolean = resultHasLive) {
+        if (reachedHistoryEnd) {
             historyTransferActive = false
-            // Keep high priority through authentication and history recovery. Relax only once
-            // the sensor has delivered a current sample, otherwise large V120 history transfers
-            // become unnecessarily slow on conservative Android Bluetooth stacks.
+            // Keep high priority through authentication and history recovery. Relax once
+            // the backlog ends; on Chinese firmware this may be a repeated stale tail.
             settleConnectionPriority()
-            scheduleBatteryRefreshAfterStreaming()
         }
+        if (resultHasLive) scheduleBatteryRefreshAfterStreaming()
         publishStatus()
     }
 

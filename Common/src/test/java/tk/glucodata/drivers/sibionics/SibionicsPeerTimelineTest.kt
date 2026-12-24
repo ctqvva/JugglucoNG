@@ -105,6 +105,31 @@ class SibionicsPeerTimelineTest {
     }
 
     @Test
+    fun staleTerminalRecordEndsHistoryButCannotBecomeLive() {
+        val recorded = source(100, session + 100 * minute, 70)
+        val now = recorded.timestampMs + 10 * minute
+        val tail = entry(100, 70, 0)
+        val earlier = entry(99, 69, 1)
+        fun plan(vararg packets: SibionicsProtocol.ChineseEntry) = SibionicsPeerTimeline.planChineseBatch(
+            packets.map { it to it.eventTimeMs(now) }, mapOf(100 to recorded), emptyMap(),
+            variant, session, 101, recorded.timestampMs, false, now,
+        )
+
+        // An intermediate history packet still needs a fast backlog reconnect.
+        assertFalse(plan(earlier).reachedHistoryEnd)
+        // Repeated terminal packets must end history, even across reconnects.
+        repeat(2) {
+            val result = plan(tail)
+            assertTrue(result.reachedHistoryEnd)
+            assertFalse(result.ordered.single().second.live)
+            assertEquals(recorded.timestampMs, result.ordered.single().second.timestampMs)
+        }
+        assertTrue(plan(earlier, tail).reachedHistoryEnd)
+        assertTrue(plan(entry(101, 69, 0)).ordered.single().second.live)
+        assertTrue(plan(entry(101, 69, 0)).reachedHistoryEnd)
+    }
+
+    @Test
     fun peerOnlyFingerprintDistinguishesDelayedReplayFromSameRawGlucoseOfGenuineReset() {
         val dir = Files.createTempDirectory("sibi-peer-reset").toFile()
         try {

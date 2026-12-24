@@ -161,7 +161,11 @@ internal object SibionicsPeerTimeline {
         val sessionSamples: List<SibionicsSessionPolicy.SessionSample>,
         val restartedAtMs: Long?,
         val ordered: List<Pair<SibionicsProtocol.ChineseEntry, ResolvedChineseTime>>,
-    )
+    ) {
+        // The sender has no more backlog even when this last record was already
+        // observed and is too old to publish as a new live measurement.
+        val reachedHistoryEnd: Boolean get() = ordered.any { (entry, _) -> entry.isLive }
+    }
 
     /**
      * Classify the packet before a restart can clear its evidence. A relative packet
