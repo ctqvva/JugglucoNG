@@ -174,6 +174,15 @@ services used are the generic managed-sensor mirror and lifecycle services.
   `E07A-XX<serial>`. Existing history remains in its original series. The
   proprietary 149-byte auth blob cannot be converted, so the first connection after
   the update is a full authorization with the downloaded identities.
+- **Interrupted certificate transfers** ([#1252](https://github.com/ctqvva/Glucy/issues/1252)).
+  Both the 1.3.3-Alpha Java callback (`9b913e653`) and the 1.3.4-Alpha driver
+  (`9e422adff`) send commands 01 and 02, nine certificate fragments and command
+  03 before expecting response 04. In 1.3.4 the wait state covered all twelve
+  writes. The reported status 19 disconnects give no indication which writes
+  completed. Count a possible refusal only if the peer disconnects after the
+  successful write callback for 03 while response 04 is still pending. Earlier
+  interruptions retry the same identity with backoff. The GATT simulation
+  exercises each write boundary. Hardware confirmation is still needed.
 - **Earlier WIP installs:** a native mirror created by an earlier preview may have
   smaller mapped storage geometry. Writes are bounded to the actual capacity,
   and that mirror is never cleared to enlarge it. Restart the app once after
