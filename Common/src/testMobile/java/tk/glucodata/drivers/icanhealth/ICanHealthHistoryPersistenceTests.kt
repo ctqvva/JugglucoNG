@@ -348,8 +348,14 @@ class ICanHealthHistoryPersistenceTests {
             .apply { isAccessible = true }
         assertNull(futureHistory.invoke(manager, runningSequence + 15, now))
         deliverMeasurement(runningSequence + 12)
-        assertEquals(now, get("latestDriverReadingTimestampMs"))
-        assertEquals(now, get("persistedCoveredTimestampMs"))
+        // The helper parses and encrypts the packet before the manager samples
+        // its receipt clock; Robolectric can advance that clock by a millisecond.
+        val receipt = get("lastGlucoseReceiptRealtimeMs") as Long
+        assertTrue(receipt >= now)
+        val projected = peerTail + 180_000L
+        val expected = minOf(projected, receipt)
+        assertEquals(expected, get("latestDriverReadingTimestampMs"))
+        assertEquals(expected, get("persistedCoveredTimestampMs"))
     }
 
     @Test fun aStoredDeletedOrUnreadableFrozenEdgeDoesNotReopenCoverage() {
