@@ -625,6 +625,53 @@ class HistoryDisplayMergeTests {
         assertEquals(base + 50_000L, single.firstStoredAt)
     }
 
+    @Test
+    fun mergeReadings_tiedNightscoutAndCloneFallbackStreamsDoNotVanishWhenSelectedSensorHasNoCoverage() {
+        val start = 13 * HOUR_MS
+        // Both NSF-* and non-NSF-* Nightscout serials, with Nightscout appearing
+        // before Clone in input order and exact identical first/last timestamps.
+        for ((nsSerial, cloneSerial, expectedWinner) in listOf(
+            Triple("NSF-TIED", "X-TIED", "X-TIED"),
+            Triple("alpha-ns", "zeta-clone", "alpha-ns"),
+        )) {
+            val rows = ArrayList<HistoryReading>()
+            var id = 1L
+            for (minute in 0 until 10) {
+                val ts = start + minute * MINUTE_MS
+                val mgdl = 120f + minute
+                // Nightscout inserted before Clone at the exact same timestamp.
+                rows += reading(
+                    id = id++,
+                    timestamp = ts,
+                    sensorSerial = nsSerial,
+                    value = mgdl,
+                    rawValue = mgdl,
+                    source = GlucoseReadingSource.NIGHTSCOUT,
+                    firstStoredAt = ts + 50_000L,
+                )
+                rows += reading(
+                    id = id++,
+                    timestamp = ts,
+                    sensorSerial = cloneSerial,
+                    value = mgdl,
+                    rawValue = mgdl - 2f,
+                    source = GlucoseReadingSource.CLONE_TURN,
+                    firstStoredAt = ts + 20_000L,
+                )
+            }
+
+            val index = HistoryTimestampIndex().also { idx ->
+                rows.forEach { idx.add(it.sensorSerial, it.timestamp) }
+            }
+            val merged = HistoryDisplayMerge.mergeReadings(rows, preferredSerial = "X-QUIET")
+            val windowed = HistoryDisplayMerge.mergeWindow(rows, preferredSerial = "X-QUIET", coverage = index)
+
+            assertEquals("fallback stream must not vanish ($nsSerial vs $cloneSerial)", 10, merged.size)
+            assertTrue(merged.all { it.sensorSerial == expectedWinner })
+            assertEquals(merged, windowed)
+        }
+    }
+
     private fun reading(
         id: Long,
         timestamp: Long,

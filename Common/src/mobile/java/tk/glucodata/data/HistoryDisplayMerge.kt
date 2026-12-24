@@ -497,9 +497,6 @@ internal object HistoryDisplayMerge {
             if (rank != 0) {
                 return if (rank < 0) nightscout else clone
             }
-            // Exact span tie while another sensor is preferred: keep the Clone
-            // row consistently so a fallback stretch cannot alternate serials.
-            return clone
         }
         return firstDelivery
     }
@@ -625,17 +622,37 @@ internal object HistoryDisplayMerge {
         fun compareOtherSensorRank(leftSerial: String?, rightSerial: String?): Int
     }
 
-    private fun compareOtherBounds(
+    private fun isNightscoutFollowerSerial(sensorId: String): Boolean =
+        sensorId.startsWith("NSF-", ignoreCase = true)
+
+    private data class RankedOtherEntry(
+        val sensorId: String,
+        val segments: List<LongRange>,
+        val firstTimestamp: Long,
+        val lastTimestamp: Long,
+    )
+
+    /**
+     * Complete, deterministic ranking of non-preferred sensors shared by both
+     * [DominanceCoverage.rankedOthers] and [chooseReplicaCarrier]. Keeping one
+     * total order guarantees that a replica carrier chosen on a span tie is
+     * never outranked and dropped by its own discarded partner's coverage.
+     */
+    private val OTHER_SENSOR_ORDER: Comparator<RankedOtherEntry> =
+        compareByDescending<RankedOtherEntry> { it.lastTimestamp }
+            .thenBy { it.firstTimestamp }
+            .thenBy { isNightscoutFollowerSerial(it.sensorId) }
+            .thenBy { it.sensorId }
+
+    private fun compareOtherRankIndex(
         leftId: String?,
         rightId: String?,
-        boundsBySensor: Map<String, Pair<Long, Long>>,
+        rankIndexBySensor: Map<String, Int>,
     ): Int {
         if (leftId == null || rightId == null || leftId == rightId) return 0
-        val left = boundsBySensor[leftId] ?: return 0
-        val right = boundsBySensor[rightId] ?: return 0
-        val lastCmp = right.second.compareTo(left.second)
-        if (lastCmp != 0) return lastCmp
-        return left.first.compareTo(right.first)
+        val leftRank = rankIndexBySensor[leftId] ?: return 0
+        val rightRank = rankIndexBySensor[rightId] ?: return 0
+        return leftRank.compareTo(rightRank)
     }
 
     /** Coverage read off the rows themselves — the whole timeline's rows, for [mergeReadings]. */
@@ -649,7 +666,7 @@ internal object HistoryDisplayMerge {
             .mapTo(HashSet(preferredReadings.size)) { it.timestamp / SENSOR_MINUTE_BUCKET_MS }
         override val preferredSegments: List<LongRange> = buildCoverageSegments(preferredReadings)
         override val rankedOthers: List<Pair<String, List<LongRange>>>
-        private val otherBounds: Map<String, Pair<Long, Long>>
+        private val otherRankIndex: Map<String, Int>
 
         init {
             // Rank the sensors that are not the preferred one, most recently read
@@ -662,18 +679,26 @@ internal object HistoryDisplayMerge {
                 val sensorId = logicalResolver.resolve(reading.sensorSerial) ?: continue
                 ownedBySensor.getOrPut(sensorId) { ArrayList() }.add(reading)
             }
-            otherBounds = ownedBySensor.mapValues { (_, list) ->
-                list.first().timestamp to list.last().timestamp
+            val ordered = ownedBySensor.entries
+                .map { (sensorId, list) ->
+                    RankedOtherEntry(
+                        sensorId = sensorId,
+                        segments = buildCoverageSegments(list),
+                        firstTimestamp = list.first().timestamp,
+                        lastTimestamp = list.last().timestamp,
+                    )
+                }
+                .sortedWith(OTHER_SENSOR_ORDER)
+            rankedOthers = ordered.map { it.sensorId to it.segments }
+            otherRankIndex = HashMap<String, Int>(ordered.size).apply {
+                ordered.forEachIndexed { index, entry -> put(entry.sensorId, index) }
             }
-            rankedOthers = ownedBySensor.entries
-                .sortedByDescending { it.value.last().timestamp }
-                .map { it.key to buildCoverageSegments(it.value) }
         }
 
         override fun preferredHasMinute(minuteBucket: Long): Boolean = minuteBucket in preferredMinuteBuckets
         override fun logicalIdOf(sensorSerial: String?): String? = logicalResolver.resolve(sensorSerial)
         override fun compareOtherSensorRank(leftSerial: String?, rightSerial: String?): Int =
-            compareOtherBounds(logicalIdOf(leftSerial), logicalIdOf(rightSerial), otherBounds)
+            compareOtherRankIndex(logicalIdOf(leftSerial), logicalIdOf(rightSerial), otherRankIndex)
     }
 
     /**
@@ -689,7 +714,7 @@ internal object HistoryDisplayMerge {
         private val preferredSerials: List<String>
         override val preferredSegments: List<LongRange>
         override val rankedOthers: List<Pair<String, List<LongRange>>>
-        private val otherBounds: Map<String, Pair<Long, Long>>
+        private val otherRankIndex: Map<String, Int>
 
         init {
             val serials = coverage.rawSerials
@@ -702,19 +727,22 @@ internal object HistoryDisplayMerge {
                 val sensorId = logicalResolver.resolve(serial) ?: continue
                 othersByLogicalId.getOrPut(sensorId) { ArrayList() }.add(serial)
             }
-            val otherEntries = othersByLogicalId.entries
-                .map { (sensorId, raws) ->
-                    Triple(sensorId, coverage.segmentsOf(raws, COVERAGE_SEGMENT_GAP_MS), coverage.lastTimestampOf(raws) ?: Long.MIN_VALUE)
+            val ordered = othersByLogicalId.entries
+                .mapNotNull { (sensorId, raws) ->
+                    val segments = coverage.segmentsOf(raws, COVERAGE_SEGMENT_GAP_MS)
+                    if (segments.isEmpty()) return@mapNotNull null
+                    RankedOtherEntry(
+                        sensorId = sensorId,
+                        segments = segments,
+                        firstTimestamp = segments.first().first,
+                        lastTimestamp = coverage.lastTimestampOf(raws) ?: segments.last().last,
+                    )
                 }
-                .filter { it.second.isNotEmpty() }
-            otherBounds = otherEntries.associate { (sensorId, segments, lastTs) ->
-                sensorId to (segments.first().first to lastTs)
+                .sortedWith(OTHER_SENSOR_ORDER)
+            rankedOthers = ordered.map { it.sensorId to it.segments }
+            otherRankIndex = HashMap<String, Int>(ordered.size).apply {
+                ordered.forEachIndexed { index, entry -> put(entry.sensorId, index) }
             }
-            rankedOthers = otherEntries
-                // Most recently read first; between equals, the one that started
-                // earlier, which is the order the rows would have introduced them.
-                .sortedWith(compareByDescending<Triple<String, List<LongRange>, Long>> { it.third }.thenBy { it.second.first().first })
-                .map { it.first to it.second }
         }
 
         override fun preferredHasMinute(minuteBucket: Long): Boolean =
@@ -722,7 +750,7 @@ internal object HistoryDisplayMerge {
 
         override fun logicalIdOf(sensorSerial: String?): String? = logicalResolver.resolve(sensorSerial)
         override fun compareOtherSensorRank(leftSerial: String?, rightSerial: String?): Int =
-            compareOtherBounds(logicalIdOf(leftSerial), logicalIdOf(rightSerial), otherBounds)
+            compareOtherRankIndex(logicalIdOf(leftSerial), logicalIdOf(rightSerial), otherRankIndex)
     }
 
     /** Whether [segments] reach [timestamp], allowing the handover padding. */
