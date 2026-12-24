@@ -1,5 +1,6 @@
 package tk.glucodata
 
+import android.os.SystemClock
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -75,7 +76,6 @@ object WearSync2 {
     private val executor = ScheduledThreadPoolExecutor(1) { r ->
         Thread(r, "WearSync2").apply { isDaemon = true }
     }.apply { removeOnCancelPolicy = true }
-    private val lastPushMs = AtomicLong(0L)
     private val lastServedMs = AtomicLong(0L)
     private val lastServedChunkCount = AtomicLong(0L)
     private val calibrationWireRevision = AtomicLong(0L)
@@ -84,7 +84,7 @@ object WearSync2 {
     private var lastDeepAttemptMs = 0L
     private val pendingSealSyncFromSec = AtomicLong(Long.MAX_VALUE)
     private val sealSyncScheduled = AtomicBoolean(false)
-    private val liveTailPending = AtomicBoolean(false)
+    private val liveTail = WearTailPushCoalescer(PUSH_THROTTLE_MS)
     private val watchLiveReceipts = WearLiveReadingReceipts { serial ->
         (SensorIdentity.canonicalSensorId(serial) ?: serial).lowercase(java.util.Locale.ROOT)
     }
@@ -104,22 +104,49 @@ object WearSync2 {
 
     // ---- phone side ----
 
-    /** Called from the reading dispatch path; throttled tail push. */
+    /** Called by the existing main reading dispatch (including its external follower path). */
     @JvmStatic
-    fun pushTail() {
+    fun pushTail(serial: String?, sampleMs: Long) {
+        val id = serial?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return
         // Use the same routing test as chunk delivery: a verified requester
         // can still receive live readings when capability discovery is empty.
         if (MessageSender.getMessageSender() == null || MessageSender.historyPeerUnreachable()) return
-        val now = System.currentTimeMillis()
-        val last = lastPushMs.get()
-        if (now - last < PUSH_THROTTLE_MS || !lastPushMs.compareAndSet(last, now)) return
-        liveTailPending.set(true)
-        executor.execute {
-            if (!liveTailPending.compareAndSet(true, false)) return@execute
-            if (MessageSender.historyPeerUnreachable()) return@execute
-            runCatching { serveSince(tailStartSec(), liveTail = true) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
-        }
+        val delay = liveTail.offer(
+            tailSensorKey(id), sampleMs, System.currentTimeMillis(), SystemClock.elapsedRealtime(),
+            minOf(Notify.glucosetimeout, TAIL_TRIPLES * 60_000L),
+        ) ?: return
+        scheduleLiveTail(delay)
     }
+
+    /** A secondary sensor can own local acquisition without owning alarms or exchange outputs. */
+    @JvmStatic
+    fun pushLocalTail(serial: String?, sampleMs: Long) {
+        val id = serial?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return
+        // This is transport, not another live publication. A replay, virtual
+        // follower or a peer import cannot establish local receipt/ownership.
+        if (!SensorOwnershipRuntime.readsLocally(id) ||
+            !SensorOwnershipRuntime.hasRecentLocalReadingAtWireTime(id, sampleMs / 1000L, 2 * PUSH_THROTTLE_MS)
+        ) return
+        pushTail(id, sampleMs)
+    }
+
+    private fun tailSensorKey(serial: String): String =
+        (SensorIdentity.canonicalSensorId(serial) ?: serial).lowercase(java.util.Locale.ROOT)
+
+    private fun scheduleLiveTail(delayMs: Long) {
+        executor.schedule({
+            val wake = liveTail.wake(SystemClock.elapsedRealtime())
+            if (wake.send) sendLiveTail()
+            wake.delayMs?.let(::scheduleLiveTail)
+        }, delayMs, TimeUnit.MILLISECONDS)
+    }
+
+    private fun sendLiveTail() {
+        if (MessageSender.historyPeerUnreachable()) return
+        runCatching { serveSince(tailStartSec(), liveTail = true) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
+    }
+
+    internal fun lastTailOfferForTests(serial: String): Long = liveTail.lastOfferForTests(tailSensorKey(serial))
 
     /** Tell the watch a sensor was removed on the phone. */
     @JvmStatic
@@ -255,7 +282,7 @@ object WearSync2 {
     internal fun clearPendingSealSyncForTests() {
         pendingSealSyncFromSec.set(Long.MAX_VALUE)
         sealSyncScheduled.set(false)
-        liveTailPending.set(false)
+        liveTail.clearForTests()
     }
 
     private fun schedulePendingSealSync() {
@@ -473,9 +500,10 @@ object WearSync2 {
         // remains a display operation and is reproduced from the payload.
         val includeSealedTrailer = !Applic.isWearable
         val freezeEnabled = includeSealedTrailer && CalibrationAccess.shouldFreezeDisplayedValues()
+        val latestTailTimeMs = if (liveTail) System.currentTimeMillis() else Long.MAX_VALUE
         var points = runCatching { NotificationHistorySource.getRawHistory(fromSec * 1000L, serial) }
             .getOrElse { if (repair != null) throw it else emptyList() }
-            .filter { it.timestamp > 0L && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
+            .filter { it.timestamp in 1L..latestTailTimeMs && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
             .sortedBy { it.timestamp }
         if (repair != null) {
             val missing = repair.request.missing(serial, points.asSequence().map { it.timestamp / 1000L })
@@ -493,7 +521,7 @@ object WearSync2 {
                 points = runCatching {
                     NotificationHistorySource.getRawHistory(floorSec * 1000L, serial)
                 }.getOrDefault(emptyList())
-                    .filter { it.timestamp > 0L && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
+                    .filter { it.timestamp in 1L..latestTailTimeMs && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
                     .sortedBy { it.timestamp }
                     .takeLast(1)
             }
@@ -560,10 +588,8 @@ object WearSync2 {
             }
             chunks++
             index += count
-            if (allowTailInterleave && !final && liveTailPending.compareAndSet(true, false) &&
-                !MessageSender.historyPeerUnreachable()
-            ) {
-                serveSince(tailStartSec(), liveTail = true)
+            if (allowTailInterleave && !final && liveTail.takeReady(SystemClock.elapsedRealtime())) {
+                sendLiveTail()
             }
         }
         if (repair == null) {

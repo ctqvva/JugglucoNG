@@ -964,6 +964,9 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                         + ", selectedMain=" + Natives.lastsensorname() + ")");
             }
             // Local presentation ages independently of the primary's loss alarm.
+            // Wear history is internal transport, not a notification or external
+            // glucose output. Both devices need locally acquired secondary data.
+            WearSync2.pushLocalTail(SerialNumber, timmsec);
             if (NotificationRefreshPolicy.isFresh(timmsec, System.currentTimeMillis(), Notify.glucosetimeout)) {
                 GlucoseUpdateBroadcaster.armFreshnessDeadline(timmsec);
             }
@@ -1192,7 +1195,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         // watch pushes too when it is the one reading. A reading that arrived
         // from the peer is not sent straight back.
         if (pushToPeer)
-            WearSync2.pushTail();
+            WearSync2.pushTail(SerialNumber, timmsec);
         if (!isWearable) {
             app.numdata.sendglucose(SerialNumber, tim, gl, thresholdchange(rate), alarm | 0x10);
             GlucoseWidget.update();
@@ -1309,6 +1312,9 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     /** Finish the accepted live path for a managed driver that publishes explicit lanes. */
     protected final void completeManagedLiveReading(long timestampMs) {
         markLocalReadingAccepted(timestampMs);
+        // Some managed drivers establish their local receipt only after the
+        // display callback. At this point the live sample has been stored.
+        WearSync2.pushLocalTail(SerialNumber, timestampMs);
         charcha[0] = timestampMs;
         exportToHealthConnect();
         SensorBluetooth.othersworking(this, timestampMs);
