@@ -64,9 +64,12 @@ internal fun resolvePeerGone(
 /** Once the phone confirms a fresh local reading the return is complete.
  * A missing phone must not keep an otherwise capable watch off the sensor. */
 internal fun pendingWatchReturn(startMs: Long, nowMs: Long, windowMs: Long, peerGone: Boolean,
-    peer: SensorOwnershipPolicy.PeerReport?): Boolean =
+    peer: SensorOwnershipPolicy.PeerReport?, previousPeerSampleMs: Long?): Boolean =
     !peerGone && nowMs - startMs in 0 until windowMs &&
-        !(peer?.owns == true && peer.receivedAtMs > startMs && peer.lastReadingMs > 0)
+        // Compare two timestamps from the same peer, never its clock with ours.
+        // A retransmitted old sample or GATT-only status isn't proof of handback.
+        !(peer?.owns == true && peer.receivedAtMs > startMs && previousPeerSampleMs != null &&
+            peer.lastReadingMs > previousPeerSampleMs)
 
 /**
  * When the peer stopped owning a sensor it had owned, after a new report.
@@ -336,7 +339,7 @@ object SensorOwnershipRuntime {
     private val releaseState = SensorOwnershipReleaseState(::key)
     private val yieldWindows = ConcurrentHashMap<String, SensorYieldWindow>()
     // One explicit hand-back to the phone. Auto still takes over if the phone cannot collect.
-    private data class ReturnWindow(val sensor: String, val startMs: Long)
+    private data class ReturnWindow(val sensor: String, val startMs: Long, val peerSampleMs: Long?)
     private var returningToPhone: ReturnWindow? = null
 
     /** When a peer that was reading a sensor said it stopped; see [resolvePeerStandDownStart]. */
@@ -532,7 +535,7 @@ object SensorOwnershipRuntime {
             runCatching {
                 if (Applic.isWearable) {
                     returningToPhone = returnFromWatch?.takeIf { it.isNotBlank() }?.let {
-                        ReturnWindow(it, System.currentTimeMillis())
+                        ReturnWindow(it, System.currentTimeMillis(), peerReportFor(it)?.lastReadingMs)
                     }
                 }
                 reconcile()
@@ -807,7 +810,11 @@ object SensorOwnershipRuntime {
         val returning = returningToPhone
         if (returning != null) {
             val proof = peerReportFor(returning.sensor)
-            if (!pendingWatchReturn(returning.startMs, now, YIELD_WINDOW_MS, peerGone, proof)) returningToPhone = null
+            if (!pendingWatchReturn(returning.startMs, now, YIELD_WINDOW_MS, peerGone, proof, returning.peerSampleMs)) {
+                returningToPhone = null
+            } else if (returning.peerSampleMs == null && proof != null) {
+                returningToPhone = returning.copy(peerSampleMs = proof.lastReadingMs)
+            }
         }
         sensors().forEach { serial ->
             val id = key(serial)

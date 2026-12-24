@@ -89,10 +89,13 @@ class SensorOwnershipPairedTests {
     fun explicitReturnUnderAutoYieldsOnlyUntilPhoneProvesItOrDeadlineExpires() {
         val window = 3 * 60_000L
         fun pending(now: Long, peer: PeerReport? = null, gone: Boolean = false) =
-            pendingWatchReturn(start, now, window, gone, peer)
+            pendingWatchReturn(start, now, window, gone, peer, start)
         assertTrue(pending(start + 1))
         assertTrue(pending(start + 100, PeerReport(true, start, start - 1)))
         assertTrue(pending(start + 100, PeerReport(true, 0, start + 80)))
+        assertTrue(pending(start + 100, PeerReport(true, start, start + 80))) // repeated old measurement
+        assertTrue(pendingWatchReturn(start, start + 100, window, false, PeerReport(true, 12, start + 80), null))
+        assertFalse(pendingWatchReturn(start, start + 100, window, false, PeerReport(true, 12, start + 80), 11))
         assertFalse(pending(start + 100, PeerReport(true, start + 60, start + 80)))
         assertFalse(pending(start + window))
         assertFalse(pending(start + 100, gone = true))
