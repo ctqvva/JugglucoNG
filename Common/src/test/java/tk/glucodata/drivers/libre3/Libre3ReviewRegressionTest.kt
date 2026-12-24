@@ -1133,6 +1133,7 @@ class Libre3ReviewApplication : Applic() { override fun onCreate() {} }
 class Libre3ReviewNatives {
     companion object {
         val wakes = mutableListOf<Long>()
+        var highPriority = false
         var libreviewWakes = 0
         var cloneWakes = 0
         var accountNumber = 0L
@@ -1152,6 +1153,7 @@ class Libre3ReviewNatives {
         var shellPtr = 1L
         var ensureShellCalls = 0
         fun reset() {
+            highPriority = false
             libreviewWakes = 0; cloneWakes = 0
             stockWrites = 0; resolvedWrites = 0; nativeSeconds.clear(); nativeWrites.clear(); nativeTrends.clear(); refusedSeconds = emptySet(); wearDays = 0; activationSec = 0L; wakes.clear(); accountNumber = 0L
             activeNames = emptyArray(); selectedName = null; finishedNames.clear()
@@ -1159,6 +1161,7 @@ class Libre3ReviewNatives {
             legacyAddress = null; legacyPin = null; legacyStartMs = 0L; legacyEndMs = 0L; freed.clear()
         }
         @JvmStatic @Implementation fun __staticInitializer__() {}
+        @JvmStatic @Implementation fun getpriority(): Boolean = highPriority
         @JvmStatic @Implementation fun setSensorWearDays(serial: String, days: Int) { wearDays = days }
         @JvmStatic @Implementation fun setManagedLibre3Activation(serial: String, seconds: Long) { activationSec = seconds }
         @JvmStatic @Implementation fun getlibreAccountIDnumber(): Long = accountNumber

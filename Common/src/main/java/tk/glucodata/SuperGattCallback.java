@@ -1906,7 +1906,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     private boolean used_priority = false;
 
     @SuppressLint("MissingPermission")
-    void setpriority(BluetoothGatt bluegatt) {
+    protected void setpriority(BluetoothGatt bluegatt) {
         if (bluegatt != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 if (Natives.getpriority()) {

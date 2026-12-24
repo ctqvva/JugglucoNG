@@ -352,6 +352,92 @@ class Libre3GattSessionSimulationTest {
         assertEquals(Libre3BleManager.Phase.STREAMING, manager.phase)
     }
 
+    @Test fun fullAuthorizationReportsWhereThePeerDisconnectedAndHonorsTurbo() {
+        // The follow-up on #1252 shows repeated drops without an identity refusal.
+        sim.disconnectAfterChallenge = true
+        connect()
+        assertTrue(sim.priorityRequests.isEmpty())
+        assertTrue(tk.glucodata.SensorTraceRing.snapshot().any {
+            it.contains("$sensorId: disconnected status=19 in AUTHENTICATING stage=AWAIT_PHASE6_READY pending=none")
+        })
+        Libre3ReviewNatives.highPriority = true
+        connect()
+        assertEquals(listOf(BluetoothGatt.CONNECTION_PRIORITY_HIGH), sim.priorityRequests)
+        assertEquals(0, field("identityRejections").get(manager))
+        assertTrue(reconnectScheduled())
+        assertTrue(Libre3Persistence.loadCachedAuth(context, sensorId) == null)
+
+        Libre3ReviewNatives.highPriority = false
+        sim.disconnectAfterChallenge = false
+        connect()
+        assertEquals(BluetoothGatt.CONNECTION_PRIORITY_BALANCED, sim.priorityRequests.last())
+        assertEquals(Libre3BleManager.Phase.STREAMING, manager.phase)
+    }
+
+    @Test fun priorityRequestFailureDoesNotAbortDiscovery() {
+        Libre3ReviewNatives.highPriority = true
+        sim.failPriorityRequest = true
+        connect()
+        assertEquals(listOf(BluetoothGatt.CONNECTION_PRIORITY_HIGH), sim.priorityRequests)
+        assertEquals(Libre3BleManager.Phase.STREAMING, manager.phase)
+    }
+
+    @Test fun disconnectsDuringCertificateUploadDoNotExhaustTheOnlyIdentity() {
+        // #1252: the peer can disconnect before any command or fragment has been acknowledged.
+        // Two commands, nine certificate fragments, then CertificateLoadDone.
+        for (write in 1..12) {
+            sim.disconnectBeforeWriteAck = write
+            connect()
+            assertEquals("write $write", 0, field("identityRejections").get(manager))
+            assertTrue("write $write should retry", reconnectScheduled())
+        }
+        assertEquals(300_000L, reconnectDelay())
+        connect()
+        assertEquals(Libre3BleManager.Phase.STREAMING, manager.phase)
+        assertEquals(3_000L, reconnectDelay())
+    }
+
+    @Test fun onlyPeerDropsAfterCertificateLoadDoneCountTowardsRefusalLimit() {
+        sim.disconnectAfterCertificate = 19
+        connect()
+        assertArrayEquals(Libre3Bytes.parseHex(CERT_HEX), sim.appCertificate)
+        assertEquals(1, field("identityRejections").get(manager))
+        assertTrue(reconnectScheduled())
+
+        // A new connection must not inherit the previous link's completed write.
+        sim.disconnectBeforeWriteAck = 3
+        connect()
+        assertEquals(1, field("identityRejections").get(manager))
+        sim.disconnectAfterCertificate = 133
+        connect()
+        assertEquals(1, field("identityRejections").get(manager))
+        assertTrue(reconnectScheduled())
+
+        sim.disconnectAfterCertificate = 19
+        connect()
+        assertTrue(field("identityRejected").getBoolean(manager))
+        assertFalse(reconnectScheduled())
+        manager.softReconnect()
+        settle()
+        assertFalse(field("identityRejected").getBoolean(manager))
+        sim.disconnectAfterCertificate = null
+        connect()
+        assertEquals(Libre3BleManager.Phase.STREAMING, manager.phase)
+    }
+
+    @Test fun startAuthenticationWriteFailuresBackOffWithoutRejectingTheIdentity() {
+        sim.failWriteStart = true
+        repeat(4) {
+            connect()
+            assertTrue(reconnectScheduled())
+        }
+        assertEquals(0, field("identityRejections").get(manager))
+        assertEquals(6_000L, reconnectDelay())
+        sim.failWriteStart = false
+        connect()
+        assertEquals(Libre3BleManager.Phase.STREAMING, manager.phase)
+    }
+
     @Test fun repeatedIncompleteDiscoveriesBackOffAndSayWhyButNeverStop() {
         val rejected = context.getString(tk.glucodata.R.string.libre3_status_services_missing)
         sim.emptyDiscoveries = Int.MAX_VALUE
@@ -562,6 +648,12 @@ class SimulatedLibre3Sensor(private val appStaticPub: ByteArray, private val pin
 
     /** Discoveries that still find none of the sensor's services. */
     var emptyDiscoveries = 0
+    var disconnectBeforeWriteAck = 0
+    var failWriteStart = false
+    var disconnectAfterCertificate: Int? = null
+    var disconnectAfterChallenge = false
+    val priorityRequests = mutableListOf<Int>()
+    var failPriorityRequest = false
     var errorData = 0
     var refreshes = 0
     /** Every GATT the connect path created (Libre3SimDeviceShadow). */
@@ -646,6 +738,10 @@ class SimulatedLibre3Sensor(private val appStaticPub: ByteArray, private val pin
     }
 
     fun onWrite(id: UUID, value: ByteArray) {
+        if (disconnectBeforeWriteAck > 0 && --disconnectBeforeWriteAck == 0) {
+            events += { driver.onConnectionStateChange(gatt, 19, BluetoothProfile.STATE_DISCONNECTED) }
+            return
+        }
         val ch = characteristic(id)
         events += { driver.onCharacteristicWrite(gatt, ch, BluetoothGatt.GATT_SUCCESS) }
         when (id) {
@@ -665,6 +761,10 @@ class SimulatedLibre3Sensor(private val appStaticPub: ByteArray, private val pin
             0x03 -> {
                 appCertificate = reassemble(certWrites).copyOf(162)
                 certWrites.clear()
+                disconnectAfterCertificate?.let { status ->
+                    events += { driver.onConnectionStateChange(gatt, status, BluetoothProfile.STATE_DISCONNECTED) }
+                    return
+                }
                 notify(response, byteArrayOf(0x04))
             }
             0x09 -> {
@@ -685,6 +785,10 @@ class SimulatedLibre3Sensor(private val appStaticPub: ByteArray, private val pin
                 notifyMessage(Libre3Gatt.SEC_CHALLENGE_DATA, r1 + nonce5)
             }
             0x08 -> {
+                if (disconnectAfterChallenge) {
+                    events += { driver.onConnectionStateChange(gatt, 19, BluetoothProfile.STATE_DISCONNECTED) }
+                    return
+                }
                 val key = kAuth ?: error("phase 5 before any kAuth")
                 val pt = Libre3AesCcm(key).decrypt(nonce5, reassemble(challengeWrites).copyOf(40), 4)
                 check(pt.copyOfRange(0, 16).contentEquals(r1)) { "R1 not echoed" }
@@ -753,6 +857,7 @@ class Libre3SimGattShadow {
     }
     @Suppress("DEPRECATION")
     @Implementation fun writeCharacteristic(c: BluetoothGattCharacteristic): Boolean {
+        if (sim?.failWriteStart == true) return false
         sim?.onWrite(c.uuid, c.value.copyOf()) ?: return false
         return true
     }
@@ -761,7 +866,12 @@ class Libre3SimGattShadow {
     @Implementation fun disconnect() {}
     @Implementation fun close() { sim?.closed?.add(real) }
     @Implementation fun readRemoteRssi(): Boolean = true
-    @Implementation fun requestConnectionPriority(priority: Int): Boolean = true
+    @Implementation fun requestConnectionPriority(priority: Int): Boolean {
+        val sensor = sim ?: return false
+        sensor.priorityRequests += priority
+        if (sensor.failPriorityRequest) throw SecurityException()
+        return true
+    }
 }
 
 /** Robolectric has no AndroidKeyStore; this stands in for it with ordinary in-memory AES keys. */
