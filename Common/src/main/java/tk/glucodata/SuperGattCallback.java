@@ -1101,7 +1101,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             }
         }
         emitExchangeOutputs(SerialNumber, gl, rate, alarm, timmsec, sensorstartmsec, tim, sensorgen,
-                sglucose.value, true);
+                sglucose.value, true, null);
     }
 
     /**
@@ -1122,7 +1122,8 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
      *                   not immediately sent back to the device it came from.
      */
     static void emitExchangeOutputs(String SerialNumber, float gl, float rate, int alarm, long timmsec,
-            long sensorstartmsec, long tim, int sensorgen, String primaryText, boolean pushToPeer) {
+            long sensorstartmsec, long tim, int sensorgen, String primaryText, boolean pushToPeer,
+            CurrentGlucoseSource.Snapshot acceptedPeerReading) {
         final Applic app = Applic.app;
         if (app == null)
             return;
@@ -1142,8 +1143,9 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                         || doWearInt
                         || doGadgetbridge));
         final ExchangeGlucosePayload exchangePayload = shouldResolveExchangePayload
-                ? ExchangeGlucosePayload.resolve(SerialNumber, gl, rate, timmsec, sensorgen, primaryText)
+                ? ExchangeGlucosePayload.resolve(SerialNumber, gl, rate, timmsec, sensorgen, primaryText, acceptedPeerReading)
                 : null;
+        if (acceptedPeerReading != null && shouldResolveExchangePayload && exchangePayload == null) return;
         // "Collapse into chunks" thins how often every exchange destination is fed, including the
         // xDrip/xInfuus loop feed AAPS doses from. The payload is always the newest reading under
         // its own timestamp, never the last point of a completed chunk (see ExchangeUpdateGate).

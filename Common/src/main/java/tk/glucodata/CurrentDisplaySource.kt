@@ -105,10 +105,11 @@ object CurrentDisplaySource {
     }
 
     @JvmStatic
-    fun resolveExchangeReading(preferredSensorId: String?): ResolvedReading? =
+    @JvmOverloads
+    fun resolveExchangeReading(preferredSensorId: String?, accepted: CurrentGlucoseSource.Snapshot? = null): ResolvedReading? =
         resolveCurrentInternal(
             Notify.glucosetimeout, preferredSensorId, DEFAULT_HISTORY_WINDOW_MS,
-            exchangeSmoothingMode(), preferIncomingSample = true
+            exchangeSmoothingMode(), preferIncomingSample = true, accepted = accepted,
         )
 
     /** No smoothing of any kind: what the sensor reported, for anchoring a calibration. */
@@ -149,13 +150,14 @@ object CurrentDisplaySource {
         smoothingMode: SmoothingMode,
         preferIncomingSample: Boolean = false,
         dashboardStoredPoint: tk.glucodata.ui.GlucosePoint? = null,
-        preferWearMirroredHistory: Boolean = false
+        preferWearMirroredHistory: Boolean = false,
+        accepted: CurrentGlucoseSource.Snapshot? = null,
     ): ResolvedReading? {
         val resolvedSensorId = preferredSensorId ?: SensorIdentity.resolveMainSensor()
         // History below would otherwise hand the removed sensor's last reading to every surface
         // as current. A watch can show the phone's readings without a native sensor.
         if (resolvedSensorId == null && !Applic.isWearable) return null
-        val current = CurrentGlucoseSource.getFresh(maxAgeMillis, resolvedSensorId)
+        val current = accepted ?: CurrentGlucoseSource.getFresh(maxAgeMillis, resolvedSensorId)
         val isMmol = Applic.unit == 1
         val now = System.currentTimeMillis()
         val liveHistoryWindowMs = liveHistoryWindowMs(

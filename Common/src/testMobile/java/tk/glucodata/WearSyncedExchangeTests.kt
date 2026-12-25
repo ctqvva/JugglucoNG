@@ -3,21 +3,29 @@ package tk.glucodata
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
-import java.lang.reflect.Proxy
-import org.junit.Assert.assertEquals
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import tk.glucodata.data.DeletedHistoryReading
+import tk.glucodata.data.HistoryDatabase
+import tk.glucodata.data.HistoryRepository
+import tk.glucodata.data.MobileHistoryRepositoryBridge
 
+/** Exercise decode -> real Room write -> exchange resolver -> public intent, not just a dispatch mock. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = WearSyncedExchangeTests.TestApplication::class,
-    shadows = [WearSyncedExchangeTests.NativeInputs::class, WearSyncedExchangeTests.CompanionOn::class,
-        WearSyncedExchangeTests.ExchangeSink::class])
+    shadows = [WearSyncedExchangeTests.NativeInputs::class, WearSyncedExchangeTests.CompanionOn::class])
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class WearSyncedExchangeTests {
     class TestApplication : Applic() {
@@ -36,14 +44,19 @@ class WearSyncedExchangeTests {
         companion object {
             var primary: String? = null
             var sensors = emptyArray<String>()
+            var nativeHeadSec = 0L // Simulate an unchanged phone cache even after a watch import.
             val imports = mutableListOf<String>()
-            var nightscoutWakes = 0
+            val wakes = mutableListOf<Long>()
             @JvmStatic @Implementation fun getSoundType() = 0
             @JvmStatic @Implementation fun lastsensorname(): String? = primary
             @JvmStatic @Implementation fun activeSensors(): Array<String> = sensors
+            @JvmStatic @Implementation fun lastglucoseForSensor(serial: String): strGlucose? =
+                nativeHeadSec.takeIf { it > 0L }?.let { strGlucose(it, "88", serial, 0f, 0, 0) }
+            @JvmStatic @Implementation fun getJugglucobroadcast() = true
+            @JvmStatic @Implementation fun glucodataRecepters() = arrayOf("test.exchange.receiver")
             @JvmStatic @Implementation fun getuseuploader() = true
             @JvmStatic @Implementation fun wakeNightscoutForLiveReading(source: String, timestamp: Long): Boolean {
-                nightscoutWakes++
+                wakes += timestamp
                 return true
             }
             @JvmStatic @Implementation fun importWearGlucoseStreamBatchWithRawTemp(
@@ -53,80 +66,140 @@ class WearSyncedExchangeTests {
         }
     }
 
-    @Implements(value = SuperGattCallback::class, callThroughByDefault = true)
-    class ExchangeSink {
-        companion object {
-            val published = mutableListOf<String>()
-            @JvmStatic @Implementation fun emitExchangeOutputs(serial: String, gl: Float, rate: Float, alarm: Int,
-                timestamp: Long, sensorStart: Long, timeSec: Long, generation: Int, primaryText: String, pushToPeer: Boolean) {
-                published += serial
+    private val a = "TESTPRIMARY"
+    private val b = "TESTSECONDARY"
+    private val app get() = RuntimeEnvironment.getApplication() as TestApplication
+    private val dao get() = HistoryDatabase.getInstance(app).historyDao()
+    private val bridgeField = HistoryRepositoryAccess::class.java.getDeclaredField("bridge").apply { isAccessible = true }
+    private var oldBridge: Any? = null
+    private var oldApp: Applic? = null
+    private var oldFormat: String? = null
+    private var oldUnit = 0
+    private val numdata = mutableListOf<Pair<String, Long>>()
+    private var now = 0L
+
+    @Before fun setup() {
+        oldApp = Applic.app; oldFormat = Notify.pureglucoseformat; oldUnit = Applic.unit
+        oldBridge = bridgeField.get(null)
+        Applic.app = app
+        Applic.unit = 0
+        Notify.pureglucoseformat = "%.1f"
+        HistoryRepositoryAccess.register(MobileHistoryRepositoryBridge)
+        NativeInputs.primary = a; NativeInputs.sensors = arrayOf(a, b)
+        NativeInputs.nativeHeadSec = 0L; NativeInputs.imports.clear(); NativeInputs.wakes.clear()
+        now = System.currentTimeMillis() / 60_000L * 60L
+        ManagedCurrentSensor.invalidate(); SensorIdentity.invalidateCaches()
+        app.packageManager.setComponentEnabledSetting(ComponentName(app, "tk.glucodata.MessageReceiver"),
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+        runBlocking(Dispatchers.IO) { dao.deleteAllReadings(); dao.deleteAllDeletedReadings() }
+        app.numdata = object : NumberDataHub by NumberDataAccess.get() {
+            override fun sendglucose(ident: String, tim: Long, glu: Float, rate: Float, off: Int) {
+                // Capture only when the exact row is really present at dispatch time.
+                val durable = runBlocking(Dispatchers.IO) { dao.getSensorReadingsAtTimestamps(ident, listOf(tim * 1000L)) }
+                if (durable.size == 1) numdata += ident to tim
             }
         }
+        JugglucoSend.setreceivers()
+    }
+
+    @After fun reset() {
+        flush()
+        bridgeField.set(null, oldBridge)
+        NativeInputs.primary = null; NativeInputs.sensors = emptyArray(); NativeInputs.nativeHeadSec = 0L
+        ManagedCurrentSensor.invalidate(); SensorIdentity.invalidateCaches()
+        Notify.pureglucoseformat = oldFormat; Applic.unit = oldUnit; Applic.app = oldApp
+    }
+
+    private fun flush() = runBlocking { HistoryRepository.batchWriter.flushPending() }
+    private fun stored(id: String) = runBlocking(Dispatchers.IO) { dao.getReadingsSinceForSensor(id, 0) }
+    private fun events() = shadowOf(app).broadcastIntents.filter { it.action == JugglucoSend.ACTION }
+        .map { Triple(it.getStringExtra("glucodata.Minute.SerialNumber"), it.getLongExtra("glucodata.Minute.Time", 0L) / 1000L,
+            it.getIntExtra("glucodata.Minute.mgdl", 0)) }
+
+    private fun receive(id: String, vararg points: Pair<Long, Int>, marker: Boolean = true,
+                        final: Boolean = true, local: Boolean = false) {
+        val triples = points.flatMap { (t, value10) -> listOf(t, value10.toLong(), 850L) }.toLongArray()
+        val chunk = WearSync2.encodeChunk(id, triples, 0, points.size, final, 0L,
+            false, false, null, null, watchLiveEnd = marker)
+        if (!final && marker) chunk[1] = (chunk[1].toInt() or 16).toByte() // malformed partial marker
+        WearSync2.handleChunkNow(chunk, readsLocallyOverride = local)
     }
 
     @Test fun secondaryWatchTailStoresBothLanesButOnlySelectedPrimaryReachesExchange() {
-        val primary = "TESTPRIMARY"
-        val secondary = "TESTSECONDARY"
-        val context = RuntimeEnvironment.getApplication() as TestApplication
-        val oldApp = Applic.app
-        val oldFormat = Notify.pureglucoseformat
-        val bridgeField = HistoryRepositoryAccess::class.java.getDeclaredField("bridge").apply { isAccessible = true }
-        val oldBridge = bridgeField.get(null)
-        val batches = mutableListOf<String>()
-        val current = mutableListOf<String>()
-        Applic.app = context
-        Notify.pureglucoseformat = "%.1f"
-        ManagedCurrentSensor.invalidate()
-        context.packageManager.setComponentEnabledSetting(ComponentName(context, "tk.glucodata.MessageReceiver"),
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-        NativeInputs.primary = primary
-        NativeInputs.sensors = arrayOf(primary, secondary)
-        NativeInputs.imports.clear()
-        NativeInputs.nightscoutWakes = 0
-        ExchangeSink.published.clear()
+        NativeInputs.nativeHeadSec = now - 5 * 60 // old local current must not replace the committed event
+        receive(b, now - 240L to 1010)
+        receive(a, now - 180L to 1230)
+        assertEquals(listOf(Triple(a, now - 180L, 123)), events())
+        NativeInputs.primary = b
         SensorIdentity.invalidateCaches()
-        HistoryRepositoryAccess.register(Proxy.newProxyInstance(HistoryRepositoryBridge::class.java.classLoader,
-            arrayOf(HistoryRepositoryBridge::class.java)) { _, method, args ->
-            when (method.name) {
-                "storeHistoryBatchAsync" -> { batches += args[0] as String; HistoryWriteOutcome.PERSISTED }
-                "storeCurrentReadingAsync" -> { current += args[4] as String; null }
-                "getHistoryForNotificationForSensor" -> emptyList<GlucosePoint>()
-                else -> null
-            }
-        } as HistoryRepositoryBridge)
-        try {
-            val now = System.currentTimeMillis() / 1000L - 180L
-            fun receive(id: String, second: Long) {
-                val chunk = WearSync2.encodeChunk(id, longArrayOf(second, 1230L, 0L), 0, 1, true, 0L,
-                    false, false, null, null, watchLiveEnd = true)
-                WearSync2.handleChunkNow(chunk, readsLocallyOverride = false)
-            }
-            receive(secondary, now - 60L)
-            receive(primary, now)
-            assertEquals(listOf(primary), ExchangeSink.published)
-            assertEquals(listOf(secondary, primary), NativeInputs.imports)
-            assertEquals(listOf(secondary, primary), batches)
-            assertEquals(listOf(secondary, primary), current)
-            assertEquals(2, NativeInputs.nightscoutWakes)
+        receive(a, now - 120L to 1470)
+        Applic.unit = 1 // mg/dL -> mmol/L -> public mg/dL payload still denotes the same measurement.
+        receive(b, now - 60L to 1260)
+        assertEquals(listOf(Triple(a, now - 180L, 123), Triple(b, now - 60L, 126)), events())
+        assertEquals(listOf(a to now - 180L, b to now - 60L), numdata)
+        assertEquals(listOf(123f, 147f), stored(a).map { it.value })
+        assertEquals(listOf(101f, 126f), stored(b).map { it.value })
+        assertEquals(listOf(b, a, a, b), NativeInputs.imports)
+        assertEquals(4, NativeInputs.wakes.size)
+    }
 
-            // Changing the selected primary reverses promotion, not the history lanes.
-            NativeInputs.primary = secondary
-            SensorIdentity.invalidateCaches()
-            receive(primary, now + 60L)
-            receive(secondary, now + 120L)
-            assertEquals(listOf(primary, secondary), ExchangeSink.published)
-            assertEquals(listOf(secondary, primary, primary, secondary), NativeInputs.imports)
-            assertEquals(NativeInputs.imports, batches)
-            assertEquals(NativeInputs.imports, current)
-            assertEquals(4, NativeInputs.nightscoutWakes)
-        } finally {
-            bridgeField.set(null, oldBridge)
-            NativeInputs.primary = null
-            NativeInputs.sensors = emptyArray()
-            SensorIdentity.invalidateCaches()
-            Notify.pureglucoseformat = oldFormat
-            Applic.app = oldApp
-            ManagedCurrentSensor.invalidate()
+    @Test fun legacyPartialStaleFutureAndOwnEchoAreNotLiveEvenForTheSelectedPrimary() {
+        receive(a, now - 720L to 1110) // delayed, still annotated
+        receive(a, now - 240L to 1120, marker = false) // old peer or ordinary backfill
+        receive(a, now - 180L to 1130, final = false)  // malformed wire partial claiming live
+        NativeInputs.nativeHeadSec = now - 120L
+        receive(a, now - 120L to 1140) // own native sample preceding its Room write
+        receive(a, now - 60L to 1150, local = true)
+        receive(a, now + 900L to 1160)
+        flush()
+        assertTrue(events().isEmpty()); assertTrue(numdata.isEmpty())
+        assertEquals(listOf(111f, 112f, 113f, 114f, 116f), stored(a).map { it.value })
+        assertEquals(5, NativeInputs.wakes.size)
+    }
+
+    @Test fun exactCommittedEndWinsOnceAndAStoredHistoryRowDoesNotBecomeLiveOnReplay() {
+        val t = now - 60L
+        receive(a, t to 1270)
+        receive(a, t to 1270)
+        receive(a, t - 60 to 1130) // fresh by wall clock, but older than the committed lane head
+        receive(a, now to 1280, marker = false)
+        flush()
+        receive(a, now to 1280) // same persisted row; no in-memory-only publication watermark
+        assertEquals(listOf(Triple(a, t, 127)), events())
+        assertEquals(listOf(a to t), numdata)
+        assertEquals(listOf(113f, 127f, 128f), stored(a).map { it.value })
+        assertEquals(null, WearSync2.watchReadingArrivalMs(a, now * 1000L))
+    }
+
+    @Test fun newerQueuedHistoryDoesNotLetAnOlderAnnotatedEventOvertakeIt() {
+        // Libre 2 can be Room-only on the phone: the native slot cannot enforce ordering.
+        receive(a, now to 1200, marker = false)
+        receive(a, now - 60L to 1120)
+        flush()
+        assertTrue(events().isEmpty()); assertTrue(numdata.isEmpty())
+        assertEquals(listOf(112f, 120f), stored(a).map { it.value })
+    }
+
+    @Test fun anotherSavedRowDoesNotProveTheDroppedFinalRow() {
+        runBlocking(Dispatchers.IO) {
+            dao.insertDeletedReadings(listOf(DeletedHistoryReading(now * 1000L, a, System.currentTimeMillis())))
         }
+        receive(a, now - 180L to 1140, now to 1210) // older saved, exact end tombstoned
+        receive(a, now - 120L to 1150, now - 120L to 0) // rejected end shares preceding timestamp
+        flush()
+        assertTrue(events().isEmpty()); assertTrue(numdata.isEmpty())
+        assertEquals(listOf(114f, 115f), stored(a).map { it.value })
+        assertEquals(2, NativeInputs.wakes.size)
+    }
+
+    @Test fun indeterminateWriteFallsBackToHistoricalQueueWithoutPublishing() {
+        HistoryRepositoryAccess.register(object : HistoryRepositoryBridge by MobileHistoryRepositoryBridge {
+            override fun storeWatchTailBlocking(sensorSerial: String, timestamps: LongArray, valuesMgdl: FloatArray,
+                rawValuesMgdl: FloatArray): Boolean? = null
+        })
+        receive(a, now - 60L to 1300)
+        flush()
+        assertTrue(events().isEmpty()); assertTrue(numdata.isEmpty())
+        assertEquals(listOf(130f), stored(a).map { it.value })
     }
 }

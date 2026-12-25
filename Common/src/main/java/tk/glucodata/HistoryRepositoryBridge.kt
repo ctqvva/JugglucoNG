@@ -42,6 +42,12 @@ interface HistoryRepositoryBridge {
         listener: HistoryWriteListener?,
     ): HistoryWriteOutcome
 
+    /** Store the annotated watch packet; true only if its exact end newly advanced this Room lane.
+     * False is a committed duplicate/history-only result; null permits retry as ordinary history. */
+    fun storeWatchTailBlocking(
+        sensorSerial: String, timestamps: LongArray, valuesMgdl: FloatArray, rawValuesMgdl: FloatArray,
+    ): Boolean? = null
+
     fun storeHistoryBatchBlocking(
         sensorSerial: String,
         timestamps: LongArray,
