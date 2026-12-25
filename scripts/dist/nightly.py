@@ -54,13 +54,13 @@ def published_nightlies(items):
                   key=lambda r: r['published_at'], reverse=True)
 
 
-def asset_names(tag):
+def asset_names(tag, prefix='Glucy'):
     match = re.fullmatch(TAG_PATTERN, tag)
     if not match:
         raise ValueError('Invalid nightly asset tag')
     date.fromisoformat(match[1])
     return {dist.filename(flavor, build_type):
-            f"JugglucoNG-{tag}-{'phone' if flavor == 'mobile' else 'wear'}"
+            f"{prefix}-{tag}-{'phone' if flavor == 'mobile' else 'wear'}"
             f"{'-dub' if build_type == 'releasedub' else ''}.apk"
             for flavor, build_type in dist.TARGETS['all']}
 
@@ -90,7 +90,10 @@ def source_sha(release):
     names = {a['name'] for a in release.get('assets', [])}
     expected = set(asset_names(release['tag_name']).values()) | {'update-manifest.json'}
     if names != expected:
-        # Existing published nightlies used version-based names. Keep their
+        # Accept the previous snapshot naming scheme only as a complete set.
+        expected = set(asset_names(release['tag_name'], prefix='JugglucoNG').values()) | {'update-manifest.json'}
+    if names != expected:
+        # Earlier published nightlies used version-based names. Keep their
         # provenance/change baseline and retention valid across this migration.
         primary = [n for n in names if re.fullmatch(r'JugglucoNG-\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?\.apk', n)
                    and not n.endswith(('-wear.apk', '-dub.apk'))]
