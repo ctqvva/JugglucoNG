@@ -83,10 +83,10 @@ object CurrentDisplaySource {
         maxAgeMillis: Long,
         preferredSensorId: String?,
         latestStored: tk.glucodata.ui.GlucosePoint?
-    ): Snapshot? = resolveCurrentInternal(
+    ): ResolvedReading? = resolveCurrentInternal(
         maxAgeMillis, preferredSensorId, DEFAULT_HISTORY_WINDOW_MS, localSmoothingMode(),
         dashboardStoredPoint = latestStored
-    )?.snapshot
+    )
 
     @JvmStatic
     @JvmOverloads

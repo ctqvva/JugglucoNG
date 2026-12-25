@@ -338,6 +338,36 @@ internal fun buildTrendHistory(consumerHistory: List<GlucosePoint>): List<Glucos
  */
 internal data class ReadingDelta(val text: String, val rateMgdlPerMinute: Float)
 
+/** Pair a live value only with the series processed in the same resolution. The
+ * stored fallback has no live processing, so both endpoints use stored history. */
+internal fun heroReadingDelta(
+    reading: tk.glucodata.CurrentDisplaySource.ResolvedReading?,
+    history: List<GlucosePoint>,
+    latestPoint: GlucosePoint?,
+    primary: Float,
+    sensorId: String,
+    isMmol: Boolean,
+    intervalMinutes: Int,
+    viewMode: Int
+): ReadingDelta? {
+    val shown = reading?.snapshot
+    val time = shown?.timeMillis ?: latestPoint?.timestamp ?: return null
+    val mode = shown?.viewMode ?: viewMode
+    val points = reading?.points?.map { point ->
+        // Native points do not carry the frozen main value recorded by the phone.
+        val index = history.binarySearchBy(point.timestamp) { it.timestamp }
+        GlucosePoint(
+            point.value, "", point.timestamp, point.rawValue,
+            sealedDisplayValue = history.getOrNull(index)?.sealedDisplayValue
+        )
+    } ?: history
+    return readingDeltas(
+        listOf(time), points, shown?.isMmol ?: isMmol, intervalMinutes,
+        useRaw = mode == 1 || mode == 3, sensorId = shown?.sensorId ?: sensorId,
+        shownPrimary = primary
+    ).single()
+}
+
 /**
  * The "Δ" readout of the hero card, anchored at arbitrary points in time: for each
  * anchor timestamp, the delta the hero would have shown when that reading was the
@@ -346,8 +376,7 @@ internal data class ReadingDelta(val text: String, val rateMgdlPerMinute: Float)
  * disagree with the hero about the same reading.
  *
  * Anchors must be newest-first (the order the dashboard rows are drawn in) and
- * [history] is the hero's input list, oldest-first — the *unsmoothed* one: visual
- * smoothing reshapes recent values, and the Δ is a raw measurement by design.
+ * [history] is oldest-first. Resolve the main value at each endpoint independently.
  * Both cursors only ever move toward older points, so the whole visible list is
  * one pass over the history regardless of how many rows are shown.
  *
@@ -373,11 +402,20 @@ internal fun readingDeltas(
     history: List<GlucosePoint>,
     isMmol: Boolean,
     deltaIntervalMinutes: Int,
-    useRaw: Boolean = false
+    useRaw: Boolean = false,
+    sensorId: String? = null,
+    shownPrimary: Float? = null
 ): List<ReadingDelta?> {
     if (anchorTimestamps.isEmpty()) return emptyList()
-    fun valueOf(point: GlucosePoint): Float =
-        if (useRaw && point.rawValue > 0f) point.rawValue else point.value
+    fun valueOf(point: GlucosePoint): Float {
+        // A frozen main value already includes the calibration in force at that minute.
+        point.sealedDisplayValue?.takeIf { it.isFinite() && it > 0.1f }?.let { return it }
+        return tk.glucodata.CurrentDisplaySource.resolveDisplayValuesForPoint(
+            tk.glucodata.GlucosePoint(point.timestamp, point.value, point.rawValue),
+            if (useRaw) 1 else 0, isMmol, sensorId?.ifBlank { null }
+        ).primaryValue
+    }
+    require(shownPrimary == null || anchorTimestamps.size == 1)
     val newestFirst = history.asReversed()
     val minGap = tk.glucodata.GlucoseDelta.minGapMillis(deltaIntervalMinutes)
     var anchorIndex = 0
@@ -386,20 +424,27 @@ internal fun readingDeltas(
         while (anchorIndex < newestFirst.size && newestFirst[anchorIndex].timestamp > anchorTimestamp) {
             anchorIndex++
         }
-        val anchor = newestFirst.getOrNull(anchorIndex) ?: return@map null
+        // The live main value may have arrived before its history row.
+        val anchor = newestFirst.getOrNull(anchorIndex)
+        val anchorTime = if (shownPrimary != null) anchorTimestamp else anchor?.timestamp ?: return@map null
+        val anchorValue = shownPrimary ?: valueOf(anchor ?: return@map null)
         // Same predicate as the hero's walk-back: the first point old enough for
         // the interval's window, skipping empty/sentinel values. Skips are safe to
         // keep across anchors: a value failure is permanent, and a too-small gap
         // only shrinks further for the older anchors that follow.
+        var previousValue = Float.NaN
         while (previousIndex < newestFirst.size) {
             val candidate = newestFirst[previousIndex]
-            if (valueOf(candidate) > 0.1f && anchor.timestamp - candidate.timestamp >= minGap) break
+            if (anchorTime - candidate.timestamp >= minGap) {
+                previousValue = valueOf(candidate)
+                if (previousValue > 0.1f) break
+            }
             previousIndex++
         }
         val previous = newestFirst.getOrNull(previousIndex) ?: return@map null
         val delta = tk.glucodata.GlucoseDelta.delta(
-            anchor.timestamp, valueOf(anchor),
-            previous.timestamp, valueOf(previous),
+            anchorTime, anchorValue,
+            previous.timestamp, previousValue,
             deltaIntervalMinutes
         )
         val text = tk.glucodata.GlucoseDelta.format(delta, isMmol).takeIf { it.isNotEmpty() }
@@ -466,7 +511,10 @@ internal class RowDeltaIndex(
      * the text so a history row can point its arrow at the number it prints, the same
      * way the dashboard's rows do.
      */
-    fun deltasFor(rows: List<GlucosePoint>, isMmol: Boolean, deltaIntervalMinutes: Int): Map<GlucosePoint, ReadingDelta> {
+    fun deltasFor(
+        rows: List<GlucosePoint>, isMmol: Boolean, deltaIntervalMinutes: Int,
+        viewMode: Int = 0, sensorId: String? = null
+    ): Map<GlucosePoint, ReadingDelta> {
         if (rows.isEmpty() || historyByKey.isEmpty()) return emptyMap()
         val deltas = HashMap<GlucosePoint, ReadingDelta>()
         rows.groupBy { keyOf(it.sensorSerial) }.forEach { (key, sensorRows) ->
@@ -480,7 +528,9 @@ internal class RowDeltaIndex(
                 sensorRows.map { it.timestamp },
                 bucket.subList(0, cut),
                 isMmol,
-                deltaIntervalMinutes
+                deltaIntervalMinutes,
+                useRaw = viewMode == 1 || viewMode == 3,
+                sensorId = sensorId
             )
             sensorRows.forEachIndexed { index, row ->
                 sensorDeltas.getOrNull(index)?.let { deltas[row] = it }

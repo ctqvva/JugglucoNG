@@ -72,6 +72,43 @@ class DashboardReadingDeltaTests {
     }
 
     @Test
+    fun mainValuesDriveBothDeltaAndRowArrowAcrossSensorsAndUnits() {
+        tk.glucodata.CalibrationAccess.register(object : tk.glucodata.CalibrationProvider {
+            override fun hasActiveCalibration(isRawMode: Boolean, sensorId: String?) = sensorId == "selected"
+            override fun getCalibratedValue(
+                value: Float, timestamp: Long, isRawMode: Boolean, emitDiagnostics: Boolean, sensorId: String?
+            ) = value * if (timestamp == nowMillis) 0.8f else 1f
+        })
+        try {
+            for (mmol in listOf(false, true)) {
+                val divisor = if (mmol) 18f else 1f
+                val points = listOf(
+                    GlucosePoint(100f / divisor, "", nowMillis - 5 * minute, 90f / divisor),
+                    GlucosePoint(110f / divisor, "", nowMillis, 100f / divisor)
+                )
+                val delta = readingDeltas(listOf(nowMillis), points, mmol, 5, sensorId = "selected").single()!!
+                assertEquals(GlucoseDelta.format(-12f / divisor, mmol), delta.text)
+                assertEquals(-2.4f, delta.rateMgdlPerMinute, 0.01f)
+                val index = RowDeltaIndex(points, String::equals)
+                val raw = index.deltasFor(listOf(points.last()), mmol, 5, 3, "selected")
+                assertEquals(GlucoseDelta.format(-10f / divisor, mmol), raw[points.last()]?.text)
+                assertEquals(GlucoseDelta.format(10f / divisor, mmol),
+                    readingDeltas(listOf(nowMillis), points, mmol, 5, sensorId = "other").single()?.text)
+            }
+        } finally {
+            tk.glucodata.CalibrationAccess.unregisterForTests()
+        }
+    }
+
+    @Test
+    fun frozenMainValuesAndLiveHeroTakePrecedenceOverSourceValues() {
+        val old = GlucosePoint(100f, "", nowMillis - 5 * minute, sealedDisplayValue = 120f)
+        val latest = GlucosePoint(110f, "", nowMillis, sealedDisplayValue = 115f)
+        assertEquals("−5", readingDeltaTexts(listOf(nowMillis), listOf(old, latest), false, 5).single())
+        assertEquals("−8", readingDeltas(listOf(nowMillis), listOf(old), false, 5, shownPrimary = 112f).single()?.text)
+    }
+
+    @Test
     fun newestRowIsBitIdenticalToTheHeroReadout() {
         val history = oneMinuteCadence(count = 30) { minutesAgo -> 100f + minutesAgo * 2f }
         val rows = rowsOf(history)

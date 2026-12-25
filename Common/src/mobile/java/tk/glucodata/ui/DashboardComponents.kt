@@ -253,7 +253,7 @@ internal fun DashboardCombinedHeader(
     currentDay: Int = 0,
     history: List<GlucosePoint> = emptyList(),
     calibratedValue: Float? = null,
-    currentSnapshot: CurrentDisplaySource.Snapshot? = null,
+    currentReading: CurrentDisplaySource.ResolvedReading? = null,
     dataState: DisplayDataState.Status? = null,
     isMmol: Boolean,
     targetLow: Float = fallbackLowThreshold(isMmol),
@@ -304,6 +304,7 @@ internal fun DashboardCombinedHeader(
     // The arrow and Δ describe the shown value, so they end at its reading. With Fewer
     // readings on the current value, that is the last completed interval's reading, older
     // than the newest stored one; readings after it must not move the arrow or the Δ.
+    val currentSnapshot = currentReading?.snapshot
     val movementHistory = remember(history, currentSnapshot?.timeMillis) {
         val shownAt = currentSnapshot?.timeMillis
         if (shownAt == null || (history.lastOrNull()?.timestamp ?: Long.MIN_VALUE) <= shownAt) {
@@ -328,20 +329,6 @@ internal fun DashboardCombinedHeader(
         } else {
             tk.glucodata.logic.TrendEngine.TrendResult(tk.glucodata.logic.TrendEngine.TrendState.Unknown, 0f, 0f, 0f, 0f)
         }
-    }
-    // Signed change over the selected interval — a raw
-    // number to sanity-check the estimated arrow against. Same computation as
-    // the per-row deltas in the readings list, anchored at the newest point.
-    val heroDeltaText = if (showDelta) {
-        remember(movementHistory, isMmol, deltaIntervalMinutes, viewMode) {
-            movementHistory.lastOrNull()?.let { newest ->
-                readingDeltaTexts(listOf(newest.timestamp), movementHistory, isMmol, deltaIntervalMinutes,
-                    useRaw = viewMode == 1 || viewMode == 3)
-                    .first()
-            }
-        }
-    } else {
-        null
     }
     val adaptiveMetrics = rememberAdaptiveWindowMetrics()
     val isLandscape = adaptiveMetrics.isLandscape
@@ -401,12 +388,13 @@ internal fun DashboardCombinedHeader(
 
     // 1. Resolve Values using shared logic (with calibration if active)
     val refreshRevision by UiRefreshBus.revision.collectAsStateWithLifecycle(initialValue = 0L)
-    val resolvedCurrentSnapshot = currentSnapshot ?: remember(refreshRevision, sensorName, currentGlucose, currentRate, latestPoint?.timestamp, viewMode) {
-        CurrentDisplaySource.resolveCurrent(
+    val resolvedReading = currentReading ?: remember(refreshRevision, sensorName, currentGlucose, currentRate, latestPoint?.timestamp, viewMode) {
+        CurrentDisplaySource.resolveCurrentReading(
             maxAgeMillis = Notify.glucosetimeout,
             preferredSensorId = sensorName.ifBlank { null }
         )
     }
+    val resolvedCurrentSnapshot = resolvedReading?.snapshot
     val sensorPresent = sensorName.isNotBlank() || activeSensors.isNotEmpty()
     val sensorDisplayName = remember(refreshRevision, sensorName) {
         tk.glucodata.drivers.icanhealth.ICanHealthRegistry.boxSerialFor(tk.glucodata.Applic.app, sensorName)
@@ -447,6 +435,16 @@ internal fun DashboardCombinedHeader(
             }
         }
     }
+
+    val heroDeltaText = if (showDelta && dvs != null) {
+        val revision by tk.glucodata.data.calibration.CalibrationManager.revision.collectAsStateWithLifecycle()
+        remember(history, resolvedReading, latestPoint, dvs.primaryValue, sensorName, revision, isMmol, deltaIntervalMinutes, viewMode) {
+            heroReadingDelta(
+                resolvedReading, history, latestPoint, dvs.primaryValue,
+                sensorName, isMmol, deltaIntervalMinutes, viewMode
+            )?.text
+        }
+    } else null
 
     // Only while the reading is fresh: past the display timeout the counter would
     // grow unbounded ("143m") in a card that is ~90dp of content, and the row

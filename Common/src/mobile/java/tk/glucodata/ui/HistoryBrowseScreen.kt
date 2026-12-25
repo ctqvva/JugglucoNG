@@ -620,11 +620,12 @@ fun HistoryBrowseScreen(
             )
         } else null
     }
-    val rowDeltas = remember(rowDeltaIndex, visibleTimelineRows, unit, deltaIntervalMinutes) {
+    val calibrationRevision by tk.glucodata.data.calibration.CalibrationManager.revision.collectAsStateWithLifecycle()
+    val rowDeltas = remember(rowDeltaIndex, visibleTimelineRows, unit, deltaIntervalMinutes, viewMode, sensorId, calibrationRevision) {
         rowDeltaIndex?.deltasFor(
             visibleTimelineRows.mapNotNull(TimelineRowItem::point),
             tk.glucodata.ui.util.GlucoseFormatter.isMmol(unit),
-            deltaIntervalMinutes
+            deltaIntervalMinutes, viewMode, sensorId
         ).orEmpty()
     }
     // Not keyed on the history: the markers do not depend on it, and keying on
