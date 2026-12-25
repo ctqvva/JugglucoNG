@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 g száraz tészta</string>
     <string name="meal_speak">Beszéd</string>
     <string name="meal_hint_failed">A részletet nem sikerült alkalmazni. Szerkessze közvetlenül az összetevőket.</string>
+    <string name="meal_catalog_carbs">A katalógus szénhidrátadatai nem tartalmazzák a rostokat.</string>
 </resources>

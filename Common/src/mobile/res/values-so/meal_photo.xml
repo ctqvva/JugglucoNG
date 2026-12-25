@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 g oo baasto aan la karin</string>
     <string name="meal_speak">Hadal</string>
     <string name="meal_hint_failed">Faahfaahinta lama adeegsan karin. Si toos ah u beddel maaddooyinka.</string>
+    <string name="meal_catalog_carbs">Kaarbohaydraytyada ku jira liiska kuma jirto faybarku.</string>
 </resources>

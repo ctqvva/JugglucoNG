@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 克干意面</string>
     <string name="meal_speak">说话</string>
     <string name="meal_hint_failed">无法应用补充信息。请直接编辑食材。</string>
+    <string name="meal_catalog_carbs">食物库中的碳水化合物不含膳食纤维。</string>
 </resources>

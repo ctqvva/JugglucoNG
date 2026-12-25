@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 g di pasta cruda</string>
     <string name="meal_speak">Parla</string>
     <string name="meal_hint_failed">Impossibile applicare il dettaglio. Modifica direttamente gli ingredienti.</string>
+    <string name="meal_catalog_carbs">I carboidrati del catalogo escludono le fibre.</string>
 </resources>

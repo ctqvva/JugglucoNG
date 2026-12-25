@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 g suchego makaronu</string>
     <string name="meal_speak">Mów</string>
     <string name="meal_hint_failed">Nie udało się zastosować szczegółu. Edytuj składniki ręcznie.</string>
+    <string name="meal_catalog_carbs">Wartości węglowodanów w katalogu nie obejmują błonnika.</string>
 </resources>

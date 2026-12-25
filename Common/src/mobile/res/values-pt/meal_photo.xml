@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 g de massa crua</string>
     <string name="meal_speak">Falar</string>
     <string name="meal_hint_failed">Não foi possível aplicar o detalhe. Edite os ingredientes diretamente.</string>
+    <string name="meal_catalog_carbs">Os hidratos de carbono do catálogo não incluem a fibra.</string>
 </resources>

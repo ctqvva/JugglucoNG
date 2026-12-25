@@ -154,6 +154,10 @@ internal fun MealPhotoReview(bitmap: Bitmap, initial: MealResult, dismiss: () ->
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState().scrollsUnderTopBar()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             MacroSummary(result.lines) { expanded = if (expanded == -1) 0 else -1 }
+            if (result.lines.any { it.selected != null }) {
+                Text(stringResource(R.string.meal_catalog_carbs), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (result.cloud.isNotEmpty()) {
                 Text(CHAT_GPT, style = MaterialTheme.typography.labelLarge)
                 Text(stringResource(R.string.meal_photo_range, result.cloud.sumOf { it.low }, result.cloud.sumOf { it.high }))

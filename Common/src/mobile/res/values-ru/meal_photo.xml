@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 г сухих макарон</string>
     <string name="meal_speak">Сказать</string>
     <string name="meal_hint_failed">Не удалось применить уточнение. Измените ингредиенты вручную.</string>
+    <string name="meal_catalog_carbs">В справочнике углеводы указаны без клетчатки.</string>
 </resources>

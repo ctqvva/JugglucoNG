@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 g uncooked pasta</string>
     <string name="meal_speak">Speak</string>
     <string name="meal_hint_failed">Couldn’t apply the detail. Edit the ingredients directly.</string>
+    <string name="meal_catalog_carbs">Catalog carbs exclude fibre.</string>
 </resources>

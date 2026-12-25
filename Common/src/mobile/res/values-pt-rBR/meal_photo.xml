@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 g de macarrão cru</string>
     <string name="meal_speak">Falar</string>
     <string name="meal_hint_failed">Não foi possível aplicar o detalhe. Edite os ingredientes diretamente.</string>
+    <string name="meal_catalog_carbs">Os carboidratos do catálogo não incluem as fibras.</string>
 </resources>

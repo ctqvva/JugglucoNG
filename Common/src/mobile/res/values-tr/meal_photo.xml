@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 g pişmemiş makarna</string>
     <string name="meal_speak">Konuş</string>
     <string name="meal_hint_failed">Ayrıntı uygulanamadı. Malzemeleri doğrudan düzenleyin.</string>
+    <string name="meal_catalog_carbs">Katalogdaki karbonhidrat değerlerine lif dahil değildir.</string>
 </resources>

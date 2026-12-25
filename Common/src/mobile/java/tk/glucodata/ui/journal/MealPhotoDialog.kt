@@ -65,6 +65,7 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
     var foods by remember { mutableStateOf<MealResult?>(null) }
     var gemma by remember { mutableStateOf(false) }
     var modelReady by remember { mutableStateOf(context.mealModel().exists()) }
+    var removeModel by remember { mutableStateOf(false) }
     var offerDownload by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<Float?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -152,6 +153,26 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
             error = null
         } else dismiss()
     }
+    if (removeModel) AlertDialog(
+        onDismissRequest = { removeModel = false },
+        title = { Text(stringResource(R.string.deletequestion)) },
+        text = { Text(GEMMA + " · " + GEMMA_SIZE) },
+        confirmButton = {
+            TextButton(onClick = {
+                removeModel = false
+                runTask {
+                    withContext(Dispatchers.IO) { check(context.mealModel().delete()) }
+                    gemma = false
+                    modelReady = false
+                }
+            }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.delete)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { removeModel = false }, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
     if (offerDownload) AlertDialog(
         onDismissRequest = { offerDownload = false },
         title = { Text(GEMMA) },
@@ -224,6 +245,9 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Text(GEMMA + " · GPU", Modifier.weight(1f))
                             Switch(checked = gemma, onCheckedChange = { gemma = it })
+                            IconButton(onClick = { removeModel = true }, shapes = IconButtonDefaults.shapes()) {
+                                Icon(Symbols.DeleteFilled, contentDescription = stringResource(R.string.delete))
+                            }
                         }
                     } else TextButton(shapes = ButtonDefaults.shapes(), onClick = { offerDownload = true }) {
                         Icon(Symbols.DownloadFilled, contentDescription = null)

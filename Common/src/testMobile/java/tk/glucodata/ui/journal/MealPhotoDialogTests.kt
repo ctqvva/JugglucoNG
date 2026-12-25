@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -161,6 +162,25 @@ class MealPhotoDialogTests {
         assertEquals(1, captures)
     }
 
+    @Test fun removingLocalWeightsRequiresConfirmationAndRestoresTheDownloadOption() {
+        val file = RuntimeEnvironment.getApplication().mealModel()
+        file.writeText("fake model")
+        compose.setContent {
+            JugglucoTheme(ThemeMode.LIGHT) { MealPhotoAction { error("Unexpected confirmation") } }
+        }
+        compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithContentDescription("Delete").performScrollTo().performClick()
+        assertTrue(file.exists())
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitUntil(5000) { !file.exists() }
+        compose.waitUntil(5000) {
+            compose.onAllNodes(hasText("Gemma 4 E2B · 2.48 GB")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Gemma 4 E2B · 2.48 GB").performScrollTo().performClick()
+        compose.onNodeWithText("2.48 GB · GPU · Hugging Face").assertIsDisplayed()
+        assertTrue(!file.exists())
+    }
+
     @Test fun cancelBeforeSelectionNeverChangesTheDraft() {
         var applied: String? = null
         compose.setContent {
@@ -188,6 +208,7 @@ class MealPhotoDialogTests {
         compose.onNodeWithText("Penne · 150 g").performScrollTo().performClick()
         compose.onNodeWithText("+25").performScrollTo().performClick()
         compose.onNodeWithText("Penne · 175 g").assertExists()
+        compose.onNodeWithText("Catalog carbs exclude fibre.").assertExists()
         compose.onNodeWithText("Confirm").assertIsNotEnabled()
         capture("portions")
     }

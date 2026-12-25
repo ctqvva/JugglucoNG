@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 g okokt pasta</string>
     <string name="meal_speak">Tala</string>
     <string name="meal_hint_failed">Det gick inte att använda uppgiften. Redigera ingredienserna direkt.</string>
+    <string name="meal_catalog_carbs">Kolhydrater i katalogen anges utan fibrer.</string>
 </resources>

@@ -23,4 +23,5 @@
     <string name="meal_hint_example">60 g de pâtes crues</string>
     <string name="meal_speak">Parler</string>
     <string name="meal_hint_failed">Impossible d’appliquer la précision. Modifiez directement les ingrédients.</string>
+    <string name="meal_catalog_carbs">Les glucides du catalogue excluent les fibres.</string>
 </resources>

@@ -30,6 +30,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -42,10 +44,20 @@ private const val SCHEMA = """{"type":"object","properties":{"vessel":{"type":"s
 internal fun Context.mealModel() = File(noBackupFilesDir, "$REVISION-$MODEL")
 internal fun supportsMealModel() = Build.VERSION.SDK_INT >= 28 && Process.is64Bit()
 
+private val downloadLock = Mutex()
+
 internal suspend fun Context.downloadMealModel(progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    downloadLock.withLock {
+        if (!mealModel().exists()) fetchMealModel(progress)
+    }
+}
+
+private suspend fun Context.fetchMealModel(progress: (Float) -> Unit) {
+    // Reclaim any partial download left behind by process death before checking space.
+    val tmp = File(noBackupFilesDir, "$MODEL.part")
+    if (tmp.exists()) check(tmp.delete())
     check(supportsMealModel() && noBackupFilesDir.usableSpace > SIZE + 512_000_000L)
     val digest = MessageDigest.getInstance("SHA-256")
-    val tmp = File.createTempFile("meal-", ".part", noBackupFilesDir)
     val url = URL("https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/$REVISION/$MODEL")
     val connection = url.openConnection() as HttpsURLConnection
     try {
