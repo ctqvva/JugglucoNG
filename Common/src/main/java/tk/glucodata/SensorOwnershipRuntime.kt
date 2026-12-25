@@ -12,6 +12,18 @@ enum class SensorHandoffUiState {
     STREAMING_FROM_WATCH,
 }
 
+/** A saved callback can survive a stand-down racing the UI read; never treat
+ * that receipt as a successful fallback once the local ownership gate closed.
+ */
+internal fun hasConfirmedPhoneFallback(
+    localOwner: Boolean,
+    sampleTimeMs: Long?,
+    receivedAtMs: Long?,
+    nowMs: Long,
+    freshForMs: Long,
+): Boolean = localOwner && sampleTimeMs != null && sampleTimeMs > 0L && receivedAtMs != null &&
+    nowMs - receivedAtMs in 0L..freshForMs && nowMs - sampleTimeMs in -15_000L..freshForMs
+
 /** Legacy native netinfo reports 1 only for a recent, confirmed direct route on this node. */
 internal fun shouldRestorePhoneCompanionRadio(previouslyEnabled: Boolean, recentNativeRoute: Int): Boolean =
     previouslyEnabled || recentNativeRoute == 1
@@ -480,11 +492,14 @@ object SensorOwnershipRuntime {
     fun directFallbackOnPhone(nodeId: String): Boolean {
         if (Applic.isWearable || !WearRoutingRequest.directRequested(nodeId)) return false
         val serial = WearRoutingRequest.assignedSensor(nodeId) ?: return false
-        val receipt = localReadingSeenAt[key(serial)] ?: return false
-        val now = System.currentTimeMillis()
-        return readsLocally(serial) &&
-            now - receipt.arrivalTimeMs in 0L..Notify.glucosetimeout &&
-            now - receipt.sampleTimeMs in -15_000L..Notify.glucosetimeout
+        val receipt = localReadingSeenAt[key(serial)]
+        return hasConfirmedPhoneFallback(
+            localOwner = readsLocally(serial),
+            sampleTimeMs = receipt?.sampleTimeMs,
+            receivedAtMs = receipt?.arrivalTimeMs,
+            nowMs = System.currentTimeMillis(),
+            freshForMs = Notify.glucosetimeout,
+        )
     }
 
     /** Watch presentation may use its peer's proven route, but a peer status is

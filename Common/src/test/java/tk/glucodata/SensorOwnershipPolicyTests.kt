@@ -18,6 +18,20 @@ class SensorOwnershipPolicyTests {
     private val yieldWindow = 3L * 60L * 1000L
     private val yieldRetry = 15L * 60L * 1000L
 
+    @Test fun recentReceiptCannotHideActiveDirectRetryOrConnectionOnlyFallback() {
+        val freshFor = 330_000L
+        val sample = now - 60_000L
+        val arrival = now - 50_000L
+        assertTrue(hasConfirmedPhoneFallback(true, sample, arrival, now, freshFor))
+        // Same saved receipt while the phone has just stood down for the watch.
+        assertFalse(hasConfirmedPhoneFallback(false, sample, arrival, now, freshFor))
+        // GATT resumed but no accepted reading, or only an old history sample.
+        assertFalse(hasConfirmedPhoneFallback(true, null, null, now, freshFor))
+        assertFalse(hasConfirmedPhoneFallback(true, now - 2 * freshFor, arrival, now, freshFor))
+        assertFalse(hasConfirmedPhoneFallback(true, sample, now - 2 * freshFor, now, freshFor))
+    }
+
+
     private fun decide(
         isPhone: Boolean = true,
         intent: Intent = Intent.TAKE,
