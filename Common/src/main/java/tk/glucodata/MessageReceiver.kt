@@ -117,7 +117,9 @@ class MessageReceiver: WearableListenerService() {
                     // Defaults do not turn automatic switching off on either
                     // device, so its radio has to survive them, the same as a
                     // /bluetooth=false does below.
-                    if (isWearable && AutoSensorSwitch.isEnabled()) {
+                    if (isWearable && WearDirectSet.isFrame(data)) {
+                        // The complete set's ownership runtime handles the return; never force radio OFF.
+                    } else if (isWearable && AutoSensorSwitch.isEnabled()) {
                         AutoSensorSwitch.keepWatchRadioArmed("defaults")
                     } else {
                         Applic.setbluetooth(context, false)
@@ -204,7 +206,7 @@ class MessageReceiver: WearableListenerService() {
             }
             WearMessagePath.SYNC2_OWN -> {
                 // Both devices arbitrate, so neither side is gated here.
-                SensorOwnershipRuntime.onPeerReport(data)
+                SensorOwnershipRuntime.onPeerReport(data, messageEvent.sourceNodeId)
             }
             WearMessagePath.SYNC2_RETURN -> WearAutoReturn.onMessage(messageEvent.sourceNodeId, data)
             WearMessagePath.SYNC2_JOURNAL_CMD -> {
@@ -220,9 +222,10 @@ class MessageReceiver: WearableListenerService() {
                     // devices. The watch starts owning the sensor only once it
                     // actually connects.
                     val context = if (MainActivity.thisone == null) Applic.app else MainActivity.thisone
+                    if (context != null && WearDirectSetup.onWatchRequest(context, messageEvent.sourceNodeId, data)) return
                     val ok = ManagedSensorHandoff.applyIncoming(context, data)
                     Log.i(LOG_ID, "sensor handoff stored=$ok")
-                }
+                } else WearDirectSetup.onPhoneReceipt(messageEvent.sourceNodeId, data)
             }
             WearMessagePath.SENSOR_CLAIM_STATUS -> {
                 if (!isWearable) {
@@ -282,7 +285,7 @@ class MessageReceiver: WearableListenerService() {
                     // temporary global Bluetooth-off flag: updateDevices can
                     // observe it and destroy every unrelated GATT.
                     val preserveBluetooth = if (isWearable) {
-                        AutoSensorSwitch.isEnabled() || WearSensorClaim.isDirectRequested()
+                        AutoSensorSwitch.isEnabled() || WearSensorClaim.isDirectRequested() || WearDirectSet.watchSnapshot() != null
                     } else AutoSensorSwitch.isEnabled() ||
                         WearProtocol.supportsRouteControl(sourceId) == true ||
                         SensorOwnershipRuntime.keepPhoneRadioArmed(sourceId)

@@ -27,7 +27,7 @@ class WearRadioIsolationSourceTests {
         assertTrue(!legacyJni.contains("sendbluetooth"))
         assertTrue(!legacyJni.contains("setbluetooth("))
         val modern = read("Common/src/mobile/java/tk/glucodata/WatchInterop.kt")
-        assertTrue(modern.contains("WearRoutingRequest.applyRouting(sender, nodeId, netInfo, directOnWatch, enterOnWatch, setupTarget)"))
+        assertTrue(modern.contains("WearRoutingRequest.applySetupAndRoute(sender, nodeId, directOnWatch, enterOnWatch, setupTarget"))
     }
 
     @Test

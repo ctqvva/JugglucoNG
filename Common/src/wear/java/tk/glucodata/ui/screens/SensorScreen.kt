@@ -351,8 +351,8 @@ fun SensorScreen(onCalibrate: () -> Unit, onOpenSettings: (() -> Unit)? = null) 
                         when {
                             readsHere -> R.string.wear_claim_watch_owns
                             peerCollects -> R.string.wear_route_via_phone
-                            directHere && claim == tk.glucodata.WearSensorClaimState.CONNECTED -> R.string.wear_claim_watch_owns
-                            directHere && claim == tk.glucodata.WearSensorClaimState.REQUESTING -> R.string.wear_claim_waiting
+                            directHere && tk.glucodata.WearSensorClaim.stateForSensor(currentSensor) == tk.glucodata.WearSensorClaimState.CONNECTED -> R.string.wear_claim_watch_owns
+                            directHere && tk.glucodata.WearSensorClaim.stateForSensor(currentSensor) == tk.glucodata.WearSensorClaimState.REQUESTING -> R.string.wear_claim_waiting
                             else -> R.string.wear_claim_state_phone_owns
                         },
                     ),
@@ -361,12 +361,12 @@ fun SensorScreen(onCalibrate: () -> Unit, onOpenSettings: (() -> Unit)? = null) 
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                 )
             }
-            if (tk.glucodata.WearSensorClaim.currentState() != tk.glucodata.WearSensorClaimState.PHONE_OWNS) {
+            if (currentSensor?.let(tk.glucodata.WearSensorClaim::prefersSensor) == true) {
                 item {
                     WearNavigationRow(
                         stringResource(R.string.wear_return_sensor_to_phone),
                         onClick = {
-                            tk.glucodata.WearSensorClaim.returnToPhone()
+                            tk.glucodata.WearSensorClaim.returnToPhone(currentSensor)
                         },
                     )
                 }

@@ -36,6 +36,7 @@ import tk.glucodata.BuildConfig
 import tk.glucodata.R
 import tk.glucodata.WatchInterop.WearNodeInfo
 import tk.glucodata.WearProtocol
+import tk.glucodata.WearDirectSet
 import tk.glucodata.WearSensorClaimState
 import tk.glucodata.ui.components.SettingsSearchReveal
 import tk.glucodata.ui.symbols.Symbols
@@ -75,6 +76,23 @@ class WearOsSettingsTests {
         val retry = fallback.copy(directFallbackOnPhone = false, claimState = WearSensorClaimState.REQUESTING)
         assertTrue(retry.directPending)
         assertEquals(R.string.wear_claim_state_requesting, retry.sensorStatus)
+    }
+
+    @Test
+    fun globalDirectStateOverridesStaleLegacyClaimAfterCompleteFallback() {
+        val stale = watch.copy(claimState = WearSensorClaimState.CONNECTED, directSensorMode = 1,
+            globalDirectStatus = WearDirectSet.STATUS_OFF)
+        assertFalse(stale.directChecked)
+        assertFalse(stale.directPending)
+        assertEquals(R.string.unknown, stale.sensorStatus)
+        val pending = stale.copy(directRequested = true, globalDirectStatus = WearDirectSet.STATUS_PENDING)
+        assertTrue(pending.directChecked)
+        assertTrue(pending.directPending)
+        assertEquals(R.string.wear_claim_state_requesting, pending.sensorStatus)
+        val acquired = pending.copy(globalDirectStatus = WearDirectSet.STATUS_WATCH)
+        assertTrue(acquired.directChecked)
+        assertFalse(acquired.directPending)
+        assertEquals(R.string.wear_claim_state_connected, acquired.sensorStatus)
     }
 
     @Test

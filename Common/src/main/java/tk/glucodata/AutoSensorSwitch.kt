@@ -89,7 +89,7 @@ object AutoSensorSwitch {
     @JvmStatic
     fun keepWatchRadioArmed(reason: String) {
         if (!Applic.isWearable || (!isEnabled() && !WearSensorClaim.isDirectRequested())) return
-        if (runCatching { Natives.getusebluetooth() }.getOrDefault(true)) return
+        if (runCatching { Natives.getusebluetooth() }.getOrDefault(true) && SensorBluetooth.blueone?.bluetoothStarted == true) return
         Log.i(LOG_ID, "re-arming watch Bluetooth for sensor routing ($reason)")
         if (SensorBluetooth.blueone?.bluetoothStarted == true) {
             // Drivers still running: restoring the flag is all that is needed,

@@ -87,11 +87,13 @@ class WearProtocolTests {
         assertFalse(WearProtocol.supportsAutoReturn("watch"))
         WearProtocol.onPeerVersionReport(response, "watch")
         assertEquals(true, WearProtocol.autoReturnCapability("watch"))
+        assertEquals(true, WearProtocol.directSetupCapability("watch"))
         assertTrue(WearProtocol.supportsAutoReturn("watch"))
         // The phone's existing optional repair ACK is an ordinary report.
         assertFalse(WearProtocol.shouldReplyToHandshake(WearProtocol.handshake(), isWearable = true))
         WearProtocol.onPeerVersionReport("v:1".toByteArray(), "old-watch")
         assertEquals(false, WearProtocol.autoReturnCapability("old-watch"))
+        assertEquals(false, WearProtocol.directSetupCapability("old-watch"))
         assertFalse(WearProtocol.supportsAutoReturn("old-watch"))
         assertFalse(WearProtocol.shouldReplyToHandshake("request:capabilities".toByteArray(), isWearable = true))
     }

@@ -52,6 +52,7 @@ import tk.glucodata.R
 import tk.glucodata.WatchInterop
 import tk.glucodata.WatchInterop.WearNodeInfo
 import tk.glucodata.WearProtocol
+import tk.glucodata.WearDirectSet
 import tk.glucodata.WearSensorClaimState
 import tk.glucodata.WearSensorClaimStatus
 import tk.glucodata.WearToggleSync
@@ -62,17 +63,21 @@ import tk.glucodata.watchinstall.WatchAdbPairingStore
 
 // The switches express intent. Only a fresh claim can confirm a handoff.
 internal val WearNodeInfo.directChecked: Boolean
-    get() = directRequested || when (claimState) {
-        null -> directSensorMode > 0
-        else -> claimState != WearSensorClaimState.PHONE_OWNS
-    }
+    get() = if (globalDirectStatus != WearDirectSet.STATUS_LEGACY) globalDirectStatus != WearDirectSet.STATUS_OFF
+        else directRequested || when (claimState) {
+            null -> directSensorMode > 0
+            else -> claimState != WearSensorClaimState.PHONE_OWNS
+        }
 
 private val WearNodeInfo.enterChecked get() = enterRequested || watchNumsMode > 0
 
 internal val WearNodeInfo.sensorStatus: Int
     get() = when {
-        // The Direct preference stays enabled for later retries. A newly accepted
-        // phone reading wins over an outstanding or stale watch claim.
+        // The current global intent overrides stale legacy/native reports.
+        globalDirectStatus == WearDirectSet.STATUS_OFF -> R.string.unknown
+        globalDirectStatus == WearDirectSet.STATUS_WATCH -> R.string.wear_claim_state_connected
+        globalDirectStatus == WearDirectSet.STATUS_PENDING -> R.string.wear_claim_state_requesting
+        // A newly accepted phone reading supersedes a stale legacy claim.
         directRequested && directFallbackOnPhone -> R.string.wear_route_via_phone
         claimState == WearSensorClaimState.CONNECTED -> R.string.wear_claim_state_connected
         claimState == WearSensorClaimState.REQUESTING || directPending -> R.string.wear_claim_state_requesting

@@ -33,6 +33,7 @@ object WearSensorClaimStatus {
     @JvmStatic
     fun onRemoteStatus(nodeId: String?, data: ByteArray?) {
         if (Applic.isWearable || nodeId.isNullOrBlank() || data == null || data.isEmpty()) return
+        if (WearDirectSet.onPhoneReply(nodeId, data)) { _revision.value += 1L; return }
         val state = WearSensorClaimState.fromWireValue(data[0].toInt()) ?: run {
             Log.w(LOG_ID, "Ignoring invalid watch claim state=${data[0].toInt()} node=$nodeId")
             return
@@ -66,6 +67,11 @@ object WearSensorClaimStatus {
     @JvmStatic
     fun remoteState(nodeId: String?): WearSensorClaimState? {
         if (nodeId.isNullOrBlank()) return null
+        WearDirectSet.phoneIntent(nodeId)?.snapshot?.let { route ->
+            if (!route.enabled) return WearSensorClaimState.PHONE_OWNS
+            if (route.lanes.isNotEmpty() && route.lanes.keys.all { SensorOwnershipRuntime.hasFreshPeerReadingProof(it, node = nodeId) }) return WearSensorClaimState.CONNECTED
+            return WearSensorClaimState.REQUESTING
+        }
         val status = remoteByNode[nodeId] ?: return null
         if (System.currentTimeMillis() - status.receivedAtMs <= REMOTE_STATUS_MAX_AGE_MS) {
             return status.state
@@ -177,6 +183,11 @@ object WearSensorClaim {
     @Synchronized
     internal fun onRouteMessage(nodeId: String, data: ByteArray?): Boolean? {
         if (!Applic.isWearable || nodeId.isBlank()) return null
+        if (WearDirectSet.isFrame(data)) { WearDirectSet.watchApply(nodeId, data); return null }
+        if (WearDirectSet.watchSnapshot() != null) {
+            if (WearProtocol.directSetCapability(nodeId) != false) return null
+            WearDirectSet.clearWatchForLegacy(nodeId)
+        }
         val shared = claimPrefs() ?: return null
         val route = WearRouteProtocol.decodeCommand(data)
         val existing = currentRoute()?.takeIf { it.first == nodeId }?.second
@@ -228,6 +239,8 @@ object WearSensorClaim {
     @Synchronized
     internal fun onDefaultsMessage(nodeId: String, data: ByteArray?): Boolean {
         if (!Applic.isWearable || nodeId.isBlank()) return false
+        if (WearDirectSet.isFrame(data)) return WearDirectSet.decode(data)?.enabled == false && WearDirectSet.watchApply(nodeId, data)
+        if (WearDirectSet.watchSnapshot() != null && WearProtocol.directSetCapability(nodeId) != false) return false
         val shared = claimPrefs() ?: return false
         val current = currentRoute()?.takeIf { it.first == nodeId }?.second
         if (!WearRouteProtocol.acceptsDefaults(data, current, shared.getLong(KEY_SEEN + nodeId, 0L),
@@ -249,7 +262,10 @@ object WearSensorClaim {
 
     /** The watch UI, unlike a passive status change, returns an exact assignment. */
     @Synchronized
-    fun returnToPhone() {
+    @JvmOverloads fun returnToPhone(serial: String? = null) {
+        if (WearDirectSet.watchSnapshot() != null) {
+            serial?.let { WearDirectSet.returnWatch(it) }; return
+        }
         val target = targetSensor() ?: return
         val current = currentRoute()?.takeIf { it.second.direct && SensorIdentity.matches(it.second.serial, target) }
         // An accepted versioned assignment stays authoritative until replaced, regardless
@@ -282,6 +298,7 @@ object WearSensorClaim {
      * peer is reachable. Retry traffic never renews the bounded BLE yield window. */
     @Synchronized
     internal fun onRoutePeerAvailable(nodeId: String) {
+        if (WearDirectSet.watchSnapshot() != null) { WearDirectSet.onPeerAvailable(nodeId); return }
         if (!Applic.isWearable || WearProtocol.supportsRouteControl(nodeId) == false) return
         val current = currentRoute()?.takeIf { it.first == nodeId }?.second ?: return
         if (claimPrefs()?.getLong(KEY_PENDING_RETURN, 0L) != current.generation) return
@@ -299,13 +316,22 @@ object WearSensorClaim {
 
     @JvmStatic
     fun netInfoValue(): Int =
-        if (Applic.isWearable && state == WearSensorClaimState.CONNECTED) 1 else -1
+        if (Applic.isWearable && WearDirectSet.watchSnapshot() == null && state == WearSensorClaimState.CONNECTED) 1 else -1
 
     @JvmStatic
-    fun currentState(): WearSensorClaimState = state
+    fun currentState(): WearSensorClaimState = WearDirectSet.watchSnapshot()?.let { route ->
+        if (route.lanes.isEmpty()) WearSensorClaimState.PHONE_OWNS
+        else if (WearDirectSet.watchActivated(route) && route.lanes.keys.all { SensorOwnershipRuntime.hasFreshLocalReadingProof(it) }) WearSensorClaimState.CONNECTED
+        else WearSensorClaimState.REQUESTING
+    } ?: state
+    fun stateForSensor(serial: String?): WearSensorClaimState = if (WearDirectSet.watchSnapshot() != null) {
+        if (serial != null && prefersSensor(serial)) {
+            if (SensorOwnershipRuntime.hasFreshLocalReadingProof(serial)) WearSensorClaimState.CONNECTED else WearSensorClaimState.REQUESTING
+        } else WearSensorClaimState.PHONE_OWNS
+    } else state
 
     @JvmStatic
-    fun currentStateValue(): Int = state.wireValue
+    fun currentStateValue(): Int = currentState().wireValue
 
     /**
      * Called only by a local sensor driver's accepted live-reading callback.
@@ -314,6 +340,7 @@ object WearSensorClaim {
     @JvmStatic
     fun onLocalReadingAccepted(serial: String?, sampleTimeMs: Long = 0L) {
         if (!Applic.isWearable || serial.isNullOrBlank() || SensorOwnershipRuntime.hasStoodDown(serial)) return
+        if (WearDirectSet.watchSnapshot() != null) return
         if (!directRequested || acquisitionDeferred || state == WearSensorClaimState.CONNECTED || !prefersSensor(serial)) return
         val acceptedAtMs = System.currentTimeMillis()
         synchronized(this) {
@@ -338,6 +365,7 @@ object WearSensorClaim {
     /** Runtime yielded this particular Direct lane for the phone's recovery.
      * Keep durable user intent while reporting the actual acquisition phase. */
     internal fun onAcquisitionDeferred(serial: String, deferred: Boolean) {
+        if (WearDirectSet.watchSnapshot() != null) { UiRefreshBus.requestStatusRefresh(); return }
         if (!Applic.isWearable || !prefersSensor(serial)) return
         synchronized(this) {
             if (!directRequested || acquisitionDeferred == deferred) return
@@ -359,6 +387,7 @@ object WearSensorClaim {
     /** Called directly from the local Android GATT callback/transport close path. */
     @JvmStatic
     fun onLocalGattDisconnected(serial: String?) {
+        if (WearDirectSet.watchSnapshot() != null) return
         if (!Applic.isWearable || serial.isNullOrBlank()) return
         val activeSensor = targetSensor()
         if (activeSensor != null && !SensorIdentity.matches(activeSensor, serial)) return
@@ -384,6 +413,7 @@ object WearSensorClaim {
     }
 
     private fun checkClaim() {
+        if (WearDirectSet.watchSnapshot() != null) return
         val requestStart: Long
         val readingSerial: String?
         val readingAcceptedAt: Long
@@ -508,8 +538,19 @@ object WearSensorClaim {
             ?.getString(KEY_TARGET_SENSOR, null) ?: SensorIdentity.resolveMainSensor()
     }.getOrNull()
 
+    @Synchronized internal fun stopLegacyMonitorForSet() {
+        directRequested = false
+        monitor?.cancel(false); monitor = null
+        heartbeat?.cancel(false); heartbeat = null
+        clearLocalReadingLocked()
+        claimPrefs()?.edit()?.putBoolean(KEY_DIRECT_REQUESTED, false)?.apply()
+    }
+
+    internal fun legacyTargetIfDirect(): String? = if (directRequested || claimPrefs()?.getBoolean(KEY_DIRECT_REQUESTED, false) == true)
+        targetSensor() else null
+
     fun prefersSensor(serial: String): Boolean =
-        isDirectRequested() && targetSensor()?.let { SensorIdentity.matches(serial, it) } == true
+        WearDirectSet.watchPrefers(serial) ?: (isDirectRequested() && targetSensor()?.let { SensorIdentity.matches(serial, it) } == true)
 
     private fun storeDirectRequested(enabled: Boolean, sensorId: String?, routeEdit: (android.content.SharedPreferences.Editor.() -> Unit)?): Boolean =
         runCatching {
@@ -532,6 +573,7 @@ object WearSensorClaim {
     @JvmStatic
     fun isDirectRequested(): Boolean {
         if (!Applic.isWearable) return false
+        WearDirectSet.watchSnapshot()?.let { return WearDirectSet.watchActivated(it) }
         if (directRequested) return true
         return runCatching {
             Applic.app?.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
@@ -542,6 +584,12 @@ object WearSensorClaim {
     @JvmStatic
     fun restoreOnStart() {
         if (!Applic.isWearable) return
+        if (WearDirectSet.watchSnapshot() != null) {
+            WearDirectSet.watchNode()?.let { WearDirectSet.onPeerAvailable(it) }
+            AutoSensorSwitch.keepWatchRadioArmed("restore direct set")
+            SensorOwnershipRuntime.onDirectRouteChangedSet()
+            return
+        }
         val wanted = runCatching {
             Applic.app?.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
                 ?.getBoolean(KEY_DIRECT_REQUESTED, false)

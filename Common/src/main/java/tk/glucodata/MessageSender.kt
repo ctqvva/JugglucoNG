@@ -229,11 +229,12 @@ public fun startWearOSActivity(nodeName:String) {
     }
 public fun toDefaults(node:Node) {
     WearRoutingRequest.clear(node.id)
-    val off = WearRoutingRequest.stopCommand(node.id)
-    val payload = if (off?.direct == false) WearRouteProtocol.encode(off) else byteArrayOf(0)
+    val setOff = WearDirectSet.stopPayload(node.id)
+    val off = if (setOff == null) WearRoutingRequest.stopCommand(node.id) else null
+    val payload = setOff ?: if (off?.direct == false) WearRouteProtocol.encode(off) else byteArrayOf(0)
     nodeSendmessage(node,WearMessagePath.DEFAULTS,payload)
     // Retry the OFF even if the native defaults message does not arrive.
-    if (off != null) WearRoutingRequest.scheduleRetry(node.id)
+    if (off != null) WearRoutingRequest.scheduleRetry(node.id) else if (setOff != null) WearDirectSet.scheduleRetry(node.id)
     }
 /*
 private fun startnodedetection(context: Context):String? {
@@ -385,8 +386,12 @@ private fun nodeSendmessage(node:Node,messagePath: WearMessagePath,data:ByteArra
     public fun sendbluetooth( name:String,on:Boolean) {
         sendbool(WearMessagePath.BLUETOOTH,name,on)
      }
-    // Older releases consume only byte zero. A named route prevents the watch
-    // preferring *all* its drivers when only one sensor was assigned.
+    // Capable peers use one complete, explicitly acknowledged route set.
+    internal fun sendDirectSetRoute(name: String, data: ByteArray): Boolean =
+        nameSendMessageResult(name, WearMessagePath.BLUETOOTH, data, timeoutSeconds = 5L)
+    internal fun sendDirectSetReply(name: String, data: ByteArray): Boolean =
+        nameSendMessageResult(name, WearMessagePath.SENSOR_CLAIM_STATUS, data, timeoutSeconds = 5L)
+    // Legacy single-sensor peers use a named route (older releases consume byte zero).
     internal fun sendDirectRoute(name: String, command: WearRouteProtocol.Command): Boolean =
         nameSendMessageResult(name, WearMessagePath.BLUETOOTH, WearRouteProtocol.encode(command), timeoutSeconds = 5L)
 
@@ -396,8 +401,9 @@ private fun nodeSendmessage(node:Node,messagePath: WearMessagePath,data:ByteArra
     internal fun sendDirectRouteReply(name: String, reply: WearRouteProtocol.Reply): Boolean =
         nameSendMessageResult(name, WearMessagePath.SENSOR_CLAIM_STATUS,
             WearRouteProtocol.encodeReply(WearSensorClaim.currentStateValue(), reply), timeoutSeconds = 5L)
-    public fun sendSensorHandoff(name:String, data:ByteArray): Boolean {
-        return nameSendMessageResult(name, WearMessagePath.SENSOR_HANDOFF, data)
+    @JvmOverloads
+    public fun sendSensorHandoff(name:String, data:ByteArray, timeoutSeconds: Long = 60L): Boolean {
+        return nameSendMessageResult(name, WearMessagePath.SENSOR_HANDOFF, data, timeoutSeconds = timeoutSeconds)
      }
     private fun sendOnmessages( node:String,on:Boolean) {
         if(doLog) {Log.i(LOG_ID,"sendNameMessageOn($node,$on)");}
@@ -540,14 +546,16 @@ companion object {
         return runCatching {
             // The caller may have already revoked the route, or be recovering
             // stale disabled-companion prefs. Persist the OFF revision first.
-            val off = WearRoutingRequest.stopCommand(nodeId)
-            val payload = if (off?.direct == false) WearRouteProtocol.encode(off) else byteArrayOf(0)
+            val setOff = WearDirectSet.stopPayload(nodeId)
+            val off = if (setOff == null) WearRoutingRequest.stopCommand(nodeId) else null
+            val payload = setOff ?: if (off?.direct == false) WearRouteProtocol.encode(off) else byteArrayOf(0)
             Wearable.getMessageClient(context)
                 .sendMessage(nodeId, WearMessagePath.BLUETOOTH.wire, payload)
                 .addOnFailureListener { th ->
                     Log.stack(LOG_ID, "stop direct sensor on $nodeId", th)
                 }
             if (outgoingAllowed() && off != null) WearRoutingRequest.scheduleRetry(nodeId)
+            if (outgoingAllowed() && setOff != null) WearDirectSet.scheduleRetry(nodeId)
             true
         }.onFailure { th ->
             Log.stack(LOG_ID, "queue direct sensor stop on $nodeId", th)

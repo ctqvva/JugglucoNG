@@ -36,10 +36,12 @@ object WatchInterop {
         val directRequested: Boolean = false,
         val enterRequested: Boolean = false,
         val directFallbackOnPhone: Boolean = false,
+        val globalDirectStatus: Int = WearDirectSet.STATUS_LEGACY,
     ) {
         /** True while the request is outstanding: asked for, not yet claimed. */
         val directPending: Boolean
-            get() = directRequested && !directFallbackOnPhone && claimState != WearSensorClaimState.CONNECTED
+            get() = if (globalDirectStatus != WearDirectSet.STATUS_LEGACY) globalDirectStatus == WearDirectSet.STATUS_PENDING
+                else directRequested && !directFallbackOnPhone && claimState != WearSensorClaimState.CONNECTED
     }
 
     // A view-only, short-lived snapshot for navigation continuity. A screen
@@ -170,6 +172,7 @@ object WatchInterop {
                 directRequested = WearRoutingRequest.directRequested(id),
                 enterRequested = WearRoutingRequest.enterRequested(id),
                 directFallbackOnPhone = SensorOwnershipRuntime.directFallbackOnPhone(id),
+                globalDirectStatus = WearDirectSet.status(id),
             )
         }
         currentCoroutineContext().ensureActive()
@@ -231,22 +234,14 @@ object WatchInterop {
     @JvmStatic
     @JvmOverloads
     fun applyWearNodeRouting(nodeId: String, isGalaxy: Boolean, directOnWatch: Boolean, enterOnWatch: Boolean, setupTarget: String? = null): Boolean {
-        val netInfo = try {
-            Natives.getmynetinfo(
-                nodeId,
-                true,
-                // This is only a request. Keep the phone streaming until the
-                // watch later proves local BLE ownership with watchsensor=1.
-                -1,
-                isGalaxy,
-                if (enterOnWatch) 1 else -1
-            )
-        } catch (_: Throwable) {
-            null
-        } ?: return false
-
         val sender = getWearMessageSender() ?: return false
-        return WearRoutingRequest.applyRouting(sender, nodeId, netInfo, directOnWatch, enterOnWatch, setupTarget)
+        return runCatching {
+            WearRoutingRequest.applySetupAndRoute(sender, nodeId, directOnWatch, enterOnWatch, setupTarget,
+                netInfo = {
+                    // This is a request, never proof that the watch is reading.
+                    Natives.getmynetinfo(nodeId, true, -1, isGalaxy, if (enterOnWatch) 1 else -1)
+                })
+        }.getOrDefault(false)
     }
 
     /**
@@ -282,28 +277,18 @@ object WatchInterop {
 
     @JvmStatic
     fun applyStandaloneSensorMode(nodeId: String, isGalaxy: Boolean, directOnWatch: Boolean, enterOnWatch: Boolean): Boolean {
-        val sender = getWearMessageSender() ?: return false
-        val selected = if (directOnWatch) {
-            (if (WearRoutingRequest.directRequested(nodeId)) WearRoutingRequest.assignedSensor(nodeId)
-             else SensorIdentity.resolveMainSensor()) ?: return false
-        } else null
-        if (selected != null) {
-            val context = Applic.app ?: MainActivity.thisone ?: return false
-            val payload = ManagedSensorHandoff.forSelectedSensor(context, selected)
-            if (!sender.sendSensorHandoff(nodeId, payload)) return false
-        }
-        return applyWearNodeRouting(nodeId, isGalaxy, directOnWatch, enterOnWatch, selected)
+        return applyWearNodeRouting(nodeId, isGalaxy, directOnWatch, enterOnWatch)
     }
 
-    /** Revoke this sensor's watch route and reconnect it on the phone. */
+    /** Return this sensor; if it belongs to global Direct, stop the whole route. */
     @JvmStatic
     fun returnSensorToPhone(serial: String): Boolean {
         val app = Applic.app ?: return false
         return try {
             val routes = WearRoutingRequest.revokeSensor(serial)
-            routes.forEach { route -> MessageSender.sendDirectSensorStop(route.nodeId) }
+            routes.filter { it.legacyStop }.forEach { route -> MessageSender.sendDirectSensorStop(route.nodeId) }
             val auto = AutoSensorSwitch.isEnabled()
-            SensorOwnershipRuntime.requestPhoneOwnership(serial, preferTemporarily = auto)
+            if (routes.none { !it.legacyStop }) SensorOwnershipRuntime.requestPhoneOwnership(serial, preferTemporarily = auto)
             if (!Natives.getusebluetooth() || SensorBluetooth.blueone?.bluetoothStarted != true)
                 Applic.setbluetooth(app, true)
             if (auto) WearAutoReturn.request(serial, routes.map { it.nodeId }.toSet())
@@ -326,7 +311,7 @@ object WatchInterop {
             Natives.setWearosdefaults(nodeId, isGalaxy)
             MessageSender.sendDirectSensorStop(nodeId)
             val context = MainActivity.thisone ?: Applic.app ?: return false
-            Applic.setbluetooth(context, true)
+            if (!Natives.getusebluetooth() || SensorBluetooth.blueone?.bluetoothStarted != true) Applic.setbluetooth(context, true)
             true
         } catch (_: Throwable) {
             false
