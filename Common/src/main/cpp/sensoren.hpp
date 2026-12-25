@@ -1856,7 +1856,7 @@ public:
       for (int sindex = first; sindex <= lastsens; ++sindex) {
         SensorGlucoseData *sens = getSensorData(sindex);
         if (!sens)
-          return 0;
+          continue;
         alignMirrorRemoteBase(sens, sindex);
         int res = sens->updateCali(pass, connect, ind, sindex);
         if (!res)
@@ -1874,6 +1874,23 @@ public:
           }))
         profileIds.emplace_back(serial);
     }
+    const uint32_t now = time(NULL);
+    const auto isActiveSensor = [&](const std::string &id) -> bool {
+      int sindex = sensorindexshort(id);
+      if (sindex < 0)
+        sindex = sensorindex(id);
+      if (sindex < 0 || sindex > lastsens)
+        return true; // Room-only or unmanaged sensor: no native expiry metadata.
+      const auto *sen = getsensor(sindex);
+      if (!sen || sen->finished)
+        return false;
+      if (sen->maxtime() >= now)
+        return true;
+      SensorGlucoseData *hist = getSensorData(sindex);
+      if (!hist || hist->error())
+        return false;
+      return hist->getmaxtime(false) >= now;
+    };
     // A managed driver's profile must not depend on a native shell or cursor.
     // Keep the existing per-sensor path/JSON so older receivers can import it.
     for (const auto &id : profileIds) {
@@ -1895,7 +1912,7 @@ public:
         did |= pushed;
       }
       // Pull even when this device cannot export a profile for the sensor.
-      if (!connect->pullMirrorCalibrationProfile(pass, id))
+      if (!connect->pullMirrorCalibrationProfile(pass, id, isActiveSensor(id)))
         return 0;
     }
     if (lastsens >= first)

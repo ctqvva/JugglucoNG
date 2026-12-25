@@ -53,11 +53,14 @@ struct TestClock {
 };
 struct Connect {
     CloneAcknowledgedDelivery<64, 16 * 1024, 15 * 60, TestClock> cloneCalibrationProfiles;
+    CloneSessionCooldown<256, TestClock> cloneCalibrationPulls;
     CloneAcknowledgedDelivery<1, static_cast<size_t>(INT32_MAX)> cloneJournalSnapshot;
     std::vector<std::pair<std::string, std::string>> writes;
     bool resetDuringWrite = false, reconnectDuringWrite = false;
+    bool resetDuringRead = false;
     void resetCloneDeliveryCaches() {
         cloneCalibrationProfiles.reset();
+        cloneCalibrationPulls.reset();
         cloneJournalSnapshot.reset();
     }
     int pushCloneJournalSnapshot(crypt_t *, std::string_view);
@@ -67,11 +70,12 @@ struct Connect {
     int requests = 0;
     bool oldPeer = false, failWrite = false, failRead = false;
     bool retireDuringRead = false, reconnectDuringRead = false;
+    bool disconnectDuringProbe = false, connected = true;
     std::atomic_bool receiverCommandsEnabled{true};
     std::mutex receiverCommandsMutex;
     uint64_t generation = 1;
     uint64_t senderConnectionGeneration() const { return generation; }
-    bool isConnectedSender() const { return true; }
+    bool isConnectedSender() const { return connected; }
     bool isICE() const { return ice; }
     int pushMirrorCalibrationProfile(crypt_t *, std::string_view, std::string_view);
     bool senddata(crypt_t *, int offset, const senddata_t *data,
@@ -84,13 +88,15 @@ struct Connect {
         if (!failApply) applied = writes.back().second;
         return true;
     }
-    int pullMirrorCalibrationProfile(crypt_t *, std::string_view);
+    int pullMirrorCalibrationProfile(crypt_t *, std::string_view, bool = true);
     bool s_noacksendcommand(crypt_t *, const uint8_t *, int);
     bool r_noacksendcommand(crypt_t *, const uint8_t *frame, int bytes) {
         wire.assign(frame, frame + bytes); return true;
     }
     dataonlyptr receivedataonly_s(crypt_t *, int length) {
         if (failRead) return dataonlyptr(nullptr);
+        if (length == 0 && disconnectDuringProbe) connected = false;
+        if (length > 0 && resetDuringRead) resetCloneDeliveryCaches();
         if (length > 0 && retireDuringRead) receiverCommandsEnabled.store(false);
         if (length > 0 && reconnectDuringRead) ++generation;
         assert(wire.size() == static_cast<size_t>(aligner<4>(sizeof(dataonly) + length)));
@@ -181,6 +187,9 @@ int main() {
     assert(old.pushMirrorCalibrationProfile(nullptr, path, original) == 1);
     assert(old.pushMirrorCalibrationProfile(nullptr, path, original) == 2);
     assert(old.writes.size() == 1 && old.writes.back().first == path && old.applied == original);
+    // Repeated pull probes against an older peer stay within the session cooldown.
+    assert(old.pullMirrorCalibrationProfile(nullptr, id) == 2 && old.requests == 1);
+    TestClock::time += std::chrono::seconds(mirrorCalibrationActivePullSeconds);
     assert(old.pullMirrorCalibrationProfile(nullptr, id) == 2 && old.requests == 2);
     assert(old.pushMirrorCalibrationProfile(nullptr, path, edit) == 1);
     assert(old.applied == edit);
@@ -188,9 +197,11 @@ int main() {
     assert(old.applied == deletion);
     ++old.generation;
     assert(old.pushMirrorCalibrationProfile(nullptr, path, deletion) == 1);
-    old.cloneCalibrationProfiles.reset();
+    assert(old.pullMirrorCalibrationProfile(nullptr, id) == 2 && old.requests == 3);
+    old.resetCloneDeliveryCaches();
     assert(old.pushMirrorCalibrationProfile(nullptr, path, deletion) == 1);
     assert(old.pushMirrorCalibrationProfile(nullptr, path, deletion) == 2);
+    assert(old.pullMirrorCalibrationProfile(nullptr, id) == 2 && old.requests == 4);
 
     // An ACK can occur even if the importer could not apply the JSON. Retry
     // on the next ordinary sync at/after the bounded refresh time.
@@ -217,9 +228,45 @@ int main() {
     assert(both.pushMirrorCalibrationProfile(nullptr, path, original) == 2);
     receiverProfile = R"({"calibrations":[{"timestamp":5,"userValue":8}]})";
     assert(both.pullMirrorCalibrationProfile(nullptr, id) == 1);
-    assert(imported == receiverProfile);
+    assert(both.requests == 2 && imported == receiverProfile);
+    // Active sensor pulls stay throttled within their cooldown, then re-pull.
     receiverProfile = deletion;
-    assert(both.pullMirrorCalibrationProfile(nullptr, id) == 1 && imported == deletion);
+    TestClock::time += std::chrono::seconds(mirrorCalibrationActivePullSeconds - 1);
+    assert(both.pullMirrorCalibrationProfile(nullptr, id) == 2 && both.requests == 2);
+    TestClock::time += std::chrono::seconds(1);
+    assert(both.pullMirrorCalibrationProfile(nullptr, id) == 1 && both.requests == 4 && imported == deletion);
+
+    // Retired sensor pulls use the longer 15-minute session cooldown, while
+    // re-activating or reconnecting/resetting pulls immediately.
+    Connect retiredPull;
+    receiverProfile = original;
+    assert(retiredPull.pullMirrorCalibrationProfile(nullptr, id, false) == 1 && retiredPull.requests == 2);
+    TestClock::time += std::chrono::seconds(mirrorCalibrationActivePullSeconds);
+    assert(retiredPull.pullMirrorCalibrationProfile(nullptr, id, false) == 2 && retiredPull.requests == 2);
+    TestClock::time += std::chrono::seconds(mirrorCalibrationRetiredPullSeconds - mirrorCalibrationActivePullSeconds - 1);
+    assert(retiredPull.pullMirrorCalibrationProfile(nullptr, id, false) == 2 && retiredPull.requests == 2);
+    TestClock::time += std::chrono::seconds(1);
+    assert(retiredPull.pullMirrorCalibrationProfile(nullptr, id, false) == 1 && retiredPull.requests == 4);
+    // A sensor that becomes active again honors the shorter active cooldown.
+    TestClock::time += std::chrono::seconds(mirrorCalibrationActivePullSeconds);
+    assert(retiredPull.pullMirrorCalibrationProfile(nullptr, id, true) == 1 && retiredPull.requests == 6);
+    // Cache reset during an in-flight pull must not suppress the next pull.
+    retiredPull.resetCloneDeliveryCaches();
+    retiredPull.resetDuringRead = true;
+    assert(retiredPull.pullMirrorCalibrationProfile(nullptr, id, false) == 1 && retiredPull.requests == 8);
+    retiredPull.resetDuringRead = false;
+    assert(retiredPull.pullMirrorCalibrationProfile(nullptr, id, false) == 1 && retiredPull.requests == 10);
+    // Reconnect clears the retired pull cooldown immediately.
+    ++retiredPull.generation;
+    assert(retiredPull.pullMirrorCalibrationProfile(nullptr, id, false) == 1 && retiredPull.requests == 12);
+    // Disconnecting during a size-0 probe must not cache the probe.
+    Connect droppedProbe;
+    droppedProbe.oldPeer = true;
+    droppedProbe.disconnectDuringProbe = true;
+    assert(droppedProbe.pullMirrorCalibrationProfile(nullptr, id, false) == 2 && droppedProbe.requests == 1);
+    droppedProbe.disconnectDuringProbe = false;
+    droppedProbe.connected = true;
+    assert(droppedProbe.pullMirrorCalibrationProfile(nullptr, id, false) == 2 && droppedProbe.requests == 2);
 
     Connect journal;
     assert(journal.pushCloneJournalSnapshot(nullptr, original) == 1);
@@ -249,6 +296,9 @@ int main() {
     assert(tcp.pushMirrorCalibrationProfile(nullptr, path, original) == 1);
     assert(tcp.pushMirrorCalibrationProfile(nullptr, path, original) == 1);
     assert(tcp.writes.size() == 2);
+    receiverProfile = original;
+    assert(tcp.pullMirrorCalibrationProfile(nullptr, id, false) == 1 && tcp.requests == 2);
+    assert(tcp.pullMirrorCalibrationProfile(nullptr, id, false) == 1 && tcp.requests == 4);
 }
 '''
     with tempfile.TemporaryDirectory(prefix='mirror-calibration-return-') as tmp:

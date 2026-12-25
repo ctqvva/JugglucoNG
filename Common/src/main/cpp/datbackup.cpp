@@ -899,7 +899,7 @@ int updateone::update() {
         ret=1;
        }
 
-    int subdid=updatenums();
+    int subdid=updatenumsOnly();
     if(!subdid)
         return 0;
     ret|=subdid;
@@ -911,6 +911,12 @@ int updateone::update() {
             }
         if(!subdid)
             return 0; 
+        ret|=subdid;
+        }
+    if(sendnums) {
+        subdid=sendCalibrate();
+        if(!subdid)
+            return 0;
         ret|=subdid;
         }
     const auto update= settings->getupdate();
@@ -970,12 +976,9 @@ int updateone::update() {
     
 extern int  updatenums(crypt_t *,Connect *,struct changednums *nums,int);
 
-int     updateone::updatenums() {
+int     updateone::updatenumsOnly() {
     if(!sendnums)
         return 2;
-    if(starttime) {
-        return update();
-        }
     Connect *connect=getConnect();
     if(!connect || !connect->isConnectedSender())
         return 0;
@@ -990,10 +993,22 @@ int     updateone::updatenums() {
             }
         sendjugglucoid=true;
         }
-    if(int did= ::updatenums(getcrypt(),connect,nums,ind))  {
-        return sendCalibrate()|did;
+    return ::updatenums(getcrypt(),connect,nums,ind);
+    }
+
+int     updateone::updatenums() {
+    if(!sendnums)
+        return 2;
+    if(starttime) {
+        return update();
         }
-    return 0; 
+    const int did = updatenumsOnly();
+    if(!did)
+        return 0;
+    const int caldid = sendCalibrate();
+    if(!caldid)
+        return 0;
+    return caldid|did;
     }
 
 int  updateone::updatestreamu() {

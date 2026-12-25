@@ -9,6 +9,11 @@
 inline constexpr uint32_t mirrorCalibrationMaximumBytes = 256U * 1024U;
 inline constexpr std::string_view mirrorCalibrationPrefix = "mirror/calibration/";
 inline constexpr std::string_view mirrorCalibrationSuffix = ".json";
+// Per-session ICE pull cooldowns: active and Room-only sensors stay responsive
+// to receiver-entered calibrations while retired sensors refresh on the same
+// bounded interval as outbound calibration pushes.
+inline constexpr int mirrorCalibrationActivePullSeconds = 60;
+inline constexpr int mirrorCalibrationRetiredPullSeconds = 15 * 60;
 
 inline bool isMirrorCalibrationProfilePath(std::string_view path) {
     if (!path.starts_with(mirrorCalibrationPrefix) ||

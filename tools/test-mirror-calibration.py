@@ -26,8 +26,11 @@ def main():
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <ctime>
+#include <limits>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 #define LOGGER(...) ((void)0)
 using senddata_t = unsigned char;
@@ -42,9 +45,11 @@ std::string javaExportCalibrationProfile(const char *id) {
 struct Connect {
     std::vector<std::string> paths;
     std::vector<std::string> pulled;
+    std::vector<std::pair<std::string, bool>> pulledWithActivity;
     bool fail = false, skipCachedPush = false, failPull = false;
-    int pullMirrorCalibrationProfile(crypt_t *, std::string_view id) {
+    int pullMirrorCalibrationProfile(crypt_t *, std::string_view id, bool active = true) {
         pulled.emplace_back(id);
+        pulledWithActivity.emplace_back(std::string(id), active);
         return failPull ? 0 : 1;
     }
     int pushMirrorCalibrationProfile(crypt_t *pass, const std::string &path, const std::string &json) {
@@ -59,17 +64,30 @@ struct Connect {
 };
 struct SensorGlucoseData {
     bool fail = false;
+    bool err = false;
+    uint32_t maxTime = 0;
     int updateCali(crypt_t *, Connect *, int, int) { return fail ? 0 : 2; }
+    bool error() const { return err; }
+    uint32_t getmaxtime(bool = true) const { return maxTime; }
 };
 struct Sensor {
     std::string id;
-    const char *shortsensorname_chars() { return id.c_str(); }
+    uint8_t finished = 0;
+    uint32_t maxTime = std::numeric_limits<uint32_t>::max();
+    bool hole = false;
+    uint32_t recordMaxTime = 0;
+    const char *shortsensorname_chars() const { return id.c_str(); }
+    uint32_t maxtime() const { return maxTime; }
 };
 struct Sensoren {
     std::vector<Sensor> native;
     SensorGlucoseData data;
     int last() { return static_cast<int>(native.size()) - 1; }
-    SensorGlucoseData *getSensorData(int) { return &data; }
+    SensorGlucoseData *getSensorData(int index) {
+        if (index < 0 || index > last() || native[index].hole) return nullptr;
+        data.maxTime = native[index].recordMaxTime;
+        return &data;
+    }
     Sensor *getsensor(int index) { return &native.at(index); }
     int sensorindex(const std::string &id) {
         for (int i = 0; i <= last(); ++i) if (id == "FULL-" + native[i].id) return i;
@@ -171,6 +189,33 @@ int main() {
     cursor = 9;
     assert(store.sendCalibrates(nullptr, &con, 0, cursor) == 2);
     assert(con.paths.empty());
+
+    // Activity classification for pull throttling: active native, long-wear
+    // native past the 14.5-day roster default, and Room-only sensors stay
+    // active; finished or expired native sensors are retired; hole slots do
+    // not abort the calibration pass.
+    const uint32_t now = static_cast<uint32_t>(time(nullptr));
+    unexportableId.clear();
+    store.native = {
+        {"FINISHED", 1, now + 3600, false, now + 3600},
+        {"EXPIRED", 0, now - 3600, false, now - 60},
+        {"LONGWEAR", 0, now - 3600, false, now + 3600},
+        {"ACTIVE", 0, now + 3600, false, now + 3600},
+        {"", 0, 0, true, 0},
+    };
+    roomIds = {"ROOM-ONLY"};
+    con.paths.clear();
+    con.pulled.clear();
+    con.pulledWithActivity.clear();
+    cursor = 0;
+    assert(store.sendCalibrates(nullptr, &con, 0, cursor) & 1);
+    assert(con.pulledWithActivity == (std::vector<std::pair<std::string, bool>>{
+        {"ROOM-ONLY", true},
+        {"FINISHED", false},
+        {"EXPIRED", false},
+        {"LONGWEAR", true},
+        {"ACTIVE", true},
+    }));
 
     JNIEnv env;
     requestMirrorCalibrationSync(&env, nullptr, "ROOM-ONLY");

@@ -190,6 +190,7 @@ struct updateone {
   }
 
   // void     setbackupstarttime(const uint32_t starttime);
+  int updatenumsOnly();
   int updatenums();
   int updatestreamu();
   int updatescansu();

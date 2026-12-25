@@ -339,12 +339,29 @@ int Connect::pushMirrorCalibrationProfile(crypt_t *pass, std::string_view path,
                                              generation, writeProfile);
 }
 
-int Connect::pullMirrorCalibrationProfile(crypt_t *pass, std::string_view serial) {
+int Connect::pullMirrorCalibrationProfile(crypt_t *pass, std::string_view serial,
+                                          bool activeSensor) {
     const uint64_t generation = senderConnectionGeneration();
     const std::string path = std::string(mirrorCalibrationPrefix) + std::string(serial) +
                              std::string(mirrorCalibrationSuffix);
     if (!isMirrorCalibrationProfilePath(path) || path.size() >= UINT16_MAX)
         return 2;
+    const auto currentGeneration = [this] {
+        return (receiverCommandsEnabled.load(std::memory_order_acquire) && isConnectedSender())
+            ? senderConnectionGeneration() : uint64_t{0};
+    };
+    const uint64_t startGeneration =
+        (receiverCommandsEnabled.load(std::memory_order_acquire) && isConnectedSender())
+            ? generation : uint64_t{0};
+    decltype(cloneCalibrationPulls)::Token pullToken{};
+    if (isICE()) {
+        const int cooldownSeconds = activeSensor
+            ? mirrorCalibrationActivePullSeconds
+            : mirrorCalibrationRetiredPullSeconds;
+        pullToken = cloneCalibrationPulls.begin(startGeneration, serial, cooldownSeconds);
+        if (pullToken.skip)
+            return 2;
+    }
     auto read = [&](uint32_t length) -> dataonlyptr {
         const size_t bytes = aligner<4>(static_cast<int>(sizeof(askfile) + path.size() + 1));
         std::vector<uint8_t> command(bytes, 0);
@@ -361,8 +378,11 @@ int Connect::pullMirrorCalibrationProfile(crypt_t *pass, std::string_view serial
     auto size = read(0);
     if (!size) return 0;
     // Old peers implement an ordinary zero-byte file read and return zero.
-    if (size->len <= 0 || static_cast<uint32_t>(size->len) > mirrorCalibrationMaximumBytes)
+    if (size->len <= 0 || static_cast<uint32_t>(size->len) > mirrorCalibrationMaximumBytes) {
+        if (isICE())
+            cloneCalibrationPulls.record(pullToken, serial, currentGeneration);
         return 2;
+    }
     const int32_t requested = size->len;
     auto profile = read(static_cast<uint32_t>(requested));
     if (!profile) return 0;
@@ -373,14 +393,18 @@ int Connect::pullMirrorCalibrationProfile(crypt_t *pass, std::string_view serial
     if (std::char_traits<char>::find(bytes, profile->len, '\0')) return 2;
     const std::string json(bytes, profile->len);
     const std::string sensorId(serial);
-    // Match the command receiver's deactivation barrier: a response from an
-    // abandoned connection cannot mutate the calibration store after teardown.
-    std::lock_guard<std::mutex> lock(receiverCommandsMutex);
-    if (!receiverCommandsEnabled.load(std::memory_order_acquire) ||
-        !isConnectedSender() || senderConnectionGeneration() != generation)
-        return 2;
-    extern void javaImportMirrorCalibrationProfile(const char *, const char *);
-    javaImportMirrorCalibrationProfile(sensorId.c_str(), json.c_str());
+    {
+        // Match the command receiver's deactivation barrier: a response from an
+        // abandoned connection cannot mutate the calibration store after teardown.
+        std::lock_guard<std::mutex> lock(receiverCommandsMutex);
+        if (!receiverCommandsEnabled.load(std::memory_order_acquire) ||
+            !isConnectedSender() || senderConnectionGeneration() != generation)
+            return 2;
+        extern void javaImportMirrorCalibrationProfile(const char *, const char *);
+        javaImportMirrorCalibrationProfile(sensorId.c_str(), json.c_str());
+    }
+    if (isICE())
+        cloneCalibrationPulls.record(pullToken, serial, currentGeneration);
     return 1;
 }
 int Connect::pushCloneJournalSnapshot(crypt_t *pass, std::string_view json) {
