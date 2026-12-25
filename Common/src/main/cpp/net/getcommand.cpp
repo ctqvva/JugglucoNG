@@ -179,6 +179,23 @@ static void mirrorSyncSensorForPath(std::string_view path, int sendindex, bool f
     }
 }
 
+static bool mirrorPollHasExportableReading(const SensorGlucoseData *hist,
+                                           const ScanData *el,
+                                           bool libreLanes) {
+    if (!el || el->t == 0) {
+        return false;
+    }
+    if (el->valid()) {
+        return true;
+    }
+    if (libreLanes) {
+        return false;
+    }
+    const uint16_t rawVal = hist->getRawForPoll(el);
+    return rawVal > 0 && el->id >= 0 &&
+           el->t > 1598911200u && el->t < 2145909600u;
+}
+
 static void mirrorSyncRecentSensorForPath(std::string_view path, int sendindex,
                                           int startpos, int cloneTransport,
                                           const char *cloneConnectionIdentity) {
@@ -190,20 +207,31 @@ static void mirrorSyncRecentSensorForPath(std::string_view path, int sendindex,
     int64_t earliestUpdatedTimeMs = 0;
     if (sensors && sendindex >= 0) {
         if (SensorGlucoseData *hist = sensors->getSensorData(sendindex)) {
-            if (const ScanData *poll = hist->lastValidStream()) {
-                anchorTimeMs = static_cast<int64_t>(poll->t) * 1000LL;
-            }
-            if (startpos >= 0) {
-                const int count = hist->pollcount();
-                const ScanData *begin = hist->beginpolls();
-                if (begin && count > 0) {
+            const std::lock_guard<std::recursive_mutex> reading(
+                SensorGlucoseData::pollWriteMutex());
+            const bool libreLanes =
+                hist->isLibre2() && !hist->isAiDex() && hist->hasLibrePatchInfo();
+            const int count = hist->pollcount();
+            const ScanData *begin = hist->beginpolls();
+            if (begin && count > 0) {
+                for (int i = count - 1; i >= 0; --i) {
+                    if (!hist->validPollIndex(i)) {
+                        continue;
+                    }
+                    const ScanData *el = begin + i;
+                    if (mirrorPollHasExportableReading(hist, el, libreLanes)) {
+                        anchorTimeMs = static_cast<int64_t>(el->t) * 1000LL;
+                        break;
+                    }
+                }
+                if (startpos >= 0) {
                     const int first = std::max(0, startpos);
                     for (int i = first; i < count; ++i) {
                         if (!hist->validPollIndex(i)) {
                             break;
                         }
                         const ScanData *el = begin + i;
-                        if (el->valid() && el->t > 0) {
+                        if (mirrorPollHasExportableReading(hist, el, libreLanes)) {
                             earliestUpdatedTimeMs = static_cast<int64_t>(el->t) * 1000LL;
                             break;
                         }

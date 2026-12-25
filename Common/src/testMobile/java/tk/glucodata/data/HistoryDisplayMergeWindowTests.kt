@@ -251,6 +251,59 @@ class HistoryDisplayMergeWindowTests {
         }
     }
 
+    /**
+     * Regression for sub-minute duplicate rows in a fallback sensor's boundary
+     * minute: Clone has a richer row at :10 and a poorer duplicate at :50 while
+     * Nightscout has an equivalent row at :20, and the selected sensor is quiet.
+     * `RowCoverage` and `StoreCoverage` must rank the fallback sensors from the
+     * same stored timestamps so whole-history reports and windowed charts agree.
+     */
+    @Test
+    fun mergeWindowAgreesWithMergeReadingsWhenFallbackSensorHasDuplicateRowsInLastMinute() {
+        val minuteStart = (ORIGIN / MINUTE_MS) * MINUTE_MS
+        val rows = listOf(
+            HistoryReading(
+                id = 1L,
+                timestamp = minuteStart + 10_000L,
+                sensorSerial = "X-FALLBACK",
+                value = 125f,
+                rawValue = 122f,
+                rate = 0.1f,
+                source = GlucoseReadingSource.CLONE_TURN,
+                firstStoredAt = minuteStart + 15_000L,
+            ),
+            HistoryReading(
+                id = 2L,
+                timestamp = minuteStart + 20_000L,
+                sensorSerial = "NSF-FALLBACK",
+                value = 125f,
+                rawValue = 125f,
+                rate = null,
+                source = GlucoseReadingSource.NIGHTSCOUT,
+                firstStoredAt = minuteStart + 30_000L,
+            ),
+            HistoryReading(
+                id = 3L,
+                timestamp = minuteStart + 50_000L,
+                sensorSerial = "X-FALLBACK",
+                value = 125f,
+                rawValue = 0f,
+                rate = null,
+                source = GlucoseReadingSource.CLONE_TURN,
+                firstStoredAt = minuteStart + 55_000L,
+            ),
+        )
+        val store = Store(rows)
+
+        val whole = HistoryDisplayMerge.mergeReadings(store.rows, preferredSerial = "X-QUIET")
+        val window = HistoryDisplayMerge.mergeWindow(store.rows, preferredSerial = "X-QUIET", coverage = store.index)
+
+        assertEquals(1, whole.size)
+        assertEquals("X-FALLBACK", whole.single().sensorSerial)
+        assertEquals(122f, whole.single().rawValue, 0.001f)
+        assertEquals(whole, window)
+    }
+
     @Test
     fun aSingleSensorStoreTakesTheSingleSensorPathFromTheCoverageNotTheWindow() {
         val rows = (0 until 600).map { i ->

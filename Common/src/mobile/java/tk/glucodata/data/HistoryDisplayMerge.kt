@@ -111,10 +111,23 @@ internal object HistoryDisplayMerge {
         return mergeCoalesced(
             coalesced = coalesced,
             resolver = resolver,
-            coverage = RowCoverage(coalesced, resolver, logicalResolver),
+            // Build coverage from the un-collapsed stored rows, matching
+            // HistoryTimestampIndex / StoreCoverage so sub-minute duplicates in
+            // a sensor's boundary minute cannot cause mergeReadings and
+            // mergeWindow to rank fallback sensors differently.
+            coverage = RowCoverage(sortedByTimestampIfNeeded(readings), resolver, logicalResolver),
             isSealedStatsOwner = isSealedStatsOwner,
             statsOwnership = statsOwnership,
         )
+    }
+
+    private fun sortedByTimestampIfNeeded(readings: List<HistoryReading>): List<HistoryReading> {
+        for (i in 1 until readings.size) {
+            if (readings[i].timestamp < readings[i - 1].timestamp) {
+                return readings.sortedBy(HistoryReading::timestamp)
+            }
+        }
+        return readings
     }
 
     /**
@@ -545,14 +558,16 @@ internal object HistoryDisplayMerge {
         isSealedStatsOwner: ((HistoryReading) -> Boolean)? = null,
     ): HistoryReading {
         if (isSealedStatsOwner != null) {
-            // Preserve the exact sealed source for statistics when the first
-            // delivery supplied and sealed a minute (e.g. Nightscout during a
-            // long Clone outage before Clone caught up), or when the Clone row
-            // sealed while preferred and preference later changed. A recovered
-            // record naming a discarded second-arriving Nightscout copy still
-            // cannot override the first-arriving Clone row.
-            if (isSealedStatsOwner(firstDelivery)) return firstDelivery
-            if (isSealedStatsOwner(clone)) return clone
+            // Preserve whichever endpoint of the replica pair actually sealed
+            // this minute so statistics match the chart and stay invariant when
+            // the user switches preferred sensors — whether Nightscout sealed
+            // during a long Clone outage or while selected after an earlier
+            // Clone arrival, or Clone sealed before switching to Nightscout.
+            val nightscoutSealed = isSealedStatsOwner(nightscout)
+            val cloneSealed = isSealedStatsOwner(clone)
+            if (nightscoutSealed != cloneSealed) {
+                return if (nightscoutSealed) nightscout else clone
+            }
         }
         val nightscoutPreferred = resolver.matches(nightscout.sensorSerial)
         val clonePreferred = resolver.matches(clone.sensorSerial)

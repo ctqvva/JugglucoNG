@@ -93,6 +93,8 @@ class CloneReceptionSafetyTests {
         assertTrue(cmdline.contains("void javaMirrorSyncSensorWindow("))
 
         assertTrue(commands.contains("mirrorSyncRecentSensorForPath(namesv, sendindex, startpos, cloneTransport"))
+        assertTrue(commands.contains("mirrorPollHasExportableReading(hist, el, libreLanes)"))
+        assertTrue(commands.contains("hist->getRawForPoll(el)"))
         assertTrue(commands.contains("earliestUpdatedTimeMs < anchorTimeMs"))
         assertTrue(commands.contains("javaMirrorSyncSensorWindow(serial.c_str(), windowStartMs"))
     }
