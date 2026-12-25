@@ -193,14 +193,19 @@ class WearSyncedExchangeTests {
         assertEquals(2, NativeInputs.wakes.size)
     }
 
-    @Test fun indeterminateWriteFallsBackToHistoricalQueueWithoutPublishing() {
-        HistoryRepositoryAccess.register(object : HistoryRepositoryBridge by MobileHistoryRepositoryBridge {
-            override fun storeWatchTailBlocking(sensorSerial: String, timestamps: LongArray, valuesMgdl: FloatArray,
-                rawValuesMgdl: FloatArray): Boolean? = null
-        })
-        receive(a, now - 60L to 1300)
+    @Test fun rolledBackWriteRetriesAsHistoryWithoutPublishing() {
+        val db = HistoryDatabase.getInstance(app).openHelper.writableDatabase
+        db.execSQL("CREATE TRIGGER reject_watch_end BEFORE INSERT ON history_readings " +
+            "WHEN NEW.timestamp = ${now * 1000L} BEGIN SELECT RAISE(ABORT, 'forced write failure'); END")
+        try {
+            receive(a, now - 60L to 1300, now to 1320)
+            assertTrue(stored(a).isEmpty()) // Room actually rolled the whole transaction back.
+            assertTrue(events().isEmpty()); assertTrue(numdata.isEmpty())
+        } finally {
+            db.execSQL("DROP TRIGGER reject_watch_end")
+        }
         flush()
         assertTrue(events().isEmpty()); assertTrue(numdata.isEmpty())
-        assertEquals(listOf(130f), stored(a).map { it.value })
+        assertEquals(listOf(130f, 132f), stored(a).map { it.value })
     }
 }
