@@ -1384,6 +1384,13 @@ object WearSync2 {
     ) {
         if (Applic.isWearable || timestampMs <= 0L || !valueMgdl.isFinite() || valueMgdl <= 0f) return
         runCatching {
+            // Match local dispatch: single-value exchange destinations belong to the
+            // phone's selected primary, not whichever sensor's tail arrived last.
+            // Resolve without preferring the incoming serial, so an unselected lane
+            // cannot promote itself. Per-sensor storage and the native Nightscout
+            // uploader are deliberately independent of this gate.
+            val main = SensorIdentity.resolveMainSensor()?.takeIf { it.isNotBlank() } ?: return@runCatching
+            if (!SensorIdentity.matches(serial, main)) return@runCatching
             val isMmol = Applic.unit == 1
             val displayValue =
                 if (isMmol) (valueMgdl / MGDL_PER_MMOL).toFloat() else valueMgdl
