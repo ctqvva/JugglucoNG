@@ -17,4 +17,10 @@
     <string name="meal_photo_return">Vráťte sa do aplikácie JugglucoNG</string>
     <string name="meal_photo_login_denied">ChatGPT zamietol prihlásenie (HTTP 403). Skontrolujte prístup k účtu a či aplikácia a prehliadač používajú rovnakú sieť.</string>
     <string name="meal_photo_login_limited">ChatGPT obmedzil počet pokusov o prihlásenie (HTTP 429). Skúste to neskôr.</string>
+    <string name="meal_hold">Na získanie odhadu držte telefón nehybne</string>
+    <string name="meal_check_items">Skontrolujte prísady</string>
+    <string name="meal_hint">Pridať podrobnosť</string>
+    <string name="meal_hint_example">60 g suchých cestovín</string>
+    <string name="meal_speak">Hovoriť</string>
+    <string name="meal_hint_failed">Podrobnosť sa nepodarilo použiť. Upravte prísady priamo.</string>
 </resources>

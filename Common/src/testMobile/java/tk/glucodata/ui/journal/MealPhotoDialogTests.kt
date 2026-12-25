@@ -182,7 +182,9 @@ class MealPhotoDialogTests {
         compose.setContent {
             JugglucoTheme(ThemeMode.LIGHT) {
                 Box(Modifier.fillMaxSize()) {
-                    MealPhotoReview(bitmap, items, {}) { applied = it }
+                    MealPhotoReview(bitmap, MealResult("", items.map {
+                        MealLine(MealIngredient(it.name, "cooked", it.grams), emptyList(), null)
+                    }, items), {}) { applied = it }
                 }
             }
         }

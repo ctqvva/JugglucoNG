@@ -17,4 +17,10 @@
     <string name="meal_photo_return">Zurück zu JugglucoNG</string>
     <string name="meal_photo_login_denied">ChatGPT hat die Anmeldung abgelehnt (HTTP 403). Prüfe den Kontozugriff und ob App und Browser dasselbe Netzwerk verwenden.</string>
     <string name="meal_photo_login_limited">ChatGPT hat die Anmeldeversuche begrenzt (HTTP 429). Versuche es später erneut.</string>
+    <string name="meal_hold">Für eine Schätzung ruhig halten</string>
+    <string name="meal_check_items">Zutaten prüfen</string>
+    <string name="meal_hint">Detail hinzufügen</string>
+    <string name="meal_hint_example">60 g ungekochte Nudeln</string>
+    <string name="meal_speak">Sprechen</string>
+    <string name="meal_hint_failed">Das Detail konnte nicht übernommen werden. Bearbeite die Zutaten direkt.</string>
 </resources>

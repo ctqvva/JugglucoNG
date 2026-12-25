@@ -17,4 +17,10 @@
     <string name="meal_photo_return">JugglucoNG uygulamasına dönün</string>
     <string name="meal_photo_login_denied">ChatGPT oturum açma isteğini reddetti (HTTP 403). Hesap erişimini ve uygulama ile tarayıcının aynı ağı kullanıp kullanmadığını kontrol edin.</string>
     <string name="meal_photo_login_limited">ChatGPT oturum açma denemelerini sınırladı (HTTP 429). Daha sonra tekrar deneyin.</string>
+    <string name="meal_hold">Tahmin için telefonu sabit tutun</string>
+    <string name="meal_check_items">Malzemeleri kontrol edin</string>
+    <string name="meal_hint">Ayrıntı ekle</string>
+    <string name="meal_hint_example">60 g pişmemiş makarna</string>
+    <string name="meal_speak">Konuş</string>
+    <string name="meal_hint_failed">Ayrıntı uygulanamadı. Malzemeleri doğrudan düzenleyin.</string>
 </resources>

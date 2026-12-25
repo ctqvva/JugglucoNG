@@ -45,3 +45,7 @@
 -keep class ist.com.sdk.SDKVersion { *; }
 -keep class com.github.luben.zstd.** { *; }
 
+
+# ML Kit structured meal responses are decoded by generated schema adapters.
+-keep class tk.glucodata.ui.journal.MealPlate { *; }
+-keep class tk.glucodata.ui.journal.MealIngredient { *; }

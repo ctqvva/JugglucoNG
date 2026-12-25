@@ -7,10 +7,10 @@ import android.graphics.Matrix
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import com.google.mlkit.genai.common.FeatureStatus
-import com.google.mlkit.genai.prompt.Candidate
+import com.google.mlkit.genai.prompt.generateTypedContentRequest
 import com.google.mlkit.genai.prompt.Generation
-import com.google.mlkit.genai.prompt.ImagePart
-import com.google.mlkit.genai.prompt.TextPart
+import com.google.mlkit.genai.prompt.content
+import com.google.mlkit.genai.prompt.Candidate
 import com.google.mlkit.genai.prompt.generateContentRequest
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -58,8 +58,8 @@ internal fun Bitmap.mealJpeg(): ByteArray = ByteArrayOutputStream().use {
     it.toByteArray()
 }
 
-// A null result asks the UI for explicit download permission. No cloud fallback.
-internal suspend fun nanoEstimate(bitmap: Bitmap, prompt: String, download: Boolean): String? {
+@OptIn(com.google.mlkit.genai.common.ExperimentalGenAiApi::class)
+internal suspend fun nanoMeal(frames: List<Bitmap>, prompt: String, download: Boolean): MealPlate? {
     val model = Generation.getClient()
     try {
         when (model.checkStatus()) {
@@ -71,10 +71,16 @@ internal suspend fun nanoEstimate(bitmap: Bitmap, prompt: String, download: Bool
             FeatureStatus.AVAILABLE -> Unit
             else -> throw NanoUnavailable()
         }
-        val request = generateContentRequest(ImagePart(bitmap), TextPart(prompt)) {}
-        val answer = model.generateContent(request).candidates.single()
-        check(answer.finishReason == null || answer.finishReason == Candidate.FinishReason.STOP)
-        return answer.text
+        require(frames.size <= 2)
+        val input = content {
+            frames.forEach { image(it) }
+            text(prompt)
+        }
+        val base = generateContentRequest(input) { temperature = 0.1f }
+        val request = generateTypedContentRequest(generateContentRequest = base, outputClass = MealPlate::class)
+        val candidate = model.generateContent(request).candidates.single()
+        check(candidate.finishReason == null || candidate.finishReason == Candidate.FinishReason.STOP)
+        return requireNotNull(candidate.response).checked()
     } finally {
         model.close()
     }

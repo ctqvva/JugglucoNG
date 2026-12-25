@@ -17,4 +17,10 @@
     <string name="meal_photo_return">JugglucoNG руу буцна уу</string>
     <string name="meal_photo_login_denied">ChatGPT нэвтрэх хүсэлтийг хүлээн авсангүй (HTTP 403). Бүртгэлийн хандалтын эрх болон апп, хөтөч хоёр ижил сүлжээ ашиглаж байгаа эсэхийг шалгана уу.</string>
     <string name="meal_photo_login_limited">ChatGPT нэвтрэх оролдлогыг хязгаарлалаа (HTTP 429). Дараа дахин оролдоно уу.</string>
+    <string name="meal_hold">Тооцоолохын тулд утсаа хөдөлгөөнгүй барина уу</string>
+    <string name="meal_check_items">Орцыг шалгах</string>
+    <string name="meal_hint">Нэмэлт мэдээлэл оруулах</string>
+    <string name="meal_hint_example">60 г хуурай гоймон</string>
+    <string name="meal_speak">Ярих</string>
+    <string name="meal_hint_failed">Нэмэлт мэдээллийг ашиглаж чадсангүй. Орцыг шууд засна уу.</string>
 </resources>

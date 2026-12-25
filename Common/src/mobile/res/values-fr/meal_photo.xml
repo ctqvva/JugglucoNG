@@ -17,4 +17,10 @@
     <string name="meal_photo_return">Revenir à JugglucoNG</string>
     <string name="meal_photo_login_denied">ChatGPT a refusé la connexion (HTTP 403). Vérifiez l’accès au compte et si l’application et le navigateur utilisent le même réseau.</string>
     <string name="meal_photo_login_limited">ChatGPT a limité les tentatives de connexion (HTTP 429). Réessayez plus tard.</string>
+    <string name="meal_hold">Restez immobile pour obtenir une estimation</string>
+    <string name="meal_check_items">Vérifier les ingrédients</string>
+    <string name="meal_hint">Ajouter une précision</string>
+    <string name="meal_hint_example">60 g de pâtes crues</string>
+    <string name="meal_speak">Parler</string>
+    <string name="meal_hint_failed">Impossible d’appliquer la précision. Modifiez directement les ingrédients.</string>
 </resources>

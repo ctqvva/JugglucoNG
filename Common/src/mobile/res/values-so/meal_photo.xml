@@ -17,4 +17,10 @@
     <string name="meal_photo_return">Ku noqo JugglucoNG</string>
     <string name="meal_photo_login_denied">ChatGPT ayaa diiday gelitaanka (HTTP 403). Hubi gelitaanka akoonka iyo in abka iyo biraawsarku isticmaalaan isku shabakad.</string>
     <string name="meal_photo_login_limited">ChatGPT ayaa xaddiday isku dayada gelitaanka (HTTP 429). Mar kale isku day hadhow.</string>
+    <string name="meal_hold">Telefoonka ha dhaqaajin si qiyaas loo helo</string>
+    <string name="meal_check_items">Hubi maaddooyinka</string>
+    <string name="meal_hint">Ku dar faahfaahin</string>
+    <string name="meal_hint_example">60 g oo baasto aan la karin</string>
+    <string name="meal_speak">Hadal</string>
+    <string name="meal_hint_failed">Faahfaahinta lama adeegsan karin. Si toos ah u beddel maaddooyinka.</string>
 </resources>

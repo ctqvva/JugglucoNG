@@ -17,4 +17,10 @@
     <string name="meal_photo_return">Voltar ao JugglucoNG</string>
     <string name="meal_photo_login_denied">O ChatGPT recusou o login (HTTP 403). Confira o acesso à conta e se o app e o navegador usam a mesma rede.</string>
     <string name="meal_photo_login_limited">O ChatGPT limitou as tentativas de login (HTTP 429). Tente novamente mais tarde.</string>
+    <string name="meal_hold">Mantenha o celular parado para obter uma estimativa</string>
+    <string name="meal_check_items">Conferir ingredientes</string>
+    <string name="meal_hint">Adicionar um detalhe</string>
+    <string name="meal_hint_example">60 g de macarrão cru</string>
+    <string name="meal_speak">Falar</string>
+    <string name="meal_hint_failed">Não foi possível aplicar o detalhe. Edite os ingredientes diretamente.</string>
 </resources>

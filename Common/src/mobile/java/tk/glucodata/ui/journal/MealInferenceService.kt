@@ -1,0 +1,176 @@
+package tk.glucodata.ui.journal
+
+import android.app.Application
+import android.app.Service
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.Process
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.ResponseFormat
+import java.io.File
+import java.net.URL
+import java.security.MessageDigest
+import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+
+private const val MODEL = "gemma-4-E2B-it.litertlm"
+private const val REVISION = "c6a1202a829ddd234650c1adaebfa7215c935c8b"
+private const val DIGEST = "3bbd6af6e175fec302cf1a0ebbbf13a0dd15a446215e20abec980042d9f27415"
+private const val SIZE = 2481831936L
+private const val SCHEMA = """{"type":"object","properties":{"vessel":{"type":"string"},"items":{"type":"array","maxItems":12,"items":{"type":"object","properties":{"name":{"type":"string"},"preparation":{"type":"string"},"grams":{"type":"integer"}},"required":["name","preparation","grams"]}}},"required":["vessel","items"]}"""
+
+internal fun Context.mealModel() = File(noBackupFilesDir, "$REVISION-$MODEL")
+internal fun supportsMealModel() = Build.VERSION.SDK_INT >= 28 && Process.is64Bit()
+
+internal suspend fun Context.downloadMealModel(progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+    check(supportsMealModel() && noBackupFilesDir.usableSpace > SIZE + 512_000_000L)
+    val digest = MessageDigest.getInstance("SHA-256")
+    val tmp = File.createTempFile("meal-", ".part", noBackupFilesDir)
+    val url = URL("https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/$REVISION/$MODEL")
+    val connection = url.openConnection() as HttpsURLConnection
+    try {
+        connection.connectTimeout = 15000
+        connection.readTimeout = 30000
+        check(connection.responseCode == 200)
+        connection.inputStream.use { input ->
+            tmp.outputStream().use { out ->
+                val buffer = ByteArray(128 * 1024)
+                var total = 0L
+                var last = 0L
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    check(total <= SIZE)
+                    digest.update(buffer, 0, count)
+                    out.write(buffer, 0, count)
+                    if (total - last >= 8_000_000) {
+                        last = total
+                        withContext(Dispatchers.Main) { progress(total.toFloat() / SIZE) }
+                    }
+                }
+                check(total == SIZE && digest.digest().joinToString("") { "%02x".format(it) } == DIGEST)
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        check(tmp.renameTo(mealModel()))
+    } finally {
+        connection.disconnect()
+        tmp.delete()
+    }
+}
+
+// One bound session. No model or native runtime is constructed by the phone process.
+class MealInferenceService : Service() {
+    private val worker = HandlerThread("MealInference")
+    private var engine: Engine? = null
+    private lateinit var inbox: Messenger
+
+    override fun onCreate() {
+        super.onCreate()
+        check(supportsMealModel() && Application.getProcessName() == "$packageName:ml")
+        worker.start()
+        val handler = Handler(worker.looper) { request ->
+            val response = Message.obtain(null, request.what)
+            try {
+                val parts = buildList {
+                    for (i in 0..1) request.data.getByteArray("frame$i")?.let { add(Content.ImageBytes(it)) }
+                    add(Content.Text(requireNotNull(request.data.getString("prompt"))))
+                }
+                val config = ConversationConfig(enableResponseFormat = true, maxOutputToken = 768)
+                val result = checkNotNull(engine).createConversation(config).use {
+                    it.sendMessage(Contents.of(parts), responseFormat = ResponseFormat.json(SCHEMA))
+                        .contents.contents.filterIsInstance<Content.Text>().single().text
+                }
+                if (result.length <= 8192) response.data.putString("result", result)
+            } catch (_: Exception) {
+                // Return an empty reply on unsupported devices. Never retry with CPU.
+            }
+            runCatching { request.replyTo.send(response) }
+            true
+        }
+        inbox = Messenger(handler)
+        handler.post {
+            try {
+                val config = EngineConfig(modelPath = mealModel().path, backend = Backend.GPU(),
+                    visionBackend = Backend.GPU(), cacheDir = codeCacheDir.path, maxNumImages = 2, maxNumTokens = 4096)
+                engine = Engine(config).apply { initialize() }
+            } catch (_: Exception) {
+                stopSelf()
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent): IBinder = inbox.binder
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // A native call can still be compiling or generating. Only this dedicated process may exit.
+        if (Build.VERSION.SDK_INT >= 28 && Application.getProcessName() == "$packageName:ml") {
+            Process.killProcess(Process.myPid())
+        }
+    }
+}
+
+internal class MealEngine(private val context: Context) : ServiceConnection, AutoCloseable {
+    private val service = CompletableDeferred<Messenger>()
+    private var active: CompletableDeferred<String>? = null
+    private val bound = supportsMealModel() && context.bindService(
+        Intent(context, MealInferenceService::class.java), this, Context.BIND_AUTO_CREATE
+    )
+
+    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+        service.complete(Messenger(binder))
+    }
+
+    override fun onServiceDisconnected(name: ComponentName) {
+        active?.completeExceptionally(IllegalStateException())
+    }
+
+    suspend fun run(frames: List<Bitmap>, prompt: String): MealPlate = withTimeout(60_000) {
+        check(bound && frames.size <= 2 && active == null)
+        val reply = CompletableDeferred<String>()
+        active = reply
+        try {
+            val request = Message.obtain(null, 1)
+            request.data.putString("prompt", prompt)
+            val bytes = withContext(Dispatchers.Default) { frames.map { it.mealJpeg() } }
+            require(bytes.sumOf { it.size } <= 480_000)
+            bytes.forEachIndexed { index, image -> request.data.putByteArray("frame$index", image) }
+            request.replyTo = Messenger(Handler(Looper.getMainLooper()) {
+                reply.complete(it.data.getString("result").orEmpty())
+                true
+            })
+            service.await().send(request)
+            readPlate(reply.await())
+        } finally {
+            active = null
+        }
+    }
+
+    override fun close() {
+        active?.cancel()
+        if (bound) context.unbindService(this)
+    }
+}

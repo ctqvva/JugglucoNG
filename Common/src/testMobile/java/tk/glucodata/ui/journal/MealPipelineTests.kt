@@ -1,0 +1,78 @@
+package tk.glucodata.ui.journal
+
+import android.app.Application
+import java.nio.ByteBuffer
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.SQLiteMode
+
+@RunWith(RobolectricTestRunner::class)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+@Config(sdk = [33], application = Application::class)
+class MealPipelineTests {
+    @Test fun shippedCatalogSeparatesDryWeightsFromVisualMass() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val catalog = MealCatalog.get(app)
+        val rows = listOf(
+            MealIngredient("Penne", "cooked", 150),
+            MealIngredient("Bolognese sauce", "cooked", 110),
+            MealIngredient("Parmesan", "unknown", 10)
+        ).map { catalog.ground(it) }
+        val meal = MealResult("plate", rows)
+        assertEquals(listOf("SR 169737", "CoFID 19-476", "SR 170848"), rows.map { it.selected?.source })
+        assertEquals(46.992, rows.totals()!!.carbs, 0.001)
+        val patched = reviseMeal(app, meal, "60 g uncooked pasta")
+        assertEquals("SR 169736", patched.lines.first().selected?.source)
+        assertEquals(rows.drop(1), patched.lines.drop(1))
+        val values = patched.lines.totals()!!
+        assertEquals(46.284, values.carbs, 0.001)
+        assertEquals(2.69, values.fiber, 0.001)
+        assertEquals(24.379, values.protein, 0.001)
+        assertEquals(16.166, values.fat, 0.001)
+        assertEquals(78.65, catalog.ground(MealIngredient("rice", "dry", 100)).selected!!.per100.carbs, 0.001)
+        assertTrue(catalog.search("макароны").any { it.source == "SR 169737" })
+        assertTrue(catalog.search("bologn").any { it.source == "CoFID 19-476" })
+        assertNull((rows + catalog.ground(MealIngredient("qwertyxyz", "unknown", 50))).totals())
+        assertNull(listOf(rows.first().weight(0)).totals())
+    }
+
+    @Test fun nonFoodInvalidWeightsAndPartialAnswersFailClosed() {
+        val ok = MealPlate("bowl", listOf(MealIngredient("rice", "cooked", 120)))
+        assertEquals(ok, readPlate(ok.json()))
+        for (invalid in listOf(ok.json() + " extra", ok.json().replace("120", "0"),
+            ok.json().replace("120", "5001"), ok.copy(items = emptyList()).json(), """{"items":[{}]}""")) {
+            assertThrows(Exception::class.java) { readPlate(invalid) }
+        }
+        assertFalse(componentPrompt().contains("carb"))
+        assertTrue(componentPrompt(ok, "more rice").contains(ok.json()))
+    }
+
+    @Test fun frameGateRequiresFocusStillnessNewAngleAndCooldownThenStops() {
+        val gate = MealFrameGate()
+        val level = MealPose(0f, 0f, 1f)
+        val tilt = MealPose(0.5f, 0f, 0.8660254f)
+        assertFalse(gate.eligible(0, level, false, true))
+        assertFalse(gate.eligible(1000, level, true, true))
+        assertFalse(gate.eligible(1349, level, true, true))
+        assertFalse(gate.eligible(1350, level, true, false))
+        assertFalse(gate.eligible(1400, level, true, true))
+        assertTrue(gate.eligible(1750, level, true, true))
+        gate.accept(1750, level)
+        assertFalse(gate.eligible(5249, tilt, true, true))
+        assertFalse(gate.eligible(5300, level, true, true))
+        assertFalse(gate.eligible(6000, tilt, true, true))
+        assertTrue(gate.eligible(6350, tilt, true, true))
+        gate.accept(6350, tilt)
+        assertFalse(gate.eligible(12000, level, true, true))
+        assertFalse(gate.eligible(14000, level, true, true))
+        val y = ByteBuffer.allocate(80*64)
+        assertEquals(0.0, sharpness(y, 80, 64, 64), 0.0)
+        for (i in 0 until 64) y.put(i * 80 + 32, 127)
+        assertTrue(sharpness(y, 80, 64, 64) > 35)
+    }
+}

@@ -17,4 +17,10 @@
     <string name="meal_photo_return">Вярніцеся ў JugglucoNG</string>
     <string name="meal_photo_login_denied">ChatGPT адхіліў уваход (HTTP 403). Праверце доступ да ўліковага запісу і ці выкарыстоўваюць праграма і браўзер адну сетку.</string>
     <string name="meal_photo_login_limited">ChatGPT абмежаваў спробы ўваходу (HTTP 429). Паспрабуйце пазней.</string>
+    <string name="meal_hold">Трымайце тэлефон нерухома для ацэнкі</string>
+    <string name="meal_check_items">Праверце складнікі</string>
+    <string name="meal_hint">Удакладніць склад</string>
+    <string name="meal_hint_example">60 г сухіх макаронаў</string>
+    <string name="meal_speak">Гаварыць</string>
+    <string name="meal_hint_failed">Не ўдалося прымяніць удакладненне. Змяніце складнікі ўручную.</string>
 </resources>

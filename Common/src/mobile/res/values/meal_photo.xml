@@ -17,4 +17,10 @@
     <string name="meal_photo_return">Return to JugglucoNG</string>
     <string name="meal_photo_login_denied">ChatGPT denied sign-in (HTTP 403). Check account access and whether the app and browser use the same network.</string>
     <string name="meal_photo_login_limited">ChatGPT limited sign-in attempts (HTTP 429). Try again later.</string>
+    <string name="meal_hold">Hold still for an estimate</string>
+    <string name="meal_check_items">Check ingredients</string>
+    <string name="meal_hint">Add a detail</string>
+    <string name="meal_hint_example">60 g uncooked pasta</string>
+    <string name="meal_speak">Speak</string>
+    <string name="meal_hint_failed">Couldn’t apply the detail. Edit the ingredients directly.</string>
 </resources>

@@ -17,4 +17,10 @@
     <string name="meal_photo_return">Torna a JugglucoNG</string>
     <string name="meal_photo_login_denied">ChatGPT ha negato l’accesso (HTTP 403). Verifica l’accesso all’account e che l’app e il browser usino la stessa rete.</string>
     <string name="meal_photo_login_limited">ChatGPT ha limitato i tentativi di accesso (HTTP 429). Riprova più tardi.</string>
+    <string name="meal_hold">Tieni fermo il telefono per una stima</string>
+    <string name="meal_check_items">Verifica gli ingredienti</string>
+    <string name="meal_hint">Aggiungi un dettaglio</string>
+    <string name="meal_hint_example">60 g di pasta cruda</string>
+    <string name="meal_speak">Parla</string>
+    <string name="meal_hint_failed">Impossibile applicare il dettaglio. Modifica direttamente gli ingredienti.</string>
 </resources>

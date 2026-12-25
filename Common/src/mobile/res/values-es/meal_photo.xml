@@ -17,4 +17,10 @@
     <string name="meal_photo_return">Volver a JugglucoNG</string>
     <string name="meal_photo_login_denied">ChatGPT denegó el inicio de sesión (HTTP 403). Comprueba el acceso a la cuenta y si la aplicación y el navegador usan la misma red.</string>
     <string name="meal_photo_login_limited">ChatGPT limitó los intentos de inicio de sesión (HTTP 429). Inténtalo más tarde.</string>
+    <string name="meal_hold">Mantén el teléfono quieto para estimar</string>
+    <string name="meal_check_items">Revisar ingredientes</string>
+    <string name="meal_hint">Añadir un detalle</string>
+    <string name="meal_hint_example">60 g de pasta cruda</string>
+    <string name="meal_speak">Hablar</string>
+    <string name="meal_hint_failed">No se pudo aplicar el detalle. Edita los ingredientes directamente.</string>
 </resources>

@@ -17,4 +17,10 @@
     <string name="meal_photo_return">Terug naar JugglucoNG</string>
     <string name="meal_photo_login_denied">ChatGPT heeft het inloggen geweigerd (HTTP 403). Controleer de toegang tot je account en of de app en de browser hetzelfde netwerk gebruiken.</string>
     <string name="meal_photo_login_limited">ChatGPT heeft het aantal inlogpogingen beperkt (HTTP 429). Probeer het later opnieuw.</string>
+    <string name="meal_hold">Houd de telefoon stil voor een schatting</string>
+    <string name="meal_check_items">Ingrediënten controleren</string>
+    <string name="meal_hint">Detail toevoegen</string>
+    <string name="meal_hint_example">60 g ongekookte pasta</string>
+    <string name="meal_speak">Spreken</string>
+    <string name="meal_hint_failed">Het detail kon niet worden toegepast. Pas de ingrediënten zelf aan.</string>
 </resources>

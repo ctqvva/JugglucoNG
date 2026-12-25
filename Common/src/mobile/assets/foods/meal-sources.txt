@@ -1,0 +1,22 @@
+Meal composition data · adapted by JugglucoNG, December 2026
+
+USDA FoodData Central · SR Legacy (April 2018), Foundation Foods (December 2025), FNDDS 2019–2020. Public domain. https://fdc.nal.usda.gov/
+
+Anses. 2025. Ciqual French food composition table. https://ciqual.anses.fr/
+English export https://doi.org/10.5281/zenodo.17550133 · CC BY 4.0
+
+Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 — Deutsche Nährstoffdatenbank. Karlsruhe. https://doi.org/10.25826/Data20251217-134202-0 · CC BY 4.0
+
+Matvaretabellen 2026 (https://www.matvaretabellen.no). Norwegian Food Safety Authority. CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+McCance and Widdowson’s Composition of Foods Integrated Dataset 2021 (CoFID). Contains public sector information licensed under the Open Government Licence v3.0.
+https://www.gov.uk/government/publications/composition-of-foods-integrated-dataset-cofid
+https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+
+出典：文部科学省「日本食品標準成分表（八訂）増補2023年」及び「日本食品標準成分表2020年版（八訂）」の調理条件。JugglucoNG が加工（2026年12月25日）。
+https://www.mext.go.jp/a_menu/syokuhinseibun/mext_00001.html
+https://www.mext.go.jp/content/20201225-mxt_kagsei-mext_01110_011.pdf
+https://www.mext.go.jp/b_menu/1351168.htm
+
+JugglucoNG selected complete nutrient records, adapted labels and search terms, subtracted fibre from USDA total carbohydrate and linked dry and cooked references. The source agencies have not reviewed these adaptations.

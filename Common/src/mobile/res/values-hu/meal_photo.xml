@@ -17,4 +17,10 @@
     <string name="meal_photo_return">Vissza a JugglucoNG alkalmazásba</string>
     <string name="meal_photo_login_denied">A ChatGPT megtagadta a bejelentkezést (HTTP 403). Ellenőrizze a fiókhoz való hozzáférést és azt, hogy az alkalmazás és a böngésző ugyanazt a hálózatot használja-e.</string>
     <string name="meal_photo_login_limited">A ChatGPT korlátozta a bejelentkezési kísérleteket (HTTP 429). Próbálja újra később.</string>
+    <string name="meal_hold">Tartsa mozdulatlanul a telefont a becsléshez</string>
+    <string name="meal_check_items">Összetevők ellenőrzése</string>
+    <string name="meal_hint">Részlet hozzáadása</string>
+    <string name="meal_hint_example">60 g száraz tészta</string>
+    <string name="meal_speak">Beszéd</string>
+    <string name="meal_hint_failed">A részletet nem sikerült alkalmazni. Szerkessze közvetlenül az összetevőket.</string>
 </resources>
