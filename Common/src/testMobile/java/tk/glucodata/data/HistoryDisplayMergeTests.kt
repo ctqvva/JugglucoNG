@@ -18,6 +18,30 @@ class HistoryDisplayMergeTests {
     }
 
     @Test
+    fun chronologicalMultiSensorMergeMatchesUnorderedBucketCollapse() {
+        val readings = (0 until 1_000).flatMap { minute ->
+            val timestamp = (minute + 1L) * MINUTE_MS
+            listOf(
+                reading(minute * 4L + 1, timestamp, "sensor-old", 110f, 105f),
+                reading(minute * 4L + 2, timestamp, "sensor-new", 120f, 115f),
+                // Later timestamp wins by id; sorting winners within the minute
+                // must move this sensor after the other sensor's earlier reading.
+                reading(minute * 4L + 3, timestamp + 30_000L, "sensor-old", 111f, 106f),
+                reading(minute * 4L + 4, timestamp + 40_000L, "sensor-new", 0f, 115f),
+            )
+        }
+        // Reverse whole minute groups, not the rows inside each group. This
+        // forces the unordered fallback while preserving the original tie order.
+        val unordered = readings.chunked(4).asReversed().flatten()
+        for (preferred in listOf(null, "sensor-old", "sensor-new")) {
+            assertEquals(
+                HistoryDisplayMerge.mergeReadings(unordered, preferred),
+                HistoryDisplayMerge.mergeReadings(readings, preferred),
+            )
+        }
+    }
+
+    @Test
     fun mergeReadings_keepsOlderNonConflictingRowsAndPrefersCurrentSensorOnConflict() {
         val merged = HistoryDisplayMerge.mergeReadings(
             readings = listOf(

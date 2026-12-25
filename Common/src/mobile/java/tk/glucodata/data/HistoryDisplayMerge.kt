@@ -325,6 +325,38 @@ internal object HistoryDisplayMerge {
         resolver: PreferredMatchResolver,
         logicalResolver: LogicalSensorResolver
     ): List<HistoryReading> {
+        // Room queries return chronological rows. Only rows in the same minute
+        // can compete for a logical-sensor bucket, so do not allocate a hash
+        // entry and compound key for every minute of a multi-year history.
+        // Keep the original unordered-input behaviour for other callers.
+        val chronological = (1 until readings.size).all {
+            readings[it - 1].timestamp <= readings[it].timestamp
+        }
+        if (chronological) {
+            val collapsed = ArrayList<HistoryReading>(readings.size)
+            val bySensor = LinkedHashMap<String, HistoryReading>()
+            var minute = Long.MIN_VALUE
+            fun flushMinute() {
+                // Match the stable sort of the old map: equal timestamps retain
+                // the insertion order of their logical sensor within this minute.
+                if (bySensor.size == 1) collapsed.add(bySensor.values.first())
+                else if (bySensor.isNotEmpty()) collapsed.addAll(bySensor.values.sortedBy { it.timestamp })
+                bySensor.clear()
+            }
+            for (reading in readings) {
+                val sensor = logicalResolver.resolve(reading.sensorSerial) ?: continue
+                val bucket = reading.timestamp / SENSOR_MINUTE_BUCKET_MS
+                if (bucket != minute) {
+                    flushMinute()
+                    minute = bucket
+                }
+                val existing = bySensor[sensor]
+                bySensor[sensor] = if (existing == null) reading else choosePreferred(existing, reading, resolver)
+            }
+            flushMinute()
+            return collapsed
+        }
+
         val byBucket = LinkedHashMap<LogicalSensorBucket, HistoryReading>(readings.size)
         for (reading in readings) {
             val sensorSerial = reading.sensorSerial?.trim()?.takeIf { it.isNotEmpty() } ?: continue
