@@ -56,6 +56,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -909,6 +910,7 @@ fun DashboardChartSection(
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
+    journalMarkersHidden: Boolean = false,
     healthConnectActivity: Boolean = false,
     heartRateView: HeartRateChartView = HeartRateChartView.OFF,
     restingHeartRateEnabled: Boolean = false,
@@ -1028,6 +1030,7 @@ fun DashboardChartSection(
                         mainSensorOwnership = mainSensorOwnership,
                         peerPredictionSeries = peerPredictionSeries,
                         journalMarkers = journalMarkers,
+                        journalMarkersHidden = journalMarkersHidden,
                         healthConnectActivity = healthConnectActivity,
                         heartRateView = heartRateView,
                         restingHeartRateEnabled = restingHeartRateEnabled,
@@ -1306,6 +1309,7 @@ fun InteractiveGlucoseChart(
     mainSensorOwnership: tk.glucodata.chart.MainSensorOwnership = tk.glucodata.chart.MainSensorOwnership.NONE,
     peerPredictionSeries: Map<String, List<GlucosePredictionSeries>> = emptyMap(),
     journalMarkers: List<JournalChartMarker> = emptyList(),
+    journalMarkersHidden: Boolean = false,
     healthConnectActivity: Boolean = false,
     heartRateView: HeartRateChartView = HeartRateChartView.OFF,
     restingHeartRateEnabled: Boolean = false,
@@ -1822,8 +1826,11 @@ fun InteractiveGlucoseChart(
             else now - duration / 2L
         )
     }
-    val stepBuckets = rememberHealthConnectSteps(healthConnectActivity, centerTimeState, visibleDurationState)
-    val observedExercises = rememberHealthConnectExercises(healthConnectActivity)
+    // Keep the timeline bounds above stable while temporarily clearing chart overlays.
+    val visibleMarkers = if (journalMarkersHidden) emptyList() else journalMarkers
+    val showActivity = healthConnectActivity && !journalMarkersHidden
+    val stepBuckets = rememberHealthConnectSteps(showActivity, centerTimeState, visibleDurationState)
+    val observedExercises = rememberHealthConnectExercises(showActivity)
     // Heart rate renders on its own fixed scale (never the glucose range) whenever enabled.
     val effectiveHeartRateView = heartRateView
     val heartRateBuckets = rememberHealthConnectHeartRate(effectiveHeartRateView.showsTooltip, centerTimeState, visibleDurationState)
@@ -1838,8 +1845,8 @@ fun InteractiveGlucoseChart(
         MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onSurface, 0.15f,
     )
     val ribbonResources = androidx.compose.ui.platform.LocalResources.current
-    val ribbonExercises = remember(healthConnectActivity, observedExercises, healthConnectExerciseEntries, ribbonResources) {
-        if (healthConnectActivity) {
+    val ribbonExercises = remember(showActivity, observedExercises, healthConnectExerciseEntries, ribbonResources) {
+        if (showActivity) {
             mergeRibbonExercises(
                 observedExercises, healthConnectExerciseEntries,
                 ribbonResources.getString(R.string.activity_ribbon_workout),
@@ -1857,17 +1864,17 @@ fun InteractiveGlucoseChart(
     }
     fun ribbonIntensity(marker: JournalChartMarker): JournalIntensity? =
         exerciseByChipId[marker.entryId]?.loggedIntensity ?: marker.loggedActivityIntensity
-    val activityIntervals = remember(journalMarkers, ribbonExercises) {
-        journalMarkers.mapNotNull { marker ->
+    val activityIntervals = remember(visibleMarkers, ribbonExercises) {
+        visibleMarkers.mapNotNull { marker ->
             marker.activityEnd?.let { ActivityRibbonInterval(marker.timestamp, it, ribbonIntensity(marker)) }
         } + ribbonExercises.filter { it.entryId == null }.map { ActivityRibbonInterval(it.start, it.end) }
     }
-    val activityStepRuns = remember(stepBuckets, healthConnectActivity) {
-        if (healthConnectActivity) stepRibbonRuns(stepBuckets) else emptyList()
+    val activityStepRuns = remember(stepBuckets, showActivity) {
+        if (showActivity) stepRibbonRuns(stepBuckets) else emptyList()
     }
     val activityColor = journalTypeColor(JournalEntryType.ACTIVITY)
-    val overlayJournalMarkers = remember(journalMarkers, exerciseByChipId, activityColor) {
-        journalMarkers + exerciseByChipId.mapNotNull { (id, exercise) ->
+    val overlayJournalMarkers = remember(visibleMarkers, exerciseByChipId, activityColor) {
+        visibleMarkers + exerciseByChipId.mapNotNull { (id, exercise) ->
             if (exercise.entryId != null) null
             else JournalChartMarker(
                 entryId = id,
@@ -1900,8 +1907,8 @@ fun InteractiveGlucoseChart(
     // Each insulin keeps its layer, and the band one scale, whatever part of the journal is on
     // screen, so nothing moves up or down as the chart is panned or zoomed: the band's height
     // is a typical day's peak, and a day that peaks higher stands taller than the band.
-    val insulinLayers = remember(journalMarkers) { insulinLayersOf(journalMarkers) }
-    val insulinDoses = remember(journalMarkers, insulinLayers) { insulinDosesOf(journalMarkers, insulinLayers) }
+    val insulinLayers = remember(visibleMarkers) { insulinLayersOf(visibleMarkers) }
+    val insulinDoses = remember(visibleMarkers, insulinLayers) { insulinDosesOf(visibleMarkers, insulinLayers) }
     val insulinBandScale by produceState(0f, insulinDoses) {
         value = withContext(Dispatchers.Default) {
             InsulinActivityStack.scaleFor(InsulinActivityStack.typicalDailyPeak(insulinDoses))
@@ -3242,14 +3249,17 @@ fun InteractiveGlucoseChart(
                 }
             }
             val headerDateFormatter = rememberDisplayDateFormat("EEEEMMMMd", includeTime = false)
-            val headerDateState = remember(headerDateFormatter) {
+            val shortDateFormatter = rememberDisplayDateFormat("EEEMMMd", includeTime = false)
+            val numericDateFormatter = rememberDisplayDateFormat("Md", includeTime = false)
+            val headerDateState = remember(headerDateFormatter, shortDateFormatter, numericDateFormatter) {
                 derivedStateOf {
                     // Re-evaluate only when the local calendar day changes.
                     headerDayState.value
                     val sampleMs = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
                         centerTimeState.longValue
                     }
-                    headerDateFormatter.format(java.util.Date(sampleMs))
+                    val day = java.util.Date(sampleMs)
+                    listOf(headerDateFormatter.format(day), shortDateFormatter.format(day), numericDateFormatter.format(day))
                 }
             }
 
@@ -4288,8 +4298,8 @@ fun InteractiveGlucoseChart(
                 }
 
                 var hasVisibleJournalMarker = false
-                for (i in journalMarkers.indices) {
-                    val marker = journalMarkers[i]
+                for (i in visibleMarkers.indices) {
+                    val marker = visibleMarkers[i]
                     val bandStart = marker.activeStartMillis ?: marker.timestamp
                     val bandEnd = marker.activeEndMillis ?: marker.timestamp
                     if (bandEnd >= viewportStart && bandStart <= viewportEnd) {
@@ -4298,7 +4308,7 @@ fun InteractiveGlucoseChart(
                     }
                 }
                 val visibleJournalMarkers = if (hasVisibleJournalMarker) {
-                    journalMarkers.filter { marker ->
+                    visibleMarkers.filter { marker ->
                         val bandStart = marker.activeStartMillis ?: marker.timestamp
                         val bandEnd = marker.activeEndMillis ?: marker.timestamp
                         bandEnd >= viewportStart && bandStart <= viewportEnd
@@ -4633,7 +4643,7 @@ fun InteractiveGlucoseChart(
             // box it is centred in.
             val journalChipTextStyle = MaterialTheme.typography.labelMedium
             val journalChipMacroStyle = MaterialTheme.typography.labelSmall
-            val hasMealMacros = remember(journalMarkers) { journalMarkers.any { it.mealMacros != null } }
+            val hasMealMacros = remember(visibleMarkers) { visibleMarkers.any { it.mealMacros != null } }
             val journalChipTextMeasurer = rememberTextMeasurer()
             val journalChipContext = LocalContext.current
             val journalChipDensity = LocalDensity.current
@@ -5415,7 +5425,7 @@ fun InteractiveGlucoseChart(
             ChartPlotOverlayScope {
             val isToday = isTodayState.value
             val showHeaderDate = showHeaderDateState.value
-            val headerDate = headerDateState.value
+            val headerDate = headerDateState.value.first()
             val backdropAlpha = readBackdropAlpha()
             val now = System.currentTimeMillis()
             // The newest measured heart rate, where the date chip goes on past days: today's
@@ -5432,7 +5442,12 @@ fun InteractiveGlucoseChart(
             val activeInsulinPillShown =
                 activeInsulinSummary != null || activeCarbsGrams != null || stateDoseHint != null
             if (activeInsulinPillShown) {
-                DisposableEffect(Unit) { onDispose { insulinHeaderBoundsState.value = null } }
+                DisposableEffect(Unit) {
+                    onDispose {
+                        insulinHeaderBoundsState.value = null
+                        activeInsulinPillWidthPxState.intValue = 0
+                    }
+                }
                 val summary = activeInsulinSummary
                 val quantityLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
                 val unitsLabel = { units: Float ->
@@ -5514,8 +5529,7 @@ fun InteractiveGlucoseChart(
                     label = "activeInsulinCorner"
                 )
                 val activeInsulinShape = RoundedCornerShape(activeInsulinCorner)
-                // Collapsed stays under half the chart so it never reaches the date chip;
-                // expanded is allowed a little more room but still stops short of it.
+                // The date chip adapts to the remaining space beside this pill.
                 val activeInsulinMaxWidth = maxWidth * if (isActiveInsulinExpanded) {
                     ACTIVE_INSULIN_EXPANDED_MAX_WIDTH_FRACTION
                 } else {
@@ -5559,9 +5573,9 @@ fun InteractiveGlucoseChart(
                                     )
                                 }
                             } else {
-                                Row(
+                                FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.Bottom
+                                    itemVerticalAlignment = Alignment.Bottom
                                 ) {
                                     Text(
                                         text = stringResource(R.string.dashboard_iob_short, iobValue),
@@ -6245,7 +6259,7 @@ fun InteractiveGlucoseChart(
                     val safeExpandedProgress = readSafeExpandedProgress()
                     val backdropAlpha = readBackdropAlpha()
                     val density = LocalDensity.current.density
-                    val dateTextBaselinePx = chartHeaderTextBaseline(headerDateState.value, backdropAlpha)
+                    val dateTextBaselinePx = chartHeaderTextBaseline(headerDateState.value.first(), backdropAlpha)
                     val overlayRightPaddingPx = if (hasPredictionOverlay) 0f else 16f * density * safeExpandedProgress
                     val overlayDataWidthPx = (constraints.maxWidth.toFloat() - overlayRightPaddingPx).coerceAtLeast(1f)
                     val calibrationAxisBottomInsetPx =
@@ -6336,7 +6350,9 @@ fun InteractiveGlucoseChart(
             val headerDay = headerDayState.value
             val isToday = isTodayState.value
             val showHeaderDate = showHeaderDateState.value
-            val headerDate = headerDateState.value
+            val headerDates = headerDateState.value
+            val pillWidth = with(LocalDensity.current) { activeInsulinPillWidthPxState.intValue.toDp() }
+            val dateStartInset = if (pillWidth > 0.dp) 12.dp + pillWidth + 8.dp else 0.dp
             val backdropAlpha = readBackdropAlpha()
             val headerDateEndInset = androidx.compose.ui.unit.lerp(16.dp, backdropContentInset, backdropAlpha)
             val now = System.currentTimeMillis()
@@ -6393,6 +6409,7 @@ fun InteractiveGlucoseChart(
                 }
             }
 
+            val dateTextWidth = maxWidth - dateStartInset - headerDateEndInset - 16.dp
             androidx.compose.animation.AnimatedVisibility(
                 visible = showHeaderDate,
                 // Grows out of its own top-right corner, where it is anchored, so it reads
@@ -6414,6 +6431,7 @@ fun InteractiveGlucoseChart(
                     .align(Alignment.TopEnd)
                     .padding(
                         top = androidx.compose.ui.unit.lerp(16.dp, 0.dp, backdropAlpha),
+                        start = dateStartInset,
                         end = headerDateEndInset
                     )
             ) {
@@ -6433,7 +6451,7 @@ fun InteractiveGlucoseChart(
                     // pill itself is outside this, so only the text travels; SizeTransform
                     // still morphs its width as the day names change length.
                     AnimatedContent(
-                        targetState = headerDay to headerDate,
+                        targetState = headerDay to headerDates,
                         transitionSpec = {
                             val backwards = targetState.first < initialState.first
                             val entryEdge = if (backwards) -1 else 1
@@ -6448,14 +6466,8 @@ fun InteractiveGlucoseChart(
                             }
                         },
                         label = "chartDateHeader"
-                    ) { (_, label) ->
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                    ) { (_, dates) ->
+                        ChartHeaderDateText(dates, dateTextWidth)
                     }
                 }
             }

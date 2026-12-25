@@ -539,6 +539,11 @@ fun DashboardScreen(
             )
         }
     }
+    // Only the shortcut is a preference. Leaving the dashboard or losing access to
+    // the menu restores the configured chart without changing the reading list.
+    val markerShortcut by viewModel.journalChartShortcutEnabled.collectAsStateWithLifecycle()
+    val canToggleMarkers = markerShortcut && journalEnabled && journalEditable
+    var markersHidden by remember(canToggleMarkers) { mutableStateOf(false) }
     val showHealthConnectActivity = journalEnabled && healthConnectActivityEnabled &&
         JournalEntryType.ACTIVITY !in journalDashboardHiddenTypes
     val healthConnectExerciseEntries = remember(dashboardJournalEntries) {
@@ -823,6 +828,12 @@ fun DashboardScreen(
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
     }
+    val toggleMarkers: (() -> Unit)? = if (canToggleMarkers) {
+        {
+            markersHidden = !markersHidden
+            clearJournalAction()
+        }
+    } else null
     fun openJournalEntry(entry: JournalEntry) {
         if (entry.type == JournalEntryType.BLOOD_PRESSURE) return
         lastJournalType = entry.type
@@ -1959,6 +1970,7 @@ fun DashboardScreen(
                                         mainSensorOwnership = mainSensorOwnership,
                                         peerPredictionSeries = peerPredictionSeries,
                                         journalMarkers = journalChartMarkers,
+                                        journalMarkersHidden = markersHidden,
                                         healthConnectActivity = showHealthConnectActivity,
                                         heartRateView = heartRateChartView,
                                         restingHeartRateEnabled = restingHeartRateEnabled,
@@ -2033,6 +2045,8 @@ fun DashboardScreen(
                             JournalFloatingActionMenu(
                                 selectedTimestamp = journalActionTimestamp?.takeIf { journalEnabled },
                                 anchor = journalActionAnchor,
+                                markersHidden = markersHidden,
+                                onToggleMarkers = toggleMarkers,
                                 onDismissRequest = { clearJournalAction() },
                                 onTypeSelected = { type, actionTimestamp ->
                                     lastJournalType = type
@@ -2216,6 +2230,7 @@ fun DashboardScreen(
                                     mainSensorOwnership = mainSensorOwnership,
                                     peerPredictionSeries = peerPredictionSeries,
                                     journalMarkers = journalChartMarkers,
+                                    journalMarkersHidden = markersHidden,
                                     healthConnectActivity = showHealthConnectActivity,
                                     heartRateView = heartRateChartView,
                                     restingHeartRateEnabled = restingHeartRateEnabled,
@@ -2290,6 +2305,8 @@ fun DashboardScreen(
                         JournalFloatingActionMenu(
                             selectedTimestamp = journalActionTimestamp?.takeIf { journalEnabled },
                             anchor = journalActionAnchor,
+                            markersHidden = markersHidden,
+                            onToggleMarkers = toggleMarkers,
                             onDismissRequest = { clearJournalAction() },
                             onTypeSelected = { type, actionTimestamp ->
                                 lastJournalType = type

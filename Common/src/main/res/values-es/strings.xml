@@ -2267,8 +2267,12 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
      <string name="journal_show_tab_title">Mostrar pestaña Diario</string>
      <string name="journal_show_tab_desc">Añadir Diario a la navegación inferior</string>
      <string name="journal_dashboard_types_title">Mostrar en la pantalla principal</string>
-     <string name="journal_dashboard_types_desc">Las entradas ocultas dejan solo el gráfico principal y la lista de lecturas. Siguen contando para IOB, COB, la predicción y las sugerencias de dosis.</string>
-     <string name="journal_entry_types_order_desc">El menú \'+\' y el menú para añadir del gráfico muestran estos elementos en este orden. Arrastra un tirador para moverlo.</string>
+     <string name="journal_hide_markers">Ocultar marcas</string>
+    <string name="journal_show_markers">Mostrar marcas</string>
+    <string name="journal_chart_shortcut">Acceso rápido a las marcas</string>
+    <string name="journal_chart_shortcut_desc">Añadir la opción de mostrar u ocultar marcas al menú del gráfico</string>
+    <string name="journal_dashboard_types_desc">Estos ajustes solo afectan al gráfico y a la lista de lecturas. Las entradas ocultas siguen contando en los cálculos.</string>
+     <string name="journal_entry_types_order_desc">Arrastra para reordenar ambos menús de registro.</string>
      <string name="journal_import_health_activity_desc">Añadir entrenamientos y pasos al diario</string>
      <string name="journal_section_main_screen">Pantalla principal</string>
      <string name="journal_section_dosing">Dosificación</string>

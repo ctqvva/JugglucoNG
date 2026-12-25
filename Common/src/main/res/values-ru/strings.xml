@@ -1781,8 +1781,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_show_tab_desc">Добавляет журнал в нижнюю навигацию</string>
     <string name="journal_rate_units_per_hour">%1$s ЕД/ч</string>
     <string name="journal_dashboard_types_title">Показывать на главной</string>
-    <string name="journal_dashboard_types_desc">Скрытые записи пропадают только с графика и из списка показаний на главной. В IOB, COB, прогнозе и подсказках дозы они по-прежнему учитываются.</string>
-    <string name="journal_entry_types_order_desc">Меню + и меню добавления на графике показывают их в этом порядке. Перетащите маркер, чтобы переместить.</string>
+    <string name="journal_hide_markers">Скрыть метки</string>
+    <string name="journal_show_markers">Показать метки</string>
+    <string name="journal_chart_shortcut">Управление метками</string>
+    <string name="journal_chart_shortcut_desc">Добавить в меню графика кнопку для показа и скрытия меток</string>
+    <string name="journal_dashboard_types_desc">Переключатели влияют только на график и список показаний. Скрытые записи учитываются в расчётах.</string>
+    <string name="journal_entry_types_order_desc">Перетаскивайте строки, чтобы изменить порядок в обоих меню добавления.</string>
     <string name="journal_import_health_activity_desc">Добавлять тренировки и шаги в журнал</string>
     <string name="journal_section_main_screen">Главный экран</string>
     <string name="journal_section_dosing">Дозирование</string>

@@ -2260,8 +2260,12 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="journal_show_tab_title">Zobraziť kartu Denník</string>
     <string name="journal_show_tab_desc">Pridať Denník do spodnej navigácie</string>
     <string name="journal_dashboard_types_title">Zobraziť na hlavnej obrazovke</string>
-    <string name="journal_dashboard_types_desc">Skryté záznamy opustia len hlavný graf a zoznam meraní. Naďalej sa započítavajú do IOB, COB, prognózy a nápovied k dávke.</string>
-    <string name="journal_entry_types_order_desc">Ponuka + a ponuka pridania v grafe ich uvádzajú v tomto poradí. Presunutím úchytu jednu presuniete.</string>
+    <string name="journal_hide_markers">Skryť značky</string>
+    <string name="journal_show_markers">Zobraziť značky</string>
+    <string name="journal_chart_shortcut">Skratka pre značky</string>
+    <string name="journal_chart_shortcut_desc">Pridať do ponuky grafu možnosť zobraziť alebo skryť značky</string>
+    <string name="journal_dashboard_types_desc">Prepínače ovplyvňujú len graf a zoznam meraní. Skryté záznamy sa naďalej započítavajú do výpočtov.</string>
+    <string name="journal_entry_types_order_desc">Potiahnutím zmeníte poradie v oboch ponukách pridávania.</string>
     <string name="journal_import_health_activity_desc">Pridať tréningy a kroky do denníka</string>
     <string name="journal_section_main_screen">Hlavná obrazovka</string>
     <string name="journal_section_dosing">Dávkovanie</string>
