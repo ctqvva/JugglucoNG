@@ -24,4 +24,10 @@
     <string name="meal_speak">Сказать</string>
     <string name="meal_hint_failed">Не удалось применить уточнение. Измените ингредиенты вручную.</string>
     <string name="meal_catalog_carbs">В справочнике углеводы указаны без клетчатки.</string>
+    <string name="meal_photo_heading">Фото еды</string>
+    <string name="meal_review_heading">Проверка блюда</string>
+    <string name="meal_local">На устройстве</string>
+    <string name="meal_analyze">Распознать еду</string>
+    <string name="meal_reauth">После перезапуска приложения или окончания сеанса нужно войти снова.</string>
+    <string name="meal_ingredients">Ингредиенты</string>
 </resources>

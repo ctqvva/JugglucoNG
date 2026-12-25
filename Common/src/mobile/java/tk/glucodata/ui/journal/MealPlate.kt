@@ -1,32 +1,12 @@
-@file:OptIn(com.google.mlkit.genai.common.ExperimentalGenAiApi::class)
-
 package tk.glucodata.ui.journal
 
-import com.google.mlkit.genai.schema.annotations.Generable
-import com.google.mlkit.genai.schema.annotations.Guide
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
-private const val NAME_GUIDE = "One ingredient, short English name, no weight. For corrections prefix additions with +"
-private const val PREPARATION_GUIDE = "dry, raw, cooked, fried, baked, or unknown"
-private const val WEIGHT_GUIDE = "Edible grams of this ingredient in its stated preparation"
-private const val VESSEL_GUIDE = "Container such as plate, deep bowl or mug"
-private const val ITEMS_GUIDE = "Distinct edible components only, empty for an unclear or non-food image"
+internal data class MealIngredient(val name: String, val preparation: String, val grams: Int)
 
-@Generable
-data class MealIngredient(
-    @Guide(description = NAME_GUIDE) val name: String,
-    @Guide(description = PREPARATION_GUIDE) val preparation: String,
-    @Guide(description = WEIGHT_GUIDE) val grams: Int
-)
-
-@Generable
-data class MealPlate(
-    @Guide(description = VESSEL_GUIDE) val vessel: String,
-    @Guide(description = ITEMS_GUIDE, maxItems = 12)
-    val items: List<MealIngredient>
-) {
+internal data class MealPlate(val vessel: String, val items: List<MealIngredient>) {
     fun checked(): MealPlate {
         fun valid(s: String) = s.isNotBlank() && s.length <= 64 && s.none { it.isISOControl() || it.category == CharCategory.FORMAT }
         require(valid(vessel) && items.size in 1..12)
@@ -50,7 +30,8 @@ internal fun readPlate(text: String): MealPlate {
 }
 
 internal fun componentPrompt(prior: MealPlate? = null, hint: String? = null): String = buildString {
-    appendLine("Return JSON with vessel (string) and items (array of objects with name, preparation and integer grams).")
+    appendLine("""Output only JSON: {"vessel":"unknown","items":[{"name":"food name","preparation":"raw","grams":100}]}""")
+    appendLine("Use the container name or unknown. Each item's preparation is raw, dry, cooked, baked, fried or unknown. Use integer weights. At most 12 items.")
     appendLine("Separate base, sauce and toppings. Never list both a dish and its parts. Short English names. Use edible grams, no nutrition values. No food or unclear: empty items.")
     if (hint != null) {
         appendLine("Return ONLY changed or added items. Copy the original name exactly for changed weights or preparation. Prefix new names with +. Respect exact weights and dry vs cooked. Keep the vessel unless corrected.")

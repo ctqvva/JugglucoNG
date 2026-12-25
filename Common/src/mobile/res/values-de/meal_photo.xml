@@ -24,4 +24,10 @@
     <string name="meal_speak">Sprechen</string>
     <string name="meal_hint_failed">Das Detail konnte nicht übernommen werden. Bearbeite die Zutaten direkt.</string>
     <string name="meal_catalog_carbs">Die Kohlenhydratangaben im Katalog enthalten keine Ballaststoffe.</string>
+    <string name="meal_photo_heading">Essensfoto</string>
+    <string name="meal_review_heading">Mahlzeit prüfen</string>
+    <string name="meal_local">Auf dem Gerät</string>
+    <string name="meal_analyze">Foto analysieren</string>
+    <string name="meal_reauth">Nach einem Neustart der App oder Ablauf der Sitzung erneut anmelden.</string>
+    <string name="meal_ingredients">Zutaten</string>
 </resources>

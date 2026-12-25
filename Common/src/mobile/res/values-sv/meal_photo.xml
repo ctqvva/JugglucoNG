@@ -24,4 +24,10 @@
     <string name="meal_speak">Tala</string>
     <string name="meal_hint_failed">Det gick inte att använda uppgiften. Redigera ingredienserna direkt.</string>
     <string name="meal_catalog_carbs">Kolhydrater i katalogen anges utan fibrer.</string>
+    <string name="meal_photo_heading">Matfoto</string>
+    <string name="meal_review_heading">Granska måltid</string>
+    <string name="meal_local">På enheten</string>
+    <string name="meal_analyze">Analysera foto</string>
+    <string name="meal_reauth">Logga in igen när appen startas om eller sessionen går ut.</string>
+    <string name="meal_ingredients">Ingredienser</string>
 </resources>

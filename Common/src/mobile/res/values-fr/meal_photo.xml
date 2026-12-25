@@ -24,4 +24,10 @@
     <string name="meal_speak">Parler</string>
     <string name="meal_hint_failed">Impossible d’appliquer la précision. Modifiez directement les ingrédients.</string>
     <string name="meal_catalog_carbs">Les glucides du catalogue excluent les fibres.</string>
+    <string name="meal_photo_heading">Photo du repas</string>
+    <string name="meal_review_heading">Vérifier le repas</string>
+    <string name="meal_local">Sur cet appareil</string>
+    <string name="meal_analyze">Analyser la photo</string>
+    <string name="meal_reauth">Reconnectez-vous au redémarrage de l’appli ou à l’expiration de la session.</string>
+    <string name="meal_ingredients">Ingrédients</string>
 </resources>

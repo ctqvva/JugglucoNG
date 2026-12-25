@@ -24,4 +24,10 @@
     <string name="meal_speak">Falar</string>
     <string name="meal_hint_failed">Não foi possível aplicar o detalhe. Edite os ingredientes diretamente.</string>
     <string name="meal_catalog_carbs">Os carboidratos do catálogo não incluem as fibras.</string>
+    <string name="meal_photo_heading">Foto da refeição</string>
+    <string name="meal_review_heading">Conferir refeição</string>
+    <string name="meal_local">No dispositivo</string>
+    <string name="meal_analyze">Analisar foto</string>
+    <string name="meal_reauth">Entre novamente ao reiniciar o app ou quando a sessão expirar.</string>
+    <string name="meal_ingredients">Ingredientes</string>
 </resources>

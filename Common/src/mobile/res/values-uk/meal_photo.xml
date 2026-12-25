@@ -24,4 +24,10 @@
     <string name="meal_speak">Говорити</string>
     <string name="meal_hint_failed">Не вдалося застосувати уточнення. Змініть інгредієнти вручну.</string>
     <string name="meal_catalog_carbs">У довіднику вуглеводи вказано без клітковини.</string>
+    <string name="meal_photo_heading">Фото їжі</string>
+    <string name="meal_review_heading">Перевірка страви</string>
+    <string name="meal_local">На пристрої</string>
+    <string name="meal_analyze">Розпізнати їжу</string>
+    <string name="meal_reauth">Після перезапуску застосунку або завершення сеансу увійдіть знову.</string>
+    <string name="meal_ingredients">Інгредієнти</string>
 </resources>

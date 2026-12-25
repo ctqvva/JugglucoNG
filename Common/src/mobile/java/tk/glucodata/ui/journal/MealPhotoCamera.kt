@@ -44,7 +44,7 @@ import tk.glucodata.R
 @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
 @Composable
 internal fun MealPhotoCamera(
-    gemma: Boolean, onReview: (Bitmap, MealResult) -> Unit,
+    gemma: Boolean, manual: Boolean, onReview: (Bitmap, MealResult) -> Unit,
     onDismiss: () -> Unit, onFailure: () -> Unit, onCaptured: (ByteArray) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -69,7 +69,7 @@ internal fun MealPhotoCamera(
     var currentFrame by remember { mutableStateOf<Bitmap?>(null) }
     var processing by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    DisposableEffect(view, owner, gemma) {
+    DisposableEffect(view, owner, gemma, manual) {
         var disposed = false
         var session: MealEngine? = null
         var analysisJob: kotlinx.coroutines.Job? = null
@@ -155,7 +155,9 @@ internal fun MealPhotoCamera(
                         CameraSelector.DEFAULT_BACK_CAMERA
                     } else CameraSelector.DEFAULT_FRONT_CAMERA
                     preview.setSurfaceProvider(view.surfaceProvider)
-                    try {
+                    if (manual) {
+                        cameras.bindToLifecycle(owner, lens, preview, capture)
+                    } else try {
                         cameras.bindToLifecycle(owner, lens, preview, capture, analysis)
                         owner.lifecycle.addObserver(observer)
                     } catch (_: IllegalArgumentException) {
@@ -183,7 +185,7 @@ internal fun MealPhotoCamera(
     }
 
     MealPhotoViewfinder(view, camera != null && !capturing, onDismiss,
-        live, processing, failed, { live?.let { onReview(requireNotNull(currentFrame), it) } }
+        live, processing, failed || manual, { live?.let { onReview(requireNotNull(currentFrame), it) } }
     ) {
         val current = camera ?: return@MealPhotoViewfinder
         if (capturing) return@MealPhotoViewfinder

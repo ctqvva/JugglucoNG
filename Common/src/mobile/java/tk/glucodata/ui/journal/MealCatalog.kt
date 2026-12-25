@@ -80,6 +80,10 @@ private suspend fun semanticOrder(query: String, candidates: List<MealMatch>): L
                 models.forEach { it.close() }
             }
         } ?: candidates
+    } catch (_: LinkageError) {
+        candidates
+    } catch (_: java.util.ServiceConfigurationError) {
+        candidates
     } catch (_: Exception) {
         currentCoroutineContext().ensureActive()
         candidates

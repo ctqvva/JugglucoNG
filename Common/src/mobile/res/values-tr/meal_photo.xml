@@ -24,4 +24,10 @@
     <string name="meal_speak">Konuş</string>
     <string name="meal_hint_failed">Ayrıntı uygulanamadı. Malzemeleri doğrudan düzenleyin.</string>
     <string name="meal_catalog_carbs">Katalogdaki karbonhidrat değerlerine lif dahil değildir.</string>
+    <string name="meal_photo_heading">Yemek fotoğrafı</string>
+    <string name="meal_review_heading">Öğünü kontrol et</string>
+    <string name="meal_local">Cihazda</string>
+    <string name="meal_analyze">Fotoğrafı incele</string>
+    <string name="meal_reauth">Uygulama yeniden başlatıldığında veya oturumunuz sona erdiğinde tekrar giriş yapın.</string>
+    <string name="meal_ingredients">Malzemeler</string>
 </resources>

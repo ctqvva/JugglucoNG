@@ -24,4 +24,10 @@
     <string name="meal_speak">Spreken</string>
     <string name="meal_hint_failed">Het detail kon niet worden toegepast. Pas de ingrediënten zelf aan.</string>
     <string name="meal_catalog_carbs">Koolhydraten in de catalogus zijn exclusief vezels.</string>
+    <string name="meal_photo_heading">Maaltijdfoto</string>
+    <string name="meal_review_heading">Maaltijd controleren</string>
+    <string name="meal_local">Op het apparaat</string>
+    <string name="meal_analyze">Foto analyseren</string>
+    <string name="meal_reauth">Meld je opnieuw aan na het herstarten van de app of als je sessie verloopt.</string>
+    <string name="meal_ingredients">Ingrediënten</string>
 </resources>

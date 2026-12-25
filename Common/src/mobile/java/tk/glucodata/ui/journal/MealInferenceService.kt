@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -30,6 +31,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -107,47 +109,68 @@ private suspend fun Context.fetchMealModel(progress: (Float) -> Unit) {
     }
 }
 
-// One bound session. No model or native runtime is constructed by the phone process.
+private const val WARM_GPU = 1
+private const val GEMMA_REQUEST = 2
+private const val NANO_REQUEST = 3
+
+// Keep both SDKs off the CGM process. Only Gemma clients request GPU warmup.
 class MealInferenceService : Service() {
     private val worker = HandlerThread("MealInference")
     private var engine: Engine? = null
+    private var nanoInitialized = false
     private lateinit var inbox: Messenger
 
     override fun onCreate() {
         super.onCreate()
         check(supportsMealModel() && Application.getProcessName() == "$packageName:ml")
         worker.start()
-        val handler = Handler(worker.looper) { request ->
-            val response = Message.obtain(null, request.what)
-            try {
-                val parts = buildList {
-                    for (i in 0..1) request.data.getByteArray("frame$i")?.let { add(Content.ImageBytes(it)) }
-                    add(Content.Text(requireNotNull(request.data.getString("prompt"))))
+        inbox = Messenger(Handler(worker.looper) { request ->
+            handle(request)
+            true
+        })
+    }
+
+    private fun handle(request: Message) {
+        val response = Message.obtain(null, request.what)
+        try {
+            if (request.what == WARM_GPU) {
+                if (engine == null) {
+                    val config = EngineConfig(modelPath = mealModel().path, backend = Backend.GPU(),
+                        visionBackend = Backend.GPU(), cacheDir = codeCacheDir.path, maxNumImages = 2, maxNumTokens = 4096)
+                    engine = Engine(config).apply { initialize() }
                 }
+                return
+            }
+            val frames = (0..1).mapNotNull { request.data.getByteArray("frame$it") }
+            val prompt = requireNotNull(request.data.getString("prompt"))
+            if (request.what == NANO_REQUEST) {
+                // Android content providers initialize ML Kit in the default process only.
+                if (!nanoInitialized) {
+                    com.google.mlkit.common.MlKit.initialize(applicationContext)
+                    nanoInitialized = true
+                }
+                val bitmaps = frames.map { requireNotNull(BitmapFactory.decodeByteArray(it, 0, it.size)) }
+                val result = runBlocking { nanoMeal(bitmaps, prompt, request.data.getBoolean("download")) }
+                if (result == null) response.data.putBoolean("download", true)
+                else response.data.putString("result", result.json())
+            } else {
+                check(request.what == GEMMA_REQUEST)
+                val parts = frames.map { Content.ImageBytes(it) } + Content.Text(prompt)
                 val config = ConversationConfig(enableResponseFormat = true, maxOutputToken = 768)
                 val result = checkNotNull(engine).createConversation(config).use {
                     it.sendMessage(Contents.of(parts), responseFormat = ResponseFormat.json(SCHEMA))
                         .contents.contents.filterIsInstance<Content.Text>().single().text
                 }
                 if (result.length <= 8192) response.data.putString("result", result)
-            } catch (_: Exception) {
-                // Return an empty reply on unsupported devices. Never retry with CPU.
             }
-            runCatching { request.replyTo.send(response) }
-            true
+        } catch (_: NanoUnavailable) {
+            response.data.putBoolean("unavailable", true)
+        } catch (failure: Throwable) {
+            if (failure is VirtualMachineError || failure is ThreadDeath) throw failure
+            // No SDK messages, prompts, photo contents or model replies in the trace.
+            response.data.putString("failure", failure.javaClass.simpleName)
         }
-        inbox = Messenger(handler)
-        handler.post {
-            try {
-                val config = EngineConfig(modelPath = mealModel().path, backend = Backend.GPU(),
-                    visionBackend = Backend.GPU(), cacheDir = codeCacheDir.path, maxNumImages = 2, maxNumTokens = 4096)
-                engine = Engine(config).apply { initialize() }
-            } catch (_: Exception) {
-                // Initialization failed. Requests get an empty reply until the client unbinds.
-            } catch (_: LinkageError) {
-                // This device cannot load the native GPU runtime.
-            }
-        }
+        request.replyTo?.let { runCatching { it.send(response) } }
     }
 
     override fun onBind(intent: Intent): IBinder = inbox.binder
@@ -161,9 +184,9 @@ class MealInferenceService : Service() {
     }
 }
 
-internal class MealEngine(private val context: Context) : ServiceConnection, AutoCloseable {
+internal class MealEngine(private val context: Context, private val gemma: Boolean = true) : ServiceConnection, AutoCloseable {
     private val service = CompletableDeferred<Messenger>()
-    private var active: CompletableDeferred<String>? = null
+    private var active: CompletableDeferred<android.os.Bundle>? = null
     private var bound = supportsMealModel() && try {
         context.bindService(Intent(context, MealInferenceService::class.java), this, Context.BIND_AUTO_CREATE)
     } catch (_: RuntimeException) {
@@ -171,10 +194,18 @@ internal class MealEngine(private val context: Context) : ServiceConnection, Aut
     }
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-        service.complete(Messenger(binder))
+        if (!bound) return
+        val remote = Messenger(binder)
+        try {
+            if (gemma) remote.send(Message.obtain(null, WARM_GPU))
+            service.complete(remote)
+        } catch (_: android.os.RemoteException) {
+            onServiceDisconnected(name)
+        }
     }
 
     override fun onServiceDisconnected(name: ComponentName) {
+        tk.glucodata.Log.w("MealPhoto", "Inference service disconnected (Gemma=$gemma)")
         val failure = IllegalStateException()
         service.completeExceptionally(failure)
         active?.completeExceptionally(failure)
@@ -184,22 +215,30 @@ internal class MealEngine(private val context: Context) : ServiceConnection, Aut
     override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
     override fun onNullBinding(name: ComponentName) = onServiceDisconnected(name)
 
-    suspend fun run(frames: List<Bitmap>, prompt: String): MealPlate = withTimeout(60_000) {
+    suspend fun run(frames: List<Bitmap>, prompt: String, download: Boolean = false): MealPlate? = withTimeout(
+        if (download) 600_000L else if (gemma) 60_000L else 90_000L
+    ) {
+        if (!gemma && !bound) throw NanoUnavailable()
         check(bound && frames.size <= 2 && active == null)
-        val reply = CompletableDeferred<String>()
+        val reply = CompletableDeferred<android.os.Bundle>()
         active = reply
         try {
-            val request = Message.obtain(null, 1)
+            val request = Message.obtain(null, if (gemma) GEMMA_REQUEST else NANO_REQUEST)
+            request.data.putBoolean("download", download)
             request.data.putString("prompt", prompt)
             val bytes = withContext(Dispatchers.Default) { frames.map { it.mealJpeg() } }
             require(bytes.sumOf { it.size } <= 480_000)
             bytes.forEachIndexed { index, image -> request.data.putByteArray("frame$index", image) }
             request.replyTo = Messenger(Handler(Looper.getMainLooper()) {
-                reply.complete(it.data.getString("result").orEmpty())
+                reply.complete(it.data)
                 true
             })
             service.await().send(request)
-            readPlate(reply.await())
+            val data = reply.await()
+            if (data.getBoolean("unavailable")) throw NanoUnavailable()
+            if (data.getBoolean("download")) return@withTimeout null
+            data.getString("failure")?.let { tk.glucodata.Log.w("MealPhoto", "Inference failed (Gemma=$gemma): $it") }
+            readPlate(requireNotNull(data.getString("result")))
         } finally {
             active = null
         }

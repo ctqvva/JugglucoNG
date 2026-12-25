@@ -24,4 +24,10 @@
     <string name="meal_speak">Ярих</string>
     <string name="meal_hint_failed">Нэмэлт мэдээллийг ашиглаж чадсангүй. Орцыг шууд засна уу.</string>
     <string name="meal_catalog_carbs">Сан дахь нүүрс усны хэмжээнд эслэг ороогүй.</string>
+    <string name="meal_photo_heading">Хоолны зураг</string>
+    <string name="meal_review_heading">Хоолоо шалгах</string>
+    <string name="meal_local">Төхөөрөмж дээр</string>
+    <string name="meal_analyze">Зураг шинжлэх</string>
+    <string name="meal_reauth">Аппыг дахин эхлүүлэх эсвэл нэвтрэх хугацаа дуусахад дахин нэвтэрнэ үү.</string>
+    <string name="meal_ingredients">Орц</string>
 </resources>

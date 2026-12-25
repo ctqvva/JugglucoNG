@@ -24,4 +24,10 @@
     <string name="meal_speak">Mów</string>
     <string name="meal_hint_failed">Nie udało się zastosować szczegółu. Edytuj składniki ręcznie.</string>
     <string name="meal_catalog_carbs">Wartości węglowodanów w katalogu nie obejmują błonnika.</string>
+    <string name="meal_photo_heading">Zdjęcie posiłku</string>
+    <string name="meal_review_heading">Sprawdź posiłek</string>
+    <string name="meal_local">Na urządzeniu</string>
+    <string name="meal_analyze">Analizuj zdjęcie</string>
+    <string name="meal_reauth">Po ponownym uruchomieniu aplikacji lub wygaśnięciu sesji zaloguj się ponownie.</string>
+    <string name="meal_ingredients">Składniki</string>
 </resources>

@@ -7,7 +7,8 @@ import android.graphics.Matrix
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import com.google.mlkit.genai.common.FeatureStatus
-import com.google.mlkit.genai.prompt.generateTypedContentRequest
+import com.google.mlkit.genai.prompt.ImagePart
+import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.content
 import com.google.mlkit.genai.prompt.Candidate
@@ -72,15 +73,18 @@ internal suspend fun nanoMeal(frames: List<Bitmap>, prompt: String, download: Bo
             else -> throw NanoUnavailable()
         }
         require(frames.size <= 2)
-        val input = content {
-            frames.forEach { image(it) }
-            text(prompt)
+        // Use the ordinary prompt API for Nano versions without typed generation.
+        val request = when (frames.size) {
+            0 -> generateContentRequest(TextPart(prompt)) {}
+            1 -> generateContentRequest(ImagePart(frames.single()), TextPart(prompt)) {}
+            else -> generateContentRequest(content {
+                frames.forEach { image(it) }
+                text(prompt)
+            }) {}
         }
-        val base = generateContentRequest(input) { temperature = 0.1f }
-        val request = generateTypedContentRequest(generateContentRequest = base, outputClass = MealPlate::class)
         val candidate = model.generateContent(request).candidates.single()
         check(candidate.finishReason == null || candidate.finishReason == Candidate.FinishReason.STOP)
-        return requireNotNull(candidate.response).checked()
+        return readPlate(candidate.text)
     } finally {
         model.close()
     }

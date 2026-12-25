@@ -1,7 +1,13 @@
 package tk.glucodata.ui.journal
 
 import android.app.Application
+import android.content.ComponentName
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.ServiceConnection
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,6 +21,27 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @Config(sdk = [33], application = Application::class)
 class MealPipelineTests {
+    @Test fun nanoDisconnectFailsPendingRequestWithoutRebinding() = runBlocking {
+        var binds = 0
+        var unbinds = 0
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun bindService(intent: Intent, conn: ServiceConnection, flags: Int): Boolean {
+                binds++
+                return true
+            }
+            override fun unbindService(conn: ServiceConnection) { unbinds++ }
+        }
+        MealEngine(context, gemma = false).use { engine ->
+            val request = async(start = CoroutineStart.UNDISPATCHED) {
+                runCatching { engine.run(emptyList(), "test") }.exceptionOrNull()
+            }
+            engine.onServiceDisconnected(ComponentName(context, MealInferenceService::class.java))
+            assertTrue(request.await() is IllegalStateException)
+        }
+        assertEquals(1, binds)
+        assertEquals(1, unbinds)
+    }
+
     @Test fun shippedCatalogSeparatesDryWeightsFromVisualMass() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val catalog = MealCatalog.get(app)

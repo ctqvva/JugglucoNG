@@ -24,4 +24,10 @@
     <string name="meal_speak">Гаварыць</string>
     <string name="meal_hint_failed">Не ўдалося прымяніць удакладненне. Змяніце складнікі ўручную.</string>
     <string name="meal_catalog_carbs">Вугляводы ў даведніку пададзены без клятчаткі.</string>
+    <string name="meal_photo_heading">Фота ежы</string>
+    <string name="meal_review_heading">Праверце ежу</string>
+    <string name="meal_local">На прыладзе</string>
+    <string name="meal_analyze">Распазнаць ежу</string>
+    <string name="meal_reauth">Пасля перазапуску праграмы або заканчэння сеанса ўвайдзіце зноў.</string>
+    <string name="meal_ingredients">Інгрэдыенты</string>
 </resources>

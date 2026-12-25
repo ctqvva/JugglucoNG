@@ -24,4 +24,10 @@
     <string name="meal_speak">Hovoriť</string>
     <string name="meal_hint_failed">Podrobnosť sa nepodarilo použiť. Upravte prísady priamo.</string>
     <string name="meal_catalog_carbs">Sacharidy v katalógu nezahŕňajú vlákninu.</string>
+    <string name="meal_photo_heading">Fotka jedla</string>
+    <string name="meal_review_heading">Skontrolovať jedlo</string>
+    <string name="meal_local">V zariadení</string>
+    <string name="meal_analyze">Analyzovať fotku</string>
+    <string name="meal_reauth">Po reštarte aplikácie alebo skončení platnosti relácie sa znova prihláste.</string>
+    <string name="meal_ingredients">Zložky</string>
 </resources>

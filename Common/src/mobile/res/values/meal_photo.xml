@@ -24,4 +24,10 @@
     <string name="meal_speak">Speak</string>
     <string name="meal_hint_failed">Couldn’t apply the detail. Edit the ingredients directly.</string>
     <string name="meal_catalog_carbs">Catalog carbs exclude fibre.</string>
+    <string name="meal_photo_heading">Meal photo</string>
+    <string name="meal_review_heading">Review meal</string>
+    <string name="meal_local">On device</string>
+    <string name="meal_analyze">Analyze photo</string>
+    <string name="meal_reauth">Sign in again after an app restart or when your session expires.</string>
+    <string name="meal_ingredients">Ingredients</string>
 </resources>

@@ -24,4 +24,10 @@
     <string name="meal_speak">说话</string>
     <string name="meal_hint_failed">无法应用补充信息。请直接编辑食材。</string>
     <string name="meal_catalog_carbs">食物库中的碳水化合物不含膳食纤维。</string>
+    <string name="meal_photo_heading">餐食照片</string>
+    <string name="meal_review_heading">核对餐食</string>
+    <string name="meal_local">设备端</string>
+    <string name="meal_analyze">分析照片</string>
+    <string name="meal_reauth">应用重启或会话过期后，请重新登录。</string>
+    <string name="meal_ingredients">食材</string>
 </resources>

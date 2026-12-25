@@ -4,6 +4,9 @@ package tk.glucodata.ui.journal
 
 import android.Manifest
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
@@ -44,6 +47,9 @@ import tk.glucodata.R
 private const val GEMMA_SIZE = "2.48 GB"
 internal const val CHAT_GPT = "ChatGPT"
 private const val GEMMA = "Gemma 4 E2B"
+private const val NANO = "Gemini Nano"
+private const val LOCAL_GPU = "GPU"
+private enum class Provider { NANO, GEMMA, CHATGPT }
 
 @Composable
 internal fun MealPhotoAction(onConfirmed: (String) -> Unit) {
@@ -63,7 +69,9 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var photo by remember { mutableStateOf<Bitmap?>(null) }
     var foods by remember { mutableStateOf<MealResult?>(null) }
-    var gemma by remember { mutableStateOf(false) }
+    var provider by remember { mutableStateOf(Provider.NANO) }
+    val gemma = provider == Provider.GEMMA
+    val cloud = provider == Provider.CHATGPT
     var modelReady by remember { mutableStateOf(context.mealModel().exists()) }
     var removeModel by remember { mutableStateOf(false) }
     var offerDownload by remember { mutableStateOf(false) }
@@ -125,7 +133,7 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
     }
     if (cameraOpen) {
         MealPhotoCamera(
-            gemma = gemma,
+            gemma = gemma, manual = cloud,
             onReview = { image, answer ->
                 cameraOpen = false
                 photo = image
@@ -169,7 +177,7 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                         context.cleanAbandonedMealDownload()
                         check(removed)
                     }
-                    gemma = false
+                    if (gemma) provider = Provider.NANO
                     modelReady = false
                 }
             }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.delete)) }
@@ -192,7 +200,7 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                         progress = 0f
                         context.downloadMealModel { progress = it }
                         modelReady = true
-                        gemma = true
+                        provider = Provider.GEMMA
                     } finally { progress = null }
                 }
             }) { Text(stringResource(R.string.app_updates_action_download)) }
@@ -203,7 +211,7 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
             }
         }
     )
-    MealScreen(::back) {
+    MealScreen(R.string.meal_photo_heading, ::back) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState().scrollsUnderTopBar())
                 .padding(20.dp),
@@ -212,6 +220,39 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
             val bitmap = photo
             val prompt = mealPrompt(context.resources.configuration.locales[0].toLanguageTag())
             if (bitmap != null) MealPreview(bitmap)
+            if (!busy) {
+                Text(stringResource(R.string.model), style = MaterialTheme.typography.titleMedium)
+                val local = stringResource(R.string.meal_local)
+                fun select(next: Provider) {
+                    provider = next
+                    error = null
+                }
+                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Column(Modifier.selectableGroup()) {
+                        ProviderRow(NANO, local, provider == Provider.NANO, { select(Provider.NANO) })
+                        if (supportsMealModel()) {
+                            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                            if (modelReady) {
+                                ProviderRow(GEMMA, "$local · $LOCAL_GPU", gemma, { select(Provider.GEMMA) }) {
+                                    IconButton(onClick = { removeModel = true }, shapes = IconButtonDefaults.shapes()) {
+                                        Icon(Symbols.DeleteFilled, contentDescription = stringResource(R.string.delete))
+                                    }
+                                }
+                            } else {
+                                TextButton(shapes = ButtonDefaults.shapes(), onClick = { offerDownload = true },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
+                                    Icon(Symbols.DownloadFilled, contentDescription = stringResource(R.string.app_updates_action_download))
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(GEMMA + " · " + GEMMA_SIZE, Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                        ProviderRow(CHAT_GPT, stringResource(if (signedIn) R.string.mq_account_status_signed_in
+                            else R.string.clarity_not_signed_in), cloud, { select(Provider.CHATGPT) })
+                    }
+                }
+            }
             error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
             when {
                 busy -> {
@@ -220,7 +261,6 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                     else LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                 }
                 bitmap == null -> {
-                    Text(if (gemma) GEMMA else stringResource(R.string.meal_photo_nano), style = MaterialTheme.typography.titleMedium)
                     PhotoButton(stringResource(R.string.meal_photo_camera), Symbols.PhotoCameraFilled, primary = true) {
                         if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                             cameraOpen = true
@@ -234,8 +274,9 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                         }
                     }
                 }
-                else -> {
-                    PhotoButton(if (gemma) GEMMA else stringResource(if (download) R.string.meal_photo_download else R.string.meal_photo_nano)) {
+                !cloud -> {
+                    PhotoButton(stringResource(if (!gemma && download) R.string.meal_photo_download else R.string.meal_analyze),
+                        primary = true) {
                         runTask {
                             val frame = withContext(Dispatchers.Default) { bitmap.modelSize() }
                             val session = if (gemma) MealEngine(context.applicationContext) else null
@@ -246,31 +287,17 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                     }
                 }
             }
-            if (!busy) {
-                if (supportsMealModel()) {
-                    if (modelReady) {
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text(GEMMA + " · GPU", Modifier.weight(1f))
-                            Switch(checked = gemma, onCheckedChange = { gemma = it })
-                            IconButton(onClick = { removeModel = true }, shapes = IconButtonDefaults.shapes()) {
-                                Icon(Symbols.DeleteFilled, contentDescription = stringResource(R.string.delete))
-                            }
-                        }
-                    } else TextButton(shapes = ButtonDefaults.shapes(), onClick = { offerDownload = true }) {
-                        Icon(Symbols.DownloadFilled, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(GEMMA + " · " + GEMMA_SIZE)
-                    }
-                }
-                HorizontalDivider()
-                Text(CHAT_GPT, style = MaterialTheme.typography.titleMedium)
+            if (!busy && cloud) {
                 Text(stringResource(R.string.meal_photo_cloud), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val denial = loginDenied
                 if (!signedIn && denial != null) {
                     Text(stringResource(denial), color = MaterialTheme.colorScheme.error)
                 } else if (!signedIn) {
-                    PhotoButton(stringResource(R.string.meal_photo_login)) {
+                    if (registration == ChatGptSignIn.Registration.VERIFIED) {
+                        Text(stringResource(R.string.meal_reauth), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    PhotoButton(stringResource(R.string.meal_photo_login), primary = bitmap != null) {
                         runTask(R.string.status_connection_failed) {
                             try {
                                 ChatGptSignIn.connect(context)
@@ -284,7 +311,7 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                         }
                     }
                 } else if (bitmap != null) {
-                    PhotoButton(stringResource(R.string.meal_photo_send)) {
+                    PhotoButton(stringResource(R.string.meal_photo_send), primary = true) {
                         val token = ChatGptSignIn.token()
                         if (token == null) {
                             signedIn = false
@@ -298,8 +325,6 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                             }
                         }
                     }
-                } else {
-                    Text(stringResource(R.string.mq_account_status_signed_in))
                 }
                 if (signedIn || registration == ChatGptSignIn.Registration.VERIFIED ||
                     (registration == ChatGptSignIn.Registration.PENDING && denial == null)
@@ -312,7 +337,7 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                     },
                     shapes = ButtonDefaults.shapes()
                 ) {
-                    Text(stringResource(if (registration == ChatGptSignIn.Registration.PENDING) {
+                    Text(stringResource(if (!signedIn) {
                         R.string.forget
                     } else R.string.mq_account_sign_out_action))
                 }
@@ -325,20 +350,39 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                     shapes = ButtonDefaults.shapes()
                 ) { Text(stringResource(R.string.meal_photo_privacy)) }
             }
-            TextButton(onClick = dismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.cancel)) }
+            if (busy) TextButton(onClick = dismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.cancel)) }
         }
     }
 }
 
 @Composable
-internal fun MealScreen(back: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun MealScreen(title: Int, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         AppScaffold(
             modifier = Modifier.fillMaxSize().imePadding(),
-            topBar = { AppTopBar(title = stringResource(R.string.journal_type_food) + " · " + stringResource(R.string.photo), onNavigateBack = back) }
+            topBar = { AppTopBar(title = stringResource(title), onNavigateBack = back) }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding), content = content)
         }
+    }
+}
+
+@Composable
+private fun ProviderRow(
+    title: String, subtitle: String, selected: Boolean, choose: () -> Unit,
+    trailing: @Composable () -> Unit = {}
+) {
+    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).selectable(selected, role = Role.RadioButton, onClick = choose)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            RadioButton(selected, onClick = null)
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        trailing()
     }
 }
 

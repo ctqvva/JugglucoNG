@@ -24,4 +24,10 @@
     <string name="meal_speak">Hadal</string>
     <string name="meal_hint_failed">Faahfaahinta lama adeegsan karin. Si toos ah u beddel maaddooyinka.</string>
     <string name="meal_catalog_carbs">Kaarbohaydraytyada ku jira liiska kuma jirto faybarku.</string>
+    <string name="meal_photo_heading">Sawirka cuntada</string>
+    <string name="meal_review_heading">Hubi cuntada</string>
+    <string name="meal_local">Qalabkan</string>
+    <string name="meal_analyze">Falanqee sawirka</string>
+    <string name="meal_reauth">Mar kale gal marka abka dib loo furo ama uu wakhtiga fadhigu dhammaado.</string>
+    <string name="meal_ingredients">Waxyaabaha cuntada ku jira</string>
 </resources>

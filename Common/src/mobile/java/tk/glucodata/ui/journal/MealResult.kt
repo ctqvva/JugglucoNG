@@ -2,9 +2,6 @@ package tk.glucodata.ui.journal
 
 import android.content.Context
 import android.graphics.Bitmap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 
 internal const val UNKNOWN_VESSEL = "unknown"
 
@@ -25,8 +22,8 @@ internal suspend fun analyzeLocal(
     prior: MealPlate? = null, hint: String? = null, download: Boolean = false
 ): MealResult? {
     val prompt = componentPrompt(prior, hint)
-    val plate = if (session != null) session.run(frames, prompt) else withContext(Dispatchers.IO) {
-        withTimeout(if (download) 600_000L else 90_000L) { nanoMeal(frames, prompt, download) }
+    val plate = if (session != null) session.run(frames, prompt) else {
+        MealEngine(context.applicationContext, gemma = false).use { it.run(frames, prompt, download) }
     } ?: return null
     val catalog = MealCatalog.get(context)
     return MealResult(plate.vessel, plate.items.map { catalog.ground(it) }, gemma = session != null)

@@ -71,6 +71,7 @@ class MealPhotoDialogTests {
         compose.mainClock.advanceTimeBy(1500)
         compose.onNodeWithText("Estimate carbs from a photo").performScrollTo().performClick()
         compose.onNodeWithText("Take a photo").assertExists()
+        compose.onNodeWithText("ChatGPT").performScrollTo().performClick()
         compose.onNodeWithText("Continue with ChatGPT").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Send photo to ChatGPT").assertDoesNotExist()
     }
@@ -85,14 +86,15 @@ class MealPhotoDialogTests {
         file.writeText("""{"host":"test-host","client":"previous-account","subject":"test-subject"}""")
         assertEquals(ChatGptSignIn.Registration.VERIFIED, runBlocking { ChatGptSignIn.registrationState(context) })
         compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithText("ChatGPT").performScrollTo().performClick()
         compose.waitForIdle()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText("Sign out")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Sign out").performScrollTo().performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(hasText("Forget")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Forget").performScrollTo().performClick()
         compose.waitUntil(5000) {
             compose.onAllNodes(hasText("Continue with ChatGPT")).fetchSemanticsNodes().isNotEmpty() &&
-                compose.onAllNodes(hasText("Sign out")).fetchSemanticsNodes().isEmpty()
+                compose.onAllNodes(hasText("Forget")).fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithText("Sign out").assertDoesNotExist()
+        compose.onNodeWithText("Forget").assertDoesNotExist()
         assertEquals("""{"host":"test-host"}""", file.readText())
     }
 
@@ -105,6 +107,7 @@ class MealPhotoDialogTests {
             JugglucoTheme(ThemeMode.LIGHT) { MealPhotoAction { error("Unexpected confirmation") } }
         }
         compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithText("ChatGPT").performScrollTo().performClick()
         compose.onNodeWithText("Continue with ChatGPT").performScrollTo().performClick()
         val warning = "ChatGPT limited sign-in attempts (HTTP 429). Try again later."
         compose.waitUntil(5000) { compose.onAllNodes(hasText(warning)).fetchSemanticsNodes().isNotEmpty() }
@@ -122,6 +125,7 @@ class MealPhotoDialogTests {
             JugglucoTheme(ThemeMode.DARK) { MealPhotoAction { error("Unexpected confirmation") } }
         }
         compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithText("ChatGPT").performScrollTo().performClick()
         compose.onNodeWithText("Continue with ChatGPT").performScrollTo().performClick()
         compose.waitUntil(5000) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -203,9 +207,47 @@ class MealPhotoDialogTests {
         compose.onNodeWithText("Estimate carbs from a photo").performClick()
         compose.onNodeWithText("Take a photo").assertExists()
         capture("picker")
-        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithContentDescription("Navigate back").performClick()
         compose.onNode(isDialog()).assertDoesNotExist()
         assertNull(applied)
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w360dp-h760dp-xhdpi")
+    fun installedModelIsAnExplicitChoiceAndNeverOpensLogin() {
+        val app = RuntimeEnvironment.getApplication()
+        app.mealModel().writeText("fixture")
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) { MealPhotoAction { error("Unexpected confirmation") } }
+        }
+        compose.onNodeWithText("Оценить углеводы по фото").performClick()
+        compose.onNodeWithText("Gemma 4 E2B").performClick()
+        compose.onNodeWithText("Фото еды").assertIsDisplayed()
+        compose.onNodeWithText("Gemini Nano").assertIsDisplayed()
+        capture("picker-ru")
+        compose.onNodeWithText("ChatGPT").performClick()
+        compose.onNodeWithText("Продолжить с ChatGPT").performScrollTo().assertIsDisplayed()
+        assertNull(shadowOf(app).peekNextStartedActivity())
+    }
+
+    @Test fun compactReviewKeepsVerificationVisibleAndHidesRawMetadata() {
+        val bitmap = Bitmap.createBitmap(320, 160, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.GRAY) }
+        val meal = runBlocking {
+            val catalog = MealCatalog.get(RuntimeEnvironment.getApplication())
+            MealResult("wooden cutting board", listOf("cucumber", "orange", "cracker").map {
+                catalog.ground(MealIngredient(it, "unknown", 100))
+            })
+        }
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) { MealPhotoReview(bitmap, meal, {}) { error("Unexpected confirmation") } }
+        }
+        compose.onNodeWithText("wooden cutting board").assertDoesNotExist()
+        compose.onNodeWithText("SR 168409", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Verified carbs (g)").assertIsDisplayed()
+        compose.onNodeWithText("Confirm").assertIsDisplayed().assertIsNotEnabled()
+        capture("ingredients")
+        compose.onNodeWithText("Cucumber · 100 g").performClick()
+        compose.onNodeWithText("SR 168409", substring = true).assertExists()
     }
 
     @Test fun portionEditRecomputesCatalogTotalAndClearsPriorConfirmation() {
@@ -218,7 +260,7 @@ class MealPhotoDialogTests {
                 MealPhotoReview(bitmap, MealResult("plate", listOf(line)), {}) { error("Unexpected confirmation") }
             }
         }
-        compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("44")
+        compose.onNode(hasSetTextAction()).performTextReplacement("44")
         compose.onNodeWithText("Penne · 150 g").performScrollTo().performClick()
         compose.onNodeWithText("+25").performScrollTo().performClick()
         compose.onNodeWithText("Penne · 175 g").assertExists()
@@ -245,7 +287,7 @@ class MealPhotoDialogTests {
         compose.onNodeWithText("Estimated carbs 42–65 g").assertExists()
         compose.onNodeWithText("Confirm").assertIsNotEnabled()
         capture("review")
-        val field = compose.onNode(hasSetTextAction()).performScrollTo()
+        val field = compose.onNode(hasSetTextAction())
         field.performTextReplacement("42–65")
         compose.onNodeWithText("Confirm").assertIsNotEnabled()
         field.performTextReplacement("28,5")
