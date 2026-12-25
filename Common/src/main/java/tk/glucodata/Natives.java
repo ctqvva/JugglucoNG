@@ -774,7 +774,7 @@ public class Natives {
         public static native byte[] getmynetinfo(String name, boolean create, int watchhassensor, boolean galaxy,
                         int setnums);
 
-        public static native boolean setmynetinfo(String name, byte[] jar, boolean galaxy);
+        public static native boolean setmynetinfo(String name, byte[] jar, boolean galaxy, boolean preserveBluetooth);
 
         public static native long lastglucosetime();
 

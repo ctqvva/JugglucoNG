@@ -277,7 +277,16 @@ class MessageReceiver: WearableListenerService() {
                     }
 
                     val phoneRadioWasEnabled = !isWearable && Natives.getusebluetooth()
-                    val applied = Natives.setmynetinfo(name, data, galaxy)
+                    // Native netinfo has a legacy device-global watchsensor bit.
+                    // During per-sensor arbitration it must not write even a
+                    // temporary global Bluetooth-off flag: updateDevices can
+                    // observe it and destroy every unrelated GATT.
+                    val preserveBluetooth = if (isWearable) {
+                        AutoSensorSwitch.isEnabled() || WearSensorClaim.isDirectRequested()
+                    } else AutoSensorSwitch.isEnabled() ||
+                        WearProtocol.supportsRouteControl(sourceId) == true ||
+                        SensorOwnershipRuntime.keepPhoneRadioArmed(sourceId)
+                    val applied = Natives.setmynetinfo(name, data, galaxy, preserveBluetooth)
                     if (!isWearable && !Natives.getusebluetooth() &&
                         SensorOwnershipRuntime.keepPhoneRadioArmed(sourceId) &&
                         shouldRestorePhoneCompanionRadio(phoneRadioWasEnabled, Natives.directsensorwatch(name))

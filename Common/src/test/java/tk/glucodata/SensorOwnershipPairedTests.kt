@@ -27,6 +27,7 @@ class SensorOwnershipPairedTests {
         var lastReadingMs = 0L
         private var peer: PeerReport? = null
         private var falseSince: Long? = null
+        private var directLease: DirectWatchLease? = null
 
         fun read(now: Long) {
             seenAt = now
@@ -60,10 +61,18 @@ class SensorOwnershipPairedTests {
         }
 
         /** One reconcile pass; returns whether this device reads the sensor. */
-        fun reconcile(now: Long, intent: Intent = Intent.TAKE, yieldUntilMs: Long = 0L): Boolean {
+        fun reconcile(now: Long, intent: Intent = Intent.TAKE, yieldUntilMs: Long = 0L,
+                      boundedDirect: Boolean = false, peerAvailable: Boolean = true): Boolean {
+            val effectiveIntent = if (!isPhone && boundedDirect && intent == Intent.PREFER) {
+                val currentPeer = served(now)?.takeIf { now - it.receivedAtMs in 0L..silentAfter }
+                val lease = resolveDirectWatchLease(directLease, now, 180_000L, peerAvailable, currentPeer,
+                    owns(now) && seenAt != null)
+                directLease = lease
+                if (lease.phase == DirectWatchPhase.PHONE_FALLBACK) Intent.NEVER else intent
+            } else intent
             val shouldRead = SensorOwnershipPolicy.shouldReadLocally(
                 isPhone = isPhone,
-                intent = intent,
+                intent = effectiveIntent,
                 yieldUntilMs = yieldUntilMs,
                 localHasConnection = owns(now),
                 localLastReadingMs = lastReadingMs,
@@ -85,6 +94,112 @@ class SensorOwnershipPairedTests {
     private fun exchange(phone: Device, watch: Device, now: Long) {
         watch.hear(phone, now)
         phone.hear(watch, now)
+    }
+
+    @Test
+    fun failedDirectAcquisitionGivesPhoneExclusiveFallbackAndOnlyRetriesItsAssignedLane() {
+        val primaryPhone = Device(true)
+        val primaryWatch = Device(false)
+        val secondaryPhone = Device(true)
+        val secondaryWatch = Device(false)
+        primaryPhone.gattConnected = true
+        primaryPhone.read(start)
+        secondaryPhone.gattConnected = true
+        secondaryPhone.read(start)
+        exchange(primaryPhone, primaryWatch, start)
+        exchange(secondaryPhone, secondaryWatch, start)
+        assertFalse(secondaryWatch.reconcile(start))
+        fun checkSecondary(t: Long) {
+            secondaryPhone.read(t)
+            exchange(secondaryPhone, secondaryWatch, t)
+            assertTrue(secondaryPhone.reconcile(t))
+            assertFalse(secondaryWatch.reconcile(t))
+        }
+        val window = resolveYieldWindow(Intent.YIELD, false, false, null, start, 180_000, 900_000)
+        assertFalse(primaryPhone.reconcile(start, Intent.YIELD, window.deadlineMs))
+        assertTrue(primaryWatch.reconcile(start, Intent.PREFER, boundedDirect = true))
+        primaryWatch.gattConnected = true  // GATT never delivers a reading
+        exchange(primaryPhone, primaryWatch, start + 60_000)
+        assertTrue(primaryWatch.reconcile(start + 60_000, Intent.PREFER, boundedDirect = true))
+        checkSecondary(start + 60_000)
+
+        // At the deadline the phone hasn't yet accepted anything. Watch must
+        // nevertheless relinquish BLE so the phone can attempt exclusively.
+        val expired = start + 180_000
+        exchange(primaryPhone, primaryWatch, expired)
+        assertTrue(primaryPhone.reconcile(expired, Intent.YIELD, window.deadlineMs))
+        assertFalse(primaryWatch.reconcile(expired, Intent.PREFER, boundedDirect = true))
+        assertTrue(primaryWatch.released)
+        checkSecondary(expired)
+        primaryPhone.gattConnected = true
+        val proof = expired + 60_000
+        primaryPhone.read(proof)
+        exchange(primaryPhone, primaryWatch, proof)
+        assertFalse(primaryWatch.reconcile(proof, Intent.PREFER, boundedDirect = true))
+        // Repeated reports don't restart the acquisition lease; the phone holds
+        // the lane until its actual scheduled attempt to offer it back.
+        repeat(5) { n ->
+            val t = proof + (n + 1) * 60_000L
+            exchange(primaryPhone, primaryWatch, t)
+            assertFalse(primaryWatch.reconcile(t, Intent.PREFER, boundedDirect = true))
+            checkSecondary(t)
+        }
+
+        val retry = start + 900_000
+        primaryPhone.read(retry - 1_000)
+        val secondWindow = resolveYieldWindow(Intent.YIELD, false, false, start, retry, 180_000, 900_000)
+        assertFalse(primaryPhone.reconcile(retry, Intent.YIELD, secondWindow.deadlineMs))
+        exchange(primaryPhone, primaryWatch, retry)
+        assertFalse(primaryWatch.reconcile(retry, Intent.PREFER, boundedDirect = true))
+        assertTrue(primaryWatch.reconcile(retry + confirmMs, Intent.PREFER, boundedDirect = true))
+        primaryWatch.gattConnected = true
+        primaryWatch.read(retry + 60_000)
+        exchange(primaryPhone, primaryWatch, retry + 60_000)
+        assertFalse(primaryPhone.reconcile(retry + 60_000, Intent.YIELD))
+        assertTrue(primaryWatch.reconcile(retry + 60_000, Intent.PREFER, boundedDirect = true))
+        checkSecondary(retry + 60_000)
+
+        // Losing a proven watch lane also gives the phone noncompeting recovery.
+        primaryWatch.gattConnected = false
+        assertFalse(primaryWatch.reconcile(retry + 61_000, Intent.PREFER, boundedDirect = true))
+        // But loss of the peer never leaves the watch paused for its lease.
+        assertTrue(primaryWatch.reconcile(retry + 62_000, Intent.PREFER, boundedDirect = true, peerAvailable = false))
+        checkSecondary(retry + 62_000)
+    }
+
+    @Test
+    fun failedPhoneRecoveryDoesNotLeaveDirectWatchOffForeverWithoutFreshProof() {
+        val watch = Device(false)
+        val phone = Device(true)
+        exchange(phone, watch, start)
+        assertTrue(watch.reconcile(start, Intent.PREFER, boundedDirect = true))
+        val failed = start + 180_000
+        exchange(phone, watch, failed)
+        assertFalse(watch.reconcile(failed, Intent.PREFER, boundedDirect = true))
+        repeat(2) { n ->
+            val t = failed + (n + 1) * 60_000L
+            exchange(phone, watch, t)
+            assertFalse(watch.reconcile(t, Intent.PREFER, boundedDirect = true))
+        }
+        val retry = failed + 180_000
+        exchange(phone, watch, retry)
+        assertTrue(watch.reconcile(retry, Intent.PREFER, boundedDirect = true))
+    }
+
+    @Test
+    fun repeatedOldPhoneSampleCannotExtendFailedFallbackLease() {
+        val old = PeerReport(true, start - 60_000, start)
+        val acquisition = resolveDirectWatchLease(null, start, 180_000, true, old, false)
+        val fallback = resolveDirectWatchLease(acquisition, start + 180_000, 180_000, true,
+            old.copy(receivedAtMs = start + 180_000), false)
+        assertEquals(DirectWatchPhase.PHONE_FALLBACK, fallback.phase)
+        assertFalse(fallback.phoneProved)
+        val repeated = resolveDirectWatchLease(fallback, start + 240_000, 180_000, true,
+            old.copy(receivedAtMs = start + 240_000), false)
+        assertEquals(fallback, repeated)
+        assertEquals(DirectWatchPhase.ACQUIRING,
+            resolveDirectWatchLease(repeated, start + 360_000, 180_000, true,
+                old.copy(receivedAtMs = start + 360_000), false).phase)
     }
 
     @Test

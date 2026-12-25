@@ -119,6 +119,7 @@ object WearSensorClaim {
     }
 
     @Volatile private var directRequested = false
+    @Volatile private var acquisitionDeferred = false
     @Volatile private var state = WearSensorClaimState.PHONE_OWNS
     @Volatile private var requestedAtMs = 0L
     @Volatile private var localReadingSerial: String? = null
@@ -153,6 +154,7 @@ object WearSensorClaim {
         // Equal desired state, even in a newer command, must not restart a working acquisition.
         if (unchanged) return true
         directRequested = enabled
+        acquisitionDeferred = false
         requestedAtMs = if (enabled) System.currentTimeMillis() else 0L
         clearLocalReadingLocked()
         lastWaitingReason = ""
@@ -311,12 +313,12 @@ object WearSensorClaim {
      */
     @JvmStatic
     fun onLocalReadingAccepted(serial: String?, sampleTimeMs: Long = 0L) {
-        if (!Applic.isWearable || serial.isNullOrBlank()) return
-        if (!directRequested || state == WearSensorClaimState.CONNECTED || !prefersSensor(serial)) return
+        if (!Applic.isWearable || serial.isNullOrBlank() || SensorOwnershipRuntime.hasStoodDown(serial)) return
+        if (!directRequested || acquisitionDeferred || state == WearSensorClaimState.CONNECTED || !prefersSensor(serial)) return
         val acceptedAtMs = System.currentTimeMillis()
         synchronized(this) {
             if (
-                !directRequested ||
+                !directRequested || acquisitionDeferred ||
                 state == WearSensorClaimState.CONNECTED ||
                 acceptedAtMs < requestedAtMs
             ) {
@@ -333,6 +335,27 @@ object WearSensorClaim {
         checkClaim()
     }
 
+    /** Runtime yielded this particular Direct lane for the phone's recovery.
+     * Keep durable user intent while reporting the actual acquisition phase. */
+    internal fun onAcquisitionDeferred(serial: String, deferred: Boolean) {
+        if (!Applic.isWearable || !prefersSensor(serial)) return
+        synchronized(this) {
+            if (!directRequested || acquisitionDeferred == deferred) return
+            acquisitionDeferred = deferred
+            clearLocalReadingLocked()
+            monitor?.cancel(false)
+            monitor = null
+            requestedAtMs = System.currentTimeMillis()
+            transitionLocked(
+                if (deferred) WearSensorClaimState.PHONE_OWNS else WearSensorClaimState.REQUESTING,
+                if (deferred) "direct acquisition timed out; allowing phone recovery"
+                else "direct acquisition retry",
+            )
+            if (!deferred) scheduleMonitorLocked()
+        }
+        publishState()
+    }
+
     /** Called directly from the local Android GATT callback/transport close path. */
     @JvmStatic
     fun onLocalGattDisconnected(serial: String?) {
@@ -342,7 +365,7 @@ object WearSensorClaim {
 
         var publish = false
         synchronized(this) {
-            if (!directRequested) return
+            if (!directRequested || acquisitionDeferred) return
             val wasConnected = state == WearSensorClaimState.CONNECTED
             if (wasConnected) {
                 requestedAtMs = System.currentTimeMillis()
@@ -365,7 +388,7 @@ object WearSensorClaim {
         val readingSerial: String?
         val readingAcceptedAt: Long
         synchronized(this) {
-            if (!directRequested || state == WearSensorClaimState.CONNECTED) return
+            if (!directRequested || acquisitionDeferred || state == WearSensorClaimState.CONNECTED) return
             requestStart = requestedAtMs
             readingSerial = localReadingSerial
             readingAcceptedAt = localReadingAcceptedAtMs
@@ -414,7 +437,7 @@ object WearSensorClaim {
 
         synchronized(this) {
             if (
-                !directRequested ||
+                !directRequested || acquisitionDeferred ||
                 requestedAtMs != requestStart ||
                 state == WearSensorClaimState.CONNECTED ||
                 !callback.hasLocallyConnectedGatt()

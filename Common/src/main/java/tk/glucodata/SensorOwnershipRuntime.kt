@@ -175,6 +175,63 @@ internal fun resolveLocalOwnershipProof(
     return sinceReading <= connectedStaleMs
 }
 
+/** An explicit watch preference is not an unlimited BLE acquisition attempt.
+ * While the phone is reachable, give a failed acquisition a bounded phone-only
+ * recovery period. Once the phone proves a reading, wait for a real stand-down
+ * before retrying. An unreachable phone must never keep the watch paused. */
+internal enum class DirectWatchPhase { ACQUIRING, OWNED, PHONE_FALLBACK }
+internal data class DirectWatchLease(
+    val phase: DirectWatchPhase,
+    val startedAtMs: Long,
+    val phoneSampleBaselineMs: Long,
+    val phoneProved: Boolean = false,
+)
+
+internal fun resolveDirectWatchLease(
+    previous: DirectWatchLease?,
+    nowMs: Long,
+    windowMs: Long,
+    peerAvailable: Boolean,
+    peer: SensorOwnershipPolicy.PeerReport?,
+    localHasReadingProof: Boolean,
+): DirectWatchLease {
+    val peerSample = peer?.lastReadingMs?.coerceAtLeast(0L) ?: 0L
+    if (localHasReadingProof) return DirectWatchLease(DirectWatchPhase.OWNED, nowMs, peerSample)
+    fun acquiring() = DirectWatchLease(DirectWatchPhase.ACQUIRING, nowMs, peerSample)
+    val existing = previous?.takeUnless { nowMs < it.startedAtMs } ?: return acquiring()
+    if (!peerAvailable) return if (existing.phase != DirectWatchPhase.ACQUIRING) acquiring() else existing
+    // A repeated pre-attempt phone sample is not evidence that the fallback
+    // has worked. Compare only readings from the same peer, never its clock
+    // against ours. Genuine progress after release keeps the phone's lane.
+    val advancingPhoneProof = peer?.hasReadingProof == true &&
+        peerSample > existing.phoneSampleBaselineMs && peer.receivedAtMs >= existing.startedAtMs
+    // Once the watch loses previously proven ownership, the phone's completed
+    // yield window is already spent. Give it the same exclusive recovery period
+    // instead of starting another competing watch attempt.
+    if (existing.phase == DirectWatchPhase.OWNED) {
+        return DirectWatchLease(DirectWatchPhase.PHONE_FALLBACK, nowMs, peerSample)
+    }
+    return when (existing.phase) {
+        DirectWatchPhase.ACQUIRING -> if (nowMs - existing.startedAtMs >= windowMs) {
+            DirectWatchLease(DirectWatchPhase.PHONE_FALLBACK, nowMs,
+                maxOf(existing.phoneSampleBaselineMs, peerSample), advancingPhoneProof)
+        } else existing
+        DirectWatchPhase.PHONE_FALLBACK -> when {
+            advancingPhoneProof -> existing.copy(phoneProved = true)
+            existing.phoneProved && peer?.owns == false -> acquiring()
+            !existing.phoneProved && nowMs - existing.startedAtMs >= windowMs -> acquiring()
+            else -> existing
+        }
+        DirectWatchPhase.OWNED -> acquiring()
+    }
+}
+
+internal fun directWatchLeaseDeadline(lease: DirectWatchLease, windowMs: Long): Long =
+    when {
+        lease.phase == DirectWatchPhase.OWNED || lease.phoneProved -> 0L
+        else -> lease.startedAtMs + windowMs
+    }
+
 /** The state of one sensor's handover window; see [resolveYieldWindow]. */
 internal data class SensorYieldWindow(
     /** When the current handover attempt began, or null to forget it. */
@@ -426,6 +483,9 @@ object SensorOwnershipRuntime {
     @JvmStatic
     fun noteLocalReading(serial: String?, timestampMs: Long) {
         val target = serial?.trim()?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return
+        // A notification already queued when the lane was released may still
+        // reach a driver. It must not re-establish ownership for the next turn.
+        if (releaseState.isReleased(target)) return
         val now = System.currentTimeMillis()
         val stamp = if (timestampMs > 0L) timestampMs else now
         traceLocalRoute("local-live", target, owns = true)
@@ -591,6 +651,7 @@ object SensorOwnershipRuntime {
         executor.execute {
             runCatching {
                 if (Applic.isWearable) {
+                    directWatchLeases.clear()
                     // A later explicit Direct assignment wins for its sensor,
                     // without cancelling an unrelated automatic handback.
                     returningToPhone.entries.removeAll { WearSensorClaim.prefersSensor(it.value.sensor) }
@@ -628,7 +689,7 @@ object SensorOwnershipRuntime {
         if (!prefs.getBoolean("direct.$nodeId", false)) return false
         // Even a single-lane phone must remain capable of recovering from a
         // missing watch when the user explicitly enabled automatic switching.
-        if (AutoSensorSwitch.isEnabled()) return true
+        if (AutoSensorSwitch.isEnabled() || WearProtocol.supportsRouteControl(nodeId) == true) return true
         val target = WearRoutingRequest.assignedSensor(nodeId) ?: return false
         return runCatching { SensorBluetooth.mygatts()?.any {
             SensorIdentity.isUsableSensorId(it.SerialNumber) && (!it.pauseRequested() || hasStoodDown(it.SerialNumber)) &&
@@ -736,8 +797,10 @@ object SensorOwnershipRuntime {
     }
 
     private fun announceAndReconcile() {
-        announce()
+        // Publish the post-release state on this pass: otherwise the watch
+        // loses up to a minute of the phone's bounded acquisition window.
         reconcile()
+        announce()
     }
 
     /**
@@ -862,6 +925,26 @@ object SensorOwnershipRuntime {
     private val lastAnnounced = ConcurrentHashMap<String, Pair<Boolean, Boolean>>()
     private val lastAnnouncedAt = ConcurrentHashMap<String, Long>()
 
+    // Owned by the reconciliation executor, never the BLE callback threads.
+    private val directWatchLeases = mutableMapOf<String, DirectWatchLease>()
+    private val scheduledReconcileDeadlines = mutableMapOf<String, Long>()
+
+    private fun reconcileAt(lane: String, deadlineMs: Long, nowMs: Long) {
+        if (deadlineMs <= nowMs) {
+            scheduledReconcileDeadlines.remove(lane)
+            return
+        }
+        if (scheduledReconcileDeadlines[lane] == deadlineMs) return
+        scheduledReconcileDeadlines[lane] = deadlineMs
+        executor.schedule({
+            if (scheduledReconcileDeadlines[lane] == deadlineMs) {
+                scheduledReconcileDeadlines.remove(lane)
+                runCatching { announceAndReconcile() }
+                    .onFailure { Log.stack(LOG_ID, "acquisition deadline", it) }
+            }
+        }, deadlineMs - nowMs, TimeUnit.MILLISECONDS)
+    }
+
     private fun reconcile() {
         val now = System.currentTimeMillis()
         val companionEnabled = Applic.isWearable || MessageSender.outgoingAllowed()
@@ -882,6 +965,9 @@ object SensorOwnershipRuntime {
         val peerSilentAfterMs =
             if (autoSwitch) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
         if (!autoSwitch) returningToPhone.clear()
+        directWatchLeases.keys.removeAll { id ->
+            !Applic.isWearable || !WearSensorClaim.prefersSensor(id)
+        }
         phoneReturnUntil.entries.removeAll { !autoSwitch || it.value <= now }
         val phases = mutableMapOf<String, WatchReturnPhase>()
         val iterator = returningToPhone.iterator()
@@ -907,10 +993,25 @@ object SensorOwnershipRuntime {
             val peer = if (companionEnabled && !peerGone && returnPhase != WatchReturnPhase.FALLBACK) confirmedPeerReportFor(serial, now) else null
             val returnUntil = returning?.takeIf { returnPhase == WatchReturnPhase.WAITING }?.let { it.startMs + YIELD_WINDOW_MS }
             val ordinaryIntent = intentFor(serial, companionEnabled)
+            val holds = holdsSensor(serial, now)
             val intent = if (returnUntil != null) SensorOwnershipPolicy.Intent.YIELD
                          else if (!Applic.isWearable) phoneReturnIntent(ordinaryIntent, phoneReturnUntil[id], now)
-                         else ordinaryIntent
-            val holds = holdsSensor(serial, now)
+                         else if (ordinaryIntent == SensorOwnershipPolicy.Intent.PREFER) {
+                             // Only this assigned lane yields. An available phone gets
+                             // a genuine recovery window even before its first sample.
+                             val currentPeer = peer?.takeIf { now - it.receivedAtMs in 0L..peerSilentAfterMs }
+                             val reachable = undiscoverableForMs() < PEER_UNDISCOVERABLE_GRACE_MS &&
+                                 (currentPeer != null || MessageSender.getMessageSender()?.nodes.orEmpty().isNotEmpty())
+                             val lease = resolveDirectWatchLease(
+                                 directWatchLeases[id], now, YIELD_WINDOW_MS, reachable, currentPeer,
+                                 holds && localReadingSeenAt[id] != null,
+                             )
+                             directWatchLeases[id] = lease
+                             reconcileAt("watch:$id", directWatchLeaseDeadline(lease, YIELD_WINDOW_MS), now)
+                             val deferred = lease.phase == DirectWatchPhase.PHONE_FALLBACK
+                             WearSensorClaim.onAcquisitionDeferred(serial, deferred)
+                             if (deferred) SensorOwnershipPolicy.Intent.NEVER else ordinaryIntent
+                         } else ordinaryIntent
             val shouldRead = SensorOwnershipPolicy.shouldReadLocally(
                 isPhone = !Applic.isWearable,
                 intent = intent,
@@ -977,6 +1078,7 @@ object SensorOwnershipRuntime {
             retryIntervalMs = YIELD_RETRY_INTERVAL_MS,
         )
         if (window.startedAtMs == null) yieldWindows.remove(id) else yieldWindows[id] = window
+        reconcileAt("phone:$id", window.deadlineMs, now)
         window.logMessage?.let { Log.i(LOG_ID, it.replace("%s", id)) }
         return window.deadlineMs
     }
