@@ -385,6 +385,43 @@ class HistorySyncCoalescerTests {
     }
 
     @Test
+    fun windowSyncCappedFailuresRetainEarlierPendingCatchUpRequest() = runBlocking {
+        val coalescer = SensorSyncCoalescer()
+        val delays = mutableListOf<Long>()
+        var attempts = 0
+
+        val initial = coalescer.enqueueWindow(SERIAL, 50 * MINUTE_MS)!!
+        NativeWindowSyncRunner.drainWindowSync(
+            serial = SERIAL,
+            initialStartMs = initial,
+            coalescer = coalescer,
+            syncWindow = { startMs ->
+                attempts++
+                // On the final capped attempt, an older catch-up request (10m) arrives
+                // while the newer failed range (50m) is running.
+                val pendingRequest = if (attempts == NativeWindowSyncRunner.MAX_CONSECUTIVE_FAILED_FOLLOWUPS) {
+                    10 * MINUTE_MS
+                } else {
+                    50 * MINUTE_MS
+                }
+                coalescer.enqueueWindow(SERIAL, pendingRequest)
+                WindowSyncResult(
+                    parsedCount = 3,
+                    storedAny = false,
+                    failedAny = true,
+                    earliestFailedStartMs = startMs,
+                )
+            },
+            delayMs = { delays.add(it) },
+        )
+
+        assertEquals(NativeWindowSyncRunner.MAX_CONSECUTIVE_FAILED_FOLLOWUPS, attempts)
+        assertEquals(listOf(1_000L, 2_000L), delays)
+        // Next trigger must recover the earlier 10m pending request, not lose it to 50m.
+        assertEquals(10 * MINUTE_MS, coalescer.enqueueWindow(SERIAL, 80 * MINUTE_MS))
+    }
+
+    @Test
     fun abortReleasesInProgressStateAndPreservesOptionalFailedStart() {
         val coalescer = SensorSyncCoalescer()
 

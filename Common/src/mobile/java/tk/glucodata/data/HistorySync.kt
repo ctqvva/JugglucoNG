@@ -1120,21 +1120,28 @@ internal class SensorSyncCoalescer {
         }
 
         val pending = windowPendingStart.remove(serial)
-        if (allowPendingFollowUp && pending != null) {
+        if (pending != null) {
             val failedStart = windowFailedStart[serial]
-            return failedStart?.let { minOf(pending, it) } ?: pending
+            val earliest = failedStart?.let { minOf(pending, it) } ?: pending
+            if (allowPendingFollowUp) {
+                return earliest
+            }
+            windowFailedStart[serial] = earliest
         }
         windowInProgress.remove(serial)
         null
     }
 
     fun abortWindow(serial: String, failedStartMs: Long? = null) = synchronized(lock) {
-        if (failedStartMs != null) {
-            val clamped = failedStartMs.coerceAtLeast(0L)
-            val existingFailed = windowFailedStart[serial]
-            windowFailedStart[serial] = existingFailed?.let { minOf(it, clamped) } ?: clamped
+        val pending = windowPendingStart.remove(serial)
+        val retained = listOfNotNull(
+            windowFailedStart[serial],
+            failedStartMs?.coerceAtLeast(0L),
+            pending,
+        ).minOrNull()
+        if (retained != null) {
+            windowFailedStart[serial] = retained
         }
         windowInProgress.remove(serial)
-        windowPendingStart.remove(serial)
     }
 }

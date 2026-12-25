@@ -468,6 +468,54 @@ class SmoothedRecordedHistoryTests {
         assertEquals(listOf(point), repository.getDisplayHistoryFlowForStats(serial, start).first())
     }
 
+    @Test fun adjacentSealedReplicaMinutesAcrossMinuteBoundaryStayInvariantAcrossPreferences() = runBlocking {
+        val minute = 60_000L
+        val minuteZero = base + 120 * minute
+        val minuteOne = minuteZero + minute
+        // Nightscout sealed at 12:00:55 during outage; Clone caught up and sealed at 12:01:05
+        // (10s apart with identical glucose, crossing the minute boundary).
+        val follower = readings.first().copy(
+            timestamp = minuteZero + 55_000L,
+            sensorSerial = "NSF-TEST",
+            value = 120f,
+            rawValue = 120f,
+            source = tk.glucodata.GlucoseReadingSource.NIGHTSCOUT,
+            firstStoredAt = minuteZero + 56_000L,
+        )
+        val clone = follower.copy(
+            timestamp = minuteOne + 5_000L,
+            sensorSerial = serial,
+            value = 120f,
+            rawValue = 117f,
+            source = tk.glucodata.GlucoseReadingSource.CLONE_TURN,
+            firstStoredAt = minuteOne + 30_000L,
+        )
+        database.historyDao().insertAll(listOf(follower, clone))
+        database.readingDisplayDao().sealAll(
+            listOf(
+                ReadingDisplay(minuteZero, follower.sensorSerial, 141f, 0, 0, minuteZero),
+                ReadingDisplay(minuteOne, clone.sensorSerial, 152f, 0, 0, minuteOne),
+            )
+        )
+
+        for (preferred in listOf(serial, follower.sensorSerial, "other", null)) {
+            // Query covering both minutes keeps both distinct sealed samples.
+            val both = repository.getDisplayHistoryForStats(preferred, minuteZero)
+            assertEquals("both preferred=$preferred", listOf(follower.timestamp, clone.timestamp), both.map { it.timestamp })
+            assertEquals("both preferred=$preferred", listOf(follower.sensorSerial, clone.sensorSerial), both.map { it.sensorSerial })
+            assertEquals("both preferred=$preferred", listOf(141f, 152f), both.map { it.sealedDisplayValue })
+            assertEquals("both flow preferred=$preferred", both, repository.getDisplayHistoryFlowForStats(preferred, minuteZero).first())
+
+            // Query starting at the boundary (12:01:00) trims 12:00:55 and still keeps 12:01:05.
+            val boundary = repository.getDisplayHistoryForStats(preferred, minuteOne)
+            val point = boundary.single()
+            assertEquals("boundary preferred=$preferred", clone.timestamp, point.timestamp)
+            assertEquals("boundary preferred=$preferred", clone.sensorSerial, point.sensorSerial)
+            assertEquals("boundary preferred=$preferred", 152f, point.sealedDisplayValue)
+            assertEquals("boundary flow preferred=$preferred", boundary, repository.getDisplayHistoryFlowForStats(preferred, minuteOne).first())
+        }
+    }
+
     @Test fun visibleRecordedEndpointReconcilesOneRevisableSampleAcrossGrace() = runBlocking {
         val minute = 60_000L
         val start = ReadingDisplay.minuteOf(System.currentTimeMillis() - ReadingDisplay.sealGraceMs()) - minute

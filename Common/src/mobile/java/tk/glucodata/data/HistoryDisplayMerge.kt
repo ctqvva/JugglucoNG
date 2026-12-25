@@ -408,6 +408,11 @@ internal object HistoryDisplayMerge {
 
         val matched = BooleanArray(readings.size)
         val bestPartner = IntArray(readings.size)
+        val sealedStatsOwner = if (isSealedStatsOwner != null) {
+            BooleanArray(readings.size) { idx -> isSealedStatsOwner(readings[idx]) }
+        } else {
+            null
+        }
         val collapsed = ArrayList<HistoryReading>(readings.size)
         val winners = LinkedHashSet<HistoryReading>()
         var collapsedAny = false
@@ -435,7 +440,18 @@ internal object HistoryDisplayMerge {
                     val candidate = readings[j]
                     if (candidate.timestamp - current.timestamp > REPLICA_TIMESTAMP_TOLERANCE_MS) break
                     if (j != i && !matched[j]) {
-                        val valueDelta = replicatedDeliveryValueDelta(current, candidate)
+                        // A ±30 s replica pair can cross a minute boundary where each
+                        // endpoint owns a distinct sealed statistics minute. Never
+                        // collapse two distinct sealed minutes together.
+                        val distinctSealedMinutes = sealedStatsOwner != null &&
+                            sealedStatsOwner[i] &&
+                            sealedStatsOwner[j] &&
+                            ReadingDisplay.minuteOf(current.timestamp) != ReadingDisplay.minuteOf(candidate.timestamp)
+                        val valueDelta = if (distinctSealedMinutes) {
+                            null
+                        } else {
+                            replicatedDeliveryValueDelta(current, candidate)
+                        }
                         if (
                             valueDelta != null &&
                             (bestIndex < 0 || isBetterReplicaPair(
