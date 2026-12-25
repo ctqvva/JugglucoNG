@@ -181,6 +181,44 @@ internal object CloneTakeOverPolicy {
     }
 }
 
+/**
+ * Decides whether a Clone stream update may claim the receiver's primary sensor
+ * slot and display order.
+ *
+ * A stream update says nothing about which sensor the user wants first on this
+ * device: adopting is strictly blank-only. Any existing primary -- Nightscout
+ * or another cloud follower, a local BLE sensor, or another Clone sensor --
+ * keeps its primary role and display order.
+ */
+internal object ClonePrimarySelectionPolicy {
+    fun shouldAdoptPrimary(receiverPrimary: String?): Boolean =
+        receiverPrimary.isNullOrBlank()
+
+    fun reconcile(
+        sensorId: String?,
+        aliases: Set<String>,
+        currentEntries: Map<String, CloneTransport>?,
+        aliasesFor: (String) -> Set<String>,
+        blockLocalClone: (String) -> Unit,
+        resolvePrimary: () -> String?,
+        selectPrimary: (String) -> Unit,
+        moveToFront: (String) -> Unit,
+    ): Boolean {
+        if (sensorId.isNullOrBlank() || aliases.isEmpty()) return false
+        val entries = currentEntries ?: return false
+        val isClone = entries.keys.any { storedId -> aliasesFor(storedId).any { it in aliases } }
+        if (!isClone) return false
+
+        blockLocalClone(sensorId)
+
+        val receiverPrimary = resolvePrimary()
+        if (!shouldAdoptPrimary(receiverPrimary)) return false
+        selectPrimary(sensorId)
+        moveToFront(sensorId)
+        return true
+    }
+}
+
 /** Records which sensor files are being populated by the phone-to-phone clone path. */
 object CloneSensorRegistry {
     /** How long a quiet mirror keeps its claim on a sensor. */
@@ -512,30 +550,31 @@ object CloneSensorRegistry {
      * updates them in turn, so each update retired the other one; the loser came
      * back on the next roster rebuild as a plain local record the receiver then
      * tried to dial. Nothing in a stream update says which sensor the sender
-     * calls primary, so nothing here retires anything any more. What is kept: a
-     * receiver that was already following Clone and has no Clone sensor selected
-     * adopts this one, so the first sensor to arrive becomes the one shown.
-     * Once the user has a Clone sensor selected, their choice stands.
+     * calls primary, so nothing here retires anything any more.
+     *
+     * Adoption is strictly blank-only: when the receiver has no active primary
+     * sensor at all, it adopts [sensorId]. If the receiver already has any
+     * active primary sensor -- whether Nightscout or another follower, a local
+     * BLE sensor, or another Clone sensor -- the user's primary selection and
+     * display order stand.
      */
     @JvmStatic
     fun reconcilePrimaryCloneSensor(sensorId: String?) {
         val aliases = candidateKeys(sensorId)
-        if (sensorId == null || aliases.isEmpty()) return
+        if (sensorId.isNullOrBlank() || aliases.isEmpty()) return
         val currentEntries = whileReceptionEnabled {
             CloneSensorKeyCodec.decode(prefs()?.getString(KEY_SENSOR_IDS, null))
         } ?: return
-        val isClone = currentEntries.keys.any { storedId -> candidateKeys(storedId).any { it in aliases } }
-        if (!isClone) return
-
-        runCatching { SensorBluetooth.blockLocalCloneConnection(sensorId) }
-
-        val receiverPrimary = SensorIdentity.resolveMainSensor()
-        val primaryIsClone = currentEntries.keys.any { storedId ->
-            candidateKeys(storedId).any { it in candidateKeys(receiverPrimary) }
-        }
-        if (primaryIsClone) return
-        runCatching { SensorBluetooth.setCurrentSensorSelection(sensorId) }
-        runCatching { MultiSensorSelection.moveToFront(sensorId) }
+        ClonePrimarySelectionPolicy.reconcile(
+            sensorId = sensorId,
+            aliases = aliases,
+            currentEntries = currentEntries,
+            aliasesFor = ::candidateKeys,
+            blockLocalClone = { runCatching { SensorBluetooth.blockLocalCloneConnection(it) } },
+            resolvePrimary = { SensorIdentity.resolveMainSensor() },
+            selectPrimary = { runCatching { SensorBluetooth.setCurrentSensorSelection(it) } },
+            moveToFront = { runCatching { MultiSensorSelection.moveToFront(it) } },
+        )
     }
 
     @JvmStatic
