@@ -49,9 +49,17 @@ handshake: it scans the saved address for an advertisement carrying one and retr
 
 No MTU request is made (vendor behaviour); `onMtuChanged` is logged.
 
-A device whose service discovery **completes** without FF30/FF31/FF32 is rejected: its address is
-never reconnected to automatically, and the status says it is not a GS3 CN sensor. Only an
-explicit reconnect from the UI clears that. A discovery that *fails* is retried as in §5.
+In a December 2026 field trace, discovery took over five seconds and a previously streaming
+address temporarily returned success without FF30. A manual reconnect to that same address
+restored the full layout and backfilled the gap. Keep only one discovery in flight per link.
+Retry a refused, failed or incomplete discovery as in §5. A timeout closes the link before retrying.
+
+If the final attempt completes with an incomplete layout and at least one earlier attempt on
+that link did too, reject an unverified address until explicit reconnect. An address that already
+exposed FF30/FF31/FF32 to this manager gets one fresh connection instead. Repeated incomplete
+layouts then defer to the shared periodic reconnect. A complete layout resets this allowance.
+A saved address alone does not establish compatibility, and the identity and handshake checks
+still apply on every connection.
 
 Auth frames carry the session key, so their bytes are never logged — only the first two bytes and
 the length. (In `PLAIN` the wire bytes are the key itself; the encrypted forms are reversible with
@@ -181,7 +189,8 @@ a minimum valid index (`anchorMinIndex`).
 
 | Timer | Value | Action |
 | --- | --- | --- |
-| Service discovery retry | 3 s, max 2 | re-run discovery, then disconnect |
+| Service discovery callback | 9 s | reconnect on silence |
+| Service discovery retry | 3 s, max 2 | retry after refusal, error or incomplete layout (§1) |
 | Write callback | 4 s | reconnect (see below) |
 | Write retry | 120 ms (25 attempts) | retry a write the stack refused |
 | Stale data | 90 s | > 180 s without a page: disconnect; else request the next page |
