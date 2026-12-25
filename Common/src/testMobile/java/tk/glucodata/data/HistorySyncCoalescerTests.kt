@@ -94,7 +94,7 @@ class HistorySyncCoalescerTests {
         val first = coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS)!!
         assertNull(coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS))
 
-        val retry = coalescer.complete(SERIAL, first, ExportOutcome.Empty)
+        val retry = coalescer.complete(SERIAL, first, ExportOutcome.Empty())
         assertEquals(SensorSyncCoalescer.SyncRun(5 * MINUTE_MS, 10 * MINUTE_MS), retry)
         assertNull(coalescer.complete(SERIAL, retry!!, STORED))
         assertNull(coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS))
@@ -106,7 +106,7 @@ class HistorySyncCoalescerTests {
             serial = SERIAL,
             initialRun = emptyRun,
             coalescer = coalescer,
-            syncWindow = { runs++; ExportOutcome.Empty },
+            syncWindow = { runs++; ExportOutcome.Empty() },
             delayMs = { throw AssertionError("Empty export must not delay or retry") },
         )
         assertEquals(1, runs)
@@ -284,7 +284,7 @@ class HistorySyncCoalescerTests {
             serial = SERIAL,
             initialRun = liveEmpty,
             coalescer = coalescer,
-            syncWindow = { emptyRuns++; ExportOutcome.Empty },
+            syncWindow = { emptyRuns++; ExportOutcome.Empty() },
             delayMs = {},
         )
         assertEquals(1, emptyRuns)
@@ -321,6 +321,49 @@ class HistorySyncCoalescerTests {
             else HistoryRepository.BucketReplaceOutcome.STORED
         }
         assertEquals(ExportOutcome.Failed(parsedCount = 3, storedAny = true, retryFromMs = 5 * MINUTE_MS), outcome)
+    }
+
+    @Test
+    fun libreCleanupOnlyEmptyExportSignalsRefreshWithoutClearingOutstandingRepair() = runBlocking {
+        val coalescer = SensorSyncCoalescer()
+        val repairFloor = 4 * MINUTE_MS - 1_000L
+        coalescer.recordExportOutcome(
+            SERIAL,
+            4 * MINUTE_MS,
+            ExportOutcome.Failed(parsedCount = 2, storedAny = false, retryFromMs = repairFloor),
+        )
+
+        val legacyRow = HistoryReading(
+            timestamp = 10 * MINUTE_MS,
+            sensorSerial = SERIAL,
+            value = 0f,
+            rawValue = 115f,
+            rate = null,
+            source = GlucoseReadingSource.SENSOR,
+        )
+        var removedCount = 0
+        val outcome = NativeWindowSyncRunner.writeNativeHistoryWindow(
+            roomSerial = SERIAL,
+            readingSource = GlucoseReadingSource.SENSOR,
+            rawHistory = LongArray(0),
+            startSec = 5 * 60L,
+            historyTimestamps = setOf(10 * MINUTE_MS),
+            storeChunk = { throw AssertionError("no chunks expected for empty export") },
+            loadStoredByMinute = { mapOf(ReadingDisplay.minuteOf(legacyRow.timestamp) to legacyRow) },
+            removeLeftBehind = { rows ->
+                removedCount = rows.size
+                rows.size
+            },
+        )
+
+        assertEquals(1, removedCount)
+        assertEquals(ExportOutcome.Empty(storedAny = true), outcome)
+        assertTrue("cleanup-only deletion must still request UI refresh", outcome.wroteAny)
+        assertEquals(0, outcome.parsed)
+
+        // Recording this Empty(storedAny = true) outcome must NOT clear the outstanding repair floor.
+        coalescer.recordExportOutcome(SERIAL, 0L, outcome)
+        assertEquals(repairFloor, coalescer.effectiveStartMs(SERIAL, 60 * MINUTE_MS))
     }
 
     @Test

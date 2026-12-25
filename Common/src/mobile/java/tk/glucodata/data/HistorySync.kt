@@ -736,8 +736,8 @@ object HistorySync {
 internal sealed interface ExportOutcome {
     /** Native loaded and every write/cleanup succeeded with at least one parsed reading. */
     data class Success(val parsedCount: Int, val storedAny: Boolean) : ExportOutcome
-    /** Native loaded with zero exportable readings and no failure. */
-    data object Empty : ExportOutcome
+    /** Native loaded with zero exportable readings and no failure; [storedAny] tracks cleanup mutations. */
+    data class Empty(val storedAny: Boolean = false) : ExportOutcome
     /** Native history could not be opened or read (returned null). */
     data object Unavailable : ExportOutcome
     /** At least one Room write or cleanup failed; retry from [retryFromMs] (exclusive ms). */
@@ -751,14 +751,15 @@ internal sealed interface ExportOutcome {
         get() = when (this) {
             is Success -> parsedCount
             is Failed -> parsedCount
-            Empty, Unavailable -> 0
+            is Empty, Unavailable -> 0
         }
 
     val wroteAny: Boolean
         get() = when (this) {
             is Success -> storedAny
             is Failed -> storedAny
-            Empty, Unavailable -> false
+            is Empty -> storedAny
+            Unavailable -> false
         }
 }
 
@@ -890,7 +891,7 @@ internal object NativeWindowSyncRunner {
         val failedRetryStartMs = earliestFailedStartMs
         return when {
             failedRetryStartMs != null -> ExportOutcome.Failed(parsedCount, storedAny, failedRetryStartMs)
-            parsedCount == 0 -> ExportOutcome.Empty
+            parsedCount == 0 -> ExportOutcome.Empty(storedAny)
             else -> ExportOutcome.Success(parsedCount, storedAny)
         }
     }
@@ -1000,7 +1001,7 @@ internal class SensorSyncCoalescer {
         when (outcome) {
             is ExportOutcome.Failed -> retainRepairLocked(state, outcome.retryFromMs)
             ExportOutcome.Unavailable -> retainRepairLocked(state, runStartMs)
-            ExportOutcome.Empty -> Unit
+            is ExportOutcome.Empty -> Unit
             is ExportOutcome.Success -> {
                 val existing = state.repairStartMs
                 val expectedGen = observedRepairGeneration ?: state.repairGeneration
