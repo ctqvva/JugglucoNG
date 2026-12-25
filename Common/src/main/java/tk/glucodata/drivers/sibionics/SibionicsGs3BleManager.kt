@@ -74,6 +74,9 @@ class SibionicsGs3BleManager(
         // Timers from the vendor driver.
         private const val DISCOVERY_RETRY_MS = 3_000L
         private const val DISCOVERY_MAX_RETRIES = 2
+        // Give a single accepted request the old three-attempt window. Android can take
+        // over five seconds and its callback has no request ID.
+        private const val DISCOVERY_TIMEOUT_MS = DISCOVERY_RETRY_MS * (DISCOVERY_MAX_RETRIES + 1)
         private const val WRITE_CALLBACK_TIMEOUT_MS = 4_000L
         private const val WRITE_RETRY_DELAY_MS = 120L
         private const val WRITE_RETRY_MAX_ATTEMPTS = 25
@@ -117,7 +120,12 @@ class SibionicsGs3BleManager(
 
     private var session: SibionicsGs3Session? = null
     private var stepTimeoutKey: String = ""
+    private var discoveryPending = false
     private var discoveryRetries = 0
+    private var incompleteDiscoveries = 0
+    // A saved address alone isn't evidence: setDeviceAddress runs before discovery.
+    private var lastCompatibleAddress: String? = null
+    private var retriedCompatibleAddress = false
     private enum class RecoveryPurpose { CONNECT, IDENTITY }
 
     private var recoveryPurpose = RecoveryPurpose.CONNECT
@@ -159,7 +167,7 @@ class SibionicsGs3BleManager(
     private var lastPersistedProgress: SibionicsRegistry.Gs1ProProgress? = null
 
     /**
-     * Address whose completed service discovery showed it is not a GS3 (no FF30/FF31/FF32).
+     * Address repeatedly missing FF30/FF31/FF32 with no previous complete layout.
      * Never reconnected to automatically; only an explicit reconnect clears it.
      */
     @Volatile private var incompatibleAddress: String? = null
@@ -424,6 +432,7 @@ class SibionicsGs3BleManager(
         when (newState) {
             BluetoothProfile.STATE_CONNECTED -> {
                 advertisementRecovery.stop()
+                handler.removeCallbacks(reconnectRunnable)
                 handler.removeCallbacks(connectCallbackTimeoutRunnable)
                 mBluetoothGatt = gatt
                 mActiveBluetoothDevice = gatt.device
@@ -461,24 +470,46 @@ class SibionicsGs3BleManager(
 
     private fun startDiscovery(gatt: BluetoothGatt) {
         if (stop || gatt !== mBluetoothGatt || phase != Phase.DISCOVERING) return
-        handler.removeCallbacks(discoveryRetryRunnable)
-        handler.postDelayed(discoveryRetryRunnable, DISCOVERY_RETRY_MS)
-        if (!runCatching { gatt.discoverServices() }.getOrDefault(false)) {
-            Log.w(TAG, "discoverServices refused serial=$SerialNumber")
+        if (discoveryPending) return
+        if (runCatching { gatt.discoverServices() }.getOrDefault(false)) {
+            discoveryPending = true
+            handler.postDelayed(discoveryTimeoutRunnable, DISCOVERY_TIMEOUT_MS)
+        } else {
+            retryDiscovery(gatt, "discoverServices refused")
         }
     }
 
-    /** Re-run discovery up to twice, three seconds apart, then give up on the link. */
+    private val discoveryTimeoutRunnable = Runnable {
+        if (!stop && phase == Phase.DISCOVERING) reconnectNow("service discovery timeout")
+    }
+
     private val discoveryRetryRunnable = Runnable {
-        val gatt = mBluetoothGatt ?: return@Runnable
-        if (phase != Phase.DISCOVERING) return@Runnable
+        mBluetoothGatt?.let { startDiscovery(it) }
+    }
+
+    private fun retryDiscovery(gatt: BluetoothGatt, reason: String, incomplete: Boolean = false) {
+        if (incomplete) incompleteDiscoveries++
         if (discoveryRetries < DISCOVERY_MAX_RETRIES) {
             discoveryRetries++
-            Log.w(TAG, "service discovery retry $discoveryRetries serial=$SerialNumber")
-            startDiscovery(gatt)
-        } else {
-            Log.w(TAG, "service discovery failed; disconnecting serial=$SerialNumber")
-            reconnectNow("service discovery failed")
+            Log.w(TAG, "$reason; service discovery retry $discoveryRetries serial=$SerialNumber")
+            handler.postDelayed(discoveryRetryRunnable, DISCOVERY_RETRY_MS)
+            return
+        }
+        val address = SibionicsConstants.normalizeBleAddress(gatt.device?.address)
+        when {
+            !incomplete || incompleteDiscoveries < 2 -> reconnectNow(reason)
+            address == null || address != lastCompatibleAddress -> rejectIncompatibleDevice(gatt, reason)
+            !retriedCompatibleAddress -> {
+                retriedCompatibleAddress = true
+                reconnectNow(reason)
+            }
+            else -> {
+                // Don't spin on a persistently incomplete table. Leave this address eligible
+                // for the shared loss-of-signal reconnect until we see a complete layout again.
+                Log.w(TAG, "$reason; awaiting periodic reconnect serial=$SerialNumber")
+                prepareForReconnect()
+                setStatus(disconnectedStatus())
+            }
         }
     }
 
@@ -489,21 +520,22 @@ class SibionicsGs3BleManager(
 
     private fun handleServicesDiscovered(gatt: BluetoothGatt, status: Int) {
         if (stop || gatt !== mBluetoothGatt || phase != Phase.DISCOVERING) return
-        val service = if (status == BluetoothGatt.GATT_SUCCESS) gatt.getService(SibionicsConstants.SERVICE_FF30) else null
+        if (!discoveryPending) return
+        discoveryPending = false
+        handler.removeCallbacks(discoveryTimeoutRunnable)
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            retryDiscovery(gatt, "service discovery status=$status")
+            return
+        }
+        val service = gatt.getService(SibionicsConstants.SERVICE_FF30)
         notifyChar = service?.getCharacteristic(SibionicsConstants.CHAR_NOTIFY_FF31)
         writeChar = service?.getCharacteristic(SibionicsConstants.CHAR_WRITE_FF32)
         if (notifyChar == null || writeChar == null) {
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                // Discovery completed and the device simply lacks the GS3 GATT layout.
-                // Retrying or reconnecting cannot change that.
-                rejectIncompatibleDevice(gatt, if (service == null) "FF30 missing" else "FF31/FF32 missing")
-            } else {
-                // Discovery itself failed; the retry timer re-runs it, then disconnects.
-                Log.w(TAG, "service discovery status=$status serial=$SerialNumber")
-            }
+            retryDiscovery(gatt, if (service == null) "FF30 missing" else "FF31/FF32 missing", incomplete = true)
             return
         }
-        handler.removeCallbacks(discoveryRetryRunnable)
+        lastCompatibleAddress = SibionicsConstants.normalizeBleAddress(gatt.device?.address)
+        retriedCompatibleAddress = false
         identityChar = gatt.getService(SibionicsGs3Identity.DEVICE_INFORMATION_SERVICE)
             ?.getCharacteristic(SibionicsGs3Identity.SERIAL_NUMBER_STRING)
         val identity = identityChar
@@ -1425,10 +1457,8 @@ class SibionicsGs3BleManager(
     }
 
     private val reconnectRunnable = Runnable {
-        if (!stop) {
-            prepareForReconnect()
-            connectDevice(0)
-        }
+        // The failure path already closed its transport. A newer connection may have won.
+        if (!stop && phase == Phase.IDLE) connectDevice(0)
     }
 
     private fun scheduleReconnect(reason: String, delayMs: Long = RECONNECT_DELAY_MS) {
@@ -1446,7 +1476,9 @@ class SibionicsGs3BleManager(
     private fun resetConnectionState() {
         session = null
         stepTimeoutKey = ""
+        discoveryPending = false
         discoveryRetries = 0
+        incompleteDiscoveries = 0
         notifyChar = null
         writeChar = null
         identityChar = null
@@ -1456,6 +1488,7 @@ class SibionicsGs3BleManager(
         historyRetryPending = false
         mtu = 23
         handler.removeCallbacks(discoveryRetryRunnable)
+        handler.removeCallbacks(discoveryTimeoutRunnable)
         handler.removeCallbacks(identityReadTimeoutRunnable)
         handler.removeCallbacks(stepTimeoutRunnable)
         handler.removeCallbacks(staleDataRunnable)
