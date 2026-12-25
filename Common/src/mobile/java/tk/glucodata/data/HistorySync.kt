@@ -346,25 +346,29 @@ object HistorySync {
             val sensorStable = stableCount >= STABLE_THRESHOLD
             val latestStoredTimestamp = if (forceFull) 0L else historyRepository.getSyncTailForSensor(serial)
 
-            val startSec: Long
+            val baseStartMs: Long
             val isFullSync: Boolean
 
             if (forceFull || (latestStoredTimestamp <= 0L && (!initialSyncDone || !sensorStable))) {
                 // Full sync: first sync, forced, or backfill still in progress for this sensor
-                startSec = 0L
+                baseStartMs = 0L
                 isFullSync = true
             } else {
                 // Backfill done for this sensor: incremental only
-                val startMs = if (latestStoredTimestamp > INCREMENTAL_OVERLAP_MS) {
+                baseStartMs = if (latestStoredTimestamp > INCREMENTAL_OVERLAP_MS) {
                     latestStoredTimestamp - INCREMENTAL_OVERLAP_MS
                 } else {
                     0L
                 }
-                startSec = startMs / 1000L
                 isFullSync = false
             }
 
+            val repairKey = SensorIdentity.resolveAppSensorId(serial) ?: serial
+            val effectiveStartMs = sensorSyncCoalescer.effectiveStartMs(repairKey, baseStartMs)
+            val startSec = effectiveStartMs / 1000L
+
             val syncResult = doSyncSensorWindow(serial, startSec, deletedRowsByMinute)
+            sensorSyncCoalescer.recordExportOutcome(repairKey, effectiveStartMs, syncResult)
             val currentCount = syncResult.parsedCount
             if (currentCount > 0) {
                 if (isFullSync) {
@@ -776,6 +780,16 @@ internal object NativeWindowSyncRunner {
         return (timeMs / RECENT_SYNC_BUCKET_MS) * RECENT_SYNC_BUCKET_MS
     }
 
+    /**
+     * Native `getGlucoseHistoryForSensor` exports strictly `timestamp > starttime`.
+     * Keeping a failed minute bucket's retry floor at `floorSec - 1` guarantees a
+     * sample sitting exactly on the minute boundary is re-exported on retry.
+     */
+    fun exclusiveRetryStartMs(timeMs: Long): Long {
+        val floorMs = floorToRecentBucket(timeMs)
+        return (floorMs - 1_000L).coerceAtLeast(0L)
+    }
+
     fun retryBackoffMs(consecutiveFailures: Int): Long {
         if (consecutiveFailures <= 0) return 0L
         val shift = (consecutiveFailures - 1).coerceAtMost(4)
@@ -800,7 +814,8 @@ internal object NativeWindowSyncRunner {
         if (retryFromMs == null || retryFromMs < 0L) {
             return normalStart
         }
-        return minOf(normalStart, floorToRecentBucket(retryFromMs))
+        // Keep the stored exclusive retry start exact without re-flooring.
+        return minOf(normalStart, retryFromMs)
     }
 
     suspend fun writeNativeHistoryWindow(
@@ -844,8 +859,8 @@ internal object NativeWindowSyncRunner {
                 HistoryRepository.BucketReplaceOutcome.STORED -> storedAny = true
                 HistoryRepository.BucketReplaceOutcome.FAILED -> {
                     failedAny = true
-                    val aligned = floorToRecentBucket(chunkMinMs)
-                    earliestFailedStartMs = earliestFailedStartMs?.let { minOf(it, aligned) } ?: aligned
+                    val retryStartMs = exclusiveRetryStartMs(chunkMinMs)
+                    earliestFailedStartMs = earliestFailedStartMs?.let { minOf(it, retryStartMs) } ?: retryStartMs
                 }
                 HistoryRepository.BucketReplaceOutcome.NOTHING_TO_STORE -> Unit
             }
@@ -890,19 +905,24 @@ internal object NativeWindowSyncRunner {
 
         flushChunk()
 
-        if (historyTimestamps.isNotEmpty() && !failedAny) {
-            val exportStartMs = startSec * 1000L
-            val stored = deletedRowsByMinute ?: loadStoredByMinute(exportStartMs)
-            val leftBehind = LibreHistorySyncWindow.rowsLeftBehind(
-                stored.values, exportedMinutes, historyTimestamps, exportStartMs,
-            )
-            when (val removed = removeLeftBehind(leftBehind)) {
-                null -> {
-                    failedAny = true
-                    val aligned = floorToRecentBucket(exportStartMs)
-                    earliestFailedStartMs = earliestFailedStartMs?.let { minOf(it, aligned) } ?: aligned
+        if (historyTimestamps.isNotEmpty()) {
+            val exportStartMs = (startSec * 1000L).coerceAtLeast(0L)
+            if (failedAny) {
+                // Failed chunks skipped left-behind cleanup; retain the original
+                // export start so the retry runs cleanup across the full range.
+                earliestFailedStartMs = earliestFailedStartMs?.let { minOf(it, exportStartMs) } ?: exportStartMs
+            } else {
+                val stored = deletedRowsByMinute ?: loadStoredByMinute(exportStartMs)
+                val leftBehind = LibreHistorySyncWindow.rowsLeftBehind(
+                    stored.values, exportedMinutes, historyTimestamps, exportStartMs,
+                )
+                when (val removed = removeLeftBehind(leftBehind)) {
+                    null -> {
+                        failedAny = true
+                        earliestFailedStartMs = earliestFailedStartMs?.let { minOf(it, exportStartMs) } ?: exportStartMs
+                    }
+                    else -> if (removed > 0) storedAny = true
                 }
-                else -> if (removed > 0) storedAny = true
             }
         }
 
@@ -934,16 +954,18 @@ internal object NativeWindowSyncRunner {
                 activeStartMs = null
                 if (result.failedAny) {
                     consecutiveFailures++
-                } else if (result.clean) {
+                } else if (result.durableProgress) {
                     consecutiveFailures = 0
                 }
                 val allowFollowUp = !result.failedAny || consecutiveFailures < MAX_CONSECUTIVE_FAILED_FOLLOWUPS
+                val allowAutoRetry = result.failedAny && consecutiveFailures == 1
                 current = coalescer.completeRecent(
                     serial = serial,
                     runStartMs = startMs,
                     completedBucketMs = run.bucketMs,
                     result = result,
                     allowPendingFollowUp = allowFollowUp,
+                    allowAutoRetry = allowAutoRetry,
                 )
                 if (result.failedAny && current != null) {
                     delayMs(retryBackoffMs(consecutiveFailures))
@@ -974,15 +996,17 @@ internal object NativeWindowSyncRunner {
                 activeStartMs = null
                 if (result.failedAny) {
                     consecutiveFailures++
-                } else if (result.clean) {
+                } else if (result.durableProgress) {
                     consecutiveFailures = 0
                 }
                 val allowFollowUp = !result.failedAny || consecutiveFailures < MAX_CONSECUTIVE_FAILED_FOLLOWUPS
+                val allowAutoRetry = result.failedAny && consecutiveFailures == 1
                 nextStartMs = coalescer.completeWindow(
                     serial = serial,
                     runStartMs = startMs,
                     result = result,
                     allowPendingFollowUp = allowFollowUp,
+                    allowAutoRetry = allowAutoRetry,
                 )
                 if (result.failedAny && nextStartMs != null) {
                     delayMs(retryBackoffMs(consecutiveFailures))
@@ -997,9 +1021,10 @@ internal object NativeWindowSyncRunner {
 }
 
 /**
- * Per-sensor coalescing for [HistorySync.syncRecentSensorFromNative] and
- * [HistorySync.syncSensorWindowFromNative] so concurrent Clone bursts never
- * silently drop newer live ticks, earlier catch-up windows, or failed chunks.
+ * Per-sensor coalescing for [HistorySync.syncRecentSensorFromNative],
+ * [HistorySync.syncSensorWindowFromNative], and full/incremental exports so
+ * concurrent Clone bursts never silently drop newer live ticks, earlier
+ * catch-up windows, or failed chunks across lanes.
  */
 internal class SensorSyncCoalescer {
     internal data class RecentRun(
@@ -1012,15 +1037,52 @@ internal class SensorSyncCoalescer {
     private val recentInProgress = HashSet<String>()
     private val recentLastSyncedBucket = HashMap<String, Long>()
     private val recentPendingBucket = HashMap<String, Long>()
-    private val recentFailedWindowStart = HashMap<String, Long>()
 
     private val windowInProgress = HashSet<String>()
     private val windowPendingStart = HashMap<String, Long>()
-    private val windowFailedStart = HashMap<String, Long>()
+
+    // Shared per-serial exclusive retry floor across recent, explicit window,
+    // and full/incremental exports so a failed catch-up is repaired by the next
+    // ordinary live tick or sync rather than stranded.
+    private val failedRepairStartMs = HashMap<String, Long>()
+
+    private fun retainFailedRepairFloorLocked(serial: String, candidateStartMs: Long) {
+        val clamped = candidateStartMs.coerceAtLeast(0L)
+        val existing = failedRepairStartMs[serial]
+        failedRepairStartMs[serial] = existing?.let { minOf(it, clamped) } ?: clamped
+    }
+
+    private fun updateFailedRepairFloorLocked(
+        serial: String,
+        runStartMs: Long,
+        result: WindowSyncResult,
+    ) {
+        if (result.failedAny) {
+            retainFailedRepairFloorLocked(serial, result.earliestFailedStartMs ?: runStartMs)
+        } else if (result.durableProgress) {
+            // Only clear the repair obligation when durable progress confirmed
+            // readings across the retained floor; an unexplained null or empty
+            // export must not acknowledge failed work.
+            val existing = failedRepairStartMs[serial]
+            if (existing != null && runStartMs <= existing) {
+                failedRepairStartMs.remove(serial)
+            }
+        }
+    }
+
+    fun effectiveStartMs(serial: String, requestedStartMs: Long): Long = synchronized(lock) {
+        val clamped = requestedStartMs.coerceAtLeast(0L)
+        val failedStart = failedRepairStartMs[serial]
+        failedStart?.let { minOf(clamped, it) } ?: clamped
+    }
+
+    fun recordExportOutcome(serial: String, runStartMs: Long, result: WindowSyncResult) = synchronized(lock) {
+        updateFailedRepairFloorLocked(serial, runStartMs, result)
+    }
 
     fun enqueueRecent(serial: String, bucketMs: Long): RecentRun? = synchronized(lock) {
         val lastSynced = recentLastSyncedBucket[serial]
-        val failedStart = recentFailedWindowStart[serial]
+        val failedStart = failedRepairStartMs[serial]
         if (failedStart == null && lastSynced != null && lastSynced >= bucketMs) {
             return null
         }
@@ -1041,19 +1103,9 @@ internal class SensorSyncCoalescer {
         completedBucketMs: Long,
         result: WindowSyncResult,
         allowPendingFollowUp: Boolean = true,
+        allowAutoRetry: Boolean = false,
     ): RecentRun? = synchronized(lock) {
-        if (result.failedAny) {
-            val failedAt = NativeWindowSyncRunner.floorToRecentBucket(
-                result.earliestFailedStartMs ?: runStartMs,
-            )
-            val existingFailed = recentFailedWindowStart[serial]
-            recentFailedWindowStart[serial] = existingFailed?.let { minOf(it, failedAt) } ?: failedAt
-        } else if (result.clean) {
-            val existingFailed = recentFailedWindowStart[serial]
-            if (existingFailed != null && runStartMs <= existingFailed) {
-                recentFailedWindowStart.remove(serial)
-            }
-        }
+        updateFailedRepairFloorLocked(serial, runStartMs, result)
 
         if (result.durableProgress) {
             val existing = recentLastSyncedBucket[serial]
@@ -1063,7 +1115,7 @@ internal class SensorSyncCoalescer {
         }
 
         val lastSynced = recentLastSyncedBucket[serial]
-        val failedStart = recentFailedWindowStart[serial]
+        val failedStart = failedRepairStartMs[serial]
         val pending = recentPendingBucket.remove(serial)
         if (allowPendingFollowUp && pending != null &&
             (failedStart != null || lastSynced == null || pending > lastSynced)
@@ -1074,15 +1126,20 @@ internal class SensorSyncCoalescer {
                 retryFromMs = failedStart,
             )
         }
+        if (result.failedAny && allowAutoRetry && failedStart != null) {
+            return RecentRun(
+                bucketMs = completedBucketMs,
+                previousBucketMs = lastSynced,
+                retryFromMs = failedStart,
+            )
+        }
         recentInProgress.remove(serial)
         null
     }
 
     fun abortRecent(serial: String, failedStartMs: Long? = null) = synchronized(lock) {
         if (failedStartMs != null) {
-            val aligned = NativeWindowSyncRunner.floorToRecentBucket(failedStartMs)
-            val existingFailed = recentFailedWindowStart[serial]
-            recentFailedWindowStart[serial] = existingFailed?.let { minOf(it, aligned) } ?: aligned
+            retainFailedRepairFloorLocked(serial, failedStartMs)
         }
         recentInProgress.remove(serial)
         recentPendingBucket.remove(serial)
@@ -1098,7 +1155,7 @@ internal class SensorSyncCoalescer {
             return null
         }
         windowInProgress.add(serial)
-        val failedStart = windowFailedStart[serial]
+        val failedStart = failedRepairStartMs[serial]
         failedStart?.let { minOf(clamped, it) } ?: clamped
     }
 
@@ -1107,26 +1164,23 @@ internal class SensorSyncCoalescer {
         runStartMs: Long,
         result: WindowSyncResult,
         allowPendingFollowUp: Boolean = true,
+        allowAutoRetry: Boolean = false,
     ): Long? = synchronized(lock) {
-        if (result.failedAny) {
-            val failedAt = (result.earliestFailedStartMs ?: runStartMs).coerceAtLeast(0L)
-            val existingFailed = windowFailedStart[serial]
-            windowFailedStart[serial] = existingFailed?.let { minOf(it, failedAt) } ?: failedAt
-        } else if (result.clean) {
-            val existingFailed = windowFailedStart[serial]
-            if (existingFailed != null && runStartMs <= existingFailed) {
-                windowFailedStart.remove(serial)
-            }
-        }
+        updateFailedRepairFloorLocked(serial, runStartMs, result)
 
         val pending = windowPendingStart.remove(serial)
         if (pending != null) {
-            val failedStart = windowFailedStart[serial]
+            val failedStart = failedRepairStartMs[serial]
             val earliest = failedStart?.let { minOf(pending, it) } ?: pending
             if (allowPendingFollowUp) {
                 return earliest
             }
-            windowFailedStart[serial] = earliest
+            retainFailedRepairFloorLocked(serial, earliest)
+        } else if (result.failedAny && allowAutoRetry) {
+            val failedStart = failedRepairStartMs[serial]
+            if (failedStart != null) {
+                return failedStart
+            }
         }
         windowInProgress.remove(serial)
         null
@@ -1135,12 +1189,12 @@ internal class SensorSyncCoalescer {
     fun abortWindow(serial: String, failedStartMs: Long? = null) = synchronized(lock) {
         val pending = windowPendingStart.remove(serial)
         val retained = listOfNotNull(
-            windowFailedStart[serial],
+            failedRepairStartMs[serial],
             failedStartMs?.coerceAtLeast(0L),
             pending,
         ).minOrNull()
         if (retained != null) {
-            windowFailedStart[serial] = retained
+            failedRepairStartMs[serial] = retained
         }
         windowInProgress.remove(serial)
     }
