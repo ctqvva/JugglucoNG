@@ -79,6 +79,31 @@ class SmoothedRecordedHistoryTests {
         CalibrationManager.init(Applic.app)
     }
 
+    @Test fun longMultiSensorStatisticsFlowPreservesPreferredValuesAndRecordedHistory() = runBlocking {
+        val minute = 60_000L
+        val count = 10_000
+        // The long synthetic history finishes before the fixture's sealed rows.
+        val start = base - (count + 60L) * minute
+        val history = (0 until count).flatMap { index ->
+            val timestamp = start + index * minute
+            listOf(
+                HistoryReading(timestamp = timestamp, sensorSerial = "older-sensor",
+                    value = 170f, rawValue = 165f, rate = null),
+                HistoryReading(timestamp = timestamp + 20_000L, sensorSerial = serial,
+                    value = 110f, rawValue = 105f, rate = null),
+            )
+        }
+        database.historyDao().insertAll(history)
+        val stats = repository.getDisplayHistoryFlowForStats(serial, start).first()
+        val historical = stats.filter { it.timestamp < base }
+        assertEquals(count, historical.size)
+        assertTrue(historical.all { it.sensorSerial == serial && it.value == 110f })
+        assertEquals(start + 20_000L, historical.first().timestamp)
+        assertEquals(start + (count - 1L) * minute + 20_000L, historical.last().timestamp)
+        assertEquals(records.map { it.displayMgdl }, stats.filter { it.timestamp >= base }.map { it.sealedDisplayValue })
+        assertEquals(repository.getDisplayHistoryForStats(serial, start), stats)
+    }
+
     @Test fun boundedSensorHistoryKeepsRecordedValuesAndExcludesRowsOutsideWindow() = runBlocking {
         val start = base + 2 * 60_000L
         val end = base + 4 * 60_000L
