@@ -26,6 +26,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Message
+import java.util.BitSet
 import java.util.TreeSet
 import java.util.UUID
 import tk.glucodata.Applic
@@ -67,8 +68,9 @@ class Libre3BleManager(sensorId: String) :
         private const val SETUP_TIMEOUT_MS = 60_000L
         /** The sensor sends a realtime frame every minute; five silent minutes means the link is dead. */
         private const val STREAM_WATCHDOG_MS = 5L * 60_000L
-        /** The sensor answers each patchControl request on the same characteristic when it is done. */
-        private const val CONTROL_RESPONSE_TIMEOUT_MS = 30_000L
+        /** A full history replay can take minutes. Limit silence between new pages instead. */
+        private const val CONTROL_IDLE_TIMEOUT_MS = 30_000L
+        private const val MSG_BATCH_FLUSH = 1
         private const val BACKFILL_FLUSH_DELAY_MS = 2_000L
         private const val BACKFILL_RETRY_MAX_MS = 5 * 60_000L
         /** First clinical request on a sensor with no minute history here: the sensor buffers far less. */
@@ -178,6 +180,9 @@ class Libre3BleManager(sensorId: String) :
     private enum class ControlKind { CLINICAL, HISTORIC }
     private val controlQueue = ArrayDeque<Pair<ControlKind, ByteArray>>()
     private var controlInFlight: ControlKind? = null
+    // Per request, keyed by the unsigned 16-bit minute/page start. Arrival order can vary.
+    private val controlProgress = BitSet()
+    private var backfillDeferred = false
     /** Committed history life count the queued historic request asked up to. */
     private var requestedHistoricCommitted = 0
 
@@ -1054,6 +1059,7 @@ class Libre3BleManager(sensorId: String) :
 
     private fun onClinical(rec: Libre3ClinicalRecord) {
         if (lifeZeroMs <= 0L) return
+        noteControlProgress(ControlKind.CLINICAL, rec.lifeCount)
         highestClinicalSeen = maxOf(highestClinicalSeen, rec.lifeCount)
         markMinuteReceived(rec.lifeCount)
         val time = lifeCountTimeMs(rec.lifeCount)
@@ -1068,6 +1074,7 @@ class Libre3BleManager(sensorId: String) :
 
     private fun onHistoricPage(page: Libre3HistoricalPage) {
         if (lifeZeroMs <= 0L) return
+        noteControlProgress(ControlKind.HISTORIC, page.startLifeCount)
         highestHistoricSeen = maxOf(highestHistoricSeen, page.lastLifeCount)
         page.samples().forEach { (life, mgdl) -> addHistoric(life, mgdl) }
         scheduleBackfillFlush()
@@ -1091,7 +1098,7 @@ class Libre3BleManager(sensorId: String) :
 
     private fun planBackfill(currentLifeCount: Int) {
         if (lifeZeroMs <= 0L) return
-        if (session == null || controlInFlight != null || controlQueue.isNotEmpty()) return
+        if (session == null || backfillDeferred || controlInFlight != null || controlQueue.isNotEmpty()) return
         if (currentLifeCount <= 0) return
         if (lastLifeCount < currentLifeCount - 1) {
             val from = if (lastLifeCount <= 0) maxOf(1, currentLifeCount - INITIAL_CLINICAL_WINDOW_MINUTES) else lastLifeCount
@@ -1114,25 +1121,40 @@ class Libre3BleManager(sensorId: String) :
         val s = session ?: return
         val (kind, plaintext) = controlQueue.removeFirstOrNull() ?: return
         controlInFlight = kind
+        controlProgress.clear()
+        armControlTimeout()
         enqueue(GattOp.Write(Libre3Gatt.PATCH_CONTROL, s.encryptControl(plaintext), "control $kind"))
+    }
+
+    private fun noteControlProgress(kind: ControlKind, minute: Int) {
+        if (kind != controlInFlight || controlProgress[minute]) return
+        controlProgress.set(minute)
+        armControlTimeout()
+    }
+
+    private fun armControlTimeout() {
         handler.removeCallbacks(controlTimeoutRunnable)
-        handler.postDelayed(controlTimeoutRunnable, CONTROL_RESPONSE_TIMEOUT_MS)
+        handler.postDelayed(controlTimeoutRunnable, CONTROL_IDLE_TIMEOUT_MS)
     }
 
     private val controlTimeoutRunnable = Runnable {
-        if (controlInFlight != null) {
-            Log.w(TAG, "$sensorId: no response to ${controlInFlight} backfill request")
-            // Replies carry no request identity. A new operation on this link could mistake a
-            // late completion for its own, so only a fresh authenticated link may retry.
-            dropLink("backfill response timeout")
-        }
+        val stalled = controlInFlight ?: return@Runnable
+        // Completions carry no request ID. Keep live notifications and the stream watchdog,
+        // but never let a late response settle a different request on this link.
+        backfillDeferred = true
+        controlInFlight = null
+        controlQueue.clear()
+        // A previous write can still await its Android callback after the sensor replied.
+        // Its callback must not pump an already queued, now abandoned control write.
+        ops.removeAll { it is GattOp.Write && it.uuid == Libre3Gatt.PATCH_CONTROL }
+        Log.w(TAG, "$sensorId: $stalled backfill stalled, deferring until the next connection")
+        flushBackfill()
     }
 
     /** The sensor answers on patchControl once a requested backfill has been delivered. */
     private fun onControlResponse() {
+        val settled = controlInFlight ?: return
         handler.removeCallbacks(controlTimeoutRunnable)
-        // Timeouts tear down the link; only a real completion reaches this method.
-        val settled = controlInFlight
         when (settled) {
             // Whatever the sensor did not replay is gone; settle the mark so the request is not repeated.
             ControlKind.CLINICAL -> {
@@ -1146,7 +1168,6 @@ class Libre3BleManager(sensorId: String) :
             // for it; otherwise every patch status would ask for the same empty range again.
             ControlKind.HISTORIC ->
                 lastHistoricLifeCount = maxOf(lastHistoricLifeCount, highestHistoricSeen, requestedHistoricCommitted)
-            null -> Unit
         }
         controlInFlight = null
         flushBackfill()
@@ -1161,8 +1182,13 @@ class Libre3BleManager(sensorId: String) :
     private var flushFailures = 0
 
     private fun scheduleBackfillFlush() {
-        handler.removeCallbacks(flushRunnable)
-        handler.postDelayed(flushRunnable, BACKFILL_FLUSH_DELAY_MS)
+        // A continuous replay must not keep pushing the live minute's Room write back.
+        // A new batch can still bring a delayed storage retry forward.
+        val h = handler
+        if (h.hasMessages(MSG_BATCH_FLUSH)) return
+        h.removeCallbacks(flushRunnable)
+        val batch = Message.obtain(h, flushRunnable).apply { what = MSG_BATCH_FLUSH }
+        h.sendMessageDelayed(batch, BACKFILL_FLUSH_DELAY_MS)
     }
 
     /** Runs on the driver thread: the Room import blocks. */
@@ -1418,6 +1444,7 @@ class Libre3BleManager(sensorId: String) :
         glucoseAssembler.reset()
         controlQueue.clear()
         controlInFlight = null
+        backfillDeferred = false
         if (phase != Phase.ENDED) phase = if (ended) Phase.ENDED else Phase.IDLE
         UiRefreshBus.requestStatusRefresh()
     }
