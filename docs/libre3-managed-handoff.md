@@ -49,7 +49,8 @@ excluded from settings import and export; Android application backup is disabled
 | Long outage | Leave disconnected for at least 30 minutes; reconnect. | Clinical minutes and five-minute gap fillers arrive; finer minute readings remain preferred. Compare Room chart with web-server/Nightscout history if enabled. |
 | Delayed live frame followed by replay | Let a live frame arrive late, then recover the next sensor minute after a disconnect. | Both minutes appear in history on the same sensor-time grid. |
 | Pause with pending backfill | Pause from Sensors while history is arriving, then use Resume. | The button changes to Resume. Queued rows are stored on resume before their progress is saved. |
-| Timeout during recovery | Interrupt Bluetooth during backfill, then reconnect. | Fresh authenticated link retries from stored progress. Late replies cannot settle a later request on the abandoned link. |
+| Long history transfer | Reconnect a sensor with several days of missing history. Check the log and chart for at least two minutes. | New history pages keep the transfer alive past 30 seconds. Live minutes reach storage during replay. |
+| Stalled recovery | Withhold backfill replies for 30 seconds while live frames continue, then reconnect. | The live stream stays up. A late completion cannot settle the missing range. A fresh authenticated link retries from stored progress. |
 | Calibration and exports | Apply a recognizable calibration and compare live vs recovered times in the chart and enabled exports. | Stock values are calibrated once; replay does not change the native calibration flag or apply calibration twice. |
 | Health Connect live before backfill | Enable Health Connect export, reconnect after an outage so live arrives first. | Earlier recovered minutes are exported too; later keyed retries update the same records. |
 | Health Connect corrected gap filler | Let a five-minute gap filler export before its finer clinical minute arrives. | The corrected value updates the existing Health Connect record; identical replays do not repeatedly rewind export progress. |
@@ -91,8 +92,14 @@ services used are the generic managed-sensor mirror and lifecycle services.
   legacy packed-word quality/range rule. No nominal-wear cutoff suppresses valid
   readings. Warmup does suppress readings; error 5 is display-only, 6/8 terminal,
   and error 7 stays nonterminal until trace evidence establishes its meaning.
-- Backfill timeout closes the link. Room success is required before durable
-  progress advances; failed writes and failed timestamp queries retain batches.
+- Each new clinical minute or history page for the pending request restarts its
+  30-second inactivity timer. Duplicate pages and live readings do not. If the
+  request stalls, Glucy keeps streaming and defers further requests until the
+  next connection because completion replies have no request ID. The separate
+  five-minute watchdog still handles loss of live frames.
+  The first buffered frame schedules a write after two seconds. Later frames
+  cannot postpone it. Room success is required before durable progress advances.
+  Failed writes and failed timestamp queries retain batches.
   Live minutes join the blocking flush so progress cannot precede their storage.
   Live and recovered timestamps use one grid per sensor: the time of its life
   count 0, stored once (`lifeZero.<serial>`) and kept across restarts, NFC
@@ -173,6 +180,22 @@ services used are the generic managed-sensor mirror and lifecycle services.
   `E07A-XX<serial>`. Existing history remains in its original series. The
   proprietary 149-byte auth blob cannot be converted, so the first connection after
   the update is a full authorization with the installed identities.
+- **Interrupted certificate transfers** ([#1252](https://github.com/ctqvva/Glucy/issues/1252)).
+  Both the 1.3.3-Alpha Java callback (`9b913e653`) and the 1.3.4-Alpha driver
+  (`9e422adff`) send commands 01 and 02, nine certificate fragments and command
+  03 before expecting response 04. In 1.3.4 the wait state covered all twelve
+  writes. The reported status 19 disconnects give no indication which writes
+  completed. Count a possible refusal only if the peer disconnects after the
+  successful write callback for 03 while response 04 is still pending. Earlier
+  interruptions retry the same identity with backoff. The GATT simulation
+  exercises each write boundary. Hardware confirmation is still needed.
+- **Disconnects after certificate acceptance.** The follow-up on #1252 showed
+  ten status 19 disconnects during full authorization without the refusal log.
+  The release log cannot distinguish the later handshake steps. Record the
+  `stage` and `pending` fields from the disconnect line and whether high
+  connection priority was enabled. The managed driver again honors the same
+  priority setting as the 1.3.3-Alpha callback. A request can be declined by
+  Android, and the effect on this report is unknown. Keep pairing data private.
 - **Earlier WIP installs:** a native mirror created by an earlier preview may have
   smaller mapped storage geometry. Writes are bounded to the actual capacity,
   and that mirror is never cleared to enlarge it. Restart the app once after

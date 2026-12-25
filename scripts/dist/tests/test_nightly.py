@@ -173,7 +173,7 @@ class Publication(unittest.TestCase):
 class AssetNaming(unittest.TestCase):
     def test_each_snapshot_and_variant_has_a_distinct_filename(self):
         tag = nightly.nightly_tag(SHA, DAY)
-        expected = {f'JugglucoNG-nightly-2026-10-05-aaaaaaaaaaaa-{variant}.apk'
+        expected = {f'Glucy-nightly-2026-10-05-aaaaaaaaaaaa-{variant}.apk'
                     for variant in ['phone', 'phone-dub', 'wear', 'wear-dub']}
         self.assertEqual(set(nightly.asset_names(tag).values()), expected)
         other = nightly.asset_names(nightly.nightly_tag(OLD_SHA, DAY))
@@ -189,7 +189,15 @@ class AssetNaming(unittest.TestCase):
         with patch.object(nightly, 'api', return_value={'object': {'sha': SHA, 'type': 'commit'}}):
             self.assertEqual(nightly.source_sha(named), SHA)
             self.assertEqual(nightly.source_sha(release(SHA, DAY)), SHA)
-            named['assets'][0]['name'] = named['assets'][0]['name'].replace('2026-10-05', '2026-10-06')
+            # The last pre-rename snapshot must remain usable for comparison and pruning.
+            for asset in named['assets'][:4]:
+                asset['name'] = asset['name'].replace('Glucy-', 'JugglucoNG-')
+            self.assertEqual(nightly.source_sha(named), SHA)
+            legacy = named['assets'][0]['name']
+            named['assets'][0]['name'] = legacy.replace('JugglucoNG-', 'Glucy-')
+            with self.assertRaises(ValueError):
+                nightly.source_sha(named)
+            named['assets'][0]['name'] = legacy.replace('2026-10-05', '2026-10-06')
             with self.assertRaises(ValueError):
                 nightly.source_sha(named)
 

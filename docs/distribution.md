@@ -216,8 +216,8 @@ package/version, both ARM ABIs and inventoried JNI bytes before artifact upload.
 
 Artifacts are named `distribution-pr547-phone-<full-head-SHA>` for PRs and
 `distribution-main-phone-<full-source-SHA>` for main. The actual APK files are
-`JugglucoNG-test-pr547-<12-character-head-SHA>-phone.apk` or
-`JugglucoNG-test-main-<12-character-source-SHA>-phone.apk`; other variants end in
+`Glucy-test-pr547-<12-character-head-SHA>-phone.apk` or
+`Glucy-test-main-<12-character-source-SHA>-phone.apk`; other variants end in
 `phone-dub`, `wear`, or `wear-dub`. Each archive includes `build-info.json` with
 the full source commit, named APKs and their checksums; PR metadata also records
 the trusted controller commit and signing certificate. Renaming copies preserves
@@ -266,10 +266,11 @@ production-signed APKs plus `update-manifest.json`, and posts a prerelease title
 `nightly-YYYY-MM-DD-<12-character-main-SHA>` so different snapshots on one date
 do not overwrite each other. Notes start with an experimental/testing warning,
 identify the exact source and link changes since the previous nightly. APK files
-are named `JugglucoNG-nightly-YYYY-MM-DD-<12-character-main-SHA>-phone.apk`,
+are named `Glucy-nightly-YYYY-MM-DD-<12-character-main-SHA>-phone.apk`,
 with `phone-dub`, `wear` and `wear-dub` for the other variants. The manifest's
-file entries use these published names. Verified APK bytes/signatures are unchanged;
-regular-release filenames keep their version-based names. Internal
+file entries use these published names. Nightly selection and retention still
+recognize complete sets of previously published JugglucoNG APKs. Staging preserves
+APK bytes and signatures. Regular releases keep their version-based names. Internal
 APK version names/codes remain canonical; successive nightlies can show the same
 app version. They update the matching existing app, so back up settings/data
 before testing. They do not become GitHub's latest release or enter the normal
@@ -361,9 +362,9 @@ versionCode no greater than a previous release manifest. It builds all four
 APKs through the shared build, verifies the downloaded set again, runs the
 existing `make-update-manifest.sh`, and validates manifest contents against APKs.
 The schema remains 1, with only the two phone entries; Wear stays out of the
-phone updater. Versioned public files use `Glucy-<tag>*.apk` while internal build and
-nightly filenames remain unchanged. The default release is
-latest even with an `-Alpha` name, matching 1.2.2; prerelease is explicit.
+phone updater. Versioned public files use `Glucy-<tag>*.apk`. Test and nightly APKs
+also use the Glucy prefix. Internal Gradle outputs keep their original names.
+The default release is latest even with an `-Alpha` name, matching 1.2.2; prerelease is explicit.
 A committed `docs/releases/<tag>.md` supplies the regular release notes when present.
 Otherwise generated release notes compare against GitHub's latest published non-prerelease,
 including when the new version is marked prerelease. Nightlies and other
