@@ -182,12 +182,26 @@ object ManagedSensorHandoff {
                         continue
                     }
                 }
+                if (existingSibi != null && entry.optString("prefs") == MAIN_PREFS &&
+                    entry.optString("key") == SibionicsRegistry.HANDOFF_RECORDS_KEY
+                ) {
+                    val array = entry.optJSONArray("value") ?: continue
+                    val records = (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotEmpty) }
+                    val (local, unrelated) = records.partition { SibionicsRegistry.isHandoffRecordFor(existingSibi.SerialNumber, it) }
+                    sibiFields[SibionicsRegistry.HANDOFF_RECORDS_KEY] = local.toSet()
+                    // Do not merge competing versions of this callback's setup record.
+                    // Preserve the usual import behavior for any unrelated records.
+                    if (unrelated.isNotEmpty()) importEntry(ctx, JSONObject(entry.toString()).put("value", JSONArray(unrelated)))
+                    continue
+                }
                 if (entry.optString("prefs") == MAIN_PREFS && entry.optString("key") in sibiKeys) {
                     val key = entry.optString("key")
                     when (entry.optString("type")) {
                         "int" -> sibiFields[key] = entry.optInt("value")
                         "long" -> sibiFields[key] = entry.optLong("value")
                         "string" -> sibiFields[key] = entry.optString("value")
+                        "float" -> sibiFields[key] = entry.optDouble("value").toFloat()
+                        "boolean" -> sibiFields[key] = entry.optBoolean("value")
                     }
                     continue
                 }

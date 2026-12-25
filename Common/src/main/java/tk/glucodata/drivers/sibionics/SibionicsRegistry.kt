@@ -695,26 +695,71 @@ object SibionicsRegistry {
         SensorIdentity.invalidateCaches()
     }
 
-    internal data class HandoffCheckpoint(val startMs: Long, val nextIndex: Int, val state: ByteArray?) {
+    internal data class HandoffSetup(
+        val variant: SibionicsConstants.Variant,
+        val shortCode: String,
+        val probeCode: String?,
+        val sensitivity: Float?,
+        val selection: SibionicsAlgorithmSelection,
+    )
+
+    internal data class HandoffCheckpoint(
+        val startMs: Long,
+        val nextIndex: Int,
+        val state: ByteArray?,
+        val setup: HandoffSetup,
+    ) {
         fun advances(localStartMs: Long, localNextIndex: Int): Boolean =
             startMs > 0L && startMs == localStartMs && nextIndex > maxOf(1, localNextIndex)
     }
 
-    /** These three fields belong to the same session and cursor. Do not import
-     * them independently over a pre-provisioned GS1 callback's local state. */
+    /** The record/configuration and checkpoint form one continuation. An
+     * existing callback owns its local setup and may only import a checkpoint
+     * that agrees with it. Never write these preferences independently. */
     internal fun handoffCheckpointKeys(sensorId: String): Set<String> = setOf(
-        PREF_START_TIME_PREFIX + sensorId,
-        PREF_LAST_INDEX_PREFIX + sensorId,
-        PREF_ALGORITHM_STATE_PREFIX + sensorId,
+        PREF_START_TIME_PREFIX, PREF_LAST_INDEX_PREFIX, PREF_ALGORITHM_STATE_PREFIX,
+        PREF_VARIANT_PREFIX, PREF_SHORT_CODE_PREFIX, PREF_PROBE_CODE_PREFIX,
+        PREF_ALGORITHM_SENSITIVITY_PREFIX, PREF_ALGORITHM_SELECTION_PREFIX,
+        PREF_CUSTOM_ALGORITHM_PREFIX, PREF_PROTOCOL_PREFIX,
+        PREF_LOCAL_REBUILD_FINGERPRINT_PREFIX,
+    ).mapTo(mutableSetOf()) { it + sensorId }
+
+    internal const val HANDOFF_RECORDS_KEY = PREF_SENSORS
+
+    internal fun isHandoffRecordFor(sensorId: String, raw: String): Boolean =
+        parseRecord(raw)?.sensorId == sensorId
+
+    internal fun localHandoffSetup(context: Context, sensorId: String): HandoffSetup = HandoffSetup(
+        loadVariant(context, sensorId), loadShortCode(context, sensorId), loadProbeCode(context, sensorId),
+        loadAlgorithmSensitivityOverride(context, sensorId), loadAlgorithmSelection(context, sensorId),
     )
 
     internal fun incomingCheckpoint(sensorId: String, entries: Map<String, Any>): HandoffCheckpoint? {
         val start = entries[PREF_START_TIME_PREFIX + sensorId] as? Long ?: return null
         val index = entries[PREF_LAST_INDEX_PREFIX + sensorId] as? Int ?: return null
         if (start <= 0L || index <= 1) return null
+        val records = (entries[HANDOFF_RECORDS_KEY] as? Set<*>)?.filterIsInstance<String>()
+            ?.mapNotNull(::parseRecord)?.filter { it.sensorId == sensorId }.orEmpty()
+        if (records.map { it.variant to it.shortCode }.distinct().size > 1) return null
+        val record = records.firstOrNull()
+        val cachedVariant = variantById(entries[PREF_VARIANT_PREFIX + sensorId] as? String)
+        val variant = SibionicsVariantLock.lockedVariant(record?.variant, cachedVariant)
+        val shortCode = (entries[PREF_SHORT_CODE_PREFIX + sensorId] as? String)
+            ?.takeIf { it.isNotBlank() } ?: record?.shortCode ?: SibionicsConstants.Variant.EU.fallbackShortCode
+        val probe = entries[PREF_PROBE_CODE_PREFIX + sensorId] as? String
+        val sensitivity = (entries[PREF_ALGORITHM_SENSITIVITY_PREFIX + sensorId] as? Float)
+            ?.takeIf(SibionicsSensitivity::isSupported)
+        val selection = (entries[PREF_ALGORITHM_SELECTION_PREFIX + sensorId] as? Int)
+            ?.let { SibionicsAlgorithmSelection.fromStorage(it) }
+            ?: when (entries[PREF_CUSTOM_ALGORITHM_PREFIX + sensorId] as? Boolean) {
+                true -> SibionicsAlgorithmSelection.STATE_MODEL_CALIBRATED
+                false -> SibionicsAlgorithmSelection.STOCK_CALIBRATED
+                null -> SibionicsAlgorithmSelection.DEFAULT
+            }
+        val setup = HandoffSetup(variant, shortCode, probe, sensitivity, selection)
         val encoded = entries[PREF_ALGORITHM_STATE_PREFIX + sensorId] as? String
         val state = encoded?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
-        return HandoffCheckpoint(start, index, state)
+        return HandoffCheckpoint(start, index, state, setup)
     }
 
     internal fun saveHandoffCheckpoint(context: Context, sensorId: String, checkpoint: HandoffCheckpoint) {

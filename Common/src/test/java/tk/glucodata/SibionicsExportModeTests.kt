@@ -56,6 +56,7 @@ class SibionicsExportModeTests {
         val context = Applic.app
         val start = 1_760_000_000_000L
         registry.saveStartTimeMs(context, sensor, start)
+        val setup = registry.localHandoffSetup(context, sensor)
         val algorithm = tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext(sensor)
         val variant = registry.loadVariant(context, sensor)
         val shortCode = registry.loadShortCode(context, sensor)
@@ -77,7 +78,7 @@ class SibionicsExportModeTests {
         assertEquals(10, cursor.getInt(callback))
         (10..14).forEach { input(it) }
         val state = algorithm.snapshot()
-        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 15, state))
+        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 15, state, setup))
         // Provisioning must not mutate the callback until a new connection starts.
         assertEquals(10, cursor.getInt(callback))
         consume.invoke(callback)
@@ -89,15 +90,106 @@ class SibionicsExportModeTests {
             5.2f + 15 * 0.01f, 33f, 15,
             tk.glucodata.drivers.sibionics.SibionicsAlgorithmMode.REPLAY,
         ), 0f)
-        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 12, state))
-        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start + 60_000, 20, state))
+        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 12, state, setup))
+        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start + 60_000, 20, state, setup))
         consume.invoke(callback)
         assertEquals(15, cursor.getInt(callback))
-        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 16, null))
+        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 16, null, setup))
         consume.invoke(callback)
         val recovery = SibionicsBleManager::class.java.getDeclaredField("startupRecoveryIndex").apply { isAccessible = true }
         assertEquals(16, recovery.getInt(callback))
         assertEquals(null, registry.loadAlgorithmState(context, sensor))
+    }
+
+    @Test
+    fun rejectedHandoffKeepsPersistedAlgorithmSetupAndSameSensorRecord() {
+        val registry = SibionicsRegistry
+        val context = Applic.app
+        val start = 1_760_000_000_000L
+        val settings = registry.prefs(context)
+        val localVariant = registry.loadVariant(context, sensor)
+        val localCode = registry.loadShortCode(context, sensor)
+        val record = "$sensor|AA:BB:CC:DD:EE:FF|test|${localVariant.id}|$localCode||"
+        settings.edit().putStringSet(registry.HANDOFF_RECORDS_KEY, setOf(record)).commit()
+        registry.saveStartTimeMs(context, sensor, start)
+        val setup = registry.localHandoffSetup(context, sensor)
+        val algorithm = tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext(sensor)
+        val sensitivity = tk.glucodata.drivers.sibionics.SibionicsSensitivity.sensitivityFor(
+            setup.shortCode, setup.variant, setup.probeCode,
+        )
+        algorithm.configure(setup.shortCode, sensitivity, setup.variant, setup.selection)
+        val state = algorithm.snapshot()
+        registry.saveAlgorithmCheckpoint(context, sensor, 10, state)
+        val callback = driver()
+        callback.restoreFromPersistence(context)
+        SensorBluetooth.gattcallbacks.add(callback)
+
+        val entries = org.json.JSONArray()
+        fun entry(key: String, type: String, value: Any) {
+            entries.put(org.json.JSONObject().put("prefs", "tk.glucodata_preferences")
+                .put("key", key).put("type", type).put("value", value))
+        }
+        entry("sibionics_managed_start_time_$sensor", "long", start)
+        entry("sibionics_managed_last_index_$sensor", "int", 15)
+        entry("sibionics_managed_algorithm_state_$sensor", "string", java.util.Base64.getEncoder().encodeToString(state))
+        entry("sibionics_managed_algorithm_sensitivity_$sensor", "float", 1.44)
+        entry("sibionics_managed_algorithm_selection_$sensor", "int", 8)
+        entry("sibionics_managed_short_code_$sensor", "string", "DIFFERENT")
+        entry("sibionics_managed_sensors", "stringSet", org.json.JSONArray(listOf(record.replace(localCode, "DIFFERENT"))))
+        val payload = org.json.JSONObject().put("version", 1).put("takeover", true).put("refresh", true)
+            .put("managedSensorId", sensor).put("entries", entries).toString().toByteArray()
+        assertTrue(ManagedSensorHandoff.applyIncoming(context, payload))
+        assertEquals(setup, registry.localHandoffSetup(context, sensor))
+        assertEquals(setOf(record), settings.getStringSet(registry.HANDOFF_RECORDS_KEY, emptySet()))
+        val consume = SibionicsBleManager::class.java.getDeclaredMethod("consumeHandoffCheckpoint").apply { isAccessible = true }
+        consume.invoke(callback)
+        assertEquals(10, registry.loadLastIndex(context, sensor))
+        assertTrue(state.contentEquals(registry.loadAlgorithmState(context, sensor)!!))
+    }
+
+    @Test
+    fun adoptionRechecksCursorAfterWaitingForConcurrentRebuildCommit() {
+        val registry = SibionicsRegistry
+        val context = Applic.app
+        val start = 1_760_000_000_000L
+        registry.saveStartTimeMs(context, sensor, start)
+        val setup = registry.localHandoffSetup(context, sensor)
+        val algorithm = tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext(sensor)
+        val sensitivity = tk.glucodata.drivers.sibionics.SibionicsSensitivity.sensitivityFor(
+            setup.shortCode, setup.variant, setup.probeCode,
+        )
+        algorithm.configure(setup.shortCode, sensitivity, setup.variant, setup.selection)
+        registry.saveAlgorithmCheckpoint(context, sensor, 10, algorithm.snapshot())
+        val callback = driver()
+        callback.restoreFromPersistence(context)
+        val clazz = SibionicsBleManager::class.java
+        val cursor = clazz.getDeclaredField("lastIndex").apply { isAccessible = true }
+        val lock = clazz.getDeclaredField("algorithmLock").apply { isAccessible = true }.get(callback)
+        val consume = clazz.getDeclaredMethod("consumeHandoffCheckpoint").apply { isAccessible = true }
+        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 15, algorithm.snapshot(), setup))
+        val error = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val finished = java.util.concurrent.CountDownLatch(1)
+        val worker = Thread {
+            try { consume.invoke(callback) }
+            catch (t: Throwable) { error.set(t) }
+            finally { finished.countDown() }
+        }
+        synchronized(lock) {
+            // Hold the exact lock used by a rebuild commit while adoption
+            // reaches the same boundary. A completed newer rebuild must win.
+            worker.start()
+            val until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+            while (worker.state != Thread.State.BLOCKED && finished.count != 0L && System.nanoTime() < until) {
+                Thread.yield()
+            }
+            assertEquals(Thread.State.BLOCKED, worker.state)
+            assertEquals(10, cursor.getInt(callback))
+            cursor.setInt(callback, 20)
+        }
+        assertTrue(finished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(null, error.get())
+        assertEquals(20, cursor.getInt(callback))
+        assertEquals(10, registry.loadLastIndex(context, sensor))
     }
 
     @Test

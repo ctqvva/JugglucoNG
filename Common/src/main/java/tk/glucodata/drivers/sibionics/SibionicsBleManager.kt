@@ -535,6 +535,7 @@ class SibionicsBleManager(
 
     @Synchronized
     internal fun stageHandoffCheckpoint(checkpoint: SibionicsRegistry.HandoffCheckpoint) {
+        if (checkpoint.setup != handoffSetup()) return
         if (!checkpoint.advances(startTimeMs, maxOf(lastIndex, startupRecoveryIndex, rehydrationTargetIndex))) return
         if (checkpoint.nextIndex <= (pendingHandoffCheckpoint?.nextIndex ?: 0)) return
         pendingHandoffCheckpoint = checkpoint
@@ -548,39 +549,42 @@ class SibionicsBleManager(
             SensorOwnershipRuntime.readsLocally(SerialNumber)) return
         pendingHandoffCheckpoint = null
         val context = Applic.app ?: return
-        if (!checkpoint.advances(startTimeMs, maxOf(lastIndex, startupRecoveryIndex, rehydrationTargetIndex,
-                SibionicsRegistry.loadLastIndex(context, SerialNumber)))) return
-        // A checkpoint is tied to factory calibration and algorithm selection.
-        // Leave the known local cursor intact when setup no longer agrees.
-        if (variant != SibionicsRegistry.loadVariant(context, SerialNumber) ||
-            shortCode != SibionicsRegistry.loadShortCode(context, SerialNumber) ||
-            probeCode != SibionicsRegistry.loadProbeCode(context, SerialNumber) ||
-            sensitivityOverride != SibionicsRegistry.loadAlgorithmSensitivityOverride(context, SerialNumber) ||
-            algorithmSelection != SibionicsRegistry.loadAlgorithmSelection(context, SerialNumber)) return
-        rebuildGeneration++
-        handler.removeCallbacks(rebuildLaunchRunnable)
-        startupRecoveryGeneration++
-        startupRecoveryRunning = false
         val replacement = SibionicsAlgorithmContext(SerialNumber).apply {
             configure(shortCode, sensitivity, variant, algorithmSelection)
         }
         val exact = replacement.restore(checkpoint.state) && replacement.hasExactContinuation(checkpoint.nextIndex)
-        algorithmRehydrating = false
-        rehydrationExpectedIndex = -1
-        rehydrationTargetIndex = 0
-        historyTransferActive = false
-        lastIndex = checkpoint.nextIndex
-        lastLiveAlgorithmIndexSeen = if (exact) lastIndex - 1 else -1
-        startupRecoveryIndex = if (exact) 0 else lastIndex
-        algorithmStateDirty = false
-        lastIndexDirty = false
-        if (exact) synchronized(algorithmLock) { algorithm = replacement }
-        // A missing/unusable snapshot must replay exact source inputs, not
-        // pretend that the old algorithm has already processed the new cursor.
-        SibionicsRegistry.saveHandoffCheckpoint(context, SerialNumber, if (exact) checkpoint else checkpoint.copy(state = null))
-        forceInitialLocalRebuild = algorithmSelection != SibionicsAlgorithmSelection.STOCK
-        rebuildAfterNextSourceSample = forceInitialLocalRebuild
+        synchronized(algorithmLock) {
+            // The rebuild commits its cursor under this same lock. Recheck
+            // monotonicity here, then invalidate and replace the pair atomically.
+            if (!checkpoint.advances(startTimeMs, maxOf(lastIndex, startupRecoveryIndex, rehydrationTargetIndex,
+                    SibionicsRegistry.loadLastIndex(context, SerialNumber)))) return
+            if (checkpoint.setup != handoffSetup() ||
+                checkpoint.setup != SibionicsRegistry.localHandoffSetup(context, SerialNumber)) return
+            rebuildGeneration++
+            handler.removeCallbacks(rebuildLaunchRunnable)
+            startupRecoveryGeneration++
+            startupRecoveryRunning = false
+            algorithmRehydrating = false
+            rehydrationExpectedIndex = -1
+            rehydrationTargetIndex = 0
+            historyTransferActive = false
+            lastIndex = checkpoint.nextIndex
+            lastLiveAlgorithmIndexSeen = if (exact) lastIndex - 1 else -1
+            startupRecoveryIndex = if (exact) 0 else lastIndex
+            algorithmStateDirty = false
+            lastIndexDirty = false
+            if (exact) algorithm = replacement
+            // A missing/unusable snapshot must replay exact source inputs, not
+            // pretend that the old algorithm has already processed the new cursor.
+            SibionicsRegistry.saveHandoffCheckpoint(context, SerialNumber, if (exact) checkpoint else checkpoint.copy(state = null))
+            forceInitialLocalRebuild = algorithmSelection != SibionicsAlgorithmSelection.STOCK
+            rebuildAfterNextSourceSample = forceInitialLocalRebuild
+        }
     }
+
+    private fun handoffSetup() = SibionicsRegistry.HandoffSetup(
+        variant, shortCode, probeCode, sensitivityOverride, algorithmSelection,
+    )
 
     @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
@@ -2049,7 +2053,12 @@ class SibionicsBleManager(
         val rebuildFingerprint = algorithmRebuildFingerprint(selection)
         if (generation != rebuildGeneration) return
         val sourceSamples = journal.snapshot().filter { it.variantId == variantSnapshot.ordinal }
-        if (!SibionicsAlgorithmRebuilder.isContiguousFromSensorStart(sourceSamples)) {
+        if (!SibionicsAlgorithmRebuilder.isContiguousFromSensorStart(sourceSamples) ||
+            (sourceSamples.lastOrNull()?.index ?: 0) + 1 < lastIndex
+        ) {
+            // A handed-over exact checkpoint can legitimately be ahead of our
+            // otherwise contiguous local source journal. Recover the missing
+            // suffix instead of letting the local rebuild rewind that cursor.
             requestSourceJournalBackfill(generation, sourceSamples)
             return
         }
@@ -2081,7 +2090,7 @@ class SibionicsBleManager(
             val currentSources = journal.snapshot().filter { it.variantId == variantSnapshot.ordinal }
             if (generation != rebuildGeneration || selection != algorithmSelection ||
                 variantSnapshot != variant || shortCodeSnapshot != shortCode || sensitivitySnapshot != sensitivity ||
-                currentSources != result.sourceSamples
+                currentSources != result.sourceSamples || result.readings.last().index + 1 < lastIndex
             ) {
                 false
             } else {
@@ -2114,12 +2123,13 @@ class SibionicsBleManager(
             }
         }
         if (!committed) {
-            scheduleAlgorithmRebuild("source/settings changed during rebuild")
+            if (generation == rebuildGeneration) scheduleAlgorithmRebuild("source/settings changed during rebuild")
             return
         }
 
         Applic.app?.let { context ->
             synchronized(algorithmLock) {
+                if (generation != rebuildGeneration) return
                 SibionicsRegistry.saveAlgorithmCheckpoint(context, SerialNumber, lastIndex, algorithm.snapshot())
                 SibionicsRegistry.saveStartTimeMs(context, SerialNumber, startTimeMs)
                 SibionicsRegistry.saveLastReading(
