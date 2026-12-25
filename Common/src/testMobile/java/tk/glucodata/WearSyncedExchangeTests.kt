@@ -95,7 +95,7 @@ class WearSyncedExchangeTests {
         app.numdata = object : NumberDataHub by NumberDataAccess.get() {
             override fun sendglucose(ident: String, tim: Long, glu: Float, rate: Float, off: Int) {
                 // Capture only when the exact row is really present at dispatch time.
-                val durable = runBlocking(Dispatchers.IO) { dao.getSensorReadingsAtTimestamps(ident, listOf(tim * 1000L)) }
+                val durable = runBlocking(Dispatchers.IO) { dao.getSensorReadingsAtTimestamps(roomId(ident), listOf(tim * 1000L)) }
                 if (durable.size == 1) numdata += ident to tim
             }
         }
@@ -111,7 +111,8 @@ class WearSyncedExchangeTests {
     }
 
     private fun flush() = runBlocking { HistoryRepository.batchWriter.flushPending() }
-    private fun stored(id: String) = runBlocking(Dispatchers.IO) { dao.getReadingsSinceForSensor(id, 0) }
+    private fun roomId(id: String) = SensorIdentity.resolveRoomStorageSensorId(id) ?: id
+    private fun stored(id: String) = runBlocking(Dispatchers.IO) { dao.getReadingsSinceForSensor(roomId(id), 0) }
     private fun events() = shadowOf(app).broadcastIntents.filter { it.action == JugglucoSend.ACTION }
         .map { Triple(it.getStringExtra("glucodata.Minute.SerialNumber"), it.getLongExtra("glucodata.Minute.Time", 0L) / 1000L,
             it.getIntExtra("glucodata.Minute.mgdl", 0)) }
