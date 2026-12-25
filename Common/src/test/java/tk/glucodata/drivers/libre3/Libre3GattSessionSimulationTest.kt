@@ -383,6 +383,26 @@ class Libre3GattSessionSimulationTest {
         }
     }
 
+    @Test fun repeatedActiveWarningLogsBothLifeCountsAndRawEventWithoutStoppingStream() {
+        sim.errorData = 7
+        connect()
+        sim.sendStatus(life + 1)
+        settle()
+
+        assertEquals(Libre3BleManager.Phase.STREAMING, manager.phase)
+        val status = field("lastStatus").get(manager) as Libre3PatchStatus
+        assertEquals(Libre3PatchStatus.Attention.CHECK_SENSOR, status.attention)
+        val trace = tk.glucodata.SensorTraceRing.snapshot()
+        for (current in life..life + 1) {
+            assertTrue("missing patch status at $current", trace.any {
+                it.contains(
+                    "$sensorId: status state=4 error=7 life=$current event=7 disconnect=19/0 " +
+                        "statusLife=10397 eventDataRaw=224",
+                )
+            })
+        }
+    }
+
     @Test fun onlyAShutDownSensorStopsReconnecting() {
         wear(15 * 24 * 60, 15 * 24 * 60)
         sim.errorData = 6
@@ -892,10 +912,10 @@ class SimulatedLibre3Sensor(private val appStaticPub: ByteArray, private val pin
         }
     }
 
-    fun sendStatus() {
+    fun sendStatus(currentLife: Int = life) {
         val status = Libre3Bytes.parseHex("9d280000e0000704e4381300")!!
         Libre3Bytes.putU16le(status, 2, errorData)
-        Libre3Bytes.putU16le(status, 8, life)
+        Libre3Bytes.putU16le(status, 8, currentLife)
         notify(Libre3Gatt.PATCH_STATUS, session.encryptInbound(Libre3Channel.PATCH_STATUS, status, inbound++))
     }
 
