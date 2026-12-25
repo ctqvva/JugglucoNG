@@ -999,6 +999,12 @@ void javaMirrorSyncRecentSensor(const char *serial, int64_t anchorTimeMs,
            static_cast<long long>(anchorTimeMs), cloneTransport,
            cloneConnectionIdentity ? cloneConnectionIdentity : "(null)");
 }
+void javaMirrorSyncSensorWindow(const char *serial, int64_t startTimeMs,
+                                int cloneTransport, const char *cloneConnectionIdentity) {
+    LOGGER("javaMirrorSyncSensorWindow(%s,%lld,%d,%s)\n", serial ? serial : "(null)",
+           static_cast<long long>(startTimeMs), cloneTransport,
+           cloneConnectionIdentity ? cloneConnectionIdentity : "(null)");
+}
 void javaMirrorReconcilePrimarySensor(const char *serial) {
     LOGGER("javaMirrorReconcilePrimarySensor(%s)\n", serial ? serial : "(null)");
 }

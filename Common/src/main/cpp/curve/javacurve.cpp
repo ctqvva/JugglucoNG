@@ -131,6 +131,7 @@ static jmethodID jhistoryMarkCloneSensor = nullptr,
                  jhistoryResumeCloneRecoveryOutgoing = nullptr,
                  jhistorySyncSensor = nullptr,
                  jhistorySyncRecentSensor = nullptr,
+                 jhistorySyncSensorWindow = nullptr,
                  jhistoryForceFullSyncSensor = nullptr,
                  jhistoryMergeFullSyncSensor = nullptr;
 static jclass JNICalibrationProfileAccess = nullptr;
@@ -455,6 +456,13 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
             R"(GetStaticMethodID(JNIHistorySyncAccess,"syncRecentSensorFromNative","(Ljava/lang/String;J)V") failed)"
             "");
       }
+      if (!(jhistorySyncSensorWindow = env->GetStaticMethodID(
+                JNIHistorySyncAccess, "syncSensorWindowFromNative",
+                "(Ljava/lang/String;J)V"))) {
+        LOGAR(
+            R"(GetStaticMethodID(JNIHistorySyncAccess,"syncSensorWindowFromNative","(Ljava/lang/String;J)V") failed)"
+            "");
+      }
       if (!(jhistoryForceFullSyncSensor = env->GetStaticMethodID(
                 JNIHistorySyncAccess, "forceFullSyncForSensor",
                 "(Ljava/lang/String;)V"))) {
@@ -658,9 +666,11 @@ void javaMirrorSyncSensor(const char *serial, bool forceFull, int cloneTransport
   }
 }
 
-void javaMirrorSyncRecentSensor(const char *serial, int64_t anchorTimeMs,
-                                int cloneTransport, const char *cloneConnectionIdentity) {
-  if (!serial || !*serial || anchorTimeMs <= 0 || !JNIHistorySyncAccess) {
+static void invokeMirrorAuthorizedSensorSync(
+    const char *serial, int cloneTransport, const char *cloneConnectionIdentity,
+    const char *rejectedLog, const char *exceptionLog,
+    void (*invoke)(JNIEnv *, jstring, int64_t), int64_t timeArg) {
+  if (!serial || !*serial || !JNIHistorySyncAccess) {
     return;
   }
   JNIEnv *env = getenv();
@@ -672,17 +682,64 @@ void javaMirrorSyncRecentSensor(const char *serial, int64_t anchorTimeMs,
     accepted = env->CallStaticBooleanMethod(
         JNIHistorySyncAccess, jhistoryMarkCloneSensor,
         jserial, cloneTransport, jconnectionIdentity);
+    if (env->ExceptionCheck()) {
+      LOGAR("markCloneSensor exception");
+      env->ExceptionClear();
+      accepted = false;
+    }
   }
-  if (!env->ExceptionCheck() && accepted && jhistorySyncRecentSensor) {
-    env->CallStaticVoidMethod(JNIHistorySyncAccess, jhistorySyncRecentSensor,
-                              jserial, static_cast<jlong>(anchorTimeMs));
+  if (!accepted) {
+    env->DeleteLocalRef(jconnectionIdentity);
+    env->DeleteLocalRef(jserial);
+    LOGGER("%s\n", rejectedLog);
+    return;
   }
+  invoke(env, jserial, timeArg);
   env->DeleteLocalRef(jconnectionIdentity);
   env->DeleteLocalRef(jserial);
   if (env->ExceptionCheck()) {
-    LOGAR("javaMirrorSyncRecentSensor exception");
+    LOGGER("%s\n", exceptionLog);
     env->ExceptionClear();
   }
+}
+
+void javaMirrorSyncRecentSensor(const char *serial, int64_t anchorTimeMs,
+                                int cloneTransport, const char *cloneConnectionIdentity) {
+  if (anchorTimeMs <= 0) {
+    return;
+  }
+  invokeMirrorAuthorizedSensorSync(
+      serial, cloneTransport, cloneConnectionIdentity,
+      "Clone recent sensor sync rejected while local reception is disabled",
+      "javaMirrorSyncRecentSensor exception",
+      [](JNIEnv *env, jstring jserial, int64_t anchor) {
+        if (jhistorySyncRecentSensor) {
+          env->CallStaticVoidMethod(JNIHistorySyncAccess, jhistorySyncRecentSensor,
+                                    jserial, static_cast<jlong>(anchor));
+        }
+      },
+      anchorTimeMs);
+}
+
+void javaMirrorSyncSensorWindow(const char *serial, int64_t startTimeMs,
+                                int cloneTransport, const char *cloneConnectionIdentity) {
+  if (startTimeMs < 0) {
+    return;
+  }
+  invokeMirrorAuthorizedSensorSync(
+      serial, cloneTransport, cloneConnectionIdentity,
+      "Clone sensor window sync rejected while local reception is disabled",
+      "javaMirrorSyncSensorWindow exception",
+      [](JNIEnv *env, jstring jserial, int64_t start) {
+        if (jhistorySyncSensorWindow) {
+          env->CallStaticVoidMethod(JNIHistorySyncAccess, jhistorySyncSensorWindow,
+                                    jserial, static_cast<jlong>(start));
+        } else if (jhistorySyncSensor) {
+          env->CallStaticVoidMethod(JNIHistorySyncAccess, jhistorySyncSensor,
+                                    jserial, JNI_FALSE);
+        }
+      },
+      startTimeMs);
 }
 
 void javaMirrorReconcilePrimarySensor(const char *serial) {

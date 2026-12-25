@@ -402,7 +402,9 @@ class SmoothedRecordedHistoryTests {
         val follower = clone.copy(sensorSerial = "NSF-TEST", source = tk.glucodata.GlucoseReadingSource.NIGHTSCOUT,
             firstStoredAt = start + 1_000L)
         database.historyDao().insertAll(listOf(clone, follower))
-        database.readingDisplayDao().sealAll(listOf(ReadingDisplay(start, follower.sensorSerial, 145f, 0, 0, start)))
+        // An unavailable/removed sensor named by a recovered display record must
+        // neither erase the surviving replica nor attach its sealed value to it.
+        database.readingDisplayDao().sealAll(listOf(ReadingDisplay(start, "NSF-ABSENT", 145f, 0, 0, start)))
         val point = repository.getDisplayHistoryForStats(serial, start).single()
         assertEquals(serial, point.sensorSerial)
         assertEquals(110f, point.value, 0f)
@@ -419,15 +421,123 @@ class SmoothedRecordedHistoryTests {
             firstStoredAt = start + 1_000L)
         val last = slow.copy(timestamp = start + 5 * minute)
         database.historyDao().insertAll(listOf(slow, clone, follower, last))
-        database.readingDisplayDao().sealAll(listOf(slow, follower, last).map {
-            ReadingDisplay(it.timestamp, it.sensorSerial, 145f, 0, 0, start)
-        })
+        database.readingDisplayDao().sealAll(listOf(
+            ReadingDisplay(slow.timestamp, slow.sensorSerial, 145f, 0, 0, start),
+            ReadingDisplay(clone.timestamp, "NSF-ABSENT", 145f, 0, 0, start),
+            ReadingDisplay(last.timestamp, last.sensorSerial, 145f, 0, 0, start),
+        ))
         for (preferred in listOf("slow", serial, null)) {
             val stats = repository.getDisplayHistoryForStats(preferred, start)
             assertEquals(listOf("slow", serial, "slow"), stats.map { it.sensorSerial })
             assertEquals(listOf(145f, null, 145f), stats.map { it.sealedDisplayValue })
             assertEquals(110f, stats[1].value, 0f)
             assertEquals(stats, repository.getDisplayHistoryFlowForStats(preferred, start).first())
+        }
+    }
+
+    @Test fun nightscoutSelectedAndSealedAfterEarlierCloneSurvivesSwitchBackToClone() = runBlocking {
+        val minute = 60_000L
+        val start = base + 100 * minute
+        val clone = readings.first().copy(
+            timestamp = start,
+            sensorSerial = serial,
+            value = 110f,
+            rawValue = 107f,
+            source = tk.glucodata.GlucoseReadingSource.CLONE_TURN,
+            firstStoredAt = start,
+        )
+        // Nightscout arrives 1s after Clone, is selected on the chart, and seals.
+        val follower = clone.copy(
+            sensorSerial = "NSF-TEST",
+            value = 110f,
+            rawValue = 110f,
+            source = tk.glucodata.GlucoseReadingSource.NIGHTSCOUT,
+            firstStoredAt = start + 1_000L,
+        )
+        database.historyDao().insertAll(listOf(clone, follower))
+        database.readingDisplayDao().sealAll(listOf(ReadingDisplay(start, follower.sensorSerial, 145f, 0, 0, start)))
+
+        for (preferred in listOf(serial, follower.sensorSerial, "other", null)) {
+            val stats = repository.getDisplayHistoryForStats(preferred, start)
+            val point = stats.single()
+            assertEquals("preferred=$preferred", follower.sensorSerial, point.sensorSerial)
+            assertEquals("preferred=$preferred", 145f, point.sealedDisplayValue)
+            assertEquals("preferred=$preferred", stats, repository.getDisplayHistoryFlowForStats(preferred, start).first())
+        }
+    }
+
+    @Test fun nightscoutSealedDuringCloneOutageKeepsSealedStatsValueAfterLateCloneCatchUp() = runBlocking {
+        val minute = 60_000L
+        val start = base + 100 * minute
+        val follower = readings.first().copy(
+            timestamp = start,
+            sensorSerial = "NSF-TEST",
+            value = 110f,
+            source = tk.glucodata.GlucoseReadingSource.NIGHTSCOUT,
+            firstStoredAt = start + 30_000L,
+        )
+        // Clone catches up hours later after the Nightscout minute has already sealed.
+        val lateClone = follower.copy(
+            sensorSerial = serial,
+            value = 110f,
+            rawValue = 107f,
+            source = tk.glucodata.GlucoseReadingSource.CLONE_TURN,
+            firstStoredAt = start + 4L * 60L * minute,
+        )
+        database.historyDao().insertAll(listOf(follower, lateClone))
+        database.readingDisplayDao().sealAll(listOf(ReadingDisplay(start, follower.sensorSerial, 145f, 0, 0, start)))
+
+        val point = repository.getDisplayHistoryForStats(serial, start).single()
+        assertEquals(follower.sensorSerial, point.sensorSerial)
+        assertEquals(145f, point.sealedDisplayValue)
+        assertEquals(listOf(point), repository.getDisplayHistoryFlowForStats(serial, start).first())
+    }
+
+    @Test fun adjacentSealedReplicaMinutesAcrossMinuteBoundaryStayInvariantAcrossPreferences() = runBlocking {
+        val minute = 60_000L
+        val minuteZero = base + 120 * minute
+        val minuteOne = minuteZero + minute
+        // Nightscout sealed at 12:00:55 during outage; Clone caught up and sealed at 12:01:05
+        // (10s apart with identical glucose, crossing the minute boundary).
+        val follower = readings.first().copy(
+            timestamp = minuteZero + 55_000L,
+            sensorSerial = "NSF-TEST",
+            value = 120f,
+            rawValue = 120f,
+            source = tk.glucodata.GlucoseReadingSource.NIGHTSCOUT,
+            firstStoredAt = minuteZero + 56_000L,
+        )
+        val clone = follower.copy(
+            timestamp = minuteOne + 5_000L,
+            sensorSerial = serial,
+            value = 120f,
+            rawValue = 117f,
+            source = tk.glucodata.GlucoseReadingSource.CLONE_TURN,
+            firstStoredAt = minuteOne + 30_000L,
+        )
+        database.historyDao().insertAll(listOf(follower, clone))
+        database.readingDisplayDao().sealAll(
+            listOf(
+                ReadingDisplay(minuteZero, follower.sensorSerial, 141f, 0, 0, minuteZero),
+                ReadingDisplay(minuteOne, clone.sensorSerial, 152f, 0, 0, minuteOne),
+            )
+        )
+
+        for (preferred in listOf(serial, follower.sensorSerial, "other", null)) {
+            // Query covering both minutes keeps both distinct sealed samples.
+            val both = repository.getDisplayHistoryForStats(preferred, minuteZero)
+            assertEquals("both preferred=$preferred", listOf(follower.timestamp, clone.timestamp), both.map { it.timestamp })
+            assertEquals("both preferred=$preferred", listOf(follower.sensorSerial, clone.sensorSerial), both.map { it.sensorSerial })
+            assertEquals("both preferred=$preferred", listOf(141f, 152f), both.map { it.sealedDisplayValue })
+            assertEquals("both flow preferred=$preferred", both, repository.getDisplayHistoryFlowForStats(preferred, minuteZero).first())
+
+            // Query starting at the boundary (12:01:00) trims 12:00:55 and still keeps 12:01:05.
+            val boundary = repository.getDisplayHistoryForStats(preferred, minuteOne)
+            val point = boundary.single()
+            assertEquals("boundary preferred=$preferred", clone.timestamp, point.timestamp)
+            assertEquals("boundary preferred=$preferred", clone.sensorSerial, point.sensorSerial)
+            assertEquals("boundary preferred=$preferred", 152f, point.sealedDisplayValue)
+            assertEquals("boundary flow preferred=$preferred", boundary, repository.getDisplayHistoryFlowForStats(preferred, minuteOne).first())
         }
     }
 

@@ -73,6 +73,39 @@ class CloneReceptionSafetyTests {
     }
 
     @Test
+    fun cloneStreamCatchUpWindowSyncUsesStartposAndHonorsReceptionGate() {
+        val bridge = source("Common/src/main/cpp/curve/javacurve.cpp")
+            .replace(Regex("\\s+"), " ")
+        val commands = source("Common/src/main/cpp/net/getcommand.cpp")
+            .replace(Regex("\\s+"), " ")
+        val cmdline = source("Common/src/main/cpp/cmdline/main.cpp")
+            .replace(Regex("\\s+"), " ")
+
+        assertTrue(bridge.contains("\"syncSensorWindowFromNative\""))
+        val helperFn = bridge.substring(
+            bridge.indexOf("static void invokeMirrorAuthorizedSensorSync("),
+            bridge.indexOf("void javaMirrorSyncRecentSensor("),
+        )
+        val markCall = helperFn.indexOf("jhistoryMarkCloneSensor")
+        val rejectCheck = helperFn.indexOf("if (!accepted)")
+        val invokeCall = helperFn.indexOf("invoke(env, jserial, timeArg)")
+        assertTrue(markCall >= 0 && rejectCheck > markCall && invokeCall > rejectCheck)
+        val windowFn = bridge.substring(
+            bridge.indexOf("void javaMirrorSyncSensorWindow("),
+            bridge.indexOf("void javaMirrorReconcilePrimarySensor("),
+        )
+        assertTrue(windowFn.contains("invokeMirrorAuthorizedSensorSync("))
+        assertTrue(windowFn.contains("jhistorySyncSensorWindow"))
+        assertTrue(cmdline.contains("void javaMirrorSyncSensorWindow("))
+
+        assertTrue(commands.contains("mirrorSyncRecentSensorForPath(namesv, sendindex, startpos, cloneTransport"))
+        assertTrue(commands.contains("mirrorPollHasExportableReading(hist, el, libreLanes)"))
+        assertTrue(commands.contains("hist->getRawForPoll(el)"))
+        assertTrue(commands.contains("earliestUpdatedTimeMs < anchorTimeMs"))
+        assertTrue(commands.contains("javaMirrorSyncSensorWindow(serial.c_str(), windowStartMs"))
+    }
+
+    @Test
     fun cloneRetirementAndRosterRebuildShareOneMonitor() {
         val bluetooth = source("Common/src/main/java/tk/glucodata/SensorBluetooth.java")
             .replace(Regex("\\s+"), " ")

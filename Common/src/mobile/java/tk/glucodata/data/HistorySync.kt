@@ -46,8 +46,7 @@ object HistorySync {
     private val sensorStability = ConcurrentHashMap<String, Pair<Int, Int>>()
     private val sensorLastSyncTimeMs = ConcurrentHashMap<String, Long>()
     private val sensorSyncInProgress = ConcurrentHashMap.newKeySet<String>()
-    private val sensorRecentSyncInProgress = ConcurrentHashMap.newKeySet<String>()
-    private val sensorLastRecentSyncBucketMs = ConcurrentHashMap<String, Long>()
+    private val sensorSyncCoalescer = SensorSyncCoalescer()
     private val sensorLastFullMergeTimeMs = ConcurrentHashMap<String, Long>()
     private val sensorDelayedFullMergePending = ConcurrentHashMap.newKeySet<String>()
     private val sensorResetPreserveUntilMs = ConcurrentHashMap<String, Long>()
@@ -74,10 +73,8 @@ object HistorySync {
     // Incremental overlap: keep a generous window so reconnect/vendor repair work
     // does not leave permanent holes, while still avoiding all-history rescans.
     private const val INCREMENTAL_OVERLAP_MS = 6 * 60 * 60 * 1000L
-    private const val RECENT_SYNC_BUCKET_MS = 60_000L
+    private const val RECENT_SYNC_BUCKET_MS = NativeWindowSyncRunner.RECENT_SYNC_BUCKET_MS
     private const val HISTORY_LANE_PREFS = "history_sync_libre_history_lane"
-    private const val RECENT_SYNC_DEFAULT_LOOKBACK_MS = 5 * 60 * 1000L
-    private const val RECENT_SYNC_MAX_LOOKBACK_MS = 30 * 60 * 1000L
     private const val DESTRUCTIVE_RESYNC_RESET_GAP_MS = 60 * 60 * 1000L
     private const val RESET_PRESERVE_WINDOW_MS = 10 * 60 * 1000L
     private const val NATIVE_SYNC_INSERT_CHUNK = 1_000
@@ -151,34 +148,16 @@ object HistorySync {
         if (canonicalSerial.isBlank() || anchorTimeMs <= 0L) return
         if (!SensorIdentity.shouldUseNativeHistorySync(canonicalSerial)) return
 
-        val currentBucket = (anchorTimeMs / RECENT_SYNC_BUCKET_MS) * RECENT_SYNC_BUCKET_MS
-        val previousBucket = sensorLastRecentSyncBucketMs[canonicalSerial]
-        if (previousBucket != null && previousBucket >= currentBucket) {
-            return
-        }
-        if (!sensorRecentSyncInProgress.add(canonicalSerial)) {
-            return
-        }
+        val requestedBucket = NativeWindowSyncRunner.floorToRecentBucket(anchorTimeMs)
+        val initialRun = sensorSyncCoalescer.enqueueLive(canonicalSerial, requestedBucket) ?: return
 
         BatteryTrace.bump(
             key = "history.sync.sensor.live.request",
             logEvery = 20L,
-            detail = "serial=$canonicalSerial bucket=$currentBucket"
+            detail = "serial=$canonicalSerial bucket=$requestedBucket"
         )
 
-        scope.launch {
-            try {
-                syncGate.withLock {
-                    val startMs = resolveRecentSyncStartMs(currentBucket, previousBucket)
-                    val readings = doSyncSensorWindow(canonicalSerial, startMs / 1000L)
-                    if (readings > 0) {
-                        sensorLastRecentSyncBucketMs[canonicalSerial] = currentBucket
-                    }
-                }
-            } finally {
-                sensorRecentSyncInProgress.remove(canonicalSerial)
-            }
-        }
+        launchSensorSync(canonicalSerial, initialRun, logLabel = null)
     }
 
     /**
@@ -193,28 +172,38 @@ object HistorySync {
         if (canonicalSerial.isBlank()) return
         if (!SensorIdentity.shouldUseNativeHistorySync(canonicalSerial)) return
 
+        val clampedStartMs = startTimeMs.coerceAtLeast(0L)
+        val initialRun = sensorSyncCoalescer.enqueueWindow(canonicalSerial, clampedStartMs) ?: return
+
         BatteryTrace.bump(
             key = "history.sync.sensor.window.request",
             logEvery = 20L,
-            detail = "serial=$canonicalSerial start=$startTimeMs"
+            detail = "serial=$canonicalSerial start=${initialRun.startMs}"
         )
 
-        scope.launch {
-            syncGate.withLock {
-                val readings = doSyncSensorWindow(canonicalSerial, startTimeMs.coerceAtLeast(0L) / 1000L)
-                Log.i(TAG, "Window sync [$canonicalSerial] from $startTimeMs: $readings readings")
-            }
-        }
+        launchSensorSync(canonicalSerial, initialRun, logLabel = "Window sync")
     }
 
-    private fun resolveRecentSyncStartMs(currentBucket: Long, previousBucket: Long?): Long {
-        val defaultStart = (currentBucket - RECENT_SYNC_DEFAULT_LOOKBACK_MS).coerceAtLeast(0L)
-        if (previousBucket == null || previousBucket <= 0L) {
-            return defaultStart
+    private fun launchSensorSync(
+        canonicalSerial: String,
+        initialRun: SensorSyncCoalescer.SyncRun,
+        logLabel: String?,
+    ) {
+        scope.launch {
+            NativeWindowSyncRunner.drainSync(
+                serial = canonicalSerial,
+                initialRun = initialRun,
+                coalescer = sensorSyncCoalescer,
+                withGate = { block -> syncGate.withLock { block() } },
+                syncWindow = { startMs ->
+                    doSyncSensorWindow(canonicalSerial, startMs / 1000L).also { outcome ->
+                        if (logLabel != null) {
+                            Log.i(TAG, "$logLabel [$canonicalSerial] from $startMs: $outcome")
+                        }
+                    }
+                },
+            )
         }
-        val earliestNeeded = (previousBucket - RECENT_SYNC_BUCKET_MS).coerceAtLeast(0L)
-        val boundedEarliest = earliestNeeded.coerceAtLeast((currentBucket - RECENT_SYNC_MAX_LOOKBACK_MS).coerceAtLeast(0L))
-        return minOf(defaultStart, boundedEarliest)
     }
 
     private fun queueSync(forceFull: Boolean, bypassThrottle: Boolean) {
@@ -351,25 +340,31 @@ object HistorySync {
             val sensorStable = stableCount >= STABLE_THRESHOLD
             val latestStoredTimestamp = if (forceFull) 0L else historyRepository.getSyncTailForSensor(serial)
 
-            val startSec: Long
+            val baseStartMs: Long
             val isFullSync: Boolean
 
             if (forceFull || (latestStoredTimestamp <= 0L && (!initialSyncDone || !sensorStable))) {
                 // Full sync: first sync, forced, or backfill still in progress for this sensor
-                startSec = 0L
+                baseStartMs = 0L
                 isFullSync = true
             } else {
                 // Backfill done for this sensor: incremental only
-                val startMs = if (latestStoredTimestamp > INCREMENTAL_OVERLAP_MS) {
+                baseStartMs = if (latestStoredTimestamp > INCREMENTAL_OVERLAP_MS) {
                     latestStoredTimestamp - INCREMENTAL_OVERLAP_MS
                 } else {
                     0L
                 }
-                startSec = startMs / 1000L
                 isFullSync = false
             }
 
-            val currentCount = doSyncSensorWindow(serial, startSec, deletedRowsByMinute)
+            val repairKey = SensorIdentity.resolveAppSensorId(serial) ?: serial
+            val effectiveStartMs = sensorSyncCoalescer.effectiveStartMs(repairKey, baseStartMs)
+            val observedRepairGeneration = sensorSyncCoalescer.repairGeneration(repairKey)
+            val startSec = effectiveStartMs / 1000L
+
+            val syncOutcome = doSyncSensorWindow(serial, startSec, deletedRowsByMinute)
+            sensorSyncCoalescer.recordExportOutcome(repairKey, effectiveStartMs, syncOutcome, observedRepairGeneration)
+            val currentCount = syncOutcome.parsed
             if (currentCount > 0) {
                 if (isFullSync) {
                     Log.i(TAG, "Full sync [$serial]: ${currentCount} readings (lastCount=$lastCount, stable=$stableCount)")
@@ -379,7 +374,7 @@ object HistorySync {
             }
 
             // Track backfill progress per sensor
-            if (isFullSync) {
+            if (isFullSync && syncOutcome !is ExportOutcome.Failed && syncOutcome !is ExportOutcome.Unavailable) {
                 val growth = if (lastCount >= 0) currentCount - lastCount else Int.MAX_VALUE
                 if (growth in 0..STABLE_GROWTH_TOLERANCE) {
                     val newStable = stableCount + 1
@@ -402,7 +397,7 @@ object HistorySync {
         serial: String,
         requestedStartSec: Long,
         deletedRowsByMinute: Map<Long, HistoryReading>? = null,
-    ): Int {
+    ): ExportOutcome {
         // Libre 1/2 History lands on the stream reading of its own minute, which
         // is ~16 minutes old by then -- and an NFC scan brings hours at once --
         // so any window reaches back to the earliest history this sync has not
@@ -412,88 +407,44 @@ object HistorySync {
         val rawHistory = loadNativeHistory(serial, startSec)
         if (rawHistory == null) {
             Log.d(TAG, "getGlucoseHistoryForSensor($serial, $startSec) returned null — skipping")
-            return 0
+            return ExportOutcome.Unavailable
         }
 
         val roomSerial = SensorIdentity.resolveRoomStorageSensorId(serial) ?: serial
         val readingSource = GlucoseReadingSource.forCloneTransport(
             CloneSensorRegistry.transportForSensor(serial)
         ).takeIf { CloneSensorRegistry.isCloneSensor(serial) } ?: GlucoseReadingSource.SENSOR
-        val readings = ArrayList<HistoryReading>(NATIVE_SYNC_INSERT_CHUNK)
-        var parsedCount = 0
-        var storedAny = false
-        var failedAny = false
-        val exportedMinutes = HashSet<Long>()
 
-        for (i in rawHistory.indices step 3) {
-            if (i + 2 >= rawHistory.size) break
+        val outcome = NativeWindowSyncRunner.writeNativeHistoryWindow(
+            roomSerial = roomSerial,
+            readingSource = readingSource,
+            rawHistory = rawHistory,
+            startSec = startSec,
+            historyTimestamps = historyTimestamps,
+            deletedRowsByMinute = deletedRowsByMinute,
+            chunkSize = NATIVE_SYNC_INSERT_CHUNK,
+            storeChunk = { chunk ->
+                storeNativeChunk(roomSerial, chunk, historyTimestamps, deletedRowsByMinute)
+            },
+            loadStoredByMinute = { exportStartMs ->
+                historyRepository.storedReadingsByMinuteForSensor(roomSerial, exportStartMs)
+            },
+            removeLeftBehind = { leftBehind ->
+                historyRepository.removeSensorHistoryLeftBehind(roomSerial, leftBehind)
+            },
+        )
 
-            val timeSec = rawHistory[i]
-            val timeMs = timeSec * 1000L
-
-            val valueAutoRaw = rawHistory[i + 1]
-            val valueRawRaw = rawHistory[i + 2]
-
-            val value = valueAutoRaw / 10f
-            val rawValue = valueRawRaw / 10f
-
-            if (value > 0 || rawValue > 0) {
-                // A minute split across two chunks would keep only the second
-                // chunk's row -- losing the History a Libre's other reading of
-                // that minute carries.
-                if (HistoryBucketReplacement.mayCloseChunk(
-                        readings, timeMs, NATIVE_SYNC_INSERT_CHUNK, RECENT_SYNC_BUCKET_MS,
-                    )
-                ) {
-                    val outcome = storeNativeChunk(roomSerial, readings, historyTimestamps, deletedRowsByMinute)
-                    readings.clear()
-                    storedAny = storedAny || outcome == HistoryRepository.BucketReplaceOutcome.STORED
-                    failedAny = failedAny || outcome == HistoryRepository.BucketReplaceOutcome.FAILED
-                }
-                if (historyTimestamps.isNotEmpty()) exportedMinutes.add(ReadingDisplay.minuteOf(timeMs))
-                readings.add(
-                    HistoryReading(
-                        timestamp = timeMs,
-                        sensorSerial = roomSerial,
-                        value = value,
-                        rawValue = rawValue,
-                        rate = null,
-                        source = readingSource,
-                    )
-                )
-                parsedCount++
-            }
-        }
-
-        if (readings.isNotEmpty()) {
-            val outcome = storeNativeChunk(roomSerial, readings, historyTimestamps, deletedRowsByMinute)
-            readings.clear()
-            storedAny = storedAny || outcome == HistoryRepository.BucketReplaceOutcome.STORED
-            failedAny = failedAny || outcome == HistoryRepository.BucketReplaceOutcome.FAILED
-        }
-        if (historyTimestamps.isNotEmpty() && !failedAny) {
-            val exportStartMs = startSec * 1000L
-            val stored = deletedRowsByMinute
-                ?: historyRepository.storedReadingsByMinuteForSensor(roomSerial, exportStartMs)
-            val leftBehind = LibreHistorySyncWindow.rowsLeftBehind(
-                stored.values, exportedMinutes, historyTimestamps, exportStartMs,
-            )
-            when (val removed = historyRepository.removeSensorHistoryLeftBehind(roomSerial, leftBehind)) {
-                null -> failedAny = true
-                else -> if (removed > 0) storedAny = true
-            }
-        }
-        if (storedAny) {
+        if (outcome.wroteAny) {
             UiRefreshBus.requestDataRefresh()
             UiRefreshBus.requestStatusRefresh()
         }
         // A failed write or cleanup leaves the markers where they were, so the
         // next sync reaches back to the same history and tries again.
-        if (historyTimestamps.isNotEmpty() && !failedAny) {
+        if (historyTimestamps.isNotEmpty() && (outcome is ExportOutcome.Success || outcome is ExportOutcome.Empty)) {
             sensorKnownHistory[serial] = historyTimestamps
             markHistoryLaneBackfilled(serial)
         }
-        return parsedCount
+        return outcome
     }
 
     private fun startForNewHistory(serial: String, requestedStartSec: Long, historyTimestamps: Set<Long>): Long =
@@ -778,6 +729,407 @@ object HistorySync {
     private fun clearResetPreserveMarkers(candidateSerials: Collection<String>) {
         for (candidate in candidateSerials) {
             sensorResetPreserveUntilMs.remove(candidate)
+        }
+    }
+}
+
+internal sealed interface ExportOutcome {
+    /** Native loaded and every write/cleanup succeeded with at least one parsed reading. */
+    data class Success(val parsedCount: Int, val storedAny: Boolean) : ExportOutcome
+    /** Native loaded with zero exportable readings and no failure; [storedAny] tracks cleanup mutations. */
+    data class Empty(val storedAny: Boolean = false) : ExportOutcome
+    /** Native history could not be opened or read (returned null). */
+    data object Unavailable : ExportOutcome
+    /** At least one Room write or cleanup failed; retry from [retryFromMs] (exclusive ms). */
+    data class Failed(
+        val parsedCount: Int,
+        val storedAny: Boolean,
+        val retryFromMs: Long,
+    ) : ExportOutcome
+
+    val parsed: Int
+        get() = when (this) {
+            is Success -> parsedCount
+            is Failed -> parsedCount
+            is Empty, Unavailable -> 0
+        }
+
+    val wroteAny: Boolean
+        get() = when (this) {
+            is Success -> storedAny
+            is Failed -> storedAny
+            is Empty -> storedAny
+            Unavailable -> false
+        }
+}
+
+internal object NativeWindowSyncRunner {
+    const val RECENT_SYNC_BUCKET_MS = 60_000L
+    const val RECENT_SYNC_DEFAULT_LOOKBACK_MS = 5 * 60 * 1000L
+    const val RECENT_SYNC_MAX_LOOKBACK_MS = 30 * 60 * 1000L
+    const val FAILED_RETRY_INITIAL_BACKOFF_MS = 1_000L
+    const val FAILED_RETRY_MAX_BACKOFF_MS = 15_000L
+    const val MAX_CONSECUTIVE_FAILED_FOLLOWUPS = 3
+
+    fun floorToRecentBucket(timeMs: Long): Long =
+        if (timeMs <= 0L) 0L else (timeMs / RECENT_SYNC_BUCKET_MS) * RECENT_SYNC_BUCKET_MS
+
+    /**
+     * Native `getGlucoseHistoryForSensor` exports strictly `timestamp > starttime`.
+     * Keeping a failed minute bucket's retry floor at `floorSec - 1` guarantees a
+     * sample sitting exactly on the minute boundary is re-exported on retry.
+     */
+    fun exclusiveRetryStartMs(timeMs: Long): Long =
+        (floorToRecentBucket(timeMs) - 1_000L).coerceAtLeast(0L)
+
+    fun retryBackoffMs(consecutiveFailures: Int): Long {
+        if (consecutiveFailures <= 0) return 0L
+        val shift = (consecutiveFailures - 1).coerceAtMost(4)
+        return minOf(FAILED_RETRY_INITIAL_BACKOFF_MS shl shift, FAILED_RETRY_MAX_BACKOFF_MS)
+    }
+
+    fun resolveRecentSyncStartMs(
+        currentBucket: Long,
+        previousBucket: Long?,
+        retryFromMs: Long? = null,
+    ): Long {
+        val defaultStart = (currentBucket - RECENT_SYNC_DEFAULT_LOOKBACK_MS).coerceAtLeast(0L)
+        val normalStart = if (previousBucket == null || previousBucket <= 0L) {
+            defaultStart
+        } else {
+            val earliestNeeded = (previousBucket - RECENT_SYNC_BUCKET_MS).coerceAtLeast(0L)
+            val boundedEarliest = earliestNeeded.coerceAtLeast(
+                (currentBucket - RECENT_SYNC_MAX_LOOKBACK_MS).coerceAtLeast(0L),
+            )
+            minOf(defaultStart, boundedEarliest)
+        }
+        return if (retryFromMs == null || retryFromMs < 0L) normalStart else minOf(normalStart, retryFromMs)
+    }
+
+    suspend fun writeNativeHistoryWindow(
+        roomSerial: String,
+        readingSource: String,
+        rawHistory: LongArray?,
+        startSec: Long,
+        historyTimestamps: Set<Long> = emptySet(),
+        deletedRowsByMinute: Map<Long, HistoryReading>? = null,
+        chunkSize: Int = 1_000,
+        storeChunk: suspend (List<HistoryReading>) -> HistoryRepository.BucketReplaceOutcome,
+        loadStoredByMinute: suspend (Long) -> Map<Long, HistoryReading> = { emptyMap() },
+        removeLeftBehind: suspend (List<HistoryReading>) -> Int? = { 0 },
+    ): ExportOutcome {
+        if (rawHistory == null) return ExportOutcome.Unavailable
+
+        val readings = ArrayList<HistoryReading>(chunkSize.coerceAtLeast(1))
+        var parsedCount = 0
+        var storedAny = false
+        var earliestFailedStartMs: Long? = null
+        val exportedMinutes = HashSet<Long>()
+
+        suspend fun flushChunk() {
+            if (readings.isEmpty()) return
+            val chunkMinMs = readings.minOf(HistoryReading::timestamp)
+            val outcome = storeChunk(readings)
+            readings.clear()
+            when (outcome) {
+                HistoryRepository.BucketReplaceOutcome.STORED -> storedAny = true
+                HistoryRepository.BucketReplaceOutcome.FAILED -> {
+                    val retryStartMs = exclusiveRetryStartMs(chunkMinMs)
+                    earliestFailedStartMs = earliestFailedStartMs?.let { minOf(it, retryStartMs) } ?: retryStartMs
+                }
+                HistoryRepository.BucketReplaceOutcome.NOTHING_TO_STORE -> Unit
+            }
+        }
+
+        for (i in rawHistory.indices step 3) {
+            if (i + 2 >= rawHistory.size) break
+            val timeMs = rawHistory[i] * 1000L
+            val value = rawHistory[i + 1] / 10f
+            val rawValue = rawHistory[i + 2] / 10f
+            if (value > 0 || rawValue > 0) {
+                // A minute split across two chunks would keep only the second
+                // chunk's row -- losing the History a Libre's other reading of
+                // that minute carries.
+                if (HistoryBucketReplacement.mayCloseChunk(readings, timeMs, chunkSize, RECENT_SYNC_BUCKET_MS)) {
+                    flushChunk()
+                }
+                if (historyTimestamps.isNotEmpty()) exportedMinutes.add(ReadingDisplay.minuteOf(timeMs))
+                readings.add(
+                    HistoryReading(
+                        timestamp = timeMs,
+                        sensorSerial = roomSerial,
+                        value = value,
+                        rawValue = rawValue,
+                        rate = null,
+                        source = readingSource,
+                    )
+                )
+                parsedCount++
+            }
+        }
+        flushChunk()
+
+        if (historyTimestamps.isNotEmpty()) {
+            val exportStartMs = (startSec * 1000L).coerceAtLeast(0L)
+            val failedAt = earliestFailedStartMs
+            if (failedAt != null) {
+                // Failed chunks skipped left-behind cleanup; retain the original
+                // export start so the retry runs cleanup across the full range.
+                earliestFailedStartMs = minOf(failedAt, exportStartMs)
+            } else {
+                val stored = deletedRowsByMinute ?: loadStoredByMinute(exportStartMs)
+                val leftBehind = LibreHistorySyncWindow.rowsLeftBehind(
+                    stored.values, exportedMinutes, historyTimestamps, exportStartMs,
+                )
+                when (val removed = removeLeftBehind(leftBehind)) {
+                    null -> earliestFailedStartMs = exportStartMs
+                    else -> if (removed > 0) storedAny = true
+                }
+            }
+        }
+
+        val failedRetryStartMs = earliestFailedStartMs
+        return when {
+            failedRetryStartMs != null -> ExportOutcome.Failed(parsedCount, storedAny, failedRetryStartMs)
+            parsedCount == 0 -> ExportOutcome.Empty(storedAny)
+            else -> ExportOutcome.Success(parsedCount, storedAny)
+        }
+    }
+
+    suspend fun drainSync(
+        serial: String,
+        initialRun: SensorSyncCoalescer.SyncRun,
+        coalescer: SensorSyncCoalescer,
+        syncWindow: suspend (startMs: Long) -> ExportOutcome,
+        withGate: suspend (suspend () -> Pair<ExportOutcome, SensorSyncCoalescer.SyncRun?>) -> Pair<ExportOutcome, SensorSyncCoalescer.SyncRun?> = { it() },
+        delayMs: suspend (Long) -> Unit = { delay(it) },
+    ) {
+        var current: SensorSyncCoalescer.SyncRun? = initialRun
+        var activeStartMs: Long? = null
+        var consecutiveFailures = 0
+        try {
+            while (current != null) {
+                val run = current
+                // Record completion under the same gate as the export so a
+                // full resync cannot fail after the export finishes and then
+                // have its newer repair floor cleared by this older Success.
+                val (outcome, nextRun) = withGate {
+                    val effectiveStartMs = coalescer.effectiveStartMs(serial, run.startMs)
+                    val observedGen = coalescer.repairGeneration(serial)
+                    val actualRun = if (effectiveStartMs == run.startMs) run else run.copy(startMs = effectiveStartMs)
+                    activeStartMs = actualRun.startMs
+                    val result = syncWindow(actualRun.startMs)
+                    activeStartMs = null
+                    val retryable = result is ExportOutcome.Failed || result is ExportOutcome.Unavailable
+                    val nextFailures = when {
+                        retryable -> consecutiveFailures + 1
+                        result is ExportOutcome.Success -> 0
+                        else -> consecutiveFailures
+                    }
+                    val allowFollowUp = !retryable || nextFailures < MAX_CONSECUTIVE_FAILED_FOLLOWUPS
+                    val allowAutoRetry = retryable && nextFailures == 1
+                    val followUp = coalescer.complete(
+                        serial = serial,
+                        completed = actualRun,
+                        outcome = result,
+                        observedRepairGeneration = observedGen,
+                        allowPendingFollowUp = allowFollowUp,
+                        allowAutoRetry = allowAutoRetry,
+                    )
+                    consecutiveFailures = nextFailures
+                    result to followUp
+                }
+                current = nextRun
+                if ((outcome is ExportOutcome.Failed || outcome is ExportOutcome.Unavailable) && current != null) {
+                    delayMs(retryBackoffMs(consecutiveFailures))
+                }
+            }
+        } finally {
+            if (current != null) {
+                coalescer.abort(serial, activeStartMs = activeStartMs)
+            }
+        }
+    }
+}
+
+/**
+ * Single per-sensor sync queue shared by live ticks, explicit catch-up windows,
+ * and full/incremental exports so concurrent requests merge to the earliest
+ * start and newest live bucket and failed/unavailable exports never strand
+ * historical windows.
+ */
+internal class SensorSyncCoalescer {
+    internal data class SyncRun(
+        val startMs: Long,
+        val liveBucketMs: Long?,
+    )
+
+    private class SensorSyncState {
+        var running: Boolean = false
+        var pendingStartMs: Long? = null
+        var pendingLiveBucketMs: Long? = null
+        var lastSyncedBucketMs: Long? = null
+        var repairStartMs: Long? = null
+        var repairGeneration: Long = 0L
+    }
+
+    private val lock = Any()
+    private val states = HashMap<String, SensorSyncState>()
+
+    private fun stateOf(serial: String): SensorSyncState =
+        states.getOrPut(serial) { SensorSyncState() }
+
+    private fun retainRepairLocked(state: SensorSyncState, candidateStartMs: Long) {
+        val clamped = candidateStartMs.coerceAtLeast(0L)
+        state.repairStartMs = state.repairStartMs?.let { minOf(it, clamped) } ?: clamped
+        state.repairGeneration++
+    }
+
+    private fun computeLiveStartMs(bucketMs: Long, state: SensorSyncState): Long =
+        NativeWindowSyncRunner.resolveRecentSyncStartMs(
+            currentBucket = bucketMs,
+            previousBucket = state.lastSyncedBucketMs,
+            retryFromMs = state.repairStartMs,
+        )
+
+    private fun updateRepairStateLocked(
+        state: SensorSyncState,
+        runStartMs: Long,
+        outcome: ExportOutcome,
+        observedRepairGeneration: Long?,
+    ) {
+        when (outcome) {
+            is ExportOutcome.Failed -> retainRepairLocked(state, outcome.retryFromMs)
+            ExportOutcome.Unavailable -> retainRepairLocked(state, runStartMs)
+            is ExportOutcome.Empty -> Unit
+            is ExportOutcome.Success -> {
+                val existing = state.repairStartMs
+                val expectedGen = observedRepairGeneration ?: state.repairGeneration
+                if (existing != null && runStartMs <= existing && expectedGen == state.repairGeneration) {
+                    state.repairStartMs = null
+                }
+            }
+        }
+    }
+
+    fun repairGeneration(serial: String): Long = synchronized(lock) {
+        states[serial]?.repairGeneration ?: 0L
+    }
+
+    fun effectiveStartMs(serial: String, requestedStartMs: Long): Long = synchronized(lock) {
+        val clamped = requestedStartMs.coerceAtLeast(0L)
+        val repair = states[serial]?.repairStartMs
+        repair?.let { minOf(clamped, it) } ?: clamped
+    }
+
+    fun recordExportOutcome(
+        serial: String,
+        runStartMs: Long,
+        outcome: ExportOutcome,
+        observedRepairGeneration: Long? = null,
+    ) = synchronized(lock) {
+        updateRepairStateLocked(stateOf(serial), runStartMs, outcome, observedRepairGeneration)
+    }
+
+    fun enqueueLive(serial: String, bucketMs: Long): SyncRun? = synchronized(lock) {
+        val state = stateOf(serial)
+        val lastSynced = state.lastSyncedBucketMs
+        if (state.repairStartMs == null && state.pendingStartMs == null &&
+            lastSynced != null && lastSynced >= bucketMs
+        ) {
+            return null
+        }
+        if (state.running) {
+            state.pendingLiveBucketMs = state.pendingLiveBucketMs?.let { maxOf(it, bucketMs) } ?: bucketMs
+            return null
+        }
+        state.running = true
+        SyncRun(
+            startMs = computeLiveStartMs(bucketMs, state),
+            liveBucketMs = bucketMs,
+        )
+    }
+
+    fun enqueueWindow(serial: String, startTimeMs: Long): SyncRun? = synchronized(lock) {
+        val clamped = startTimeMs.coerceAtLeast(0L)
+        val state = stateOf(serial)
+        if (state.running) {
+            state.pendingStartMs = state.pendingStartMs?.let { minOf(it, clamped) } ?: clamped
+            return null
+        }
+        state.running = true
+        val effectiveStart = state.repairStartMs?.let { minOf(clamped, it) } ?: clamped
+        SyncRun(startMs = effectiveStart, liveBucketMs = null)
+    }
+
+    fun complete(
+        serial: String,
+        completed: SyncRun,
+        outcome: ExportOutcome,
+        observedRepairGeneration: Long? = null,
+        allowPendingFollowUp: Boolean = true,
+        allowAutoRetry: Boolean = false,
+    ): SyncRun? = synchronized(lock) {
+        val state = stateOf(serial)
+        updateRepairStateLocked(state, completed.startMs, outcome, observedRepairGeneration)
+
+        if (outcome is ExportOutcome.Success && completed.liveBucketMs != null) {
+            val existing = state.lastSyncedBucketMs
+            if (existing == null || completed.liveBucketMs > existing) {
+                state.lastSyncedBucketMs = completed.liveBucketMs
+            }
+        }
+
+        val pendingStart = state.pendingStartMs
+        val pendingBucket = state.pendingLiveBucketMs
+        state.pendingStartMs = null
+        state.pendingLiveBucketMs = null
+
+        val repairStart = state.repairStartMs
+        val lastSynced = state.lastSyncedBucketMs
+        val hasPendingLive = pendingBucket != null &&
+            (repairStart != null || pendingStart != null || lastSynced == null || pendingBucket > lastSynced)
+
+        if (pendingStart != null || hasPendingLive) {
+            val nextStart = listOfNotNull(
+                pendingStart,
+                if (hasPendingLive) computeLiveStartMs(pendingBucket, state) else null,
+                repairStart,
+            ).minOrNull()!!
+            if (allowPendingFollowUp) {
+                return SyncRun(
+                    startMs = nextStart,
+                    liveBucketMs = if (hasPendingLive) pendingBucket else null,
+                )
+            }
+            if (pendingStart != null) {
+                retainRepairLocked(state, pendingStart)
+            }
+        } else if ((outcome is ExportOutcome.Failed || outcome is ExportOutcome.Unavailable) &&
+            allowAutoRetry && repairStart != null
+        ) {
+            val retryStart = if (completed.liveBucketMs != null) {
+                computeLiveStartMs(completed.liveBucketMs, state)
+            } else {
+                repairStart
+            }
+            return SyncRun(startMs = retryStart, liveBucketMs = completed.liveBucketMs)
+        }
+
+        state.running = false
+        null
+    }
+
+    fun abort(serial: String, activeStartMs: Long? = null) {
+        synchronized(lock) {
+            val state = states[serial] ?: return
+            val pendingStart = state.pendingStartMs
+            state.pendingStartMs = null
+            state.pendingLiveBucketMs = null
+            listOfNotNull(activeStartMs, pendingStart).minOrNull()?.let {
+                retainRepairLocked(state, it)
+            }
+            state.running = false
         }
     }
 }

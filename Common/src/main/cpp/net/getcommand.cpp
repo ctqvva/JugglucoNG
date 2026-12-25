@@ -51,6 +51,9 @@ extern void javaMirrorSyncSensor(const char *serial, bool forceFull, int cloneTr
 extern void javaMirrorSyncRecentSensor(const char *serial, int64_t anchorTimeMs,
                                        int cloneTransport,
                                        const char *cloneConnectionIdentity);
+extern void javaMirrorSyncSensorWindow(const char *serial, int64_t startTimeMs,
+                                       int cloneTransport,
+                                       const char *cloneConnectionIdentity);
 extern void javaMirrorReconcilePrimarySensor(const char *serial);
 extern void javaImportMirrorCalibrationProfile(const char *serial, const char *json);
 extern void javaImportCloneIobSnapshot(const char *json);
@@ -176,22 +179,74 @@ static void mirrorSyncSensorForPath(std::string_view path, int sendindex, bool f
     }
 }
 
+static bool mirrorPollHasExportableReading(const SensorGlucoseData *hist,
+                                           const ScanData *el,
+                                           bool libreLanes) {
+    if (!el || el->t == 0) {
+        return false;
+    }
+    if (el->valid()) {
+        return true;
+    }
+    if (libreLanes) {
+        return false;
+    }
+    const uint16_t rawVal = hist->getRawForPoll(el);
+    return rawVal > 0 && el->id >= 0 &&
+           el->t > 1598911200u && el->t < 2145909600u;
+}
+
 static void mirrorSyncRecentSensorForPath(std::string_view path, int sendindex,
-                                          int cloneTransport,
+                                          int startpos, int cloneTransport,
                                           const char *cloneConnectionIdentity) {
     std::string serial = mirrorSensorSerialForPath(path, sendindex);
     if (serial.empty()) {
         return;
     }
     int64_t anchorTimeMs = 0;
+    int64_t earliestUpdatedTimeMs = 0;
     if (sensors && sendindex >= 0) {
         if (SensorGlucoseData *hist = sensors->getSensorData(sendindex)) {
-            if (const ScanData *poll = hist->lastValidStream()) {
-                anchorTimeMs = static_cast<int64_t>(poll->t) * 1000LL;
+            const std::lock_guard<std::recursive_mutex> reading(
+                SensorGlucoseData::pollWriteMutex());
+            const bool libreLanes =
+                hist->isLibre2() && !hist->isAiDex() && hist->hasLibrePatchInfo();
+            const int count = hist->pollcount();
+            const ScanData *begin = hist->beginpolls();
+            if (begin && count > 0) {
+                for (int i = count - 1; i >= 0; --i) {
+                    if (!hist->validPollIndex(i)) {
+                        continue;
+                    }
+                    const ScanData *el = begin + i;
+                    if (mirrorPollHasExportableReading(hist, el, libreLanes)) {
+                        anchorTimeMs = static_cast<int64_t>(el->t) * 1000LL;
+                        break;
+                    }
+                }
+                if (startpos >= 0) {
+                    const int first = std::max(0, startpos);
+                    for (int i = first; i < count; ++i) {
+                        if (!hist->validPollIndex(i)) {
+                            break;
+                        }
+                        const ScanData *el = begin + i;
+                        if (mirrorPollHasExportableReading(hist, el, libreLanes)) {
+                            earliestUpdatedTimeMs = static_cast<int64_t>(el->t) * 1000LL;
+                            break;
+                        }
+                    }
+                }
             }
         }
     }
-    if (anchorTimeMs > 0) {
+    if (earliestUpdatedTimeMs > 0 &&
+        (anchorTimeMs <= 0 || earliestUpdatedTimeMs < anchorTimeMs)) {
+        const int64_t windowStartMs =
+            earliestUpdatedTimeMs > 60000LL ? earliestUpdatedTimeMs - 60000LL : 0LL;
+        javaMirrorSyncSensorWindow(serial.c_str(), windowStartMs, cloneTransport,
+                                   cloneConnectionIdentity);
+    } else if (anchorTimeMs > 0) {
         javaMirrorSyncRecentSensor(serial.c_str(), anchorTimeMs, cloneTransport,
                                    cloneConnectionIdentity);
     } else {
@@ -1457,7 +1512,7 @@ static bool savefileonce(const struct fileonce_t *gegs, int cloneTransport,
         if((gegs->dowith&streamupdatebit)==streamupdatebit) {
                 const auto [sendindex,startpos]=getstartinfo(gegs,start);
                 processglucosevalue(sendindex,startpos);
-                mirrorSyncRecentSensorForPath(namesv, sendindex, cloneTransport,
+                mirrorSyncRecentSensorForPath(namesv, sendindex, startpos, cloneTransport,
                                               cloneConnectionIdentity);
 
                 }

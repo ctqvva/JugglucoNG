@@ -5,7 +5,11 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tk.glucodata.GlucosePoint
 import tk.glucodata.GlucoseReadingSource
+import tk.glucodata.chart.HistoryChartModelBuilder
+import tk.glucodata.chart.MainSensorOwnership
+import tk.glucodata.ui.sensorLabels
 
 class HistoryDisplayMergeTests {
     private companion object {
@@ -314,8 +318,15 @@ class HistoryDisplayMergeTests {
         )
 
         assertEquals(clone, clonePreferred.single())
-        assertEquals(clone, nightscoutPreferred.single())
+        assertEquals(
+            nightscout.copy(
+                source = GlucoseReadingSource.CLONE_TURN,
+                firstStoredAt = 1_000L,
+            ),
+            nightscoutPreferred.single(),
+        )
         assertEquals(GlucoseReadingSource.CLONE_TURN, nightscoutPreferred.single().source)
+        assertEquals("NSF-TEST", nightscoutPreferred.single().sensorSerial)
     }
 
     @Test
@@ -373,7 +384,10 @@ class HistoryDisplayMergeTests {
             HistoryDisplayMerge.mergeReadings(listOf(clone, nightscout), "physical-sensor").single(),
         )
         assertEquals(
-            clone,
+            nightscout.copy(
+                source = GlucoseReadingSource.CLONE_LOCAL_ICE,
+                firstStoredAt = 1_000L,
+            ),
             HistoryDisplayMerge.mergeReadings(listOf(clone, nightscout), "NSF-TEST").single(),
         )
     }
@@ -434,9 +448,284 @@ class HistoryDisplayMergeTests {
             reading(63, nightscoutFirst.timestamp, "physical-sensor", 145f, 144f, GlucoseReadingSource.CLONE_TURN, 4_000L),
         ).sortedBy(HistoryReading::timestamp)
 
-        val expected = listOf(cloneFirst, nightscoutFirst)
-        assertEquals(expected, HistoryDisplayMerge.mergeReadings(copies, "physical-sensor"))
-        assertEquals(expected, HistoryDisplayMerge.mergeReadings(copies, "NSF-TEST"))
+        val clonePreferred = HistoryDisplayMerge.mergeReadings(copies, "physical-sensor")
+        val nightscoutPreferred = HistoryDisplayMerge.mergeReadings(copies, "NSF-TEST")
+
+        assertEquals(listOf("physical-sensor", "physical-sensor"), clonePreferred.map(HistoryReading::sensorSerial))
+        assertEquals(listOf("NSF-TEST", "NSF-TEST"), nightscoutPreferred.map(HistoryReading::sensorSerial))
+        assertEquals(
+            listOf(GlucoseReadingSource.CLONE_TURN, GlucoseReadingSource.NIGHTSCOUT),
+            clonePreferred.map(HistoryReading::source),
+        )
+        assertEquals(
+            listOf(GlucoseReadingSource.CLONE_TURN, GlucoseReadingSource.NIGHTSCOUT),
+            nightscoutPreferred.map(HistoryReading::source),
+        )
+        assertEquals(listOf(1_000L, 2_000L), clonePreferred.map(HistoryReading::firstStoredAt))
+        assertEquals(listOf(1_000L, 2_000L), nightscoutPreferred.map(HistoryReading::firstStoredAt))
+    }
+
+    /**
+     * Reproduces the Clone + Nightscout follower chart fragmentation bug:
+     * when Clone stalls briefly and Nightscout stores a minute first, later
+     * Clone recovery must preserve Nightscout's first-delivery provenance
+     * without switching `sensorSerial` to `NSF-*` (which previously broke the
+     * preferred curve into gaps, dropped receiver-side calibration on isolated
+     * dots, and stamped repeated sensor labels across the chart).
+     */
+    @Test
+    fun mergeReadings_lateCloneRecoveryAfterNightscoutDoesNotFragmentChartOrRepeatLabels() {
+        val start = 10 * HOUR_MS
+        val nightscoutFirstMinutes = setOf(3, 4, 8, 12, 15, 19)
+        val rows = ArrayList<HistoryReading>()
+        var id = 1L
+        for (minute in 0..24) {
+            val ts = start + minute * MINUTE_MS + 26_000L
+            val mgdl = 150f - minute * 0.5f
+            val cloneArrival = if (minute in nightscoutFirstMinutes) ts + 90_000L else ts + 20_000L
+            val nsArrival = ts + 60_000L
+            rows += reading(
+                id = id++,
+                timestamp = ts,
+                sensorSerial = "X-22222G3B78",
+                value = mgdl,
+                rawValue = mgdl - 3f,
+                source = GlucoseReadingSource.CLONE_TURN,
+                firstStoredAt = cloneArrival,
+            )
+            rows += reading(
+                id = id++,
+                timestamp = ts,
+                sensorSerial = "NSF-69F7EF87EE21",
+                value = mgdl,
+                rawValue = mgdl,
+                source = GlucoseReadingSource.NIGHTSCOUT,
+                firstStoredAt = nsArrival,
+            )
+        }
+
+        val merged = HistoryDisplayMerge.mergeReadings(
+            readings = rows.sortedBy(HistoryReading::timestamp),
+            preferredSerial = "X-22222G3B78",
+        )
+
+        assertEquals(25, merged.size)
+        assertTrue(merged.all { it.sensorSerial == "X-22222G3B78" })
+        // Raw values from the Clone row survive even on Nightscout-first minutes.
+        assertTrue(merged.all { it.rawValue == it.value - 3f })
+        // Delivery provenance stays honest per minute.
+        for ((minute, row) in merged.withIndex()) {
+            val expectedSource = if (minute in nightscoutFirstMinutes) {
+                GlucoseReadingSource.NIGHTSCOUT
+            } else {
+                GlucoseReadingSource.CLONE_TURN
+            }
+            assertEquals("minute=$minute", expectedSource, row.source)
+        }
+
+        // Downstream chart model: one unbroken calibrated run and no repeated mid-span labels.
+        val points = merged.map { row ->
+            GlucosePoint(row.timestamp, row.value).apply {
+                rawValue = row.rawValue
+                sensorSerial = row.sensorSerial
+            }
+        }
+        val calibration = HistoryChartModelBuilder.Calibration { raw, _, _, sensor ->
+            if (sensor == "X-22222G3B78") raw - 5f else null
+        }
+        val model = HistoryChartModelBuilder.build(
+            inputs = listOf(
+                HistoryChartModelBuilder.SeriesInput("X-22222G3B78", true, 0, 0, points),
+            ),
+            ownership = MainSensorOwnership.NONE,
+            calibration = calibration,
+            hasCalibration = true,
+        )
+        val primaryRuns = model.series.single().runs
+        assertEquals("preferred curve must stay one unbroken run", 1, primaryRuns.size)
+        assertEquals(25, primaryRuns.single().points.size)
+        assertTrue(
+            primaryRuns.single().points.zip(merged).all { (pt, row) ->
+                kotlin.math.abs((row.value - 5f) - pt.value) < 0.01f
+            },
+        )
+
+        val labels = sensorLabels(model, liveIds = listOf("X-22222G3B78"))
+        assertEquals("live single-sensor stream should produce only its initial start label", 1, labels.size)
+        assertTrue(labels.single().start)
+        assertEquals(merged.first().timestamp, labels.single().point.timestamp)
+    }
+
+    @Test
+    fun mergeReadings_nonPreferredReplicaPairDoesNotBypassPreferredSensorCoverage() {
+        val start = 11 * HOUR_MS
+        val rows = ArrayList<HistoryReading>()
+        var id = 1L
+        for (minute in 0..10) {
+            val ts = start + minute * MINUTE_MS + 26_000L
+            rows += reading(
+                id = id++,
+                timestamp = ts,
+                sensorSerial = "X-MAIN",
+                value = 135f,
+                rawValue = 132f,
+                source = GlucoseReadingSource.CLONE_TURN,
+                firstStoredAt = ts + 20_000L,
+            )
+        }
+        // Two non-preferred sensors (another Clone sensor at :55 and Nightscout at :26,
+        // 29s apart with matching value) must NOT bypass X-MAIN's preferred coverage.
+        val crossMinute = start + 5 * MINUTE_MS
+        rows += reading(
+            id = id++,
+            timestamp = crossMinute + 26_000L,
+            sensorSerial = "NSF-OTHER",
+            value = 160f,
+            rawValue = 160f,
+            source = GlucoseReadingSource.NIGHTSCOUT,
+            firstStoredAt = crossMinute + 40_000L,
+        )
+        rows += reading(
+            id = id++,
+            timestamp = crossMinute + 55_000L,
+            sensorSerial = "X-SECOND",
+            value = 160f,
+            rawValue = 158f,
+            source = GlucoseReadingSource.CLONE_TURN,
+            firstStoredAt = crossMinute + 30_000L,
+        )
+
+        val merged = HistoryDisplayMerge.mergeReadings(
+            readings = rows.sortedBy(HistoryReading::timestamp),
+            preferredSerial = "X-MAIN",
+        )
+
+        assertEquals(11, merged.size)
+        assertTrue(merged.all { it.sensorSerial == "X-MAIN" })
+    }
+
+    @Test
+    fun mergeReadings_threeWayClusterPairsNightscoutWithClosestCloneWithoutDoublePairing() {
+        val base = 12 * HOUR_MS
+        val mainClone = reading(
+            id = 70,
+            timestamp = base + 26_000L,
+            sensorSerial = "X-MAIN",
+            value = 148f,
+            rawValue = 145f,
+            source = GlucoseReadingSource.CLONE_TURN,
+            firstStoredAt = base + 90_000L,
+        )
+        val nightscout = reading(
+            id = 71,
+            timestamp = base + 26_000L,
+            sensorSerial = "NSF-MAIN",
+            value = 148f,
+            rawValue = 148f,
+            source = GlucoseReadingSource.NIGHTSCOUT,
+            firstStoredAt = base + 50_000L,
+        )
+        val secondClone = reading(
+            id = 72,
+            timestamp = base + 55_000L,
+            sensorSerial = "X-SECOND",
+            value = 148f,
+            rawValue = 146f,
+            source = GlucoseReadingSource.CLONE_TURN,
+            firstStoredAt = base + 40_000L,
+        )
+
+        val merged = HistoryDisplayMerge.mergeReadings(
+            readings = listOf(mainClone, nightscout, secondClone).sortedBy(HistoryReading::timestamp),
+            preferredSerial = "X-MAIN",
+        )
+
+        assertEquals(1, merged.size)
+        val single = merged.single()
+        assertEquals("X-MAIN", single.sensorSerial)
+        assertEquals(145f, single.rawValue, 0.001f)
+        // Paired with NSF-MAIN (50s), NOT double-paired with X-SECOND (40s).
+        assertEquals(GlucoseReadingSource.NIGHTSCOUT, single.source)
+        assertEquals(base + 50_000L, single.firstStoredAt)
+    }
+
+    @Test
+    fun mergeReadings_tiedNightscoutAndCloneFallbackStreamsDoNotVanishWhenSelectedSensorHasNoCoverage() {
+        val start = 13 * HOUR_MS
+        // Both NSF-* and non-NSF-* Nightscout serials, with Nightscout appearing
+        // before Clone in input order and exact identical first/last timestamps.
+        for ((nsSerial, cloneSerial, expectedWinner) in listOf(
+            Triple("NSF-TIED", "X-TIED", "X-TIED"),
+            Triple("alpha-ns", "zeta-clone", "alpha-ns"),
+        )) {
+            val rows = ArrayList<HistoryReading>()
+            var id = 1L
+            for (minute in 0 until 10) {
+                val ts = start + minute * MINUTE_MS
+                val mgdl = 120f + minute
+                // Nightscout inserted before Clone at the exact same timestamp.
+                rows += reading(
+                    id = id++,
+                    timestamp = ts,
+                    sensorSerial = nsSerial,
+                    value = mgdl,
+                    rawValue = mgdl,
+                    source = GlucoseReadingSource.NIGHTSCOUT,
+                    firstStoredAt = ts + 50_000L,
+                )
+                rows += reading(
+                    id = id++,
+                    timestamp = ts,
+                    sensorSerial = cloneSerial,
+                    value = mgdl,
+                    rawValue = mgdl - 2f,
+                    source = GlucoseReadingSource.CLONE_TURN,
+                    firstStoredAt = ts + 20_000L,
+                )
+            }
+
+            val index = HistoryTimestampIndex().also { idx ->
+                rows.forEach { idx.add(it.sensorSerial, it.timestamp) }
+            }
+            val merged = HistoryDisplayMerge.mergeReadings(rows, preferredSerial = "X-QUIET")
+            val windowed = HistoryDisplayMerge.mergeWindow(rows, preferredSerial = "X-QUIET", coverage = index)
+
+            assertEquals("fallback stream must not vanish ($nsSerial vs $cloneSerial)", 10, merged.size)
+            assertTrue(merged.all { it.sensorSerial == expectedWinner })
+            assertEquals(merged, windowed)
+        }
+    }
+
+    @Test
+    fun mergeReadings_thirtySecondOffsetShrinkingDeltasWithoutPreferredStillCollapsesEveryPair() {
+        val base = 14 * HOUR_MS
+        val rows = listOf(
+            reading(1, base, "X-REMOVED", 120.9f, 120.9f, GlucoseReadingSource.CLONE_TURN, 100L),
+            reading(2, base + 30_000L, "NSF-REMOVED", 120.0f, 120.0f, GlucoseReadingSource.NIGHTSCOUT, 200L),
+            reading(3, base + 60_000L, "X-REMOVED", 120.8f, 120.8f, GlucoseReadingSource.CLONE_TURN, 300L),
+            reading(4, base + 90_000L, "NSF-REMOVED", 120.1f, 120.1f, GlucoseReadingSource.NIGHTSCOUT, 400L),
+            reading(5, base + 120_000L, "X-REMOVED", 120.7f, 120.7f, GlucoseReadingSource.CLONE_TURN, 500L),
+            reading(6, base + 150_000L, "NSF-REMOVED", 120.2f, 120.2f, GlucoseReadingSource.NIGHTSCOUT, 600L),
+        )
+
+        val merged = HistoryDisplayMerge.mergeReadings(rows, preferredSerial = null)
+        assertEquals(3, merged.size)
+        assertEquals(listOf(base, base + 60_000L, base + 120_000L), merged.map(HistoryReading::timestamp))
+    }
+
+    @Test
+    fun mergeReadings_closeTimestampThreeEdgeChainCollapsesBothPairs() {
+        val base = 15 * HOUR_MS
+        val rows = listOf(
+            reading(1, base + 46_000L, "X-CLOSE", 110f, 110f, GlucoseReadingSource.CLONE_TURN, 100L),
+            reading(2, base + 60_000L, "NSF-CLOSE", 110f, 110f, GlucoseReadingSource.NIGHTSCOUT, 200L),
+            reading(3, base + 73_000L, "X-CLOSE", 110f, 110f, GlucoseReadingSource.CLONE_TURN, 300L),
+            reading(4, base + 85_000L, "NSF-CLOSE", 110f, 110f, GlucoseReadingSource.NIGHTSCOUT, 400L),
+        )
+
+        val merged = HistoryDisplayMerge.mergeReadings(rows, preferredSerial = null)
+        assertEquals(2, merged.size)
+        assertEquals(listOf(base + 46_000L, base + 73_000L), merged.map(HistoryReading::timestamp))
     }
 
     private fun reading(

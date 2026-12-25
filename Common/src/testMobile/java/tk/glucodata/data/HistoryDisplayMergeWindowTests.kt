@@ -3,6 +3,7 @@ package tk.glucodata.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tk.glucodata.GlucoseReadingSource
 import java.util.Random
 
 /**
@@ -113,6 +114,194 @@ class HistoryDisplayMergeWindowTests {
                 assertWindowAgrees(store, preferred, first, last)
             }
         }
+    }
+
+    @Test
+    fun mergeWindowAgreesWithMergeReadingsForNightscoutCloneReplicas() {
+        val rows = ArrayList<HistoryReading>()
+        var id = 1L
+        for (minute in 0 until 120) {
+            val ts = ORIGIN + minute * MINUTE_MS + 26_000L
+            val mgdl = 110f + (minute % 25)
+            val nsFirst = minute % 4 == 0
+            rows.add(
+                HistoryReading(
+                    id = id++,
+                    timestamp = ts,
+                    sensorSerial = "X-MAIN",
+                    value = mgdl,
+                    rawValue = mgdl - 2f,
+                    rate = null,
+                    source = GlucoseReadingSource.CLONE_TURN,
+                    firstStoredAt = if (nsFirst) ts + 80_000L else ts + 20_000L,
+                ),
+            )
+            rows.add(
+                HistoryReading(
+                    id = id++,
+                    timestamp = ts + (minute % 3) * 5_000L,
+                    sensorSerial = "NSF-MAIN",
+                    value = mgdl,
+                    rawValue = mgdl,
+                    rate = null,
+                    source = GlucoseReadingSource.NIGHTSCOUT,
+                    firstStoredAt = ts + 50_000L,
+                ),
+            )
+            if (minute % 5 == 0) {
+                rows.add(
+                    HistoryReading(
+                        id = id++,
+                        timestamp = ts + 25_000L,
+                        sensorSerial = "X-PEER",
+                        value = mgdl,
+                        rawValue = mgdl - 1f,
+                        rate = null,
+                        source = GlucoseReadingSource.CLONE_LOCAL_ICE,
+                        firstStoredAt = ts + 15_000L,
+                    ),
+                )
+            }
+        }
+        val store = Store(rows.sortedBy { it.timestamp })
+        val windows = listOf(
+            ORIGIN to ORIGIN + 20 * MINUTE_MS,
+            ORIGIN + 15 * MINUTE_MS to ORIGIN + 75 * MINUTE_MS,
+            ORIGIN + 90 * MINUTE_MS to ORIGIN + 120 * MINUTE_MS,
+        )
+        for (preferred in listOf("X-MAIN", "NSF-MAIN", "X-PEER", "nobody", null)) {
+            for ((start, end) in windows) {
+                val whole = HistoryDisplayMerge.mergeReadings(store.rows, preferred)
+                    .filter { it.timestamp in start..end }
+                val padded = store.rows.filter {
+                    it.timestamp >= start - HistoryDisplayMerge.WINDOW_PADDING_MS &&
+                        it.timestamp <= end + HistoryDisplayMerge.WINDOW_PADDING_MS
+                }
+                val window = HistoryDisplayMerge.mergeWindow(padded, preferred, store.index)
+                    .filter { it.timestamp in start..end }
+                assertEquals("preferred=$preferred window=[$start,$end]", whole, window)
+            }
+        }
+    }
+
+    /**
+     * Regression for window-edge leakage in 30s-offset 1-minute chains:
+     * two 1-minute streams offset by exactly 30s with shrinking value deltas
+     * form a contiguous chain of ≤30s edges. Rows beyond [HistoryDisplayMerge.WINDOW_PADDING_MS]
+     * must never alter pairings inside the viewed window.
+     */
+    @Test
+    fun mergeWindowAgreesWithMergeReadingsAcrossThirtySecondOffsetShrinkingChain() {
+        val rows = ArrayList<HistoryReading>()
+        var id = 1L
+        val count = 20
+        for (minute in 0 until count) {
+            val cloneTs = ORIGIN + minute * MINUTE_MS
+            val nsTs = cloneTs + 30_000L
+            // Shrinking deltas along the alternating chain (all within <= 1.0 mg/dL):
+            // |A_i - B_i| > |B_i - A_{i+1}| > ...
+            val cloneVal = 120f + (count - minute) * 0.025f
+            val nsVal = 120f - (count - minute) * 0.02f
+            rows.add(
+                HistoryReading(
+                    id = id++,
+                    timestamp = cloneTs,
+                    sensorSerial = "X-CHAIN",
+                    value = cloneVal,
+                    rawValue = cloneVal - 1f,
+                    rate = null,
+                    source = GlucoseReadingSource.CLONE_TURN,
+                    firstStoredAt = cloneTs + 5_000L,
+                ),
+            )
+            rows.add(
+                HistoryReading(
+                    id = id++,
+                    timestamp = nsTs,
+                    sensorSerial = "NSF-CHAIN",
+                    value = nsVal,
+                    rawValue = nsVal,
+                    rate = null,
+                    source = GlucoseReadingSource.NIGHTSCOUT,
+                    firstStoredAt = nsTs + 5_000L,
+                ),
+            )
+        }
+        val store = Store(rows.sortedBy { it.timestamp })
+        // Every minute's replica pair must collapse even with no preferred sensor.
+        assertEquals(count, HistoryDisplayMerge.mergeReadings(store.rows, preferredSerial = null).size)
+        val windows = listOf(
+            ORIGIN to ORIGIN + 4 * MINUTE_MS,
+            ORIGIN + 2 * MINUTE_MS to ORIGIN + 8 * MINUTE_MS,
+            ORIGIN + 5 * MINUTE_MS to ORIGIN + 12 * MINUTE_MS,
+            ORIGIN + 10 * MINUTE_MS to ORIGIN + 19 * MINUTE_MS,
+        )
+        for (preferred in listOf(null, "X-CHAIN", "NSF-CHAIN", "X-QUIET")) {
+            for ((start, end) in windows) {
+                val whole = HistoryDisplayMerge.mergeReadings(store.rows, preferred)
+                    .filter { it.timestamp in start..end }
+                val padded = store.rows.filter {
+                    it.timestamp >= start - HistoryDisplayMerge.WINDOW_PADDING_MS &&
+                        it.timestamp <= end + HistoryDisplayMerge.WINDOW_PADDING_MS
+                }
+                val window = HistoryDisplayMerge.mergeWindow(padded, preferred, store.index)
+                    .filter { it.timestamp in start..end }
+                assertEquals("preferred=$preferred window=[$start,$end]", whole, window)
+            }
+        }
+    }
+
+    /**
+     * Regression for sub-minute duplicate rows in a fallback sensor's boundary
+     * minute: Clone has a richer row at :10 and a poorer duplicate at :50 while
+     * Nightscout has an equivalent row at :20, and the selected sensor is quiet.
+     * `RowCoverage` and `StoreCoverage` must rank the fallback sensors from the
+     * same stored timestamps so whole-history reports and windowed charts agree.
+     */
+    @Test
+    fun mergeWindowAgreesWithMergeReadingsWhenFallbackSensorHasDuplicateRowsInLastMinute() {
+        val minuteStart = (ORIGIN / MINUTE_MS) * MINUTE_MS
+        val rows = listOf(
+            HistoryReading(
+                id = 1L,
+                timestamp = minuteStart + 10_000L,
+                sensorSerial = "X-FALLBACK",
+                value = 125f,
+                rawValue = 122f,
+                rate = 0.1f,
+                source = GlucoseReadingSource.CLONE_TURN,
+                firstStoredAt = minuteStart + 15_000L,
+            ),
+            HistoryReading(
+                id = 2L,
+                timestamp = minuteStart + 20_000L,
+                sensorSerial = "NSF-FALLBACK",
+                value = 125f,
+                rawValue = 125f,
+                rate = null,
+                source = GlucoseReadingSource.NIGHTSCOUT,
+                firstStoredAt = minuteStart + 30_000L,
+            ),
+            HistoryReading(
+                id = 3L,
+                timestamp = minuteStart + 50_000L,
+                sensorSerial = "X-FALLBACK",
+                value = 125f,
+                rawValue = 0f,
+                rate = null,
+                source = GlucoseReadingSource.CLONE_TURN,
+                firstStoredAt = minuteStart + 55_000L,
+            ),
+        )
+        val store = Store(rows)
+
+        val whole = HistoryDisplayMerge.mergeReadings(store.rows, preferredSerial = "X-QUIET")
+        val window = HistoryDisplayMerge.mergeWindow(store.rows, preferredSerial = "X-QUIET", coverage = store.index)
+
+        assertEquals(1, whole.size)
+        assertEquals("X-FALLBACK", whole.single().sensorSerial)
+        assertEquals(122f, whole.single().rawValue, 0.001f)
+        assertEquals(whole, window)
     }
 
     @Test
