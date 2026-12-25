@@ -27,12 +27,16 @@ internal class MealFrameGate {
     private var anchor: MealPose? = null
     private var since = 0L
     private var first: MealPose? = null
-    private var last = 0L
+    private var lastAttempt: Long? = null
     private var count = 0
-    private var pending: Triple<Int, MealPose?, Long>? = null
+    private var pending: MealPose? = null
 
+    // CameraX selects frames on its executor. The main thread finishes or drops them.
+    @Synchronized
     fun eligible(now: Long, pose: MealPose, focused: Boolean, still: Boolean): Boolean {
-        if (count >= 2 || !focused || !still || first?.let { now - last < 3500 || it.degrees(pose) < 23 } == true) {
+        if (pending != null || count >= 2 || !focused || !still ||
+            lastAttempt?.let { now - it < 3500 } == true || first?.let { it.degrees(pose) < 23 } == true
+        ) {
             anchor = null
             return false
         }
@@ -43,27 +47,23 @@ internal class MealFrameGate {
         return now - since >= 350
     }
 
-    fun accept(now: Long, pose: MealPose) {
-        pending = Triple(count, first, last)
-        count++
-        first = pose
-        last = now
+    @Synchronized
+    fun reserve(now: Long, pose: MealPose) {
+        pending = pose
+        lastAttempt = now
         anchor = null
     }
 
-    // The slot is spent before the estimate runs. If that estimate is
-    // cancelled or fails, give the slot back so refinement can retry;
-    // commit() keeps it spent once a result is accepted.
+    @Synchronized
     fun rollback() {
-        val (previousCount, previousFirst, previousLast) = pending ?: return
-        count = previousCount
-        first = previousFirst
-        last = previousLast
-        anchor = null
         pending = null
     }
 
+    @Synchronized
     fun commit() {
+        val accepted = pending ?: return
+        if (count == 0) first = accepted
+        count++
         pending = null
     }
 }
@@ -164,8 +164,7 @@ internal class MealFrames(
             }
             if (++samples >= 3) {
                 best?.let {
-                    gate.accept(now, direction)
-                    paused = true
+                    gate.reserve(now, direction)
                     emit(it)
                 }
                 samples = 0

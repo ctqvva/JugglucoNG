@@ -171,8 +171,10 @@ class MealPhotoDialogTests {
         compose.onNodeWithText("Estimate carbs from a photo").performClick()
         compose.onNodeWithContentDescription("Delete").performScrollTo().performClick()
         assertTrue(file.exists())
+        val part = RuntimeEnvironment.getApplication().mealModelPart()
+        part.writeText("interrupted download")
         compose.onNodeWithText("Delete").performClick()
-        compose.waitUntil(5000) { !file.exists() }
+        compose.waitUntil(5000) { !file.exists() && !part.exists() }
         compose.waitUntil(5000) {
             compose.onAllNodes(hasText("Gemma 4 E2B · 2.48 GB")).fetchSemanticsNodes().isNotEmpty()
         }
@@ -233,12 +235,13 @@ class MealPhotoDialogTests {
         compose.setContent {
             JugglucoTheme(ThemeMode.LIGHT) {
                 Box(Modifier.fillMaxSize()) {
-                    MealPhotoReview(bitmap, MealResult("", items.map {
+                    MealPhotoReview(bitmap, MealResult(UNKNOWN_VESSEL, items.map {
                         MealLine(MealIngredient(it.name, "cooked", it.grams), emptyList(), null)
                     }, items), {}) { applied = it }
                 }
             }
         }
+        compose.onNodeWithText(UNKNOWN_VESSEL).assertDoesNotExist()
         compose.onNodeWithText("Estimated carbs 42–65 g").assertExists()
         compose.onNodeWithText("Confirm").assertIsNotEnabled()
         capture("review")

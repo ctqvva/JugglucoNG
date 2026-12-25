@@ -77,17 +77,15 @@ internal fun MealPhotoCamera(
         lateinit var frames: MealFrames
         frames = MealFrames(context.getSystemService(SensorManager::class.java)) { bitmap ->
             main.execute {
-                if (disposed || capturing || processing || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                if (disposed || capturing || processing || (gemma && session == null) ||
+                    !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) {
                     frames.rollback()
-                    return@execute
-                }
-                if (gemma && session == null) {
-                    frames.rollback()
-                    frames.paused = false
                     return@execute
                 }
                 processing = true
                 analysisJob = scope.launch {
+                    var accepted = false
                     try {
                         val input = listOfNotNull(first, bitmap)
                         val result = analyzeLocal(context, input, session, prior = live?.plate) ?: error("Download required")
@@ -95,17 +93,16 @@ internal fun MealPhotoCamera(
                         if (first == null) first = bitmap
                         currentFrame = bitmap
                         live = result
-                        frames.commit()
-                        frames.paused = false
+                        accepted = true
                     } catch (_: Exception) {
-                        // Cancellation (backgrounding) also lands here: return
-                        // the capture slot before rethrowing so the second
-                        // view can be retried after returning to the camera.
-                        frames.rollback()
                         ensureActive()
+                        // A real provider failure falls back to the manual shutter.
                         failed = true
+                        frames.paused = true
                     } finally {
                         processing = false
+                        // Release a pending slot on cancellation, even if already resumed.
+                        if (accepted) frames.commit() else frames.rollback()
                     }
                 }
             }
@@ -130,7 +127,7 @@ internal fun MealPhotoCamera(
                     session = null
                 }
                 Lifecycle.Event.ON_RESUME -> {
-                    frames.paused = failed || processing
+                    frames.paused = failed
                     frames.start()
                 }
                 Lifecycle.Event.ON_PAUSE -> frames.stop()

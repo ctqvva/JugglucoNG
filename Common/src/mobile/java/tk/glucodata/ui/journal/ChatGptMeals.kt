@@ -7,8 +7,12 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import tk.glucodata.BuildConfig
@@ -62,11 +66,12 @@ internal suspend fun openAiRequest(
     contentType: String = "application/json",
     stream: Boolean = false,
     open: (URL) -> HttpsURLConnection = ::openAiConnection
-): String {
-    val context = currentCoroutineContext()
-    context.ensureActive()
+): String = coroutineScope {
+    ensureActive()
     val connection = open(URL(url))
-    try {
+    // Await separately so cancellation can disconnect even while the worker is
+    // blocked in connect, write, responseCode or read. Do not retry the request.
+    val response = async(Dispatchers.IO) {
         connection.instanceFollowRedirects = false
         connection.useCaches = false
         connection.connectTimeout = 12_000
@@ -80,16 +85,17 @@ internal suspend fun openAiRequest(
             connection.doOutput = true
             connection.setFixedLengthStreamingMode(bytes.size)
             connection.setRequestProperty("Content-Type", contentType)
-            context.ensureActive()
+            ensureActive()
             connection.outputStream.use { it.write(bytes) }
         }
+        ensureActive()
         val status = connection.responseCode
         if (status != 200) throw connection.failure(status)
-        return connection.inputStream.use { input ->
+        connection.inputStream.use { input ->
             val bytes = ByteArrayOutputStream()
             val buffer = ByteArray(8192)
             while (true) {
-                context.ensureActive()
+                ensureActive()
                 val count = input.read(buffer)
                 if (count < 0) break
                 check(bytes.size() + count <= 2_000_000)
@@ -97,8 +103,11 @@ internal suspend fun openAiRequest(
             }
             bytes.toString("UTF-8")
         }
+    }
+    try {
+        response.await()
     } finally {
-        connection.disconnect()
+        withContext(NonCancellable + Dispatchers.IO) { connection.disconnect() }
     }
 }
 

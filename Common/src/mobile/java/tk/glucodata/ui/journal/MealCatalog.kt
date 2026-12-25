@@ -39,7 +39,7 @@ internal fun List<MealLine>.totals(): MealMacros? {
 }
 
 private fun normalized(text: String) = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
-    .replace(Regex("\\p{M}"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    .replace(Regex("[\\p{M}]"), "").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
 private val dry = Regex("\\b(dry|uncooked|unprepared|raw)\\b")
 private val cooked = Regex("\\b(cooked|boiled|steamed|baked|fried|roasted|grilled)\\b")

@@ -53,7 +53,10 @@ class FoodLibraryInteractionTests {
             }
         }
         compose.runOnIdle { picker.onQueryChange("apple"); picker.searchOnline() }
+        // The local shelves load on Dispatchers.Default and appear above the online result.
+        // Settle their layout before sending pointer clicks to the result and Save button.
         compose.mainClock.advanceTimeBy(1000)
+        compose.waitUntil(5000) { picker.shelves.common.any { it.key == "common:apple" } }
         compose.waitForIdle()
         compose.onNodeWithText(product.name).performScrollTo().performClick()
         compose.mainClock.advanceTimeBy(1000)

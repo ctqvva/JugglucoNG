@@ -10,7 +10,10 @@ import java.net.URL
 import java.security.MessageDigest
 import java.security.cert.Certificate
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -29,7 +32,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = MealPhotoDialogTests.TestApplication::class)
 class ChatGptSignInTests {
-    private class Rejection(url: URL, val status: Int, val body: String, val retry: String? = null) : HttpsURLConnection(url) {
+    private open class Rejection(url: URL, val status: Int, val body: String, val retry: String? = null) : HttpsURLConnection(url) {
         val request = ByteArrayOutputStream()
         var closed = false
         override fun connect() = error("No external connections")
@@ -43,6 +46,37 @@ class ChatGptSignInTests {
         override fun getCipherSuite() = "test"
         override fun getLocalCertificates(): Array<Certificate>? = null
         override fun getServerCertificates() = emptyArray<Certificate>()
+    }
+
+    @Test fun cancellingBlockedMealReadDisconnectsWithoutRetry() = runBlocking {
+        val reading = CompletableDeferred<Unit>()
+        val released = CountDownLatch(1)
+        var attempts = 0
+        val fake = object : Rejection(URL("https://example.invalid"), 200, "") {
+            override fun getInputStream() = object : java.io.InputStream() {
+                override fun read(): Int {
+                    reading.complete(Unit)
+                    check(released.await(10, TimeUnit.SECONDS)) { "Read waited for socket timeout" }
+                    return -1
+                }
+            }
+
+            override fun disconnect() {
+                super.disconnect()
+                released.countDown()
+            }
+        }
+        val call = async { openAiRequest(fake.url.toString(), open = { attempts++; fake }) }
+        try {
+            withTimeout(5000) { reading.await() }
+            call.cancel()
+            withTimeout(3000) { call.join() }
+            assertTrue(fake.closed)
+            assertTrue(call.isCancelled)
+            assertEquals(1, attempts)
+        } finally {
+            released.countDown()
+        }
     }
 
     @Test fun refusedExchangeRetainsRegistrationAndNeverReplaysTheGrant() = runBlocking {

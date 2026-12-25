@@ -48,9 +48,12 @@ internal fun Context.mealModelPart() = File(noBackupFilesDir, "$MODEL.part")
 // only checks the completed model, so reclaim the partial file when the
 // feature is reopened instead of letting it occupy gigabytes invisibly.
 internal fun Context.cleanAbandonedMealDownload() {
-    if (downloadLock.isLocked) return
-    val part = mealModelPart()
-    if (part.exists()) part.delete()
+    if (!downloadLock.tryLock()) return
+    try {
+        mealModelPart().delete()
+    } finally {
+        downloadLock.unlock()
+    }
 }
 
 internal fun supportsMealModel() = Build.VERSION.SDK_INT >= 28 && Process.is64Bit()

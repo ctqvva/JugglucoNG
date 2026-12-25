@@ -39,6 +39,7 @@ class MealPipelineTests {
         assertEquals(24.379, values.protein, 0.001)
         assertEquals(16.166, values.fat, 0.001)
         assertEquals(78.65, catalog.ground(MealIngredient("rice", "dry", 100)).selected!!.per100.carbs, 0.001)
+        assertEquals(catalog.search("penne"), catalog.search("pénne"))
         assertTrue(catalog.search("макароны").any { it.source == "SR 169737" })
         assertTrue(catalog.search("bologn").any { it.source == "CoFID 19-476" })
         assertNull((rows + catalog.ground(MealIngredient("qwertyxyz", "unknown", 50))).totals())
@@ -68,6 +69,7 @@ class MealPipelineTests {
         val updated = cloud.applyPatch(patch)
         assertEquals("", updated.vessel)
         assertEquals(130, updated.lines.single().item.grams)
+        assertEquals("bowl", cloud.copy(vessel = "bowl").applyPatch(patch).vessel)
     }
 
     @Test fun nonFoodInvalidWeightsAndPartialAnswersFailClosed() {
@@ -81,6 +83,17 @@ class MealPipelineTests {
         assertTrue(componentPrompt(ok, "more rice").contains(ok.json()))
     }
 
+    @Test fun interruptedFirstFrameBlocksOverlappingWorkAndCanBeRetried() {
+        val gate = MealFrameGate()
+        val level = MealPose(0f, 0f, 1f)
+        gate.reserve(1000, level)
+        assertFalse(gate.eligible(5000, level, true, true))
+        assertFalse(gate.eligible(5400, level, true, true))
+        gate.rollback()
+        assertFalse(gate.eligible(5500, level, true, true))
+        assertTrue(gate.eligible(5850, level, true, true))
+    }
+
     @Test fun frameGateRequiresFocusStillnessNewAngleAndCooldownThenStops() {
         val gate = MealFrameGate()
         val level = MealPose(0f, 0f, 1f)
@@ -91,12 +104,13 @@ class MealPipelineTests {
         assertFalse(gate.eligible(1350, level, true, false))
         assertFalse(gate.eligible(1400, level, true, true))
         assertTrue(gate.eligible(1750, level, true, true))
-        gate.accept(1750, level)
+        gate.reserve(1750, level)
+        gate.commit()
         assertFalse(gate.eligible(5249, tilt, true, true))
         assertFalse(gate.eligible(5300, level, true, true))
         assertFalse(gate.eligible(6000, tilt, true, true))
         assertTrue(gate.eligible(6350, tilt, true, true))
-        gate.accept(6350, tilt)
+        gate.reserve(6350, tilt)
         assertFalse(gate.eligible(12000, level, true, true))
         assertFalse(gate.eligible(14000, level, true, true))
         // A cancelled second estimate returns its slot for a retry, while a
@@ -104,7 +118,7 @@ class MealPipelineTests {
         gate.rollback()
         assertFalse(gate.eligible(14000, tilt, true, true))
         assertTrue(gate.eligible(14350, tilt, true, true))
-        gate.accept(14350, tilt)
+        gate.reserve(14350, tilt)
         gate.commit()
         gate.rollback()
         assertFalse(gate.eligible(22000, level, true, true))
