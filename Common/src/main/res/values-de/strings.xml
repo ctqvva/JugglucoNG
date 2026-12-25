@@ -3636,9 +3636,9 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="libre3_managed_settings_desc">Empfänger-ID und Verbindungsdaten</string>
     <string name="libre3_managed_receiver_account">LibreView-Konto-ID verwenden</string>
     <string name="libre3_managed_receiver_desc">Empfänger-ID %1$s</string>
-    <string name="libre3_managed_identity_none">Nicht heruntergeladen</string>
+    <string name="libre3_managed_identity_none">Nicht eingerichtet</string>
     <string name="libre3_managed_identity_list">App-Identitätssatz %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Glucy lädt diese Daten normalerweise beim Scannen eines Libre-3-Sensors herunter.</string>
+    <string name="libre3_managed_identity_desc">Glucy verwendet diese Daten, um eine Verbindung zu Libre-3-Sensoren herzustellen.</string>
     <string name="libre3_managed_receiver_own">Empfänger-ID des Telefons %1$s</string>
     <string name="libre3_managed_receiver_help">Beim Übertragen eines aktiven Sensors dieselbe Empfänger-ID verwenden.</string>
     <string name="libre3_managed_credentials">Verbindungsdaten</string>
@@ -3647,7 +3647,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="libre3_managed_remove_title">Verbindungsdaten entfernen?</string>
     <string name="libre3_managed_remove_desc">Verbundene Sensoren senden möglicherweise keine Messwerte, bis die Verbindungsdaten wiederhergestellt sind.</string>
     <string name="libre3_managed_identity_source">Quelle %1$s (sha256 %2$s…) von %3$s</string>
-    <string name="libre3_managed_identity_download">Identitäten herunterladen</string>
+    <string name="libre3_managed_identity_download">Verbindungsdaten einrichten</string>
     <string name="libre3_managed_source_url">URL der Identitätsquelle (https)</string>
     <string name="libre3_managed_source_digest">SHA-256 der Identitätsdatei</string>
     <string name="libre3_managed_source_save">Diese Quelle verwenden</string>
@@ -3657,7 +3657,7 @@ Durch Drücken von „OK“ wird eine Verbindung auf diesem Telefon hergestellt 
     <string name="libre3_managed_identity_remove">Entfernen</string>
     <string name="libre3_managed_identity_imported">%1$d App-Identitäten importiert</string>
     <string name="libre3_managed_identity_import_failed">Verbindungsdaten konnten nicht geladen werden: %1$s</string>
-    <string name="libre3_managed_identity_missing">Öffne unter Sensoren „Sensor hinzufügen → Libre → Libre 3“, um die Verbindungsdaten herunterzuladen.</string>
+    <string name="libre3_managed_identity_missing">Öffne zum Einrichten der Verbindungsdaten „Sensoren → Sensor hinzufügen → Libre → Libre 3“.</string>
     <string name="libre3_status_services_missing">Sensordienste fehlen; neuer Versuch</string>
     <string name="libre3_lingo_identity_missing">Öffne unter Sensoren „Sensor hinzufügen → Libre → Libre 3“, um vor dem Scannen eine Lingo-Identitätsdatei zu importieren.</string>
     <string name="libre3_lingo_version_unsupported">Dieser Lingo-Sensor verwendet eine nicht unterstützte Sicherheitsversion.</string>

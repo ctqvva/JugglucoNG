@@ -191,10 +191,11 @@ object Libre3Persistence {
     /** Called before NFC can change the sensor. Removal is respected until an explicit retry. */
     fun ensureIdentities(context: Context, sensorId: String, isLingo: Boolean): Boolean {
         if (loadPairingIdentities(context, sensorId, isLingo).isNotEmpty()) return true
+        val revision = credentialRevision(context)
         // The default Libre 3 bundle contains no Lingo identity.
         if (isLingo || autoProvisionBlocked(context)) return false
         val source = effectiveIdentitySource(context) ?: return false
-        return provisionIdentities(context, source).any { !Libre3Lingo.matchesIdentity(it) }
+        return provisionIdentities(context, source, revision).any { !Libre3Lingo.matchesIdentity(it) }
     }
 
     private const val KEY_CREDENTIAL_REVISION = "credential_revision"
@@ -205,8 +206,24 @@ object Libre3Persistence {
     data class AuthorizationSnapshot(val revision: Long, val cached: Pair<ByteArray, String>?, val identities: List<Libre3AppIdentity>)
 
     @Synchronized
-    fun authorizationSnapshot(context: Context, sensorId: String): AuthorizationSnapshot =
-        AuthorizationSnapshot(credentialRevision(context), loadCachedAuth(context, sensorId), loadIdentitiesForSensor(context, sensorId))
+    fun authorizationSnapshot(context: Context, sensorId: String): AuthorizationSnapshot {
+        val revision = credentialRevision(context)
+        val cached = loadCachedAuth(context, sensorId)
+        val lingo = loadSensor(context, sensorId)?.isLingo == true
+        val identities = loadPairingIdentities(context, sensorId, lingo)
+        // An upgraded sensor has no managed identity yet. Use the local asset on its
+        // first connection, without dropping GATT or waiting for the network worker.
+        if (cached == null && identities.isEmpty() && !lingo && !autoProvisionBlocked(context)) {
+            try {
+                effectiveIdentitySource(context)?.let { installBundledIdentities(context, it, revision) }
+                    ?.let { return AuthorizationSnapshot(revision, null, it) }
+            } catch (e: Exception) {
+                // Leave retries to the credential worker and its backoff, even on storage failure.
+                Log.w("Libre3Persistence", "Could not install packaged identity: ${e.javaClass.simpleName}")
+            }
+        }
+        return AuthorizationSnapshot(revision, cached, identities)
+    }
 
     private fun requireRevision(context: Context, expected: Long) {
         check(expected == credentialRevision(context)) { "credentials changed; retry the operation" }
@@ -261,8 +278,19 @@ object Libre3Persistence {
 
     private val provisioningLock = Any()
 
+    /** No network here. Only builds without the asset fall back to the default mirrors. */
+    private fun installBundledIdentities(
+        context: Context, source: Libre3IdentitySource, revision: Long,
+    ): List<Libre3AppIdentity>? {
+        if (!tk.glucodata.BuildConfig.LIBRE3_BUNDLED || source != Libre3IdentityProvisioning.defaultSource) return null
+        val bytes = context.assets.open(Libre3IdentityProvisioning.BUNDLED_ASSET).use {
+            Libre3IdentityProvisioning.readBounded(it)
+        }
+        return installIdentities(context, source.version, source.sha256, bytes, "apk", revision)
+    }
+
     /**
-     * Downloads and installs [source] unless that exact version is already installed. Blocking:
+     * Installs [source] from the APK or its mirrors unless that version is already installed. Blocking:
      * call off the main thread.
      */
     fun provisionIdentities(context: Context, source: Libre3IdentitySource, expectedRevision: Long = credentialRevision(context)): List<Libre3AppIdentity> {
@@ -278,6 +306,7 @@ object Libre3Persistence {
                     }
                 }
             }
+            installBundledIdentities(context, source, expectedRevision)?.let { return it }
             val bytes = Libre3IdentityProvisioning.fetch(source)
             val origin = source.urls.joinToString { runCatching { java.net.URL(it).host }.getOrDefault(it) }
             return installIdentities(context, source.version, source.sha256, bytes, origin, expectedRevision)

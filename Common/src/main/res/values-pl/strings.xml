@@ -3584,9 +3584,9 @@
     <string name="libre3_managed_settings_desc">ID odbiornika i dane połączenia</string>
     <string name="libre3_managed_receiver_account">Używaj ID konta LibreView</string>
     <string name="libre3_managed_receiver_desc">ID odbiornika %1$s</string>
-    <string name="libre3_managed_identity_none">Niepobrane</string>
+    <string name="libre3_managed_identity_none">Nie skonfigurowano</string>
     <string name="libre3_managed_identity_list">Zestaw tożsamości %1$s: %2$s</string>
-    <string name="libre3_managed_identity_desc">Glucy zwykle pobiera te dane podczas skanowania sensora Libre 3.</string>
+    <string name="libre3_managed_identity_desc">Glucy używa tych danych do łączenia się z sensorami Libre 3.</string>
     <string name="libre3_managed_receiver_own">ID odbiornika telefonu %1$s</string>
     <string name="libre3_managed_receiver_help">Użyj tego samego ID odbiornika podczas przenoszenia aktywnego sensora.</string>
     <string name="libre3_managed_credentials">Dane uwierzytelniające połączenia</string>
@@ -3595,7 +3595,7 @@
     <string name="libre3_managed_remove_title">Usunąć dane uwierzytelniające połączenia?</string>
     <string name="libre3_managed_remove_desc">Połączone sensory mogą przestać przesyłać odczyty do czasu przywrócenia danych uwierzytelniających.</string>
     <string name="libre3_managed_identity_source">Źródło %1$s (sha256 %2$s…) z %3$s</string>
-    <string name="libre3_managed_identity_download">Pobierz tożsamości</string>
+    <string name="libre3_managed_identity_download">Skonfiguruj dane połączenia</string>
     <string name="libre3_managed_source_url">URL źródła tożsamości (https)</string>
     <string name="libre3_managed_source_digest">SHA-256 pliku tożsamości</string>
     <string name="libre3_managed_source_save">Użyj tego źródła</string>
@@ -3605,7 +3605,7 @@
     <string name="libre3_managed_identity_remove">Usuń</string>
     <string name="libre3_managed_identity_imported">Zaimportowano tożsamości: %1$d</string>
     <string name="libre3_managed_identity_import_failed">Nie udało się wczytać danych połączenia: %1$s</string>
-    <string name="libre3_managed_identity_missing">W sekcji Sensory otwórz Dodaj sensor → Libre → Libre 3, aby pobrać dane uwierzytelniające połączenia.</string>
+    <string name="libre3_managed_identity_missing">Aby skonfigurować dane połączenia, otwórz Sensory → Dodaj sensor → Libre → Libre 3.</string>
     <string name="libre3_status_services_missing">Brak usług sensora; ponawianie próby</string>
     <string name="libre3_lingo_identity_missing">W sekcji Sensory otwórz Dodaj sensor → Libre → Libre 3, aby przed skanowaniem zaimportować plik tożsamości Lingo.</string>
     <string name="libre3_lingo_version_unsupported">Ten sensor Lingo używa nieobsługiwanej wersji protokołu zabezpieczeń.</string>

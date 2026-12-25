@@ -413,6 +413,46 @@ class Libre3GattSessionSimulationTest {
         }
     }
 
+    @Test fun firstAuthorizationUsesOnlyAnEligiblePackagedIdentity() {
+        val prefs = context.getSharedPreferences(Libre3Persistence.PREFS_NAME, Context.MODE_PRIVATE)
+        val record = Libre3Persistence.loadSensor(context, sensorId)!!
+        // Existing imports always win, even when an APK contains the default set.
+        assertEquals("sim/app", Libre3Persistence.authorizationSnapshot(context, sensorId).identities.single().label)
+        prefs.edit().clear().commit()
+        Libre3Persistence.saveSensor(context, record.copy(productType = Libre3Lingo.PRODUCT_TYPE))
+        assertTrue(Libre3Persistence.authorizationSnapshot(context, sensorId).identities.isEmpty())
+        assertFalse(Libre3Persistence.hasIdentities(context))
+
+        Libre3Persistence.saveSensor(context, record)
+        val custom = Libre3IdentitySource.custom("https://example.test/keys", "a".repeat(64))!!
+        Libre3Persistence.setCustomIdentitySource(context, custom)
+        assertTrue(Libre3Persistence.authorizationSnapshot(context, sensorId).identities.isEmpty())
+        Libre3Persistence.setCustomIdentitySource(context, null)
+
+        val first = Libre3Persistence.authorizationSnapshot(context, sensorId)
+        if (!tk.glucodata.BuildConfig.LIBRE3_BUNDLED ||
+            Libre3Persistence.buildIdentitySource != Libre3IdentityProvisioning.defaultSource) {
+            assertTrue(first.identities.isEmpty())
+            return
+        }
+        assertTrue(first.identities.isNotEmpty())
+        assertEquals("apk", Libre3Persistence.identityVersions(context).single().origin)
+        assertEquals(record, Libre3Persistence.loadSensor(context, sensorId))
+        assertEquals(first.identities.map { it.label }, Libre3Persistence.loadIdentities(context).map { it.label })
+        Libre3Persistence.clearIdentities(context)
+        assertTrue(Libre3Persistence.authorizationSnapshot(context, sensorId).identities.isEmpty())
+        assertFalse(Libre3Persistence.ensureIdentities(context))
+        val source = Libre3IdentityProvisioning.defaultSource
+        assertTrue(Libre3Persistence.provisionIdentities(context, source).isNotEmpty())
+        assertFalse(Libre3Persistence.autoProvisionBlocked(context))
+        assertEquals("apk", Libre3Persistence.identityVersions(context).single().origin)
+
+        // Fresh NFC setup also installs the pinned asset without a managed sensor record.
+        prefs.edit().clear().commit()
+        assertTrue(Libre3Persistence.ensureIdentities(context, sensorId, isLingo = false))
+        assertEquals("apk", Libre3Persistence.identityVersions(context).single().origin)
+    }
+
     @Test fun credentialsArrivingLaterWakeTheWaitingDriver() {
         tk.glucodata.SensorBluetooth.gattcallbacks.add(manager)
         try {
