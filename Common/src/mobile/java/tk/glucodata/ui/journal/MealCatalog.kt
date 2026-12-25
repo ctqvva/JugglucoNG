@@ -147,8 +147,14 @@ internal class MealCatalog private constructor(private val db: SQLiteDatabase, p
         val exact = find(term, true)
         val options = exact.ifEmpty { semanticOrder(term, find(term, false)) }
         // Uncertain retrieval is a choice, never silently counted as zero.
-        val selected = exact.firstOrNull() ?: options.singleOrNull()?.takeIf {
+        val state = normalized(item.preparation)
+        val selected = (exact.firstOrNull() ?: options.singleOrNull()?.takeIf {
             normalized(it.name).split(' ').sorted() == term.split(' ').sorted()
+        })?.takeUnless { food ->
+            val label = normalized(food.name)
+            (dry.containsMatchIn(state) && cooked.containsMatchIn(label)) ||
+                (cooked.containsMatchIn(state) && dry.containsMatchIn(label)) ||
+                (state == "fried" && !label.contains("fried"))
         }
         MealLine(item, options, selected)
     }

@@ -174,6 +174,24 @@ class MealPhotoDialogTests {
         assertNull(applied)
     }
 
+    @Test fun portionEditRecomputesCatalogTotalAndClearsPriorConfirmation() {
+        val bitmap = Bitmap.createBitmap(320, 160, Bitmap.Config.ARGB_8888)
+        val line = runBlocking {
+            MealCatalog.get(RuntimeEnvironment.getApplication()).ground(MealIngredient("Penne", "cooked", 150))
+        }
+        compose.setContent {
+            JugglucoTheme(ThemeMode.DARK) {
+                MealPhotoReview(bitmap, MealResult("plate", listOf(line)), {}) { error("Unexpected confirmation") }
+            }
+        }
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("44")
+        compose.onNodeWithText("Penne · 150 g").performScrollTo().performClick()
+        compose.onNodeWithText("+25").performScrollTo().performClick()
+        compose.onNodeWithText("Penne · 175 g").assertExists()
+        compose.onNodeWithText("Confirm").assertIsNotEnabled()
+        capture("portions")
+    }
+
     @Test fun estimateDoesNotBecomeAConfirmedAmount() {
         RuntimeEnvironment.setFontScale(1.3f)
         val bitmap = Bitmap.createBitmap(320, 160, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.GRAY) }

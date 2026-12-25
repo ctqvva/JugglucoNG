@@ -142,6 +142,7 @@ internal fun MealPhotoReview(bitmap: Bitmap, initial: MealResult, dismiss: () ->
     var hint by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var sources by remember { mutableStateOf(false) }
     var showHint by remember { mutableStateOf(false) }
     val confirmed = confirmedCarbs(total)
     fun close() { if (total.isBlank() && result == initial && hint.isBlank()) dismiss() else discard = true }
@@ -154,6 +155,7 @@ internal fun MealPhotoReview(bitmap: Bitmap, initial: MealResult, dismiss: () ->
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             MacroSummary(result.lines) { expanded = if (expanded == -1) 0 else -1 }
             if (result.cloud.isNotEmpty()) {
+                Text(CHAT_GPT, style = MaterialTheme.typography.labelLarge)
                 Text(stringResource(R.string.meal_photo_range, result.cloud.sumOf { it.low }, result.cloud.sumOf { it.high }))
             }
             MealPreview(bitmap)
@@ -223,6 +225,17 @@ internal fun MealPhotoReview(bitmap: Bitmap, initial: MealResult, dismiss: () ->
                     }
                 }
                 if (failed) Text(stringResource(R.string.meal_hint_failed), color = MaterialTheme.colorScheme.error)
+            }
+            TextButton(onClick = { sources = !sources }, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.food_sources))
+            }
+            if (sources) {
+                val credits by produceState("", context) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        context.assets.open("foods/meal-sources.txt").bufferedReader().use { it.readText() }
+                    }
+                }
+                Text(credits, style = MaterialTheme.typography.bodySmall)
             }
             Text(stringResource(R.string.meal_photo_warning), color = MaterialTheme.colorScheme.error)
             OutlinedTextField(value = total, onValueChange = { total = it }, singleLine = true,

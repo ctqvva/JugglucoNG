@@ -69,18 +69,18 @@ internal fun MealPhotoCamera(
     var currentFrame by remember { mutableStateOf<Bitmap?>(null) }
     var processing by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    val session = remember(gemma) { if (gemma) MealEngine(context.applicationContext) else null }
-    DisposableEffect(session) { onDispose { session?.close() } }
-
-    DisposableEffect(view, owner) {
+    DisposableEffect(view, owner, gemma) {
         var disposed = false
+        var session: MealEngine? = null
+        var analysisJob: kotlinx.coroutines.Job? = null
         val executor = Executors.newSingleThreadExecutor()
         lateinit var frames: MealFrames
         frames = MealFrames(context.getSystemService(SensorManager::class.java)) { bitmap ->
             main.execute {
                 if (disposed || capturing || processing || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@execute
+                if (gemma && session == null) return@execute
                 processing = true
-                scope.launch {
+                analysisJob = scope.launch {
                     try {
                         val input = listOfNotNull(first, bitmap)
                         val result = analyzeLocal(context, input, session, prior = live?.plate) ?: error("Download required")
@@ -109,6 +109,14 @@ internal fun MealPhotoCamera(
         analysis.setAnalyzer(executor, frames)
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_START -> {
+                    if (gemma) session = MealEngine(context.applicationContext)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    analysisJob?.cancel()
+                    session?.close()
+                    session = null
+                }
                 Lifecycle.Event.ON_RESUME -> {
                     frames.paused = failed || processing
                     frames.start()
@@ -154,6 +162,8 @@ internal fun MealPhotoCamera(
         }, main)
         onDispose {
             disposed = true
+            analysisJob?.cancel()
+            session?.close()
             camera = null
             owner.lifecycle.removeObserver(observer)
             frames.stop()

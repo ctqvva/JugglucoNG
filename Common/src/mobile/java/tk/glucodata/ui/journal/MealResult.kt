@@ -28,30 +28,48 @@ internal suspend fun analyzeLocal(
     return MealResult(plate.vessel, plate.items.map { catalog.ground(it) }, gemma = session != null)
 }
 
+internal fun MealResult.applyPatch(patch: MealResult): MealResult {
+    val rows = lines.toMutableList()
+    val seen = mutableSetOf<String>()
+    for (change in patch.lines) {
+        val label = change.item.name.trim()
+        val name = label.removePrefix("+").trim()
+        require(name.isNotEmpty() && seen.add(name.lowercase()))
+        val matches = rows.indices.filter { rows[it].item.name.trim().equals(name, true) }
+        if (label.startsWith("+")) {
+            require(matches.isEmpty() && rows.size < 12)
+            rows.add(change.copy(item = change.item.copy(name = name)))
+        } else {
+            val index = requireNotNull(matches.singleOrNull())
+            val old = rows[index]
+            if (!old.edited && old.item != change.item) rows[index] = change
+        }
+    }
+    require(rows != lines || patch.vessel != vessel)
+    return revised(rows).copy(vessel = patch.vessel)
+}
+
 internal suspend fun reviseMeal(context: Context, result: MealResult, hint: String): MealResult {
-    val correction = dryCorrection(hint, result.lines)
-    if (correction != null) {
+    var meal = result
+    val details = mutableListOf<String>()
+    for (part in hint.split(',')) {
+        if (part.isBlank()) continue
+        val correction = dryCorrection(part, meal.lines)
+        if (correction == null) {
+            details.add(part.trim())
+            continue
+        }
         val (index, item) = correction
         val row = MealCatalog.get(context).ground(item)
         require(row.selected != null)
-        val rows = result.lines.toMutableList()
+        val rows = meal.lines.toMutableList()
         rows[index] = row.copy(edited = true)
-        val remaining = hint.substringAfter(',', "").trim()
-        return if (remaining.isEmpty()) result.revised(rows)
-        else reviseMeal(context, result.revised(rows), remaining)
+        meal = meal.revised(rows)
     }
-    val session = if (result.gemma) MealEngine(context.applicationContext) else null
+    if (details.isEmpty()) return meal
+    val session = if (meal.gemma) MealEngine(context.applicationContext) else null
     val patch = session.use {
-        analyzeLocal(context, emptyList(), it, result.plate, hint) ?: throw NanoUnavailable()
+        analyzeLocal(context, emptyList(), it, meal.plate, details.joinToString(", ")) ?: throw NanoUnavailable()
     }
-    // A text-only update cannot silently undo a manual weight, remove a row or
-    // change an unrelated ingredient. Reject ambiguous replacements.
-    val next = patch.lines.toMutableList()
-    result.lines.forEach { old ->
-        val index = next.indices.singleOrNull { next[it].item.name.equals(old.item.name, true) }
-        if (index == null) {
-            require(!old.edited && next.size >= result.lines.size)
-        } else if (old.edited || old.item == next[index].item) next[index] = old
-    }
-    return patch.revised(next)
+    return meal.applyPatch(patch)
 }

@@ -42,7 +42,7 @@ import kotlinx.coroutines.withTimeout
 import tk.glucodata.R
 
 private const val GEMMA_SIZE = "2.48 GB"
-private const val CHAT_GPT = "ChatGPT"
+internal const val CHAT_GPT = "ChatGPT"
 private const val GEMMA = "Gemma 4 E2B"
 
 @Composable
@@ -209,8 +209,8 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
                 else -> {
                     PhotoButton(if (gemma) GEMMA else stringResource(if (download) R.string.meal_photo_download else R.string.meal_photo_nano)) {
                         runTask {
-                            val session = if (gemma) MealEngine(context.applicationContext) else null
                             val frame = withContext(Dispatchers.Default) { bitmap.modelSize() }
+                            val session = if (gemma) MealEngine(context.applicationContext) else null
                             val answer = session.use { analyzeLocal(context, listOf(frame), it, download = download) }
                             download = answer == null
                             foods = answer

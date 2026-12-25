@@ -117,7 +117,9 @@ class MealInferenceService : Service() {
                     visionBackend = Backend.GPU(), cacheDir = codeCacheDir.path, maxNumImages = 2, maxNumTokens = 4096)
                 engine = Engine(config).apply { initialize() }
             } catch (_: Exception) {
-                stopSelf()
+                // Initialization failed. Requests get an empty reply until the client unbinds.
+            } catch (_: LinkageError) {
+                // This device cannot load the native GPU runtime.
             }
         }
     }
@@ -136,17 +138,25 @@ class MealInferenceService : Service() {
 internal class MealEngine(private val context: Context) : ServiceConnection, AutoCloseable {
     private val service = CompletableDeferred<Messenger>()
     private var active: CompletableDeferred<String>? = null
-    private val bound = supportsMealModel() && context.bindService(
-        Intent(context, MealInferenceService::class.java), this, Context.BIND_AUTO_CREATE
-    )
+    private var bound = supportsMealModel() && try {
+        context.bindService(Intent(context, MealInferenceService::class.java), this, Context.BIND_AUTO_CREATE)
+    } catch (_: RuntimeException) {
+        false
+    }
 
     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
         service.complete(Messenger(binder))
     }
 
     override fun onServiceDisconnected(name: ComponentName) {
-        active?.completeExceptionally(IllegalStateException())
+        val failure = IllegalStateException()
+        service.completeExceptionally(failure)
+        active?.completeExceptionally(failure)
+        close()
     }
+
+    override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
+    override fun onNullBinding(name: ComponentName) = onServiceDisconnected(name)
 
     suspend fun run(frames: List<Bitmap>, prompt: String): MealPlate = withTimeout(60_000) {
         check(bound && frames.size <= 2 && active == null)
@@ -171,6 +181,9 @@ internal class MealEngine(private val context: Context) : ServiceConnection, Aut
 
     override fun close() {
         active?.cancel()
-        if (bound) context.unbindService(this)
+        if (bound) {
+            bound = false
+            context.unbindService(this)
+        }
     }
 }

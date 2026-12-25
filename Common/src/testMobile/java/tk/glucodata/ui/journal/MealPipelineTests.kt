@@ -28,6 +28,10 @@ class MealPipelineTests {
         assertEquals(46.992, rows.totals()!!.carbs, 0.001)
         val patched = reviseMeal(app, meal, "60 g uncooked pasta")
         assertEquals("SR 169736", patched.lines.first().selected?.source)
+        assertEquals(patched, reviseMeal(app, meal, "60 г сухих макарон"))
+        assertNull(dryCorrection("-60 g dry pasta", rows))
+        assertNull(dryCorrection("1.60 g dry pasta", rows))
+        assertNull(catalog.ground(MealIngredient("rice", "fried", 100)).selected)
         assertEquals(rows.drop(1), patched.lines.drop(1))
         val values = patched.lines.totals()!!
         assertEquals(46.284, values.carbs, 0.001)
@@ -39,6 +43,18 @@ class MealPipelineTests {
         assertTrue(catalog.search("bologn").any { it.source == "CoFID 19-476" })
         assertNull((rows + catalog.ground(MealIngredient("qwertyxyz", "unknown", 50))).totals())
         assertNull(listOf(rows.first().weight(0)).totals())
+    }
+
+    @Test fun textPatchCannotReplaceUnmentionedOrManuallyEditedIngredients() {
+        fun row(name: String, grams: Int) = MealLine(MealIngredient(name, "cooked", grams), emptyList(), null)
+        val old = MealResult("bowl", listOf(row("rice", 100).weight(80), row("beans", 40), row("peas", 20)))
+        val patch = MealResult("deep bowl", listOf(row("rice", 130), row("peas", 25), row("+tofu", 60)))
+        val updated = old.applyPatch(patch)
+        assertEquals("deep bowl", updated.vessel)
+        assertEquals(old.lines.take(2) + row("peas", 25) + row("tofu", 60), updated.lines)
+        for (invalid in listOf(listOf(row("oats", 40)), listOf(row("+rice", 10)), listOf(row("peas", 30), row("peas", 55)))) {
+            assertThrows(IllegalArgumentException::class.java) { old.applyPatch(patch.copy(lines = invalid)) }
+        }
     }
 
     @Test fun nonFoodInvalidWeightsAndPartialAnswersFailClosed() {
