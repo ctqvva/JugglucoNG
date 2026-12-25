@@ -155,9 +155,11 @@ fun JournalFloatingActionMenu(
     val entries = LocalJournalInsulinUi.current.actions(order)
     // The optional first slot is a chart action, outside the user's entry order.
     val actionTypes: List<JournalEntryType?> = if (onToggleMarkers == null) entries else listOf(null) + entries
+    val currentOnTypeSelected by rememberUpdatedState(onTypeSelected)
+    val currentOnToggleMarkers by rememberUpdatedState(onToggleMarkers)
     fun select(index: Int, timestamp: Long) {
         val type = actionTypes[index]
-        if (type == null) onToggleMarkers?.invoke() else onTypeSelected(type, timestamp)
+        if (type == null) currentOnToggleMarkers?.invoke() else currentOnTypeSelected(type, timestamp)
     }
     val progress = remember(actionTypes) { List(actionTypes.size) { Animatable(0f) } }
     val enterSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
@@ -191,7 +193,6 @@ fun JournalFloatingActionMenu(
     }
     val interactions = remember(actionTypes) { List(actionTypes.size) { MutableInteractionSource() } }
     val itemCoordinates = remember(actionTypes) { arrayOfNulls<LayoutCoordinates>(actionTypes.size) }
-    val currentSelect by rememberUpdatedState(::select)
     // The long press's finger, still down: the item under it is pressed, and lifting there picks it.
     LaunchedEffect(selectedTimestamp, actionTypes) {
         val actionTimestamp = selectedTimestamp ?: return@LaunchedEffect
@@ -209,7 +210,7 @@ fun JournalFloatingActionMenu(
                     hovered = -1
                     if (held && finger != null && index >= 0) {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        currentSelect(index, actionTimestamp)
+                        select(index, actionTimestamp)
                     }
                 } else if (index != hovered) {
                     press?.let { interactions[hovered].emit(PressInteraction.Release(it)) }

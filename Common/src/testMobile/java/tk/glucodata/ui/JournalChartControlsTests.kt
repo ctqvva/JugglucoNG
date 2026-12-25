@@ -104,8 +104,12 @@ class JournalChartControlsTests {
         save("chart-menu", compose.onNode(isPopup()))
         hide.performClick()
         val show = compose.onNodeWithText("Show markers").fetchSemanticsNode().boundsInRoot.center
+        // The finger stream is a snapshotFlow. Give the held position its own frame
+        // before lifting so the two changes are not coalesced by the test dispatcher.
         compose.runOnIdle { anchor.heldFinger = HeldFinger(show, lifted = false) }
+        compose.mainClock.advanceTimeByFrame()
         compose.runOnIdle { anchor.heldFinger = HeldFinger(show, lifted = true) }
+        compose.mainClock.advanceTimeByFrame()
         compose.runOnIdle {
             assertFalse(hidden)
             assertNull(selected)
@@ -131,9 +135,13 @@ class JournalChartControlsTests {
                 )
             }
         }
-        compose.onNodeWithText("Show markers").assertIsDisplayed()
+        val popup = compose.onNode(isPopup())
+        val window = popup.fetchSemanticsNode().boundsInRoot
+        val shortcut = compose.onNodeWithText("Show markers").assertIsDisplayed()
+        assertTrue(shortcut.fetchSemanticsNode().boundsInRoot.top >= window.top)
         val insulin = compose.onNodeWithText("Insulin").assertIsDisplayed()
-        save("chart-menu-landscape", compose.onNode(isPopup()))
+        assertTrue(insulin.fetchSemanticsNode().boundsInRoot.bottom <= window.bottom)
+        save("chart-menu-landscape", popup)
         insulin.performTouchInput { click() }
         compose.runOnIdle { assertEquals(JournalEntryType.INSULIN, selected) }
     }
