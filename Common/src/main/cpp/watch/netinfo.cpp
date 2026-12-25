@@ -932,14 +932,16 @@ bool setBlueWatch(passhost_t *host,int sensor,int nums) {
             }
        const char *name= host->getname();
        struct netinfo2 info;
-       // Direct is a request until the watch proves acquisition; don't stop
-       // the native phone stream just because a legacy caller selected Watch.
-       const int len=getmynetinfo(name,false, sensor ? -1 : 0,true, nums,info);
+       // A legacy remote setting may be on a receive-only host. Keep its
+       // existing stream configuration here; the versioned route is the
+       // request, not proof of watch ownership.
+       const int len=getmynetinfo(name,false, 0,true, nums,info);
        if(len<0) {
             LOGGER("setBlueWatch(%s sensor=%d nums=%d)=false\n",name,sensor,nums);
             return false;
             }
         if(sensor) {
+            info.watchsensor=false;
             auto *env=getenv();
             jbyteArray jinfoAr = env->NewByteArray(len);
             env->SetByteArrayRegion(jinfoAr, 0, len, reinterpret_cast<const jbyte *>(&info));
