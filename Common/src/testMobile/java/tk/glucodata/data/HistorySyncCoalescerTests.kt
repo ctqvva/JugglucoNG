@@ -1,6 +1,8 @@
 package tk.glucodata.data
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -385,5 +387,46 @@ class HistorySyncCoalescerTests {
         assertNull(coalescer.enqueueWindow(SERIAL, 3 * MINUTE_MS))
         coalescer.abort(SERIAL, activeStartMs = 5 * MINUTE_MS)
         assertEquals(SensorSyncCoalescer.SyncRun(3 * MINUTE_MS, null), coalescer.enqueueWindow(SERIAL, 20 * MINUTE_MS))
+    }
+
+    @Test
+    fun olderSuccessfulCatchUpCannotEraseNewerFullResyncFailure() = runBlocking {
+        val coalescer = SensorSyncCoalescer()
+
+        // 1. Direct generation guard: catch-up starts at 10m before any failure (gen 0).
+        val catchUp = coalescer.enqueueWindow(SERIAL, 10 * MINUTE_MS)!!
+        val catchUpGen = coalescer.repairGeneration(SERIAL)
+
+        // Full resync fails later at 20m (advancing repairGeneration to 1).
+        coalescer.recordExportOutcome(
+            SERIAL,
+            0L,
+            ExportOutcome.Failed(parsedCount = 10, storedAny = true, retryFromMs = 20 * MINUTE_MS - 1_000L),
+        )
+
+        // Older catch-up completes with Success (start 10m <= 20m - 1s) but stale generation:
+        // must NOT erase the newer failure's repair floor.
+        assertNull(coalescer.complete(SERIAL, catchUp, STORED, observedRepairGeneration = catchUpGen))
+        assertEquals(20 * MINUTE_MS - 1_000L, coalescer.effectiveStartMs(SERIAL, 400 * MINUTE_MS))
+
+        // 2. drainSync also records completion inside withGate, while backoff runs outside withGate.
+        val gate = Mutex()
+        var gateHeldDuringDelay = false
+        val run = coalescer.enqueueLive(SERIAL, 400 * MINUTE_MS)!!
+        assertEquals(20 * MINUTE_MS - 1_000L, run.startMs)
+        NativeWindowSyncRunner.drainSync(
+            serial = SERIAL,
+            initialRun = run,
+            coalescer = coalescer,
+            withGate = { block -> gate.withLock { block() } },
+            syncWindow = { startMs ->
+                assertTrue("gate must be held during export", gate.isLocked)
+                ExportOutcome.Failed(parsedCount = 2, storedAny = false, retryFromMs = startMs)
+            },
+            delayMs = {
+                gateHeldDuringDelay = gate.isLocked
+            },
+        )
+        assertTrue("backoff delay must never hold syncGate", !gateHeldDuringDelay)
     }
 }

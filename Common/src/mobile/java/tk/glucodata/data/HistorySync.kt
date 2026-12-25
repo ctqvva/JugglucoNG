@@ -194,12 +194,11 @@ object HistorySync {
                 serial = canonicalSerial,
                 initialRun = initialRun,
                 coalescer = sensorSyncCoalescer,
+                withGate = { block -> syncGate.withLock { block() } },
                 syncWindow = { startMs ->
-                    syncGate.withLock {
-                        doSyncSensorWindow(canonicalSerial, startMs / 1000L).also { outcome ->
-                            if (logLabel != null) {
-                                Log.i(TAG, "$logLabel [$canonicalSerial] from $startMs: $outcome")
-                            }
+                    doSyncSensorWindow(canonicalSerial, startMs / 1000L).also { outcome ->
+                        if (logLabel != null) {
+                            Log.i(TAG, "$logLabel [$canonicalSerial] from $startMs: $outcome")
                         }
                     }
                 },
@@ -360,10 +359,11 @@ object HistorySync {
 
             val repairKey = SensorIdentity.resolveAppSensorId(serial) ?: serial
             val effectiveStartMs = sensorSyncCoalescer.effectiveStartMs(repairKey, baseStartMs)
+            val observedRepairGeneration = sensorSyncCoalescer.repairGeneration(repairKey)
             val startSec = effectiveStartMs / 1000L
 
             val syncOutcome = doSyncSensorWindow(serial, startSec, deletedRowsByMinute)
-            sensorSyncCoalescer.recordExportOutcome(repairKey, effectiveStartMs, syncOutcome)
+            sensorSyncCoalescer.recordExportOutcome(repairKey, effectiveStartMs, syncOutcome, observedRepairGeneration)
             val currentCount = syncOutcome.parsed
             if (currentCount > 0) {
                 if (isFullSync) {
@@ -870,10 +870,11 @@ internal object NativeWindowSyncRunner {
 
         if (historyTimestamps.isNotEmpty()) {
             val exportStartMs = (startSec * 1000L).coerceAtLeast(0L)
-            if (earliestFailedStartMs != null) {
+            val failedAt = earliestFailedStartMs
+            if (failedAt != null) {
                 // Failed chunks skipped left-behind cleanup; retain the original
                 // export start so the retry runs cleanup across the full range.
-                earliestFailedStartMs = minOf(earliestFailedStartMs!!, exportStartMs)
+                earliestFailedStartMs = minOf(failedAt, exportStartMs)
             } else {
                 val stored = deletedRowsByMinute ?: loadStoredByMinute(exportStartMs)
                 val leftBehind = LibreHistorySyncWindow.rowsLeftBehind(
@@ -886,8 +887,9 @@ internal object NativeWindowSyncRunner {
             }
         }
 
+        val failedRetryStartMs = earliestFailedStartMs
         return when {
-            earliestFailedStartMs != null -> ExportOutcome.Failed(parsedCount, storedAny, earliestFailedStartMs!!)
+            failedRetryStartMs != null -> ExportOutcome.Failed(parsedCount, storedAny, failedRetryStartMs)
             parsedCount == 0 -> ExportOutcome.Empty
             else -> ExportOutcome.Success(parsedCount, storedAny)
         }
@@ -898,6 +900,7 @@ internal object NativeWindowSyncRunner {
         initialRun: SensorSyncCoalescer.SyncRun,
         coalescer: SensorSyncCoalescer,
         syncWindow: suspend (startMs: Long) -> ExportOutcome,
+        withGate: suspend (suspend () -> Pair<ExportOutcome, SensorSyncCoalescer.SyncRun?>) -> Pair<ExportOutcome, SensorSyncCoalescer.SyncRun?> = { it() },
         delayMs: suspend (Long) -> Unit = { delay(it) },
     ) {
         var current: SensorSyncCoalescer.SyncRun? = initialRun
@@ -906,25 +909,37 @@ internal object NativeWindowSyncRunner {
         try {
             while (current != null) {
                 val run = current
-                activeStartMs = run.startMs
-                val outcome = syncWindow(run.startMs)
-                activeStartMs = null
-                val retryable = outcome is ExportOutcome.Failed || outcome is ExportOutcome.Unavailable
-                if (retryable) {
-                    consecutiveFailures++
-                } else if (outcome is ExportOutcome.Success) {
-                    consecutiveFailures = 0
+                // Record completion under the same gate as the export so a
+                // full resync cannot fail after the export finishes and then
+                // have its newer repair floor cleared by this older Success.
+                val (outcome, nextRun) = withGate {
+                    val effectiveStartMs = coalescer.effectiveStartMs(serial, run.startMs)
+                    val observedGen = coalescer.repairGeneration(serial)
+                    val actualRun = if (effectiveStartMs == run.startMs) run else run.copy(startMs = effectiveStartMs)
+                    activeStartMs = actualRun.startMs
+                    val result = syncWindow(actualRun.startMs)
+                    activeStartMs = null
+                    val retryable = result is ExportOutcome.Failed || result is ExportOutcome.Unavailable
+                    val nextFailures = when {
+                        retryable -> consecutiveFailures + 1
+                        result is ExportOutcome.Success -> 0
+                        else -> consecutiveFailures
+                    }
+                    val allowFollowUp = !retryable || nextFailures < MAX_CONSECUTIVE_FAILED_FOLLOWUPS
+                    val allowAutoRetry = retryable && nextFailures == 1
+                    val followUp = coalescer.complete(
+                        serial = serial,
+                        completed = actualRun,
+                        outcome = result,
+                        observedRepairGeneration = observedGen,
+                        allowPendingFollowUp = allowFollowUp,
+                        allowAutoRetry = allowAutoRetry,
+                    )
+                    consecutiveFailures = nextFailures
+                    result to followUp
                 }
-                val allowFollowUp = !retryable || consecutiveFailures < MAX_CONSECUTIVE_FAILED_FOLLOWUPS
-                val allowAutoRetry = retryable && consecutiveFailures == 1
-                current = coalescer.complete(
-                    serial = serial,
-                    completed = run,
-                    outcome = outcome,
-                    allowPendingFollowUp = allowFollowUp,
-                    allowAutoRetry = allowAutoRetry,
-                )
-                if (retryable && current != null) {
+                current = nextRun
+                if ((outcome is ExportOutcome.Failed || outcome is ExportOutcome.Unavailable) && current != null) {
                     delayMs(retryBackoffMs(consecutiveFailures))
                 }
             }
@@ -954,6 +969,7 @@ internal class SensorSyncCoalescer {
         var pendingLiveBucketMs: Long? = null
         var lastSyncedBucketMs: Long? = null
         var repairStartMs: Long? = null
+        var repairGeneration: Long = 0L
     }
 
     private val lock = Any()
@@ -965,6 +981,7 @@ internal class SensorSyncCoalescer {
     private fun retainRepairLocked(state: SensorSyncState, candidateStartMs: Long) {
         val clamped = candidateStartMs.coerceAtLeast(0L)
         state.repairStartMs = state.repairStartMs?.let { minOf(it, clamped) } ?: clamped
+        state.repairGeneration++
     }
 
     private fun computeLiveStartMs(bucketMs: Long, state: SensorSyncState): Long =
@@ -978,6 +995,7 @@ internal class SensorSyncCoalescer {
         state: SensorSyncState,
         runStartMs: Long,
         outcome: ExportOutcome,
+        observedRepairGeneration: Long?,
     ) {
         when (outcome) {
             is ExportOutcome.Failed -> retainRepairLocked(state, outcome.retryFromMs)
@@ -985,11 +1003,16 @@ internal class SensorSyncCoalescer {
             ExportOutcome.Empty -> Unit
             is ExportOutcome.Success -> {
                 val existing = state.repairStartMs
-                if (existing != null && runStartMs <= existing) {
+                val expectedGen = observedRepairGeneration ?: state.repairGeneration
+                if (existing != null && runStartMs <= existing && expectedGen == state.repairGeneration) {
                     state.repairStartMs = null
                 }
             }
         }
+    }
+
+    fun repairGeneration(serial: String): Long = synchronized(lock) {
+        states[serial]?.repairGeneration ?: 0L
     }
 
     fun effectiveStartMs(serial: String, requestedStartMs: Long): Long = synchronized(lock) {
@@ -998,8 +1021,13 @@ internal class SensorSyncCoalescer {
         repair?.let { minOf(clamped, it) } ?: clamped
     }
 
-    fun recordExportOutcome(serial: String, runStartMs: Long, outcome: ExportOutcome) = synchronized(lock) {
-        updateRepairStateLocked(stateOf(serial), runStartMs, outcome)
+    fun recordExportOutcome(
+        serial: String,
+        runStartMs: Long,
+        outcome: ExportOutcome,
+        observedRepairGeneration: Long? = null,
+    ) = synchronized(lock) {
+        updateRepairStateLocked(stateOf(serial), runStartMs, outcome, observedRepairGeneration)
     }
 
     fun enqueueLive(serial: String, bucketMs: Long): SyncRun? = synchronized(lock) {
@@ -1037,11 +1065,12 @@ internal class SensorSyncCoalescer {
         serial: String,
         completed: SyncRun,
         outcome: ExportOutcome,
+        observedRepairGeneration: Long? = null,
         allowPendingFollowUp: Boolean = true,
         allowAutoRetry: Boolean = false,
     ): SyncRun? = synchronized(lock) {
         val state = stateOf(serial)
-        updateRepairStateLocked(state, completed.startMs, outcome)
+        updateRepairStateLocked(state, completed.startMs, outcome, observedRepairGeneration)
 
         if (outcome is ExportOutcome.Success && completed.liveBucketMs != null) {
             val existing = state.lastSyncedBucketMs
@@ -1063,7 +1092,7 @@ internal class SensorSyncCoalescer {
         if (pendingStart != null || hasPendingLive) {
             val nextStart = listOfNotNull(
                 pendingStart,
-                if (hasPendingLive) computeLiveStartMs(pendingBucket!!, state) else null,
+                if (hasPendingLive) computeLiveStartMs(pendingBucket, state) else null,
                 repairStart,
             ).minOrNull()!!
             if (allowPendingFollowUp) {
@@ -1090,14 +1119,16 @@ internal class SensorSyncCoalescer {
         null
     }
 
-    fun abort(serial: String, activeStartMs: Long? = null) = synchronized(lock) {
-        val state = states[serial] ?: return
-        val pendingStart = state.pendingStartMs
-        state.pendingStartMs = null
-        state.pendingLiveBucketMs = null
-        listOfNotNull(activeStartMs, pendingStart).minOrNull()?.let {
-            retainRepairLocked(state, it)
+    fun abort(serial: String, activeStartMs: Long? = null) {
+        synchronized(lock) {
+            val state = states[serial] ?: return
+            val pendingStart = state.pendingStartMs
+            state.pendingStartMs = null
+            state.pendingLiveBucketMs = null
+            listOfNotNull(activeStartMs, pendingStart).minOrNull()?.let {
+                retainRepairLocked(state, it)
+            }
+            state.running = false
         }
-        state.running = false
     }
 }
