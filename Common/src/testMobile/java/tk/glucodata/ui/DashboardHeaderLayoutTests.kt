@@ -252,7 +252,7 @@ class DashboardHeaderLayoutTests {
                                 sensorProgress = 0.33f,
                                 currentDay = 5,
                                 history = history,
-                                currentSnapshot = snapshot,
+                                currentReading = tk.glucodata.CurrentDisplaySource.ResolvedReading(snapshot, emptyList()),
                                 peerReadings = peers,
                                 dataState = if (primaryFresh()) {
                                     DisplayDataState.Status(DisplayDataState.Kind.FRESH, true, at, now - at)

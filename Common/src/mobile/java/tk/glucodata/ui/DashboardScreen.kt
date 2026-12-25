@@ -1148,13 +1148,15 @@ fun DashboardScreen(
             val latestPoint = remember(heroHistory) { heroHistory.maxByOrNull { it.timestamp } }
             val refreshRevision by UiRefreshBus.revision.collectAsStateWithLifecycle(initialValue = 0L)
             // Resolved in composition, on the main thread; how long it took goes to the trace.
-            val (dashboardCurrentSnapshot, dashboardResolveMs) = remember(
+            val (dashboardReading, dashboardResolveMs) = remember(
                 refreshRevision,
                 sensorName,
                 activeSensorList,
                 latestPoint,
                 viewMode,
-                calibrationRevision
+                calibrationRevision,
+                evaluationSmoothingMinutes,
+                evaluationCollapseMinutes
             ) {
                 val startedMs = android.os.SystemClock.elapsedRealtime()
                 CurrentDisplaySource.resolveDashboardCurrent(
@@ -1163,6 +1165,7 @@ fun DashboardScreen(
                     latestStored = latestPoint
                 ) to android.os.SystemClock.elapsedRealtime() - startedMs
             }
+            val dashboardCurrentSnapshot = dashboardReading?.snapshot
             // Diagnostics: the reading the dashboard shows once this composition is applied.
             LaunchedEffect(dashboardCurrentSnapshot?.timeMillis, latestPoint?.timestamp) {
                 tk.glucodata.ReadingPipelineTrace.displayed(
@@ -1766,7 +1769,7 @@ fun DashboardScreen(
                                 currentDay = currentDay,
                                 history = heroHistory,
                                 calibratedValue = calibratedValue,
-                                currentSnapshot = dashboardCurrentSnapshot,
+                                currentReading = dashboardReading,
                                 dataState = dashboardDataState,
                                 peerReadings = peerCurrentReadings,
                                 lastReadingsBySensor = lastReadingsBySensor,
@@ -2120,7 +2123,7 @@ fun DashboardScreen(
                                 currentDay = currentDay,
                                 history = heroHistory,
                                 calibratedValue = calibratedValue,
-                                currentSnapshot = dashboardCurrentSnapshot,
+                                currentReading = dashboardReading,
                                 dataState = dashboardDataState,
                                 peerReadings = peerCurrentReadings,
                                 lastReadingsBySensor = lastReadingsBySensor,

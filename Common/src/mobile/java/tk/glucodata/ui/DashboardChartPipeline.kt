@@ -338,6 +338,36 @@ internal fun buildTrendHistory(consumerHistory: List<GlucosePoint>): List<Glucos
  */
 internal data class ReadingDelta(val text: String, val rateMgdlPerMinute: Float)
 
+/** Pair a live value only with the series processed in the same resolution. The
+ * stored fallback has no live processing, so both endpoints use stored history. */
+internal fun heroReadingDelta(
+    reading: tk.glucodata.CurrentDisplaySource.ResolvedReading?,
+    history: List<GlucosePoint>,
+    latestPoint: GlucosePoint?,
+    primary: Float,
+    sensorId: String,
+    isMmol: Boolean,
+    intervalMinutes: Int,
+    viewMode: Int
+): ReadingDelta? {
+    val shown = reading?.snapshot
+    val time = shown?.timeMillis ?: latestPoint?.timestamp ?: return null
+    val mode = shown?.viewMode ?: viewMode
+    val points = reading?.points?.map { point ->
+        // Native points do not carry the frozen main value recorded by the phone.
+        val index = history.binarySearchBy(point.timestamp) { it.timestamp }
+        GlucosePoint(
+            point.value, "", point.timestamp, point.rawValue,
+            sealedDisplayValue = history.getOrNull(index)?.sealedDisplayValue
+        )
+    } ?: history
+    return readingDeltas(
+        listOf(time), points, shown?.isMmol ?: isMmol, intervalMinutes,
+        useRaw = mode == 1 || mode == 3, sensorId = shown?.sensorId ?: sensorId,
+        shownPrimary = primary
+    ).single()
+}
+
 /**
  * The "Δ" readout of the hero card, anchored at arbitrary points in time: for each
  * anchor timestamp, the delta the hero would have shown when that reading was the

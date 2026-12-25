@@ -253,7 +253,7 @@ internal fun DashboardCombinedHeader(
     currentDay: Int = 0,
     history: List<GlucosePoint> = emptyList(),
     calibratedValue: Float? = null,
-    currentSnapshot: CurrentDisplaySource.Snapshot? = null,
+    currentReading: CurrentDisplaySource.ResolvedReading? = null,
     dataState: DisplayDataState.Status? = null,
     isMmol: Boolean,
     targetLow: Float = fallbackLowThreshold(isMmol),
@@ -304,6 +304,7 @@ internal fun DashboardCombinedHeader(
     // The arrow and Δ describe the shown value, so they end at its reading. With Fewer
     // readings on the current value, that is the last completed interval's reading, older
     // than the newest stored one; readings after it must not move the arrow or the Δ.
+    val currentSnapshot = currentReading?.snapshot
     val movementHistory = remember(history, currentSnapshot?.timeMillis) {
         val shownAt = currentSnapshot?.timeMillis
         if (shownAt == null || (history.lastOrNull()?.timestamp ?: Long.MIN_VALUE) <= shownAt) {
@@ -387,12 +388,13 @@ internal fun DashboardCombinedHeader(
 
     // 1. Resolve Values using shared logic (with calibration if active)
     val refreshRevision by UiRefreshBus.revision.collectAsStateWithLifecycle(initialValue = 0L)
-    val resolvedCurrentSnapshot = currentSnapshot ?: remember(refreshRevision, sensorName, currentGlucose, currentRate, latestPoint?.timestamp, viewMode) {
-        CurrentDisplaySource.resolveCurrent(
+    val resolvedReading = currentReading ?: remember(refreshRevision, sensorName, currentGlucose, currentRate, latestPoint?.timestamp, viewMode) {
+        CurrentDisplaySource.resolveCurrentReading(
             maxAgeMillis = Notify.glucosetimeout,
             preferredSensorId = sensorName.ifBlank { null }
         )
     }
+    val resolvedCurrentSnapshot = resolvedReading?.snapshot
     val sensorPresent = sensorName.isNotBlank() || activeSensors.isNotEmpty()
     val sensorDisplayName = remember(refreshRevision, sensorName) {
         tk.glucodata.drivers.icanhealth.ICanHealthRegistry.boxSerialFor(tk.glucodata.Applic.app, sensorName)
@@ -436,15 +438,11 @@ internal fun DashboardCombinedHeader(
 
     val heroDeltaText = if (showDelta && dvs != null) {
         val revision by tk.glucodata.data.calibration.CalibrationManager.revision.collectAsStateWithLifecycle()
-        val shownAt = resolvedCurrentSnapshot?.timeMillis ?: latestPoint?.timestamp
-        remember(history, shownAt, dvs.primaryValue, sensorName, revision, isMmol, deltaIntervalMinutes, viewMode) {
-            shownAt?.let {
-                readingDeltas(
-                    listOf(it), history, isMmol, deltaIntervalMinutes,
-                    useRaw = viewMode == 1 || viewMode == 3, sensorId = sensorName,
-                    shownPrimary = dvs.primaryValue
-                ).single()?.text
-            }
+        remember(history, resolvedReading, latestPoint, dvs.primaryValue, sensorName, revision, isMmol, deltaIntervalMinutes, viewMode) {
+            heroReadingDelta(
+                resolvedReading, history, latestPoint, dvs.primaryValue,
+                sensorName, isMmol, deltaIntervalMinutes, viewMode
+            )?.text
         }
     } else null
 

@@ -47,6 +47,27 @@ class ReadingDeltaSmoothingTests {
      * about the same reading again.
      */
     @Test
+    fun heroUsesTheSameSmoothedPartnerAsItsCurrentReading() {
+        val history = series(listOf(100f, 100f, 150f, 100f, 100f, 100f, 100f, 100f, 100f))
+        val reading = tk.glucodata.CurrentDisplaySource.resolveReading(
+            current = null,
+            recentPoints = history.map { tk.glucodata.GlucosePoint(it.timestamp, it.value, it.rawValue) },
+            historyStart = history.first().timestamp, viewMode = 0, isMmol = false,
+            smoothingMode = tk.glucodata.CurrentDisplaySource.SmoothingMode(true, 5, false),
+            sensorId = "sensor", nowMillis = nowMillis
+        )!!
+        val partner = reading.points.single { it.timestamp == nowMillis - 5 * minute }
+        assertTrue(partner.value > 100f)
+        val primary = reading.snapshot.primaryValue
+        fun delta(rows: List<GlucosePoint>) = heroReadingDelta(
+            reading, rows, rows.last(), primary, "sensor", false, 5, 0
+        )!!.rateMgdlPerMinute
+        assertEquals((primary - partner.value) / 5f, delta(history), 0.001f)
+        val frozen = history.map { if (it.timestamp == partner.timestamp) it.copy(sealedDisplayValue = 120f) else it }
+        assertEquals((primary - 120f) / 5f, delta(frozen), 0.001f)
+    }
+
+    @Test
     fun theEvaluationSeriesIsTheTransformTheNotificationAndAlarmsAlreadyUse() {
         val window = 5
         val dashboard = buildSmoothedConsumerHistory(spikeAtTheEdge, window, collapseChunks = false)
