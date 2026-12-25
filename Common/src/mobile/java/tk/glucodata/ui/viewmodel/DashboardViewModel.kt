@@ -187,6 +187,7 @@ class DashboardViewModel(
         const val JOURNAL_FOOD_ONLINE_KEY = "dashboard_journal_food_online_enabled"
         const val JOURNAL_EIOB_DISPLAY_KEY = "dashboard_journal_eiob_display_enabled"
         const val JOURNAL_QUICKADD_ALWAYS_NOW_KEY = "dashboard_journal_quickadd_always_now"
+        const val JOURNAL_CHART_SHORTCUT_KEY = "journal_chart_marker_shortcut"
         const val JOURNAL_DASHBOARD_QUICKADD_KEY = "dashboard_journal_quickadd_button"
         const val GLUCOSE_RANGE_COLORS_KEY = "glucose_value_range_colors_enabled"
         const val ARROW_FORECAST_COLORS_KEY = "glucose_arrow_forecast_colors_enabled"
@@ -536,6 +537,8 @@ class DashboardViewModel(
     private val _journalQuickAddAlwaysNow = MutableStateFlow(false)
     val journalQuickAddAlwaysNow = _journalQuickAddAlwaysNow.asStateFlow()
 
+    private val _journalChartShortcutEnabled = MutableStateFlow(false)
+    val journalChartShortcutEnabled = _journalChartShortcutEnabled.asStateFlow()
     private val _journalDashboardQuickAddButton = MutableStateFlow(false)
     val journalDashboardQuickAddButton = _journalDashboardQuickAddButton.asStateFlow()
 
@@ -964,6 +967,7 @@ class DashboardViewModel(
         val journalFoodOnlineEnabled: Boolean,
         val journalEiobDisplayEnabled: Boolean,
         val journalQuickAddAlwaysNow: Boolean,
+        val journalChartShortcutEnabled: Boolean,
         val journalDashboardQuickAddButton: Boolean,
         val journalBodyWeightKg: Float?,
         val glucoseValueRangeColorsEnabled: Boolean,
@@ -1098,6 +1102,7 @@ class DashboardViewModel(
             journalFoodOnlineEnabled = prefs.getBoolean(JOURNAL_FOOD_ONLINE_KEY, true),
             journalEiobDisplayEnabled = prefs.getBoolean(JOURNAL_EIOB_DISPLAY_KEY, true),
             journalQuickAddAlwaysNow = prefs.getBoolean(JOURNAL_QUICKADD_ALWAYS_NOW_KEY, false),
+            journalChartShortcutEnabled = prefs.getBoolean(JOURNAL_CHART_SHORTCUT_KEY, false),
             journalDashboardQuickAddButton = prefs.getBoolean(JOURNAL_DASHBOARD_QUICKADD_KEY, false),
             journalBodyWeightKg = JournalHumanProfile.bodyWeightKg(context),
             glucoseValueRangeColorsEnabled = prefs.getBoolean(GLUCOSE_RANGE_COLORS_KEY, false),
@@ -1183,6 +1188,7 @@ class DashboardViewModel(
         _journalFoodOnlineEnabled.value = snapshot.journalFoodOnlineEnabled
         _journalEiobDisplayEnabled.value = snapshot.journalEiobDisplayEnabled
         _journalQuickAddAlwaysNow.value = snapshot.journalQuickAddAlwaysNow
+        _journalChartShortcutEnabled.value = snapshot.journalChartShortcutEnabled
         _journalDashboardQuickAddButton.value = snapshot.journalDashboardQuickAddButton
         _journalBodyWeightKg.value = snapshot.journalBodyWeightKg
         _glucoseValueRangeColorsEnabled.value = snapshot.glucoseValueRangeColorsEnabled
@@ -2301,6 +2307,14 @@ class DashboardViewModel(
             val prefs = context.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
             prefs.edit().putBoolean(JOURNAL_QUICKADD_ALWAYS_NOW_KEY, enabled).apply()
             _journalQuickAddAlwaysNow.value = enabled
+        }
+    }
+
+    fun setJournalChartShortcutEnabled(enabled: Boolean) {
+        mutateDashboardSetting {
+            val prefs = tk.glucodata.Applic.app.getSharedPreferences("tk.glucodata_preferences", android.content.Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(JOURNAL_CHART_SHORTCUT_KEY, enabled).apply()
+            _journalChartShortcutEnabled.value = enabled
         }
     }
 

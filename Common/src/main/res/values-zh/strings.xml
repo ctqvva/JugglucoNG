@@ -1751,8 +1751,12 @@
     <string name="journal_show_tab_desc">将日志加入底部导航</string>
     <string name="journal_type_temp_basal">临时基础率</string>
     <string name="journal_dashboard_types_title">在主屏幕上显示</string>
-    <string name="journal_dashboard_types_desc">隐藏的记录只会从主图表和读数列表中消失，仍会计入 IOB、COB、预测和剂量提示。</string>
-    <string name="journal_entry_types_order_desc">+ 菜单和图表的添加菜单按此顺序列出。拖动手柄即可移动。</string>
+    <string name="journal_hide_markers">隐藏标记</string>
+    <string name="journal_show_markers">显示标记</string>
+    <string name="journal_chart_shortcut">标记快捷开关</string>
+    <string name="journal_chart_shortcut_desc">在图表菜单中添加显示或隐藏标记的选项</string>
+    <string name="journal_dashboard_types_desc">这些开关仅影响图表和读数列表。隐藏的记录仍参与计算。</string>
+    <string name="journal_entry_types_order_desc">拖动可同时调整两个添加菜单的顺序。</string>
     <string name="journal_import_health_activity_desc">将锻炼和步数添加到日志</string>
     <string name="journal_section_main_screen">主屏幕</string>
     <string name="journal_section_dosing">剂量</string>

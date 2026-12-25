@@ -1737,8 +1737,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_show_tab_desc">Adiciona Diário à navegação inferior</string>
     <string name="journal_type_temp_basal">Basal temporária</string>
     <string name="journal_dashboard_types_title">Mostrar na tela principal</string>
-    <string name="journal_dashboard_types_desc">As entradas ocultas saem apenas do gráfico principal e da lista de leituras. Continuam a contar para IOB, COB, a previsão e as sugestões de dose.</string>
-    <string name="journal_entry_types_order_desc">O menu + e o menu de adicionar do gráfico mostram-nos por esta ordem. Arraste uma pega para mover.</string>
+    <string name="journal_hide_markers">Ocultar marcadores</string>
+    <string name="journal_show_markers">Mostrar marcadores</string>
+    <string name="journal_chart_shortcut">Atalho dos marcadores</string>
+    <string name="journal_chart_shortcut_desc">Adicionar ao menu do gráfico a opção de mostrar ou ocultar marcadores</string>
+    <string name="journal_dashboard_types_desc">Estas opções afetam apenas o gráfico e a lista de leituras. As entradas ocultas continuam a contar para os cálculos.</string>
+    <string name="journal_entry_types_order_desc">Arraste para reordenar os dois menus de adição.</string>
     <string name="journal_import_health_activity_desc">Adicionar treinos e passos ao diário</string>
     <string name="journal_section_main_screen">Tela principal</string>
     <string name="journal_section_dosing">Dosagem</string>

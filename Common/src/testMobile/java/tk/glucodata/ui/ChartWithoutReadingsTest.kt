@@ -271,10 +271,29 @@ class ChartWithoutReadingsTest {
         compose.runOnIdle { assertEquals(entry.id, tapped) }
     }
 
+    @Test
+    fun temporarilyHidingMarkersRemovesExerciseTargetsButLeavesInsulinVisible() {
+        val now = System.currentTimeMillis()
+        val entry = ribbonJournalEntry(now - 90 * 60_000L)
+        val summary = JournalActiveInsulinSummary(2, 4f, 40, now + 3_600_000L, iobUnits = 1.2f)
+        var hidden by mutableStateOf(false)
+        compose.setContent {
+            WorkoutsChart(listOf(entry), activeInsulin = summary, markersHidden = hidden) {}
+        }
+        val chip = compose.onNodeWithContentDescription("Workout ·", substring = true)
+        chip.assertHasClickAction()
+        compose.runOnIdle { hidden = true }
+        chip.assertDoesNotExist()
+        compose.onNodeWithText("IoB 1.2 U", substring = true).assertIsDisplayed()
+        compose.runOnIdle { hidden = false }
+        chip.assertHasClickAction()
+    }
+
     @Composable
     private fun WorkoutsChart(
         entries: List<JournalEntry>,
         activeInsulin: JournalActiveInsulinSummary? = null,
+        markersHidden: Boolean = false,
         onEntryClick: (Long) -> Unit,
     ) {
         var range by remember { mutableStateOf(TimeRange.H3) }
@@ -292,6 +311,7 @@ class ChartWithoutReadingsTest {
             selectedTimeRange = range,
             journalMarkers = buildJournalChartMarkers(entries, emptyMap(), "mmol/L"),
             activeInsulinSummary = activeInsulin,
+            journalMarkersHidden = markersHidden,
             healthConnectActivity = true,
             healthConnectExerciseEntries = entries,
             onJournalMarkerClick = onEntryClick,

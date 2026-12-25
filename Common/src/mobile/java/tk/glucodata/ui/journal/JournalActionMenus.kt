@@ -143,6 +143,8 @@ fun JournalEntryType.journalActionIcon(): ImageVector = when (this) {
 fun JournalFloatingActionMenu(
     selectedTimestamp: Long?,
     anchor: ChartActionAnchor,
+    markersHidden: Boolean = false,
+    onToggleMarkers: (() -> Unit)? = null,
     onDismissRequest: () -> Unit,
     onTypeSelected: (type: JournalEntryType, timestamp: Long) -> Unit
 ) = FontScaleCap {
@@ -150,7 +152,13 @@ fun JournalFloatingActionMenu(
     val view = LocalView.current
     // The FAB menu's order, top to bottom, as arranged under Entry types.
     val order by JournalActionOrderStore.order.collectAsStateWithLifecycle()
-    val actionTypes = LocalJournalInsulinUi.current.actions(order)
+    val entries = LocalJournalInsulinUi.current.actions(order)
+    // The optional first slot is a chart action, outside the user's entry order.
+    val actionTypes: List<JournalEntryType?> = if (onToggleMarkers == null) entries else listOf(null) + entries
+    fun select(index: Int, timestamp: Long) {
+        val type = actionTypes[index]
+        if (type == null) onToggleMarkers?.invoke() else onTypeSelected(type, timestamp)
+    }
     val progress = remember(actionTypes) { List(actionTypes.size) { Animatable(0f) } }
     val enterSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val exitSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -183,7 +191,7 @@ fun JournalFloatingActionMenu(
     }
     val interactions = remember(actionTypes) { List(actionTypes.size) { MutableInteractionSource() } }
     val itemCoordinates = remember(actionTypes) { arrayOfNulls<LayoutCoordinates>(actionTypes.size) }
-    val currentOnTypeSelected by rememberUpdatedState(onTypeSelected)
+    val currentSelect by rememberUpdatedState(::select)
     // The long press's finger, still down: the item under it is pressed, and lifting there picks it.
     LaunchedEffect(selectedTimestamp, actionTypes) {
         val actionTimestamp = selectedTimestamp ?: return@LaunchedEffect
@@ -201,7 +209,7 @@ fun JournalFloatingActionMenu(
                     hovered = -1
                     if (held && finger != null && index >= 0) {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        currentOnTypeSelected(actionTypes[index], actionTimestamp)
+                        currentSelect(index, actionTimestamp)
                     }
                 } else if (index != hovered) {
                     press?.let { interactions[hovered].emit(PressInteraction.Release(it)) }
@@ -252,18 +260,20 @@ fun JournalFloatingActionMenu(
                 ceilingPx = ceilingPx,
                 floorPx = floorPx,
                 opensLeft = anchor.opensLeft,
+                separateFirst = onToggleMarkers != null,
                 progress = progress
             ) { shapes ->
                 actionTypes.forEachIndexed { index, actionType ->
                     ChartMenuItem(
                         actionType = actionType,
+                        markersHidden = markersHidden,
                         shape = shapes[index],
                         interactionSource = interactions[index],
                         modifier = Modifier.onGloballyPositioned { itemCoordinates[index] = it },
                         onClick = {
                             if (open) {
                                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                onTypeSelected(actionType, timestamp)
+                                select(index, timestamp)
                             }
                         }
                     )
@@ -319,13 +329,14 @@ private fun ChartMenuColumn(
     ceilingPx: Float,
     floorPx: Float,
     opensLeft: Boolean,
+    separateFirst: Boolean,
     progress: List<Animatable<Float, *>>,
     content: @Composable (shapes: List<Shape>) -> Unit
 ) {
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val tops = remember(dot, ceilingPx, floorPx, progress.size, density) {
-        with(density) { chartMenuTops(progress.size, dot.y, ceilingPx, floorPx) }
+    val tops = remember(dot, ceilingPx, floorPx, progress.size, separateFirst, density) {
+        with(density) { chartMenuTops(progress.size, dot.y, ceilingPx, floorPx, separateFirst) }
     }
     val shapes = remember(tops, dot, opensLeft, rtl, density) {
         with(density) {
@@ -379,11 +390,12 @@ private fun ChartMenuColumn(
  * [ceilingPx] and [floorPx]. A column taller than the plot sits on the floor and rises past
  * the plot's top, as far as the window's.
  */
-private fun Density.chartMenuTops(count: Int, dotY: Float, ceilingPx: Float, floorPx: Float): List<Int> {
+private fun Density.chartMenuTops(count: Int, dotY: Float, ceilingPx: Float, floorPx: Float, separateFirst: Boolean): List<Int> {
     val itemHeight = FabMenuItemHeight.roundToPx()
     val itemGap = ChartMenuItemGap.roundToPx()
     val edge = ChartMenuEdge.roundToPx()
-    val stack = count * itemHeight + (count - 1) * itemGap
+    val separation = if (separateFirst) itemGap else 0
+    val stack = count * itemHeight + (count - 1) * itemGap + separation
     val minTop = ceilingPx.roundToInt() + edge
     val maxTop = floorPx.roundToInt() - itemGap - stack
     val top = if (maxTop >= minTop) {
@@ -391,7 +403,7 @@ private fun Density.chartMenuTops(count: Int, dotY: Float, ceilingPx: Float, flo
     } else {
         maxTop.coerceAtLeast(edge)
     }
-    return List(count) { index -> top + index * (itemHeight + itemGap) }
+    return List(count) { index -> top + index * (itemHeight + itemGap) + (if (index > 0) separation else 0) }
 }
 
 /**
@@ -417,7 +429,8 @@ private fun Density.shapeTowards(dotY: Float, top: Float, bottom: Float, towardE
 /** The FAB menu item's look as a button, so it morphs when pressed. */
 @Composable
 private fun ChartMenuItem(
-    actionType: JournalEntryType,
+    actionType: JournalEntryType?,
+    markersHidden: Boolean,
     shape: Shape,
     interactionSource: MutableInteractionSource,
     modifier: Modifier,
@@ -429,7 +442,7 @@ private fun ChartMenuItem(
         interactionSource = interactionSource,
         shapes = ButtonDefaults.shapes(shape = shape),
         colors = ButtonDefaults.buttonColors(
-            containerColor = journalTypeSelectedContainerColor(actionType),
+            containerColor = actionType?.let { journalTypeSelectedContainerColor(it) } ?: MaterialTheme.colorScheme.surfaceContainerHighest,
             contentColor = MaterialTheme.colorScheme.onSurface
         ),
         contentPadding = PaddingValues(horizontal = 16.dp)
@@ -437,14 +450,17 @@ private fun ChartMenuItem(
         // Start-aligned: the button centres its content, and the column is one width.
         Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                actionType.journalActionIcon(),
+                actionType?.journalActionIcon() ?: if (markersHidden) Symbols.VisibilityFilled else Symbols.VisibilityOffFilled,
                 contentDescription = null,
-                tint = journalTypeColor(actionType),
+                tint = actionType?.let { journalTypeColor(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                actionType.journalActionLabel(), style = MaterialTheme.typography.labelLarge,
+                actionType?.journalActionLabel() ?: stringResource(
+                    if (markersHidden) R.string.journal_show_markers else R.string.journal_hide_markers
+                ),
+                style = MaterialTheme.typography.labelLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }

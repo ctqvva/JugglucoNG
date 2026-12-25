@@ -2401,8 +2401,12 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="journal_show_tab_title">Show Journal tab</string>
     <string name="journal_show_tab_desc">Add Journal to the bottom navigation</string>
     <string name="journal_dashboard_types_title">Show on the main screen</string>
-    <string name="journal_dashboard_types_desc">Hidden entries leave the main chart and the reading list only. They still count toward IOB, COB, the prediction and the dose hints.</string>
-    <string name="journal_entry_types_order_desc">The + menu and the chart\'s add menu list these in this order. Drag a handle to move one.</string>
+    <string name="journal_hide_markers">Hide markers</string>
+    <string name="journal_show_markers">Show markers</string>
+    <string name="journal_chart_shortcut">Marker shortcut</string>
+    <string name="journal_chart_shortcut_desc">Add a show/hide option to the chart menu</string>
+    <string name="journal_dashboard_types_desc">These switches affect the chart and reading list only. Hidden entries still count in calculations.</string>
+    <string name="journal_entry_types_order_desc">Drag to reorder both add menus.</string>
     <string name="journal_import_health_activity_desc">Add workouts and steps to the journal</string>
     <string name="journal_section_main_screen">Main screen</string>
     <string name="journal_section_dosing">Dosing</string>
