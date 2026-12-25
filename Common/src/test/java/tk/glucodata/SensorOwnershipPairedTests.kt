@@ -203,6 +203,31 @@ class SensorOwnershipPairedTests {
     }
 
     @Test
+    fun staleDiscoveryAndRepeatedOnceProvenSampleCannotKeepWatchDeferred() {
+        val acquisition = resolveDirectWatchLease(null, start, 180_000, true,
+            PeerReport(false, 0, start), false)
+        val fallback = resolveDirectWatchLease(acquisition, start + 180_000, 180_000, true,
+            PeerReport(false, 0, start + 180_000), false)
+        val actual = PeerReport(true, start + 240_000, start + 240_000)
+        val proven = resolveDirectWatchLease(fallback, start + 240_000, 180_000, true, actual, false)
+        assertTrue(proven.phoneProved)
+        // Capability still lists a phone but its proof is no longer current.
+        assertEquals(DirectWatchPhase.ACQUIRING,
+            resolveDirectWatchLease(proven, start + 900_000, 180_000, true, null, false).phase)
+        // Even fresh-arrival heartbeats of the same accepted sample do not
+        // advance the proof's deadline. A newer sample would keep it.
+        val beforeDeadline = resolveDirectWatchLease(proven, start + 899_999, 180_000, true,
+            actual.copy(receivedAtMs = start + 899_999), false)
+        assertEquals(proven, beforeDeadline)
+        assertEquals(DirectWatchPhase.ACQUIRING,
+            resolveDirectWatchLease(beforeDeadline, start + 900_000, 180_000, true,
+                actual.copy(receivedAtMs = start + 900_000), false).phase)
+        assertEquals(DirectWatchPhase.PHONE_FALLBACK,
+            resolveDirectWatchLease(beforeDeadline, start + 900_000, 180_000, true,
+                actual.copy(lastReadingMs = start + 899_000, receivedAtMs = start + 900_000), false).phase)
+    }
+
+    @Test
     fun automaticSecondaryCanReturnWithoutDisruptingAnUnrelatedDirectLane() {
         val phone = Device(isPhone = true)
         val watch = Device(isPhone = false)

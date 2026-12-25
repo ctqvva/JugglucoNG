@@ -185,6 +185,7 @@ internal data class DirectWatchLease(
     val startedAtMs: Long,
     val phoneSampleBaselineMs: Long,
     val phoneProved: Boolean = false,
+    val lastPhoneAdvanceAtMs: Long? = null,
 )
 
 internal fun resolveDirectWatchLease(
@@ -194,6 +195,7 @@ internal fun resolveDirectWatchLease(
     peerAvailable: Boolean,
     peer: SensorOwnershipPolicy.PeerReport?,
     localHasReadingProof: Boolean,
+    peerProofWindowMs: Long = 11L * 60_000L,
 ): DirectWatchLease {
     val peerSample = peer?.lastReadingMs?.coerceAtLeast(0L) ?: 0L
     if (localHasReadingProof) return DirectWatchLease(DirectWatchPhase.OWNED, nowMs, peerSample)
@@ -214,11 +216,16 @@ internal fun resolveDirectWatchLease(
     return when (existing.phase) {
         DirectWatchPhase.ACQUIRING -> if (nowMs - existing.startedAtMs >= windowMs) {
             DirectWatchLease(DirectWatchPhase.PHONE_FALLBACK, nowMs,
-                maxOf(existing.phoneSampleBaselineMs, peerSample), advancingPhoneProof)
+                maxOf(existing.phoneSampleBaselineMs, peerSample), advancingPhoneProof,
+                peer?.receivedAtMs?.takeIf { advancingPhoneProof })
         } else existing
         DirectWatchPhase.PHONE_FALLBACK -> when {
-            advancingPhoneProof -> existing.copy(phoneProved = true)
-            existing.phoneProved && peer?.owns == false -> acquiring()
+            advancingPhoneProof -> existing.copy(phoneProved = true, phoneSampleBaselineMs = peerSample,
+                lastPhoneAdvanceAtMs = peer?.receivedAtMs)
+            // Discovery can lag after the phone goes away. A silent report or
+            // an endlessly repeated old sample must not keep the watch idle.
+            existing.phoneProved && (peer == null || !peer.owns ||
+                existing.lastPhoneAdvanceAtMs?.let { nowMs - it >= peerProofWindowMs } != false) -> acquiring()
             !existing.phoneProved && nowMs - existing.startedAtMs >= windowMs -> acquiring()
             else -> existing
         }
@@ -226,9 +233,10 @@ internal fun resolveDirectWatchLease(
     }
 }
 
-internal fun directWatchLeaseDeadline(lease: DirectWatchLease, windowMs: Long): Long =
+internal fun directWatchLeaseDeadline(lease: DirectWatchLease, windowMs: Long, peerProofWindowMs: Long): Long =
     when {
-        lease.phase == DirectWatchPhase.OWNED || lease.phoneProved -> 0L
+        lease.phase == DirectWatchPhase.OWNED -> 0L
+        lease.phoneProved -> lease.lastPhoneAdvanceAtMs?.plus(peerProofWindowMs) ?: 0L
         else -> lease.startedAtMs + windowMs
     }
 
@@ -1004,10 +1012,10 @@ object SensorOwnershipRuntime {
                                  (currentPeer != null || MessageSender.getMessageSender()?.nodes.orEmpty().isNotEmpty())
                              val lease = resolveDirectWatchLease(
                                  directWatchLeases[id], now, YIELD_WINDOW_MS, reachable, currentPeer,
-                                 holds && localReadingSeenAt[id] != null,
+                                 holds && localReadingSeenAt[id] != null, peerSilentAfterMs,
                              )
                              directWatchLeases[id] = lease
-                             reconcileAt("watch:$id", directWatchLeaseDeadline(lease, YIELD_WINDOW_MS), now)
+                             reconcileAt("watch:$id", directWatchLeaseDeadline(lease, YIELD_WINDOW_MS, peerSilentAfterMs), now)
                              val deferred = lease.phase == DirectWatchPhase.PHONE_FALLBACK
                              WearSensorClaim.onAcquisitionDeferred(serial, deferred)
                              if (deferred) SensorOwnershipPolicy.Intent.NEVER else ordinaryIntent
