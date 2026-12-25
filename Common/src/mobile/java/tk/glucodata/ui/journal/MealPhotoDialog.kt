@@ -75,6 +75,9 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
     var registration by remember { mutableStateOf(ChatGptSignIn.Registration.NONE) }
     var loginDenied by remember { mutableStateOf<Int?>(null) }
 
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { context.cleanAbandonedMealDownload() }
+    }
     // The local registration outlives the in-memory token. Allow switching accounts
     // even after a restart or if the session expires while the picker is open.
     LaunchedEffect(busy) {
@@ -161,7 +164,11 @@ private fun MealPhotoDialog(dismiss: () -> Unit, confirm: (String) -> Unit) {
             TextButton(onClick = {
                 removeModel = false
                 runTask {
-                    withContext(Dispatchers.IO) { check(context.mealModel().delete()) }
+                    withContext(Dispatchers.IO) {
+                        val removed = context.mealModel().delete()
+                        context.cleanAbandonedMealDownload()
+                        check(removed)
+                    }
                     gemma = false
                     modelReady = false
                 }

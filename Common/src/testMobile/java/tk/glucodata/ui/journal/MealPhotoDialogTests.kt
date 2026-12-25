@@ -181,6 +181,18 @@ class MealPhotoDialogTests {
         assertTrue(!file.exists())
     }
 
+    @Test fun abandonedModelDownloadIsReclaimedWhenPickerOpens() {
+        RuntimeEnvironment.getApplication().mealModel().delete()
+        val part = RuntimeEnvironment.getApplication().mealModelPart()
+        part.writeText("partial download")
+        compose.setContent {
+            JugglucoTheme(ThemeMode.LIGHT) { MealPhotoAction { error("Unexpected confirmation") } }
+        }
+        compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.waitUntil(5000) { !part.exists() }
+        compose.onNodeWithText("Gemma 4 E2B · 2.48 GB").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun cancelBeforeSelectionNeverChangesTheDraft() {
         var applied: String? = null
         compose.setContent {

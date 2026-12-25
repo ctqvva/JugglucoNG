@@ -163,7 +163,9 @@ internal fun MealPhotoReview(bitmap: Bitmap, initial: MealResult, dismiss: () ->
                 Text(stringResource(R.string.meal_photo_range, result.cloud.sumOf { it.low }, result.cloud.sumOf { it.high }))
             }
             MealPreview(bitmap)
-            if (result.vessel.isNotBlank()) Text(result.vessel, style = MaterialTheme.typography.labelLarge)
+            if (result.vessel.isNotBlank() && result.vessel != UNKNOWN_VESSEL) {
+                Text(result.vessel, style = MaterialTheme.typography.labelLarge)
+            }
             result.lines.forEachIndexed { index, line ->
                 key(index) {
                     val choice = line.selected

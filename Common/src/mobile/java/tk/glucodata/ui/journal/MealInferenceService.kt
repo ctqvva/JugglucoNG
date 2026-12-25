@@ -42,6 +42,17 @@ private const val SIZE = 2481831936L
 private const val SCHEMA = """{"type":"object","properties":{"vessel":{"type":"string"},"items":{"type":"array","maxItems":12,"items":{"type":"object","properties":{"name":{"type":"string"},"preparation":{"type":"string"},"grams":{"type":"integer"}},"required":["name","preparation","grams"]}}},"required":["vessel","items"]}"""
 
 internal fun Context.mealModel() = File(noBackupFilesDir, "$REVISION-$MODEL")
+internal fun Context.mealModelPart() = File(noBackupFilesDir, "$MODEL.part")
+
+// Process death during the download leaves the .part file behind. The picker
+// only checks the completed model, so reclaim the partial file when the
+// feature is reopened instead of letting it occupy gigabytes invisibly.
+internal fun Context.cleanAbandonedMealDownload() {
+    if (downloadLock.isLocked) return
+    val part = mealModelPart()
+    if (part.exists()) part.delete()
+}
+
 internal fun supportsMealModel() = Build.VERSION.SDK_INT >= 28 && Process.is64Bit()
 
 private val downloadLock = Mutex()
@@ -54,7 +65,7 @@ internal suspend fun Context.downloadMealModel(progress: (Float) -> Unit) = with
 
 private suspend fun Context.fetchMealModel(progress: (Float) -> Unit) {
     // Reclaim any partial download left behind by process death before checking space.
-    val tmp = File(noBackupFilesDir, "$MODEL.part")
+    val tmp = mealModelPart()
     if (tmp.exists()) check(tmp.delete())
     check(supportsMealModel() && noBackupFilesDir.usableSpace > SIZE + 512_000_000L)
     val digest = MessageDigest.getInstance("SHA-256")

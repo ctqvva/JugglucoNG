@@ -29,6 +29,7 @@ internal class MealFrameGate {
     private var first: MealPose? = null
     private var last = 0L
     private var count = 0
+    private var pending: Triple<Int, MealPose?, Long>? = null
 
     fun eligible(now: Long, pose: MealPose, focused: Boolean, still: Boolean): Boolean {
         if (count >= 2 || !focused || !still || first?.let { now - last < 3500 || it.degrees(pose) < 23 } == true) {
@@ -43,10 +44,27 @@ internal class MealFrameGate {
     }
 
     fun accept(now: Long, pose: MealPose) {
+        pending = Triple(count, first, last)
         count++
         first = pose
         last = now
         anchor = null
+    }
+
+    // The slot is spent before the estimate runs. If that estimate is
+    // cancelled or fails, give the slot back so refinement can retry;
+    // commit() keeps it spent once a result is accepted.
+    fun rollback() {
+        val (previousCount, previousFirst, previousLast) = pending ?: return
+        count = previousCount
+        first = previousFirst
+        last = previousLast
+        anchor = null
+        pending = null
+    }
+
+    fun commit() {
+        pending = null
     }
 }
 
@@ -100,6 +118,10 @@ internal class MealFrames(
         sensors.unregisterListener(this)
         pose = null
     }
+
+    fun rollback() = gate.rollback()
+
+    fun commit() = gate.commit()
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {

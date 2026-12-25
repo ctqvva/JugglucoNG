@@ -57,6 +57,19 @@ class MealPipelineTests {
         }
     }
 
+    @Test fun cloudResultWithoutVesselCanBeCorrectedLocally() {
+        fun row(name: String, grams: Int) = MealLine(MealIngredient(name, "cooked", grams), emptyList(), null)
+        val cloud = MealResult("", listOf(row("rice", 100)))
+        // The correction prompt sends this plate; a reply keeping the vessel
+        // must pass checked() instead of failing on an empty vessel.
+        assertEquals(UNKNOWN_VESSEL, cloud.plate.checked().vessel)
+        assertTrue(componentPrompt(cloud.plate, "more rice").contains(UNKNOWN_VESSEL))
+        val patch = MealResult(UNKNOWN_VESSEL, listOf(row("rice", 130)))
+        val updated = cloud.applyPatch(patch)
+        assertEquals("", updated.vessel)
+        assertEquals(130, updated.lines.single().item.grams)
+    }
+
     @Test fun nonFoodInvalidWeightsAndPartialAnswersFailClosed() {
         val ok = MealPlate("bowl", listOf(MealIngredient("rice", "cooked", 120)))
         assertEquals(ok, readPlate(ok.json()))
@@ -86,6 +99,15 @@ class MealPipelineTests {
         gate.accept(6350, tilt)
         assertFalse(gate.eligible(12000, level, true, true))
         assertFalse(gate.eligible(14000, level, true, true))
+        // A cancelled second estimate returns its slot for a retry, while a
+        // committed result keeps both slots spent.
+        gate.rollback()
+        assertFalse(gate.eligible(14000, tilt, true, true))
+        assertTrue(gate.eligible(14350, tilt, true, true))
+        gate.accept(14350, tilt)
+        gate.commit()
+        gate.rollback()
+        assertFalse(gate.eligible(22000, level, true, true))
         val y = ByteBuffer.allocate(80*64)
         assertEquals(0.0, sharpness(y, 80, 64, 64), 0.0)
         for (i in 0 until 64) y.put(i * 80 + 32, 127)

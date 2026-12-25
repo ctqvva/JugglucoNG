@@ -6,13 +6,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
+internal const val UNKNOWN_VESSEL = "unknown"
+
 internal data class MealResult(
     val vessel: String,
     val lines: List<MealLine>,
     val cloud: List<EstimatedFood> = emptyList(),
     val gemma: Boolean = false
 ) {
-    val plate get() = MealPlate(vessel, lines.map { it.item })
+    // Cloud results carry no vessel. The correction prompt must still send a
+    // valid one, or a reply that keeps it fails MealPlate.checked().
+    val plate get() = MealPlate(vessel.ifBlank { UNKNOWN_VESSEL }, lines.map { it.item })
     fun revised(rows: List<MealLine>) = copy(lines = rows, cloud = emptyList())
 }
 
@@ -45,8 +49,9 @@ internal fun MealResult.applyPatch(patch: MealResult): MealResult {
             if (!old.edited && old.item != change.item) rows[index] = change
         }
     }
-    require(rows != lines || patch.vessel != vessel)
-    return revised(rows).copy(vessel = patch.vessel)
+    val nextVessel = patch.vessel.takeIf { it.isNotBlank() && it != UNKNOWN_VESSEL } ?: vessel
+    require(rows != lines || nextVessel != vessel)
+    return revised(rows).copy(vessel = nextVessel)
 }
 
 internal suspend fun reviseMeal(context: Context, result: MealResult, hint: String): MealResult {

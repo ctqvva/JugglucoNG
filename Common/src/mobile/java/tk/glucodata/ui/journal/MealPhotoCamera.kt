@@ -77,8 +77,15 @@ internal fun MealPhotoCamera(
         lateinit var frames: MealFrames
         frames = MealFrames(context.getSystemService(SensorManager::class.java)) { bitmap ->
             main.execute {
-                if (disposed || capturing || processing || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@execute
-                if (gemma && session == null) return@execute
+                if (disposed || capturing || processing || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    frames.rollback()
+                    return@execute
+                }
+                if (gemma && session == null) {
+                    frames.rollback()
+                    frames.paused = false
+                    return@execute
+                }
                 processing = true
                 analysisJob = scope.launch {
                     try {
@@ -88,8 +95,13 @@ internal fun MealPhotoCamera(
                         if (first == null) first = bitmap
                         currentFrame = bitmap
                         live = result
+                        frames.commit()
                         frames.paused = false
                     } catch (_: Exception) {
+                        // Cancellation (backgrounding) also lands here: return
+                        // the capture slot before rethrowing so the second
+                        // view can be retried after returning to the camera.
+                        frames.rollback()
                         ensureActive()
                         failed = true
                     } finally {
