@@ -102,3 +102,79 @@ public:
     return 1;
   }
 };
+
+// Bounded per-key session cooldown using elapsed session time. Callers begin
+// before remote I/O and record only after a definitive outcome in the same
+// logical session without an intervening reset.
+template <std::size_t MaxEntries, typename Clock = CloneElapsedClock>
+class CloneSessionCooldown {
+  static_assert(MaxEntries > 0);
+  using TimePoint = typename Clock::time_point;
+  struct Entry {
+    std::string key;
+    TimePoint recordedAt;
+  };
+
+  static bool fresh(TimePoint recordedAt, int cooldownSeconds) {
+    if (cooldownSeconds <= 0)
+      return false;
+    const auto elapsed = Clock::now() - recordedAt;
+    return elapsed >= TimePoint::duration::zero() &&
+           elapsed < std::chrono::seconds(cooldownSeconds);
+  }
+
+  std::mutex mutex;
+  std::vector<Entry> entries;
+  uint64_t generation = 0;
+  uint64_t resetEpoch = 0;
+
+public:
+  struct Token {
+    uint64_t generation = 0;
+    uint64_t resetEpoch = 0;
+    bool skip = false;
+  };
+
+  void reset() {
+    std::lock_guard lock(mutex);
+    ++resetEpoch;
+    entries.clear();
+  }
+
+  Token begin(uint64_t current, std::string_view key, int cooldownSeconds) {
+    std::lock_guard lock(mutex);
+    if (current != generation) {
+      generation = current;
+      entries.clear();
+    }
+    if (current != 0) {
+      const auto it = std::find_if(entries.begin(), entries.end(),
+          [&](const Entry &item) { return item.key == key; });
+      if (it != entries.end()) {
+        if (fresh(it->recordedAt, cooldownSeconds))
+          return {current, resetEpoch, true};
+        entries.erase(it);
+      }
+    }
+    return {current, resetEpoch, false};
+  }
+
+  template <typename CurrentGeneration>
+  void record(const Token &token, std::string_view key,
+              CurrentGeneration currentGeneration) {
+    if (token.generation == 0)
+      return;
+    std::lock_guard lock(mutex);
+    if (token.generation != generation ||
+        token.generation != currentGeneration() ||
+        token.resetEpoch != resetEpoch)
+      return;
+    const auto it = std::find_if(entries.begin(), entries.end(),
+        [&](const Entry &item) { return item.key == key; });
+    if (it != entries.end())
+      entries.erase(it);
+    if (entries.size() == MaxEntries)
+      entries.erase(entries.begin());
+    entries.push_back({std::string(key), Clock::now()});
+  }
+};
