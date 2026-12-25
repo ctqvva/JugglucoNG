@@ -201,7 +201,7 @@ object MultiSensorDisplay {
         fun delta(isMmol: Boolean, intervalMinutes: Int): ReadingDelta? =
             readingDeltas(
                 listOf(point.timestamp), series.points, isMmol, intervalMinutes,
-                useRaw = series.viewMode == 1 || series.viewMode == 3
+                useRaw = series.viewMode == 1 || series.viewMode == 3, sensorId = series.sensorId
             ).single()
     }
 

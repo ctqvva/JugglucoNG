@@ -329,20 +329,6 @@ internal fun DashboardCombinedHeader(
             tk.glucodata.logic.TrendEngine.TrendResult(tk.glucodata.logic.TrendEngine.TrendState.Unknown, 0f, 0f, 0f, 0f)
         }
     }
-    // Signed change over the selected interval — a raw
-    // number to sanity-check the estimated arrow against. Same computation as
-    // the per-row deltas in the readings list, anchored at the newest point.
-    val heroDeltaText = if (showDelta) {
-        remember(movementHistory, isMmol, deltaIntervalMinutes, viewMode) {
-            movementHistory.lastOrNull()?.let { newest ->
-                readingDeltaTexts(listOf(newest.timestamp), movementHistory, isMmol, deltaIntervalMinutes,
-                    useRaw = viewMode == 1 || viewMode == 3)
-                    .first()
-            }
-        }
-    } else {
-        null
-    }
     val adaptiveMetrics = rememberAdaptiveWindowMetrics()
     val isLandscape = adaptiveMetrics.isLandscape
     val cornerWeights = remember(trendResult.velocity) { trendCornerWeightsFromVelocity(trendResult.velocity) }
@@ -447,6 +433,20 @@ internal fun DashboardCombinedHeader(
             }
         }
     }
+
+    val heroDeltaText = if (showDelta && dvs != null) {
+        val revision by tk.glucodata.data.calibration.CalibrationManager.revision.collectAsStateWithLifecycle()
+        val shownAt = resolvedCurrentSnapshot?.timeMillis ?: latestPoint?.timestamp
+        remember(history, shownAt, dvs.primaryValue, sensorName, revision, isMmol, deltaIntervalMinutes, viewMode) {
+            shownAt?.let {
+                readingDeltas(
+                    listOf(it), history, isMmol, deltaIntervalMinutes,
+                    useRaw = viewMode == 1 || viewMode == 3, sensorId = sensorName,
+                    shownPrimary = dvs.primaryValue
+                ).single()?.text
+            }
+        }
+    } else null
 
     // Only while the reading is fresh: past the display timeout the counter would
     // grow unbounded ("143m") in a card that is ~90dp of content, and the row

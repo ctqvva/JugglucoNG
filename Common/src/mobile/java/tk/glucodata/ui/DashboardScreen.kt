@@ -1153,7 +1153,8 @@ fun DashboardScreen(
                 sensorName,
                 activeSensorList,
                 latestPoint,
-                viewMode
+                viewMode,
+                calibrationRevision
             ) {
                 val startedMs = android.os.SystemClock.elapsedRealtime()
                 CurrentDisplaySource.resolveDashboardCurrent(
@@ -1576,13 +1577,13 @@ fun DashboardScreen(
             }
             val recentReadingDeltas = remember(
                 dashboardRowsShowDelta, recentReadings, consumerHistory, sensorRows,
-                isMmolUnit, deltaIntervalMinutes, viewMode, multiSensorActive
+                isMmolUnit, deltaIntervalMinutes, viewMode, multiSensorActive, sensorName, calibrationRevision
             ) {
                 when {
                     !dashboardRowsShowDelta || (multiSensorActive && sensorRows.isEmpty()) -> emptyList()
                     sensorRows.isEmpty() -> readingDeltas(
                         recentReadings.map { it.timestamp }, consumerHistory, isMmolUnit,
-                        deltaIntervalMinutes, useRaw = viewMode == 1 || viewMode == 3
+                        deltaIntervalMinutes, useRaw = viewMode == 1 || viewMode == 3, sensorId = sensorName
                     )
                     else -> sensorRows.take(10).map { it.first().delta(isMmolUnit, deltaIntervalMinutes) }
                 }
