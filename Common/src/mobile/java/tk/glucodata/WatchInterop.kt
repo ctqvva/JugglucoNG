@@ -246,33 +246,7 @@ object WatchInterop {
         } ?: return false
 
         val sender = getWearMessageSender() ?: return false
-        return try {
-            val changed = directOnWatch != WearRoutingRequest.directRequested(nodeId)
-            val target = if (changed && directOnWatch) setupTarget ?: SensorIdentity.resolveMainSensor() else WearRoutingRequest.assignedSensor(nodeId)
-            // An incoming claim/netinfo can beat the send Task's return. Persist
-            // the authoritative route before sending either message.
-            val command = WearRoutingRequest.record(nodeId, directOnWatch, enterOnWatch, target)
-            if (changed && command == null) return false
-            sender.sendnetinfo(nodeId, netInfo)
-            val delivered = if (changed && command != null) {
-                sender.sendDirectRoute(nodeId, command).also { WearRoutingRequest.scheduleRetry(nodeId) }
-            } else true
-            if (changed) {
-                if (directOnWatch) SensorOwnershipRuntime.onDirectRouteChanged()
-                else SensorOwnershipRuntime.requestPhoneOwnership(target)
-            }
-            // Keep phone BLE alive during handoff. The watch will claim ownership
-            // in its own netinfo only after a connected driver accepts a reading;
-            // that existing protocol response then disables phone BLE. Turning
-            // direct mode off can safely resume phone BLE immediately.
-            if (changed && !directOnWatch) {
-                val context = MainActivity.thisone ?: Applic.app ?: return false
-                Applic.setbluetooth(context, true)
-            }
-            delivered
-        } catch (_: Throwable) {
-            false
-        }
+        return WearRoutingRequest.applyRouting(sender, nodeId, netInfo, directOnWatch, enterOnWatch, setupTarget)
     }
 
     /**

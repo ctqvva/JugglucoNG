@@ -72,6 +72,31 @@ class WearProtocolTests {
     }
 
     @Test
+    fun phoneRestartCanRequestCachedWatchCapabilitiesWithoutAReplyLoop() {
+        // The watch already heard this phone before the phone process died.
+        WearProtocol.onPeerVersionReport(WearProtocol.handshake(), "phone")
+        assertTrue(WearProtocol.supportsAutoReturn("phone"))
+        val request = WearProtocol.handshake(requestReply = true)
+        assertTrue(WearProtocol.supportsHistoryRepair(request))
+        assertTrue(WearProtocol.shouldReplyToHandshake(request, isWearable = true))
+        val response = WearProtocol.handshake()
+        assertFalse(WearProtocol.shouldReplyToHandshake(response, isWearable = true))
+        // Phone's process-local capability table is empty after restart.
+        WearProtocol.resetForTest()
+        assertNull(WearProtocol.autoReturnCapability("watch"))
+        assertFalse(WearProtocol.supportsAutoReturn("watch"))
+        WearProtocol.onPeerVersionReport(response, "watch")
+        assertEquals(true, WearProtocol.autoReturnCapability("watch"))
+        assertTrue(WearProtocol.supportsAutoReturn("watch"))
+        // The phone's existing optional repair ACK is an ordinary report.
+        assertFalse(WearProtocol.shouldReplyToHandshake(WearProtocol.handshake(), isWearable = true))
+        WearProtocol.onPeerVersionReport("v:1".toByteArray(), "old-watch")
+        assertEquals(false, WearProtocol.autoReturnCapability("old-watch"))
+        assertFalse(WearProtocol.supportsAutoReturn("old-watch"))
+        assertFalse(WearProtocol.shouldReplyToHandshake("request:capabilities".toByteArray(), isWearable = true))
+    }
+
+    @Test
     fun releaseMetadataPreservesRepairAndIsScopedToTheReportingWatch() {
         val wire = WearProtocol.handshake()
         assertTrue(WearProtocol.supportsHistoryRepair(wire))

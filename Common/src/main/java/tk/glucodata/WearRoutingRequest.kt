@@ -79,6 +79,108 @@ object WearRoutingRequest {
         return if (editor.commit()) WearRouteProtocol.Command(generation, direct, target) else null
     }
 
+    /**
+     * Both settings UIs and the native legacy control use this transaction.
+     * Persist the authoritative route before sending any netinfo or command.
+     * The injected operations keep BLE/transport outside the persistence test.
+     */
+    internal fun applyPreparedRoute(
+        nodeId: String,
+        direct: Boolean,
+        enter: Boolean,
+        setupTarget: String?,
+        forceSend: Boolean = false,
+        mayApply: () -> Boolean = { true },
+        sendNetInfo: () -> Unit,
+        sendRoute: (WearRouteProtocol.Command) -> Boolean,
+        onChanged: (Boolean, String?) -> Unit,
+    ): Boolean {
+        val (changed, target, command) = synchronized(this) {
+            if (!mayApply()) return false
+            val changed = direct != directRequested(nodeId)
+            val target = if (changed && direct) setupTarget ?: SensorIdentity.resolveMainSensor() else assignedSensor(nodeId)
+            val command = record(nodeId, direct, enter, target) ?: if (forceSend && !direct) stopCommand(nodeId) else null
+            if ((changed || forceSend) && command == null) return false
+            Triple(changed, target, command)
+        }
+        sendNetInfo()
+        val delivered = if ((changed || forceSend) && command != null) sendRoute(command) else true
+        if (changed || (forceSend && !direct)) onChanged(direct, target)
+        return delivered
+    }
+
+    internal fun applyRouting(
+        sender: MessageSender, nodeId: String, netInfo: ByteArray, direct: Boolean,
+        enter: Boolean, setupTarget: String?, forceSend: Boolean = false,
+        mayApply: () -> Boolean = { true },
+    ): Boolean = runCatching {
+        applyPreparedRoute(nodeId, direct, enter, setupTarget, forceSend, mayApply,
+            sendNetInfo = { sender.sendnetinfo(nodeId, netInfo) },
+            sendRoute = { sender.sendDirectRoute(nodeId, it).also { scheduleRetry(nodeId) } },
+            onChanged = { onWatch, sensor ->
+                if (onWatch) SensorOwnershipRuntime.onDirectRouteChanged()
+                else {
+                    SensorOwnershipRuntime.requestPhoneOwnership(sensor)
+                    // Only re-arm a stopped radio, never restart an unrelated
+                    // currently reading lane for this sensor's Return.
+                    if (!Natives.getusebluetooth() || SensorBluetooth.blueone?.bluetoothStarted != true) {
+                        (MainActivity.thisone ?: Applic.app)?.let { Applic.setbluetooth(it, true) }
+                    }
+                }
+            },
+        )
+    }.getOrDefault(false)
+
+    private fun legacyTarget(nodeId: String, direct: Boolean): String? =
+        if (direct) (if (directRequested(nodeId)) assignedSensor(nodeId) else SensorIdentity.resolveMainSensor()) else null
+
+    private fun prepareLegacySetup(sender: MessageSender, nodeId: String, direct: Boolean, target: String?): Boolean {
+        if (!direct) return true
+        val context = Applic.app ?: return false
+        return target != null && sender.sendSensorHandoff(nodeId, ManagedSensorHandoff.forSelectedSensor(context, target))
+    }
+
+    private val legacyRequestSequence = java.util.concurrent.atomic.AtomicLong()
+    private val latestLegacyRequest = ConcurrentHashMap<String, Long>()
+
+    /** The old dialog closes on OK. Keep provisioning/transport off its UI thread
+     * and ensure a superseded, slow setup cannot publish a later ON command. */
+    @JvmStatic
+    fun applyLegacySettings(nodeId: String, galaxy: Boolean, direct: Boolean, enter: Boolean) {
+        if (Applic.isWearable || !MessageSender.outgoingAllowed()) return
+        val sender = MessageSender.getMessageSender() ?: return
+        val target = legacyTarget(nodeId, direct)
+        val token = synchronized(this) {
+            legacyRequestSequence.incrementAndGet().also { latestLegacyRequest[nodeId] = it }
+        }
+        MessageSender.scope.launch {
+            try {
+                if (!prepareLegacySetup(sender, nodeId, direct, target) || latestLegacyRequest[nodeId] != token)
+                    return@launch
+                // Request, not proof: keep native phone streaming until the
+                // assigned watch actually claims a fresh local reading.
+                val netInfo = Natives.getmynetinfo(nodeId, true, -1, galaxy, if (enter) 1 else -1) ?: return@launch
+                if (latestLegacyRequest[nodeId] == token)
+                    applyRouting(sender, nodeId, netInfo, direct, enter, target, forceSend = true,
+                        mayApply = { latestLegacyRequest[nodeId] == token })
+            } catch (th: Throwable) {
+                Log.stack("WearRoutingRequest", "legacy route", th)
+            } finally { latestLegacyRequest.remove(nodeId, token) }
+        }
+    }
+
+    /** Retain the Java/JNI entry ABI used by native setBlueWatch. */
+    @JvmStatic
+    fun applyNativeLegacyRouting(nodeId: String, netInfo: ByteArray?, direct: Boolean): Boolean {
+        if (Applic.isWearable || netInfo == null || !MessageSender.outgoingAllowed()) return false
+        val sender = MessageSender.getMessageSender() ?: return false
+        val target = legacyTarget(nodeId, direct)
+        return runCatching {
+            prepareLegacySetup(sender, nodeId, direct, target) &&
+                applyRouting(sender, nodeId, netInfo, direct, enterRequested(nodeId), target, forceSend = true)
+        }.getOrDefault(false)
+    }
+
     /** A return must name the exact current assignment, not just the same sensor. */
     @Synchronized
     internal fun revokeFromWatch(nodeId: String, reply: WearRouteProtocol.Reply): Boolean {

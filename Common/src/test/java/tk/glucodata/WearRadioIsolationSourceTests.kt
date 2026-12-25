@@ -18,6 +18,30 @@ class WearRadioIsolationSourceTests {
     }
 
     @Test
+    fun bothLegacyControlsUseTheSameVersionedRoutingAsModernSettings() {
+        val ui = read("Common/src/main/java/tk/glucodata/Wearos.java")
+        assertTrue(ui.contains("WearRoutingRequest.applyLegacySettings(name,isGalaxy(node),watchdirect,watchnums)"))
+        val legacyJni = read("Common/src/main/java/tk/glucodata/Applic.java")
+            .substringAfter("static boolean switchbluetooth(").substringBefore("\n    }")
+        assertTrue(legacyJni.contains("WearRoutingRequest.applyNativeLegacyRouting(name, netinfo, watchBluetooth)"))
+        assertTrue(!legacyJni.contains("sendbluetooth"))
+        assertTrue(!legacyJni.contains("setbluetooth("))
+        val modern = read("Common/src/mobile/java/tk/glucodata/WatchInterop.kt")
+        assertTrue(modern.contains("WearRoutingRequest.applyRouting(sender, nodeId, netInfo, directOnWatch, enterOnWatch, setupTarget)"))
+    }
+
+    @Test
+    fun autoReturnNegotiatesUnknownPeersWithoutSendingUnsupportedFrames() {
+        val discovery = read("Common/src/main/java/tk/glucodata/MessageSender.kt")
+        assertTrue(discovery.contains("nameSendMessage(id, WearMessagePath.PROTOCOL, WearProtocol.handshake(requestReply = true))"))
+        val receiver = read("Common/src/main/java/tk/glucodata/MessageReceiver.kt")
+        assertTrue(receiver.contains("if (WearProtocol.shouldReplyToHandshake(data, isWearable)) MessageSender.sendProtocol(messageEvent.sourceNodeId)"))
+        val returning = read("Common/src/main/java/tk/glucodata/WearAutoReturn.kt")
+        assertTrue(returning.contains("unknown.forEach { MessageSender.requestProtocol(it.id) }"))
+        assertTrue(returning.contains("val targets = peers.filter { WearProtocol.supportsAutoReturn(it.id) }"))
+    }
+
+    @Test
     fun perLaneRoutingNeverTemporarilyWritesGlobalRadioFlagInNativeNetinfo() {
         val native = read("Common/src/main/cpp/watch/netinfo.cpp")
             .substringAfter("fromjava(setmynetinfo)(").substringBefore("\nextern \"C\"")

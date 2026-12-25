@@ -141,8 +141,8 @@ class MessageReceiver: WearableListenerService() {
                 } else {
                     WearRoutingRequest.onPeerAvailable(messageEvent.sourceNodeId,
                         reconnected = WearProtocol.supportsRouteControl(messageEvent.sourceNodeId) == true || knownRouteCapability == null)
-                    if (WearProtocol.supportsHistoryRepair(data)) MessageSender.sendProtocol(messageEvent.sourceNodeId)
                 }
+                if (WearProtocol.shouldReplyToHandshake(data, isWearable)) MessageSender.sendProtocol(messageEvent.sourceNodeId)
                 WearAlertSync.pushTo(messageEvent.sourceNodeId)
                 }
             WearMessagePath.DATA   -> {

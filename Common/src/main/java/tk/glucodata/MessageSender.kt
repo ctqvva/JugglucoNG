@@ -147,7 +147,7 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
             // Negotiate along with discovery traffic, including when the phone
             // re-enables sync and a watch reading locally has no history request.
             for (id in reachableIds - previousIds) {
-                nameSendMessage(id, WearMessagePath.PROTOCOL, WearProtocol.handshake())
+                nameSendMessage(id, WearMessagePath.PROTOCOL, WearProtocol.handshake(requestReply = true))
                 if (isWearable) WearSensorClaim.onRoutePeerAvailable(id)
                 else WearRoutingRequest.onPeerAvailable(id, reconnected = true)
             }
@@ -618,6 +618,12 @@ companion object {
         val target = nodeName ?: return
         val sender = messagesender ?: return
         sender.nameSendMessage(target, WearMessagePath.PROTOCOL, WearProtocol.handshake())
+    }
+
+    /** Re-negotiate a peer after process restart or a missed discovery report. */
+    internal fun requestProtocol(nodeId: String) {
+        messagesender?.nameSendMessage(nodeId, WearMessagePath.PROTOCOL,
+            WearProtocol.handshake(requestReply = true))
     }
 
     /** Called while the companion transport can still notify connected watches. */

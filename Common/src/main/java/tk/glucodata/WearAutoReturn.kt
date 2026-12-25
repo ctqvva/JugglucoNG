@@ -31,8 +31,14 @@ internal object WearAutoReturn {
                 while (pending[serial] === request && MessageSender.outgoingAllowed() && AutoSensorSwitch.isEnabled() &&
                     android.os.SystemClock.elapsedRealtime() - start < WINDOW_MS) {
                     val sender = MessageSender.getMessageSender()
-                    val targets = sender?.nodes.orEmpty().filter { it.id !in request.excluded && WearProtocol.supportsAutoReturn(it.id) }
-                    if (targets.isNotEmpty() && targets.all { it.id in request.acknowledged }) break
+                    val peers = sender?.nodes.orEmpty().filter { it.id !in request.excluded }
+                    // A phone restart clears only this process's negotiation
+                    // cache. Ask unknown peers explicitly within the existing
+                    // bounded retry window rather than skipping them forever.
+                    val unknown = peers.filter { WearProtocol.autoReturnCapability(it.id) == null }
+                    unknown.forEach { MessageSender.requestProtocol(it.id) }
+                    val targets = peers.filter { WearProtocol.supportsAutoReturn(it.id) }
+                    if (unknown.isEmpty() && targets.isNotEmpty() && targets.all { it.id in request.acknowledged }) break
                     targets.filter { it.id !in request.acknowledged }.forEach { node ->
                         if (pending[serial] === request && android.os.SystemClock.elapsedRealtime() - start < WINDOW_MS)
                             sender?.sendAutoReturn(node.id, request.frame)

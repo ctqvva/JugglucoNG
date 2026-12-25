@@ -932,7 +932,9 @@ bool setBlueWatch(passhost_t *host,int sensor,int nums) {
             }
        const char *name= host->getname();
        struct netinfo2 info;
-       const int len=getmynetinfo(name,false, sensor,true, nums,info);
+       // Direct is a request until the watch proves acquisition; don't stop
+       // the native phone stream just because a legacy caller selected Watch.
+       const int len=getmynetinfo(name,false, sensor ? -1 : 0,true, nums,info);
        if(len<0) {
             LOGGER("setBlueWatch(%s sensor=%d nums=%d)=false\n",name,sensor,nums);
             return false;
@@ -941,7 +943,7 @@ bool setBlueWatch(passhost_t *host,int sensor,int nums) {
             auto *env=getenv();
             jbyteArray jinfoAr = env->NewByteArray(len);
             env->SetByteArrayRegion(jinfoAr, 0, len, reinterpret_cast<const jbyte *>(&info));
-            const bool res=env->CallStaticBooleanMethod(JNIApplic,jswitchbluetooth,env->NewStringUTF(name),jinfoAr,true);
+            const bool res=env->CallStaticBooleanMethod(JNIApplic,jswitchbluetooth,env->NewStringUTF(name),jinfoAr,sensor>0);
            LOGGER("setBlueWatch( %s sensor=%d nums=%d)=%d\n",name,sensor,nums,res);
             env->DeleteLocalRef(jinfoAr);
             return res;

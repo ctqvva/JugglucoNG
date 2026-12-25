@@ -56,6 +56,50 @@ class WearHandoffLaneTests {
         assertEquals(25L, prefs.getLong("sibionics_test_cursor_$second", -1L))
     }
 
+    @Test fun legacyAndModernRouteApplyPersistTheSameVersionedCommandBeforeDispatch() {
+        prefs.edit().putStringSet("sibionics_managed_sensors", setOf(record(first), record(second))).commit()
+        ManagedCurrentSensor.set(first)
+        val frames = mutableListOf<WearRouteProtocol.Command>()
+        val changes = mutableListOf<Pair<Boolean, String?>>()
+        fun apply(direct: Boolean, target: String?, force: Boolean): Boolean =
+            WearRoutingRequest.applyPreparedRoute("watch-a", direct, true, target, force,
+                sendNetInfo = {
+                    assertEquals(direct, WearRoutingRequest.directRequested("watch-a"))
+                    assertEquals(direct, WearRoutingRequest.currentCommand("watch-a")?.direct)
+                },
+                sendRoute = { command ->
+                    assertEquals(command, WearRoutingRequest.currentCommand("watch-a"))
+                    frames.add(WearRouteProtocol.decodeCommand(WearRouteProtocol.encode(command))!!)
+                    true
+                },
+                onChanged = { onWatch, sensor -> changes.add(onWatch to sensor) },
+            )
+
+        assertTrue(apply(true, first, false)) // modern setup pinned first
+        val on = frames.single()
+        ManagedCurrentSensor.set(second)
+        assertTrue(apply(false, null, true)) // legacy Phone button
+        val off = frames.last()
+        assertTrue(off.generation > on.generation)
+        assertFalse(off.direct)
+        assertEquals(first, off.serial)
+        assertEquals(false to first, changes.last())
+        assertFalse(WearRoutingRequest.directRequested("watch-a"))
+        assertTrue(apply(true, second, true)) // legacy Watch uses its selected setup
+        val next = frames.last()
+        assertTrue(next.direct)
+        assertEquals(second, next.serial)
+        assertTrue(next.generation > off.generation)
+
+        val before = frames.size
+        assertFalse(WearRoutingRequest.applyPreparedRoute("watch-a", false, true, null, true,
+            mayApply = { false }, sendNetInfo = { fail("superseded legacy request sent netinfo") },
+            sendRoute = { fail("superseded legacy request sent route"); false },
+            onChanged = { _, _ -> fail("superseded legacy request changed route") }))
+        assertEquals(before, frames.size)
+        assertEquals(next, WearRoutingRequest.currentCommand("watch-a"))
+    }
+
     @Test fun selectedDirectSetupDoesNotFollowAChangedMainSensor() {
         prefs.edit().putStringSet("sibionics_managed_sensors", setOf(record(first), record(second))).commit()
         val selected = first
