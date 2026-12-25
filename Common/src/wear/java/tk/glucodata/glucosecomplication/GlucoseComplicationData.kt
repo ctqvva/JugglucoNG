@@ -3,7 +3,9 @@ package tk.glucodata.glucosecomplication
 import android.app.PendingIntent
 import android.graphics.drawable.Icon
 import androidx.wear.watchface.complications.data.ColorRamp
+import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationText
+import androidx.wear.watchface.complications.data.ComplicationType
 import androidx.wear.watchface.complications.data.LongTextComplicationData
 import androidx.wear.watchface.complications.data.MonochromaticImage
 import androidx.wear.watchface.complications.data.PlainComplicationText
@@ -18,6 +20,7 @@ import tk.glucodata.GlucoseRangeColors
 import tk.glucodata.Natives
 import tk.glucodata.Notify
 import tk.glucodata.R
+import tk.glucodata.TrendArrowAngle
 import java.time.Instant
 import kotlin.math.max
 import kotlin.math.min
@@ -137,6 +140,39 @@ internal object GlucoseComplicationData {
     private fun validRange(reading: Reading?, preview: Boolean): TimeRange {
         if (preview || reading == null || reading.timeMillis <= 0L) return TimeRange.ALWAYS
         return TimeRange.before(Instant.ofEpochMilli(reading.timeMillis + Notify.glucosetimeout))
+    }
+
+    /** Text-only faces are allowed to ignore images. Keep the arrow in the
+     * primary text, not an optional icon or title, and do not duplicate it. */
+    fun valueArrowTextData(
+        type: ComplicationType,
+        reading: Reading?,
+        contentDescription: String,
+        tapAction: PendingIntent,
+        preview: Boolean = false,
+    ): ComplicationData? {
+        val withArrow = reading?.copy(text = reading.text + trendGlyph(reading.rate))
+        return when (type) {
+            ComplicationType.SHORT_TEXT -> shortValueData(withArrow, contentDescription, tapAction, preview = preview)
+            ComplicationType.LONG_TEXT -> longTextData(withArrow, contentDescription, tapAction, preview = preview)
+            ComplicationType.RANGED_VALUE -> rangedValueData(withArrow, contentDescription, tapAction, preview = preview)
+            else -> null
+        }
+    }
+
+    /** The same seven directions used by the multi-sensor text form. */
+    fun trendGlyph(rate: Float): String {
+        if (!rate.isFinite()) return ""
+        val rotation = -TrendArrowAngle.rotationDegrees(rate)
+        return when {
+            rate > 2f -> "↑↑"
+            rotation >= 67.5f -> "↑"
+            rotation >= 22.5f -> "↗"
+            rate < -2f -> "↓↓"
+            rotation <= -67.5f -> "↓"
+            rotation <= -22.5f -> "↘"
+            else -> "→"
+        }
     }
 
     fun shortValueData(

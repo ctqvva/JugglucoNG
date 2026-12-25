@@ -27,7 +27,6 @@ import tk.glucodata.R
 import tk.glucodata.CurrentDisplaySource
 import tk.glucodata.SensorIdentity
 import tk.glucodata.SensorVisuals
-import tk.glucodata.TrendArrowAngle
 import tk.glucodata.ui.WearSensorSelection
 import java.time.Instant
 
@@ -150,16 +149,7 @@ internal fun bundledFaceTimeline(values: List<MultiSensorValue>, now: Long, limi
 internal fun multiSensorText(values: List<MultiSensorValue>, arrows: Boolean, missingText: String = "—"): String =
     values.joinToString(" · ") { value ->
         val rate = value.reading?.rate
-        val rotation = rate?.let { -TrendArrowAngle.rotationDegrees(it) } ?: 0f
-        val arrow = if (!arrows || rate == null || !rate.isFinite()) "" else when {
-            rate > 2f -> "↑↑"
-            rotation >= 67.5f -> "↑"
-            rotation >= 22.5f -> "↗"
-            rate < -2f -> "↓↓"
-            rotation <= -67.5f -> "↓"
-            rotation <= -22.5f -> "↘"
-            else -> "→"
-        }
+        val arrow = if (arrows && rate != null) GlucoseComplicationData.trendGlyph(rate) else ""
         (value.reading?.text ?: missingText) + arrow
     }
 

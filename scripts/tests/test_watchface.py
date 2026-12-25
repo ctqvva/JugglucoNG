@@ -282,10 +282,18 @@ class WatchFacePackageTests(unittest.TestCase):
             / "Common/src/wear/java/tk/glucodata/glucosecomplication"
             / "ArrowValueDataSourceService.kt"
         ).read_text()
-        # The preset provider supplies the measured-at title the face
-        # renders, and its image forms expire too.
-        self.assertIn("title = GlucoseComplicationData.readingTimeText", arrow)
+        # Value + arrow uses the shared expiring text builders; its
+        # image forms still expire independently. Only the chart form
+        # with an explicit time caption needs a measured-at title.
+        self.assertIn("GlucoseComplicationData.valueArrowTextData(type, glucose", arrow)
         self.assertIn("setValidTimeRange(validRange)", arrow)
+        self.assertIn("glucose.timeMillis + Notify.glucosetimeout", arrow)
+        chart = (
+            ROOT
+            / "Common/src/wear/java/tk/glucodata/glucosecomplication"
+            / "ChartComplicationBase.kt"
+        ).read_text()
+        self.assertIn("title = GlucoseComplicationData.readingTimeText(reading)", chart)
 
     def test_readme_describes_watch_face_push_delivery(self):
         readme = (WATCHFACE / "README.md").read_text()
@@ -553,9 +561,12 @@ class WatchFacePackageTests(unittest.TestCase):
             / "Common/src/wear/java/tk/glucodata/glucosecomplication"
             / "ArrowValueDataSourceService.kt"
         ).read_text()
-        # Neither cached title nor cached arrow represents a moving age.
+        # The text arrow follows the reading's rate, not its age, and
+        # remains visible on faces that ignore optional images/titles.
         self.assertNotIn("readingAgeMillis", arrow)
-        self.assertIn("arrowBitmap(ICON_PX, reading.rate, ComplicationRenderer.ICON_TINT)", arrow)
+        self.assertNotIn("readingTimeText", arrow)
+        self.assertIn("text = reading.text + trendGlyph(reading.rate)", data)
+        self.assertIn("ComplicationRenderer.valueWithArrowBitmap(", arrow)
 
     def test_build_script_agrees_with_manifest_and_gradle(self):
         manifest = parse(WATCHFACE / "AndroidManifest.xml")
