@@ -162,7 +162,11 @@ class ManagedSensorCloneOwnershipTests {
         assertFalse("reconcile must not finish native records", reconcile.contains("finishfromSensorptr"))
         assertFalse("reconcile must not retire callbacks", reconcile.contains("retireCloneSensor"))
         assertFalse("reconcile must not rewrite the registry", reconcile.contains("putString(KEY_SENSOR_IDS"))
-        // The one thing it still does: adopt the first Clone sensor when none is selected.
-        assertTrue(reconcile.contains("if (primaryIsClone) return"))
+        assertFalse(
+            "reconcile must not steal primary from non-Clone sensors",
+            reconcile.contains("if (primaryIsClone) return"),
+        )
+        // Delegates to blank-only adoption so an existing primary (Nightscout, local BLE, or Clone) stands.
+        assertTrue(reconcile.contains("ClonePrimarySelectionPolicy.reconcile("))
     }
 }
