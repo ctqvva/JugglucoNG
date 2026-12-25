@@ -28,6 +28,7 @@ def main():
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <cstring>
 #include <ctime>
 #include <limits>
 #include <mutex>
@@ -68,7 +69,11 @@ struct SensorGlucoseData {
     bool fail = false;
     bool err = false;
     uint32_t maxTime = 0;
-    int updateCali(crypt_t *, Connect *, int, int) { return fail ? 0 : 2; }
+    std::vector<int> *updatedSlots = nullptr;
+    int updateCali(crypt_t *, Connect *, int, int sindex) {
+        if (updatedSlots) updatedSlots->push_back(sindex);
+        return fail ? 0 : 2;
+    }
     bool error() const { return err; }
     uint32_t getmaxtime(bool = true) const { return maxTime; }
 };
@@ -78,25 +83,56 @@ struct Sensor {
     uint32_t maxTime = std::numeric_limits<uint32_t>::max();
     bool hole = false;
     uint32_t recordMaxTime = 0;
-    const char *shortsensorname_chars() const { return id.c_str(); }
+    // Simulates self-healed sensors.dat slot where only name[0] was zeroed
+    // while trailing bytes from the previous serial remain intact.
+    bool clearedWithStaleTail = false;
+    bool transientLoadFailure = false;
+    char rawName[17]{};
+    void initName() {
+        std::memset(rawName, 0, sizeof(rawName));
+        if (clearedWithStaleTail) {
+            std::string full = id.starts_with("X-") ? id : ("E007-" + id);
+            std::strncpy(rawName, full.c_str(), 16);
+            rawName[0] = '\0';
+        } else if (!hole) {
+            std::string full = id.starts_with("X-") ? id : ("E007-" + id);
+            std::strncpy(rawName, full.c_str(), 16);
+        }
+    }
+    const char *shortsensorname_chars() const {
+        if (rawName[0] == 'X' && rawName[1] == '-') return rawName;
+        return rawName + 5;
+    }
     uint32_t maxtime() const { return maxTime; }
 };
 struct Sensoren {
     std::vector<Sensor> native;
     SensorGlucoseData data;
+    std::vector<int> nativeCaliUpdates;
     int last() { return static_cast<int>(native.size()) - 1; }
+    void prepareNames() {
+        for (auto &s : native) s.initName();
+    }
+    bool populatedSensorSlot(int index) const {
+        return index >= 0 && index < static_cast<int>(native.size()) && native[index].rawName[0] != '\0';
+    }
     SensorGlucoseData *getSensorData(int index) {
-        if (index < 0 || index > last() || native[index].hole) return nullptr;
+        if (index < 0 || index > last() || native[index].hole || native[index].clearedWithStaleTail) return nullptr;
+        if (native[index].transientLoadFailure) {
+            native[index].transientLoadFailure = false;
+            return nullptr;
+        }
         data.maxTime = native[index].recordMaxTime;
+        data.updatedSlots = &nativeCaliUpdates;
         return &data;
     }
     Sensor *getsensor(int index) { return &native.at(index); }
     int sensorindex(const std::string &id) {
-        for (int i = 0; i <= last(); ++i) if (id == "FULL-" + native[i].id) return i;
+        for (int i = 0; i <= last(); ++i) if (populatedSensorSlot(i) && id == "FULL-" + native[i].id) return i;
         return -1;
     }
     int sensorindexshort(const std::string &id) {
-        for (int i = 0; i <= last(); ++i) if (id == native[i].id) return i;
+        for (int i = 0; i <= last(); ++i) if (populatedSensorSlot(i) && id == native[i].id) return i;
         return -1;
     }
     void alignMirrorRemoteBase(SensorGlucoseData *, int) {}
@@ -171,6 +207,7 @@ int main() {
     assert(cursor == 0); // no -1 wrapping when the native index is empty
 
     store.native = {{"OLD"}, {"LATEST"}};
+    store.prepareNames();
     con.paths.clear();
     cursor = 1;
     roomIds = {"DELETED", "LATEST"};
@@ -242,6 +279,7 @@ int main() {
         {"ACTIVE", 0, now + 3600, false, now + 3600},
         {"", 0, 0, true, 0},
     };
+    store.prepareNames();
     roomIds = {"ROOM-ONLY"};
     con.paths.clear();
     con.pulled.clear();
@@ -255,6 +293,46 @@ int main() {
         {"LONGWEAR", true},
         {"ACTIVE", true},
     }));
+
+    // P1: A one-shot null load failure on a populated non-last slot must not
+    // advance startSendCalibrate past it, while later slots still run and the
+    // next wake revisits the failed slot without another calibration edit.
+    store.native = {
+        {"SLOT0", 0, now + 3600, false, now + 3600, false, true},
+        {"SLOT1", 0, now + 3600, false, now + 3600, false, false},
+    };
+    store.prepareNames();
+    store.nativeCaliUpdates.clear();
+    roomIds.clear();
+    con.paths.clear();
+    con.pulled.clear();
+    cursor = 0;
+    assert(store.sendCalibrates(nullptr, &con, 0, cursor) & 1);
+    assert(store.nativeCaliUpdates == std::vector<int>{1});
+    assert(cursor == 0); // retained earliest failed populated slot
+    store.nativeCaliUpdates.clear();
+    assert(store.sendCalibrates(nullptr, &con, 0, cursor) & 1);
+    assert(store.nativeCaliUpdates == (std::vector<int>{0, 1}));
+    assert(cursor == 1); // advanced once slot 0 succeeded
+
+    // P2: Cleared middle slots whose name[0] == '\0' still have nonzero
+    // trailing bytes (e.g. from E007-STALE or X-22222G3B78) must not leak
+    // stale or truncated serials into return discovery, while independently
+    // supplied Room IDs remain untouched.
+    store.native = {
+        {"KEEP0", 0, now + 3600, false, now + 3600, false, false},
+        {"STALE12345", 0, now + 3600, false, now + 3600, true, false},
+        {"X-22222G3B78", 0, now + 3600, false, now + 3600, true, false},
+        {"KEEP3", 0, now + 3600, false, now + 3600, false, false},
+    };
+    store.prepareNames();
+    roomIds = {"ROOM-INDEP"};
+    con.paths.clear();
+    con.pulled.clear();
+    cursor = 0;
+    assert(store.sendCalibrates(nullptr, &con, 0, cursor) & 1);
+    assert(con.pulled == (std::vector<std::string>{"ROOM-INDEP", "KEEP0", "KEEP3"}));
+    assert(cursor == 3); // cleared holes do not pin the cursor
 
     JNIEnv env;
     requestMirrorCalibrationSync(&env, nullptr, "ROOM-ONLY");

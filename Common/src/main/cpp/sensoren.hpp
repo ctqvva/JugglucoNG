@@ -1851,12 +1851,19 @@ public:
     extern std::vector<std::string> javaMirrorCalibrationSensorIds();
     auto profileIds = javaMirrorCalibrationSensorIds();
     int did = 2;
+    int earliestFailedNativeSlot = -1;
     {
       std::lock_guard<std::mutex> lock(caliMutex);
       for (int sindex = first; sindex <= lastsens; ++sindex) {
         SensorGlucoseData *sens = getSensorData(sindex);
-        if (!sens)
+        if (!sens) {
+          // A transient mmap/infoblock error leaves a populated slot intact.
+          // Keep the earliest such slot so the next wake revisits its pending
+          // native calibration instead of advancing past it.
+          if (populatedSensorSlot(sindex) && earliestFailedNativeSlot < 0)
+            earliestFailedNativeSlot = sindex;
           continue;
+        }
         alignMirrorRemoteBase(sens, sindex);
         int res = sens->updateCali(pass, connect, ind, sindex);
         if (!res)
@@ -1867,6 +1874,8 @@ public:
     // Return discovery covers the whole shared sensor roster, even when the
     // forward native calibration cursor has advanced past an uncalibrated sensor.
     for (int sindex = 0; sindex <= lastsens; ++sindex) {
+      if (!populatedSensorSlot(sindex))
+        continue;
       const char *serial = getsensor(sindex)->shortsensorname_chars();
       if (serial && serial[0] &&
           std::none_of(profileIds.begin(), profileIds.end(), [&](const auto &id) {
@@ -1879,7 +1888,7 @@ public:
       int sindex = sensorindexshort(id);
       if (sindex < 0)
         sindex = sensorindex(id);
-      if (sindex < 0 || sindex > lastsens)
+      if (sindex < 0 || sindex > lastsens || !populatedSensorSlot(sindex))
         return true; // Room-only or unmanaged sensor: no native expiry metadata.
       const auto *sen = getsensor(sindex);
       if (!sen || sen->finished)
@@ -1915,8 +1924,11 @@ public:
       if (!connect->pullMirrorCalibrationProfile(pass, id, isActiveSensor(id)))
         return 0;
     }
-    if (lastsens >= first)
-      startSendCalibrate = lastsens;
+    const int currentLast = last();
+    if (earliestFailedNativeSlot >= 0)
+      startSendCalibrate = earliestFailedNativeSlot;
+    else if (currentLast >= first)
+      startSendCalibrate = currentLast;
     return did;
   }
   int update(crypt_t *pass, Connect *connect, const int ind, int &startupdate,
