@@ -200,6 +200,9 @@ class SibionicsBleManager(
     private var notifyChar: BluetoothGattCharacteristic? = null
     private var writeChar: BluetoothGattCharacteristic? = null
     @Volatile private var batteryLevelChar: BluetoothGattCharacteristic? = null
+    // Android has already reported DISCONNECTED; handler cleanup may still be queued
+    // when an ownership resume arrives. Never coalesce that transport as healthy.
+    @Volatile private var disconnectedGatt: BluetoothGatt? = null
     /**
      * GATTs this driver closed. A late callback from any of them is ignored; one slot
      * was not enough when two retirements came before the first one's callback.
@@ -687,6 +690,10 @@ class SibionicsBleManager(
         if (stop) return false
         uiPaused = false
         armLinkWatchdog()
+        if (disconnectedGatt != null && disconnectedGatt === mBluetoothGatt) {
+            finishPostResetDisconnectGuard()
+            prepareForReconnect()
+        }
         if (advertisementRecovery.isActive) {
             Log.d(SibionicsConstants.TAG, "connect coalesced during advertisement recovery serial=$SerialNumber")
             return true
@@ -811,9 +818,11 @@ class SibionicsBleManager(
         batteryLevelChar = null
         resetBatterySession()
         handler.removeCallbacksAndMessages(null)
-        runCatching { mBluetoothGatt?.disconnect() }
-        runCatching { mBluetoothGatt?.close() }
-        mBluetoothGatt = null
+        mBluetoothGatt?.let(retiredGatts::add)
+        disconnectedGatt = null
+        // Explicit closure clears the shared local-GATT proof itself, rather
+        // than relying on a now-retired physical callback to clear it later.
+        closeGattTransport()
         mActiveBluetoothDevice = null
         linkWatchdogArmed = false
         reconnectDueAtMs = 0L
@@ -959,33 +968,40 @@ class SibionicsBleManager(
         }
     }
 
+    @Synchronized
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-        noteFirstGattCallback("onConnectionStateChange", gatt)
-        super.onConnectionStateChange(gatt, status, newState)
-        // A late callback from a retired GATT must not invalidate the active connection's
-        // notification queue. The handler repeats this ownership check before mutating state.
-        if (isCurrentGatt(gatt)) {
+        // SuperGattCallback assigns the GATT returned by connectGatt under this same
+        // monitor. Only that attempt may alter shared ownership or notification proof.
+        if (gatt === mBluetoothGatt && gatt !in retiredGatts) {
+            noteFirstGattCallback("onConnectionStateChange", gatt)
             when (newState) {
-                BluetoothProfile.STATE_CONNECTED -> notificationDispatcher.beginSession()
-                BluetoothProfile.STATE_DISCONNECTED -> notificationDispatcher.invalidateSession()
+                BluetoothProfile.STATE_CONNECTED -> {
+                    if (!stop && disconnectedGatt !== gatt) {
+                        super.onConnectionStateChange(gatt, status, newState)
+                        notificationDispatcher.beginSession()
+                    }
+                }
+                BluetoothProfile.STATE_DISCONNECTED -> {
+                    disconnectedGatt = gatt
+                    super.onConnectionStateChange(gatt, status, newState)
+                    notificationDispatcher.invalidateSession()
+                }
             }
         }
         handler.post { handleConnectionStateChange(gatt, status, newState) }
     }
 
+    @Synchronized
     private fun handleConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-        if (stop) return
-        if (gatt in retiredGatts) {
-            retiredGatts.remove(gatt)
-            Log.d(SibionicsConstants.TAG, "ignore retired GATT callback state=$newState serial=$SerialNumber")
-            runCatching { gatt.close() }
-            return
-        }
-        if (mBluetoothGatt != null && gatt !== mBluetoothGatt) {
+        if (gatt !== mBluetoothGatt || gatt in retiredGatts) {
+            val newlyRetired = retiredGatts.add(gatt)
             Log.d(SibionicsConstants.TAG, "ignore stale GATT callback state=$newState serial=$SerialNumber")
-            runCatching { gatt.close() }
+            if (newlyRetired) runCatching { gatt.close() }
             return
         }
+        // Pausing suppresses setup/reconnect, not actual disconnect cleanup. In
+        // particular a fresh STREAMING phase must not survive a physical release.
+        if (newState != BluetoothProfile.STATE_DISCONNECTED && (stop || disconnectedGatt === gatt)) return
         when (newState) {
             BluetoothProfile.STATE_CONNECTED -> {
                 advertisementRecovery.stop()
@@ -1036,8 +1052,10 @@ class SibionicsBleManager(
                 resetBatterySession()
                 phase = Phase.IDLE
                 idleReason = SibionicsIdleReason.NONE
-                runCatching { gatt.close() }
+                retiredGatts.add(gatt)
                 mBluetoothGatt = null
+                disconnectedGatt = null
+                runCatching { gatt.close() }
                 mActiveBluetoothDevice = null
                 handler.removeCallbacks(chinesePollRunnable)
                 handler.removeCallbacks(streamingTimeoutRunnable)
@@ -1181,7 +1199,7 @@ class SibionicsBleManager(
 
     private fun isCurrentGatt(gatt: BluetoothGatt): Boolean {
         val activeGatt = mBluetoothGatt
-        return gatt !in retiredGatts && (activeGatt == null || gatt === activeGatt)
+        return gatt === activeGatt && gatt !in retiredGatts && disconnectedGatt !== gatt
     }
 
     private fun handleCharacteristicRead(
@@ -3570,6 +3588,7 @@ class SibionicsBleManager(
         handler.removeCallbacks(backfillPageSettleRunnable)
         clearPendingWrite()
         val staleGatt = mBluetoothGatt
+        disconnectedGatt = null
         service = null
         notifyChar = null
         writeChar = null
