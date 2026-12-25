@@ -72,4 +72,13 @@ class ManagedSensorHandoffGuardTests {
         assertTrue(shouldApplyMedtrumHandoff("177195435", "493008040", reads("OTHER")))
         assertTrue(shouldApplyMedtrumHandoff(null, "493008040", reads()))
     }
+
+    @Test
+    fun anIneligibleManagedSensorIsNotTakenAsAnEmptyHandoff() {
+        assertNull(handoffToApply("BIOE-X", null, reads(), managedEligible = false))
+        val parts = handoffToApply("BIOE-X", "DEXSERIAL", reads(), managedEligible = false)
+        assertNotNull(parts)
+        assertFalse(parts!!.managed)
+        assertTrue(parts.dexcom)
+    }
 }

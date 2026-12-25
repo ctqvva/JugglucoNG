@@ -88,6 +88,8 @@ class SensorTraceLogTests {
         // Dexcom's handshake and backfill steps mostly do not name the sensor (#767).
         assertEquals(listOf("DexGattCallback"), sensorTraceDriverTags(SensorVendor.DEXCOM))
         assertEquals(listOf("MedtrumBLE"), sensorTraceDriverTags(SensorVendor.MEDTRUM))
+        assertEquals(listOf("ZikiBLE"), sensorTraceDriverTags(SensorVendor.BIOECARE, tk.glucodata.SensorTypeName.ZIKI_CGM))
+        assertEquals(listOf("BioeBLE"), sensorTraceDriverTags(SensorVendor.BIOECARE, tk.glucodata.SensorTypeName.BIOE_CGM))
     }
 
     @Test

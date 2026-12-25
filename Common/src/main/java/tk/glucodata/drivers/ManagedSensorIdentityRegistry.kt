@@ -7,6 +7,7 @@ import tk.glucodata.SensorIdentity
 import tk.glucodata.SuperGattCallback
 import tk.glucodata.drivers.aidex.AiDexManagedSensorIdentityAdapter
 import tk.glucodata.drivers.api.ApiGlucoseSourceIdentityAdapter
+import tk.glucodata.drivers.bioe.BioeIdentityAdapter
 import tk.glucodata.drivers.anytime.AnytimeManagedSensorIdentityAdapter
 import tk.glucodata.drivers.icanhealth.ICanHealthManagedSensorIdentityAdapter
 import tk.glucodata.drivers.libre3.Libre3IdentityAdapter
@@ -14,7 +15,10 @@ import tk.glucodata.drivers.medtrum.MedtrumIdentityAdapter
 import tk.glucodata.drivers.mq.MQManagedSensorIdentityAdapter
 import tk.glucodata.drivers.ottai.OttaiManagedSensorIdentityAdapter
 import tk.glucodata.drivers.sibionics.SibionicsManagedSensorIdentityAdapter
+import tk.glucodata.drivers.scgm.ScgmIdentityAdapter
 import tk.glucodata.drivers.nightscout.NightscoutFollowerIdentityAdapter
+import tk.glucodata.drivers.novo.NovoIdentityAdapter
+import tk.glucodata.drivers.ziki.ZikiIdentityAdapter
 
 object ManagedSensorIdentityRegistry {
     private const val TAG = "ManagedSensorIdentity"
@@ -22,6 +26,10 @@ object ManagedSensorIdentityRegistry {
     val all: List<ManagedSensorIdentityAdapter> = listOf(
         AiDexManagedSensorIdentityAdapter,
         AnytimeManagedSensorIdentityAdapter,
+        BioeIdentityAdapter,
+        ScgmIdentityAdapter,
+        NovoIdentityAdapter,
+        ZikiIdentityAdapter,
         ICanHealthManagedSensorIdentityAdapter,
         MQManagedSensorIdentityAdapter,
         MedtrumIdentityAdapter,
@@ -32,6 +40,21 @@ object ManagedSensorIdentityRegistry {
         tk.glucodata.share.lumiflex.LumiflexFollowerRegistry,
         ApiGlucoseSourceIdentityAdapter,
     )
+
+    private val handoffUnpreparedAdapters = listOf(
+        BioeIdentityAdapter,
+        ScgmIdentityAdapter,
+        NovoIdentityAdapter,
+        ZikiIdentityAdapter,
+    )
+
+    fun supportsHandoff(sensorId: String?): Boolean {
+        val normalized = sensorId?.trim().takeIf { !it.isNullOrEmpty() } ?: return true
+        return handoffUnpreparedAdapters.none { adapter ->
+            adapter.resolveCanonicalSensorId(normalized) != null ||
+                adapter.hasPersistedManagedRecord(normalized)
+        }
+    }
 
     private fun orderedAdapters(sensorId: String?, context: Context?): Sequence<ManagedSensorIdentityAdapter> {
         val normalized = sensorId?.trim().takeIf { !it.isNullOrEmpty() }

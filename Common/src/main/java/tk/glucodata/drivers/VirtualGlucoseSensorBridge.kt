@@ -71,8 +71,16 @@ object VirtualGlucoseSensorBridge {
         nativeFamily: ManagedSensorUiFamily,
         primaryIsResolved: Boolean = true,
     ): VirtualSensorNativeMirror.Result = synchronized(mirrorLock) {
+        val windowMinutes = when (nativeFamily) {
+            ManagedSensorUiFamily.LIBRE3 -> 32 * 24 * 60
+            ManagedSensorUiFamily.BIOE,
+            ManagedSensorUiFamily.SCGM,
+            ManagedSensorUiFamily.NOVO,
+            ManagedSensorUiFamily.ZIKI -> 16 * 24 * 60
+            else -> VirtualSensorNativeMirror.WINDOW_MINUTES
+        }
         val result = runCatching { nativeMirror.mirrorCounted(sensorSerial, readings, logLabel, primaryIsResolved,
-            windowMinutes = if (nativeFamily == ManagedSensorUiFamily.LIBRE3) 32 * 24 * 60 else VirtualSensorNativeMirror.WINDOW_MINUTES,
+            windowMinutes = windowMinutes,
             allowRebase = nativeFamily != ManagedSensorUiFamily.LIBRE3) }
             .onFailure { Log.stack(TAG, "mirrorIntoNative($sensorSerial)", it) }
             .getOrDefault(VirtualSensorNativeMirror.Result(0, readings.size))
@@ -140,6 +148,7 @@ object VirtualGlucoseSensorBridge {
         backfill: Boolean = true,
         nearDuplicateWindowMs: Long = 0L,
         mirrorToNative: Boolean = false,
+        mirrorPrimaryIsResolved: Boolean = true,
         source: String = GlucoseReadingSource.SENSOR,
         nativeFamily: ManagedSensorUiFamily = ManagedSensorUiFamily.GENERIC,
         failOnStorageError: Boolean = false,
@@ -158,7 +167,13 @@ object VirtualGlucoseSensorBridge {
         // addressed by minute slot and idempotent, so re-offering the whole page
         // each poll is what refills a mirror that started out behind.
         if (mirrorToNative) {
-            mirrorIntoNative(sensorSerial, validReadings, logLabel, nativeFamily)
+            mirrorIntoNative(
+                sensorSerial,
+                validReadings,
+                logLabel,
+                nativeFamily,
+                primaryIsResolved = mirrorPrimaryIsResolved,
+            )
         }
         val latestRoomTimestamp = if (backfill) 0L else HistorySyncAccess.getLatestTimestampForSensor(sensorSerial)
         val existingTimestamps = if (nearDuplicateWindowMs > 0L) {

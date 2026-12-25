@@ -18,6 +18,7 @@ enum class SensorVendor(
     ISENS(R.string.sensor_vendor_isens),
     NIGHTSCOUT(R.string.sensor_type_nightscout),
     MEDTRUM(R.string.sensor_vendor_medtrum),
+    BIOECARE(R.string.sensor_vendor_bioecare),
     UNKNOWN(R.string.unknown),
     ;
 
@@ -34,6 +35,10 @@ enum class SensorVendor(
             ManagedSensorUiFamily.NIGHTSCOUT -> NIGHTSCOUT
             ManagedSensorUiFamily.MEDTRUM -> MEDTRUM
             ManagedSensorUiFamily.LIBRE3 -> ABBOTT
+            ManagedSensorUiFamily.BIOE -> BIOECARE
+            ManagedSensorUiFamily.SCGM -> BIOECARE
+            ManagedSensorUiFamily.NOVO -> BIOECARE
+            ManagedSensorUiFamily.ZIKI -> BIOECARE
             ManagedSensorUiFamily.GENERIC -> UNKNOWN
         }
 
@@ -46,6 +51,16 @@ enum class SensorVendor(
             SensorSourceResolver.SENSOR_KIND_CARESENS_AIR -> ISENS
             SensorSourceResolver.SENSOR_KIND_AIDEX,
             LEGACY_AIDEX_STREAM_KIND -> MICROTECH
+            SensorSourceResolver.SENSOR_KIND_MQ -> GLUTEC
+            SensorSourceResolver.SENSOR_KIND_ICAN -> SINOCARE
+            SensorSourceResolver.SENSOR_KIND_ANYTIME -> YUWELL
+            SensorSourceResolver.SENSOR_KIND_OTTAI -> OTTAI
+            SensorSourceResolver.SENSOR_KIND_NIGHTSCOUT -> NIGHTSCOUT
+            SensorSourceResolver.SENSOR_KIND_MEDTRUM -> MEDTRUM
+            SensorSourceResolver.SENSOR_KIND_BIOE,
+            SensorSourceResolver.SENSOR_KIND_SCGM,
+            SensorSourceResolver.SENSOR_KIND_NOVO,
+            SensorSourceResolver.SENSOR_KIND_ZIKI -> BIOECARE
             else -> UNKNOWN
         }
     }
@@ -96,6 +111,7 @@ fun sensorBadge(
         SensorVendor.ISENS -> SensorBadge("CARE", model)
         SensorVendor.NIGHTSCOUT -> SensorBadge("NIGHT", "SCOUT")
         SensorVendor.MEDTRUM -> SensorBadge("MT", model)
+        SensorVendor.BIOECARE -> SensorBadge("BIOE", model)
         SensorVendor.UNKNOWN -> SensorBadge("", "")
     }
     val brand = vendorBrand.trim().uppercase()
@@ -156,6 +172,10 @@ enum class SensorTypeName(
     OTTAI_CGM(R.string.sensor_type_ottai),
     NIGHTSCOUT(R.string.sensor_type_nightscout),
     MEDTRUM_EASYSENSE(R.string.medtrum_sensor),
+    BIOE_CGM(R.string.bioe_sensor),
+    SCGM_CGM(R.string.scgm_sensor),
+    NOVO_CGM(R.string.novo_sensor),
+    ZIKI_CGM(R.string.ziki_sensor),
     UNKNOWN(R.string.unknown),
     ;
 
@@ -180,6 +200,10 @@ enum class SensorTypeName(
             ManagedSensorUiFamily.MEDTRUM -> MEDTRUM_EASYSENSE
             ManagedSensorUiFamily.LIBRE3 ->
                 if (vendorModel.equals("Lingo", ignoreCase = true)) LINGO else LIBRE_3
+            ManagedSensorUiFamily.BIOE -> BIOE_CGM
+            ManagedSensorUiFamily.SCGM -> SCGM_CGM
+            ManagedSensorUiFamily.NOVO -> NOVO_CGM
+            ManagedSensorUiFamily.ZIKI -> ZIKI_CGM
             ManagedSensorUiFamily.GENERIC -> UNKNOWN
         }
 
@@ -196,6 +220,16 @@ enum class SensorTypeName(
             SensorSourceResolver.SENSOR_KIND_CARESENS_AIR -> CARESENS_AIR
             SensorSourceResolver.SENSOR_KIND_AIDEX,
             LEGACY_AIDEX_STREAM_KIND -> AIDEX_LINX
+            SensorSourceResolver.SENSOR_KIND_MQ -> MQ
+            SensorSourceResolver.SENSOR_KIND_ICAN -> ICAN_I3
+            SensorSourceResolver.SENSOR_KIND_ANYTIME -> ANYTIME
+            SensorSourceResolver.SENSOR_KIND_OTTAI -> OTTAI_CGM
+            SensorSourceResolver.SENSOR_KIND_NIGHTSCOUT -> NIGHTSCOUT
+            SensorSourceResolver.SENSOR_KIND_MEDTRUM -> MEDTRUM_EASYSENSE
+            SensorSourceResolver.SENSOR_KIND_BIOE -> BIOE_CGM
+            SensorSourceResolver.SENSOR_KIND_SCGM -> SCGM_CGM
+            SensorSourceResolver.SENSOR_KIND_NOVO -> NOVO_CGM
+            SensorSourceResolver.SENSOR_KIND_ZIKI -> ZIKI_CGM
             else -> UNKNOWN
         }
     }
