@@ -34,11 +34,12 @@ object WatchInterop {
         val appReachable: Boolean,
         /** What the user asked for, which the watch may not have honoured yet. */
         val directRequested: Boolean = false,
-        val enterRequested: Boolean = false
+        val enterRequested: Boolean = false,
+        val directFallbackOnPhone: Boolean = false,
     ) {
         /** True while the request is outstanding: asked for, not yet claimed. */
         val directPending: Boolean
-            get() = directRequested && claimState != WearSensorClaimState.CONNECTED
+            get() = directRequested && !directFallbackOnPhone && claimState != WearSensorClaimState.CONNECTED
     }
 
     // A view-only, short-lived snapshot for navigation continuity. A screen
@@ -167,7 +168,8 @@ object WatchInterop {
                 watchNumsMode = if (appReachable) try { Natives.hasWatchNums(id) } catch (_: Throwable) { -1 } else -1,
                 appReachable = appReachable,
                 directRequested = WearRoutingRequest.directRequested(id),
-                enterRequested = WearRoutingRequest.enterRequested(id)
+                enterRequested = WearRoutingRequest.enterRequested(id),
+                directFallbackOnPhone = SensorOwnershipRuntime.directFallbackOnPhone(id),
             )
         }
         currentCoroutineContext().ensureActive()

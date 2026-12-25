@@ -341,12 +341,18 @@ fun SensorScreen(onCalibrate: () -> Unit, onOpenSettings: (() -> Unit)? = null) 
                         tk.glucodata.SensorOwnershipRuntime.readsLocally(currentSensor)
                     }.getOrDefault(false)
                 }
+                val peerCollects = remember(currentSensor, revision, now / SENSOR_TICK_MS) {
+                    runCatching { currentSensor?.let(tk.glucodata.SensorOwnershipRuntime::peerPhoneCollects) == true }
+                        .getOrDefault(false)
+                }
+                val directHere = currentSensor?.let(tk.glucodata.WearSensorClaim::prefersSensor) == true
                 Text(
                     text = stringResource(
                         when {
                             readsHere -> R.string.wear_claim_watch_owns
-                            claim == tk.glucodata.WearSensorClaimState.CONNECTED -> R.string.wear_claim_watch_owns
-                            claim == tk.glucodata.WearSensorClaimState.REQUESTING -> R.string.wear_claim_waiting
+                            peerCollects -> R.string.wear_route_via_phone
+                            directHere && claim == tk.glucodata.WearSensorClaimState.CONNECTED -> R.string.wear_claim_watch_owns
+                            directHere && claim == tk.glucodata.WearSensorClaimState.REQUESTING -> R.string.wear_claim_waiting
                             else -> R.string.wear_claim_state_phone_owns
                         },
                     ),

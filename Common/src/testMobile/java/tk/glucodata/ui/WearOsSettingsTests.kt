@@ -63,6 +63,21 @@ class WearOsSettingsTests {
     }
 
     @Test
+    fun confirmedPhoneFallbackDoesNotPretendTheWatchIsActivelyRequesting() {
+        val fallback = watch.copy(directRequested = true, directFallbackOnPhone = true)
+        for (claim in listOf(null, WearSensorClaimState.REQUESTING, WearSensorClaimState.CONNECTED)) {
+            val effective = fallback.copy(claimState = claim)
+            assertTrue(effective.directChecked) // keep Direct intent for the next retry
+            assertEquals(false, effective.directPending)
+            assertEquals(R.string.wear_route_via_phone, effective.sensorStatus)
+        }
+        // Once the phone releases again the actual new handover remains visible.
+        val retry = fallback.copy(directFallbackOnPhone = false, claimState = WearSensorClaimState.REQUESTING)
+        assertTrue(retry.directPending)
+        assertEquals(R.string.wear_claim_state_requesting, retry.sensorStatus)
+    }
+
+    @Test
     fun setupNamesTheWearArtifactForThePhoneVariant() {
         assertEquals("-wear.apk", watchApkSuffix("tk.glucodata.ng"))
         assertEquals("-wear-dub.apk", watchApkSuffix("tk.glucodata.ng.dub"))

@@ -71,6 +71,9 @@ private val WearNodeInfo.enterChecked get() = enterRequested || watchNumsMode > 
 
 internal val WearNodeInfo.sensorStatus: Int
     get() = when {
+        // The Direct preference stays enabled for later retries. A newly accepted
+        // phone reading wins over an outstanding or stale watch claim.
+        directRequested && directFallbackOnPhone -> R.string.wear_route_via_phone
         claimState == WearSensorClaimState.CONNECTED -> R.string.wear_claim_state_connected
         claimState == WearSensorClaimState.REQUESTING || directPending -> R.string.wear_claim_state_requesting
         claimState == WearSensorClaimState.PHONE_OWNS -> R.string.wear_route_via_phone

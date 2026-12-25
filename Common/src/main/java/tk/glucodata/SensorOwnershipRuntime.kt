@@ -473,6 +473,30 @@ object SensorOwnershipRuntime {
         return releaseState.isReleased(target)
     }
 
+    /** Phone-side status only: the requested watch lane is back on the phone.
+     * A GATT connection by itself is not evidence that the fallback succeeded.
+     * Release clears local receipts; a new handover window clears this status.
+     */
+    fun directFallbackOnPhone(nodeId: String): Boolean {
+        if (Applic.isWearable || !WearRoutingRequest.directRequested(nodeId)) return false
+        val serial = WearRoutingRequest.assignedSensor(nodeId) ?: return false
+        val receipt = localReadingSeenAt[key(serial)] ?: return false
+        val now = System.currentTimeMillis()
+        return readsLocally(serial) &&
+            now - receipt.arrivalTimeMs in 0L..Notify.glucosetimeout &&
+            now - receipt.sampleTimeMs in -15_000L..Notify.glucosetimeout
+    }
+
+    /** Watch presentation may use its peer's proven route, but a peer status is
+     * never a replacement for a received glucose sample. Do not compare clocks.
+     */
+    fun peerPhoneCollects(serial: String): Boolean {
+        if (!Applic.isWearable || readsLocally(serial)) return false
+        val peer = peerReportFor(serial) ?: return false
+        val timeout = if (autoSwitchEnabled()) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
+        return peer.hasReadingProof && System.currentTimeMillis() - peer.receivedAtMs in 0L..timeout
+    }
+
     /** Phone UI state for the deliberate gap and the subsequent watch-owned stream. */
     @JvmStatic
     fun handoffUiState(serial: String?): SensorHandoffUiState {
