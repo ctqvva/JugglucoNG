@@ -68,7 +68,10 @@ class JournalChartControlsTests {
         compose.onNodeWithText("Temp Basal").assertDoesNotExist()
         save("entries", compose.onNodeWithTag("settings"))
         compose.onNodeWithText("Marker shortcut").performClick()
-        compose.runOnIdle { assertTrue(enabled); imports = true }
+        compose.runOnIdle {
+            assertTrue(enabled)
+            imports = true
+        }
         compose.onNodeWithText("Temp Basal").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Marker shortcut").performScrollTo().assertIsDisplayed()
         save("entries-rtl", compose.onNodeWithTag("settings"))
@@ -100,10 +103,39 @@ class JournalChartControlsTests {
         assertTrue(hide.fetchSemanticsNode().boundsInRoot.bottom < note.fetchSemanticsNode().boundsInRoot.top)
         save("chart-menu", compose.onNode(isPopup()))
         hide.performClick()
-        compose.onNodeWithText("Show markers").performClick()
-        compose.runOnIdle { assertFalse(hidden); assertNull(selected) }
+        val show = compose.onNodeWithText("Show markers").fetchSemanticsNode().boundsInRoot.center
+        compose.runOnIdle { anchor.heldFinger = HeldFinger(show, lifted = false) }
+        compose.runOnIdle { anchor.heldFinger = HeldFinger(show, lifted = true) }
+        compose.runOnIdle {
+            assertFalse(hidden)
+            assertNull(selected)
+        }
         note.performClick()
         compose.runOnIdle { assertEquals(JournalEntryType.NOTE, selected) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-w640dp-h280dp-land-mdpi")
+    fun shortcutKeepsLastEntryReachableInShortWindows() {
+        val anchor = ChartActionAnchor().apply {
+            dotOnScreen = Offset(560f, 140f)
+            floorOnScreen = 250f
+            opensLeft = true
+        }
+        var selected: JournalEntryType? = null
+        compose.setContent {
+            MaterialTheme(lightColorScheme(), typography = AppTypography) {
+                JournalFloatingActionMenu(
+                    123L, anchor, markersHidden = true, onToggleMarkers = {},
+                    onDismissRequest = {}, onTypeSelected = { type, _ -> selected = type }
+                )
+            }
+        }
+        compose.onNodeWithText("Show markers").assertIsDisplayed()
+        val insulin = compose.onNodeWithText("Insulin").assertIsDisplayed()
+        save("chart-menu-landscape", compose.onNode(isPopup()))
+        insulin.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(JournalEntryType.INSULIN, selected) }
     }
 
     @Test

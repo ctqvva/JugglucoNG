@@ -129,7 +129,7 @@ fun JournalEntryType.journalActionIcon(): ImageVector = when (this) {
 
 /**
  * The chart's "add at this time" menu, grown out of the tapped time's dot where the chart drew
- * it ([anchor]), and following it as the screen moves: one column centred on the dot and
+ * it ([anchor]), and following it as the screen moves: normally one column centred on the dot and
  * beside it, to the left past the middle, where the newest readings are, kept above the time
  * chip where the screen allows. It is not held to the chart: it uses the whole window, so it
  * fits short charts and small screens. Each item springs out of the dot, from the middle
@@ -261,6 +261,7 @@ fun JournalFloatingActionMenu(
                 floorPx = floorPx,
                 opensLeft = anchor.opensLeft,
                 separateFirst = onToggleMarkers != null,
+                windowHeight = maxHeight,
                 progress = progress
             ) { shapes ->
                 actionTypes.forEachIndexed { index, actionType ->
@@ -316,7 +317,7 @@ private val ChartMenuPointCorner = 4.dp
 private val ChartMenuPointReach = 96.dp
 
 /**
- * Lays the items out in one column, all as wide as the widest, centred on [dot] and beside it
+ * Lays the items out as wide as the widest, centred on [dot] and beside it
  * on the [opensLeft] side, kept between the plot's [ceilingPx] and the [floorPx]; only a
  * column taller than the plot leaves it, upward, and then stays in the window. Each item's corners on the dot's side sharpen the nearer they are to it, so the
  * column leans toward it. Each item grows from its corner nearest the dot as its [progress]
@@ -330,13 +331,19 @@ private fun ChartMenuColumn(
     floorPx: Float,
     opensLeft: Boolean,
     separateFirst: Boolean,
+    windowHeight: Dp,
     progress: List<Animatable<Float, *>>,
     content: @Composable (shapes: List<Shape>) -> Unit
 ) {
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val tops = remember(dot, ceilingPx, floorPx, progress.size, separateFirst, density) {
-        with(density) { chartMenuTops(progress.size, dot.y, ceilingPx, floorPx, separateFirst) }
+    // When the shortcut would push an entry off the window, pair entries below it
+    // in menu order. Keep the same indices for animation and slide-to-select.
+    val paired = separateFirst && windowHeight < ChartMenuEdge * 2 + (FabMenuItemHeight + ChartMenuItemGap) * progress.size
+    val tops = remember(dot, ceilingPx, floorPx, progress.size, paired, separateFirst, density) {
+        val rows = if (paired) 1 + progress.size / 2 else progress.size
+        val rowTops = with(density) { chartMenuTops(rows, dot.y, ceilingPx, floorPx, separateFirst) }
+        if (paired) List(progress.size) { rowTops[(it + 1) / 2] } else rowTops
     }
     val shapes = remember(tops, dot, opensLeft, rtl, density) {
         with(density) {
@@ -350,19 +357,27 @@ private fun ChartMenuColumn(
         content = { content(shapes) },
         modifier = Modifier.fillMaxSize()
     ) { measurables, constraints ->
-        // One width for all, so the column is one block and the icons and labels line up.
+        val edge = ChartMenuEdge.roundToPx()
+        val gap = ChartMenuItemGap.roundToPx()
+        val available = (constraints.maxWidth - 2 * edge).coerceAtLeast(0)
         val itemWidth = measurables.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) }
-            .coerceAtMost((constraints.maxWidth - ChartMenuEdge.roundToPx() * 2).coerceAtLeast(0))
+            .coerceAtMost(if (paired) ((available - gap) / 2).coerceAtLeast(0) else available)
         val placeables = measurables.map { it.measure(Constraints.fixedWidth(itemWidth)) }
         val dotGap = ChartMenuDotGap.roundToPx()
-        val edge = ChartMenuEdge.roundToPx()
+        val menuWidth = if (paired) 2 * itemWidth + gap else itemWidth
+        val left = if (opensLeft) {
+            dot.x.roundToInt() - dotGap - menuWidth
+        } else {
+            dot.x.roundToInt() + dotGap
+        }.coerceIn(edge, (constraints.maxWidth - edge - menuWidth).coerceAtLeast(edge))
         layout(constraints.maxWidth, constraints.maxHeight) {
             placeables.forEachIndexed { index, placeable ->
-                val x = if (opensLeft) {
-                    dot.x.roundToInt() - dotGap - placeable.width
-                } else {
-                    dot.x.roundToInt() + dotGap
-                }.coerceIn(edge, (constraints.maxWidth - edge - placeable.width).coerceAtLeast(edge))
+                val x = when {
+                    !paired -> left
+                    index == 0 -> left + (itemWidth + gap) / 2
+                    (index % 2 == 0) != rtl -> left + itemWidth + gap
+                    else -> left
+                }
                 val y = tops[index]
                 // The corner nearest the dot, where the item grows from.
                 val fromBottom = abs(dot.y - (y + placeable.height)) < abs(dot.y - y)
