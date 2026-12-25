@@ -66,7 +66,7 @@ class TestApkStaging(unittest.TestCase):
                     expected = {}
                     for flavor, build_type in dist.TARGETS[target]:
                         variant = ('phone' if flavor == 'mobile' else 'wear') + ('-dub' if build_type == 'releasedub' else '')
-                        expected[f'JugglucoNG-test-{source}-123456789abc-{variant}.apk'] = f'{flavor}:{build_type}'.encode()
+                        expected[f'Glucy-test-{source}-123456789abc-{variant}.apk'] = f'{flavor}:{build_type}'.encode()
                     self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, expected)
                     self.assertEqual({p.name: p.read_bytes() for p in directory.iterdir()}, original)
 
@@ -76,7 +76,7 @@ class TestApkStaging(unittest.TestCase):
             out = dist.stage_test_assets(directory, 'phone', self.sha, '547')
             dist.write_build_info(out, {'source_sha': self.sha})
             dist.stage_test_assets(directory, 'phone', 'e' * 40, '547')
-        self.assertEqual([p.name for p in out.iterdir()], ['JugglucoNG-test-pr547-eeeeeeeeeeee-phone.apk'])
+        self.assertEqual([p.name for p in out.iterdir()], ['Glucy-test-pr547-eeeeeeeeeeee-phone.apk'])
 
     def test_bad_identity_rejected_before_verification_or_writes(self):
         directory = self.fixture('phone')

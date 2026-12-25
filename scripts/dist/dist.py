@@ -265,7 +265,7 @@ def stage_test_assets(directory, target, sha, pr_number=None, expected_certifica
         for flavor, build_type in TARGETS[target]:
             variant = ('phone' if flavor == 'mobile' else 'wear') + ('-dub' if build_type == 'releasedub' else '')
             original = directory / filename(flavor, build_type)
-            copied = Path(tmp) / f'JugglucoNG-test-{source}-{sha[:12]}-{variant}.apk'
+            copied = Path(tmp) / f'Glucy-test-{source}-{sha[:12]}-{variant}.apk'
             shutil.copyfile(original, copied)
             if digest(original.read_bytes()) != digest(copied.read_bytes()):
                 raise ValueError('Test APK bytes changed while staging')

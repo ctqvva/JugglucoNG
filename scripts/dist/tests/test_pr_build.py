@@ -161,7 +161,7 @@ class ApprovedCheckout(unittest.TestCase):
         self.assertEqual(info['source_sha'], self.sha)
         self.assertEqual(info['certificate_sha256'], self.cert)
         self.assertEqual(info['controller_sha'], SHA)
-        self.assertEqual(info['apks'][0]['file'], f'JugglucoNG-test-pr547-{self.sha[:12]}-phone.apk')
+        self.assertEqual(info['apks'][0]['file'], f'Glucy-test-pr547-{self.sha[:12]}-phone.apk')
         self.assertEqual(info['apks'][0]['sha256'], pr_build.dist.digest(b'fixture'))
         self.assertEqual((staged / info['apks'][0]['file']).read_bytes(), b'fixture')
         self.assertEqual((out / 'JugglucoNG-1.2.3-Alpha.apk').read_bytes(), b'fixture')
