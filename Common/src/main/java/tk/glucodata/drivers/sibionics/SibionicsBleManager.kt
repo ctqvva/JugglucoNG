@@ -11,6 +11,7 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -88,6 +89,9 @@ class SibionicsBleManager(
         private const val BATTERY_PERIODIC_INTERVAL_MS = 6L * 60L * 60L * 1000L
         private const val STREAMING_TIMEOUT_MS = 180_000L
         private const val CHINESE_POLL_INTERVAL_MS = 60_000L
+        // Reserve two ordinary polls for the first new measurement of an exact
+        // handoff. No new history/journal reconnect may pre-empt this window.
+        private const val HANDOFF_LIVE_PRIORITY_MS = 2L * CHINESE_POLL_INTERVAL_MS + 15_000L
         // The shared scanner backs off on its own; this only stops the reconnect
         // loop from asking it every eight seconds.
         private const val SCAN_REQUEST_INTERVAL_MS = 2L * 60L * 1000L
@@ -286,6 +290,8 @@ class SibionicsBleManager(
     @Volatile private var calibrationRevision: Long = 0L
     @Volatile private var rebuildAfterNextSourceSample: Boolean = false
     @Volatile private var forceInitialLocalRebuild: Boolean = false
+    private val handoffLivePriority = SibionicsHandoffLivePriority(HANDOFF_LIVE_PRIORITY_MS)
+    @Volatile private var pendingHandoffLivePriority = false
     @Volatile private var startupRecoveryIndex: Int = 0
     @Volatile private var startupRecoveryRunning: Boolean = false
     private var startupRecoveryGeneration: Long = 0L
@@ -443,12 +449,18 @@ class SibionicsBleManager(
             algorithm.configure(shortCode, sensitivity, variant, algorithmSelection)
         }
         lastIndex = SibionicsRegistry.loadLastIndex(context, SerialNumber)
+        startTimeMs = SibionicsRegistry.loadStartTimeMs(context, SerialNumber)
+        val provisionedByPeer = SibionicsRegistry.consumeProvisionedPeerCheckpoint(SerialNumber, startTimeMs, lastIndex)
         val algorithmState = SibionicsRegistry.loadAlgorithmState(context, SerialNumber)
         val restoredAlgorithm = algorithmState != null && synchronized(algorithmLock) {
             algorithm.restore(algorithmState)
         }
         if (restoredAlgorithm && synchronized(algorithmLock) { algorithm.hasExactContinuation(lastIndex) }) {
             lastLiveAlgorithmIndexSeen = lastIndex - 1
+            // A watch may have just been provisioned from the peer's exact
+            // snapshot before its callback was constructed. Start the bound at
+            // the first actual connection attempt, not while in standby.
+            pendingHandoffLivePriority = provisionedByPeer && lastIndex > 1
             Log.i(SibionicsConstants.TAG, "restored exact algorithm state idx=$lastIndex")
         } else if (restoredAlgorithm) {
             // The stock core is exact; only the custom model is out of step (a
@@ -469,7 +481,6 @@ class SibionicsBleManager(
             // to replay the sensor's entire lifetime.
             startupRecoveryIndex = lastIndex
         }
-        startTimeMs = SibionicsRegistry.loadStartTimeMs(context, SerialNumber)
         // Clamped: a value saved while the clock ran ahead must not outlive a corrected clock.
         autoResetNotBeforeMs = SibionicsRegistry.loadAutoResetNotBeforeMs(context, SerialNumber)
             .coerceAtMost(System.currentTimeMillis() + AUTO_RESET_BACKOFF_MS)
@@ -573,7 +584,13 @@ class SibionicsBleManager(
             startupRecoveryIndex = if (exact) 0 else lastIndex
             algorithmStateDirty = false
             lastIndexDirty = false
-            if (exact) algorithm = replacement
+            if (exact) {
+                algorithm = replacement
+                pendingHandoffLivePriority = true
+            } else {
+                handoffLivePriority.reset()
+                pendingHandoffLivePriority = false
+            }
             // A missing/unusable snapshot must replay exact source inputs, not
             // pretend that the old algorithm has already processed the new cursor.
             SibionicsRegistry.saveHandoffCheckpoint(context, SerialNumber, if (exact) checkpoint else checkpoint.copy(state = null))
@@ -585,6 +602,31 @@ class SibionicsBleManager(
     private fun handoffSetup() = SibionicsRegistry.HandoffSetup(
         variant, shortCode, probeCode, sensitivityOverride, algorithmSelection,
     )
+
+    private fun beginPendingHandoffLivePriority() {
+        if (!pendingHandoffLivePriority) return
+        pendingHandoffLivePriority = false
+        if (lastIndex > 1 && !algorithmRehydrating && startupRecoveryIndex <= 1 &&
+            synchronized(algorithmLock) { algorithm.hasExactContinuation(lastIndex) }
+        ) {
+            handoffLivePriority.begin(lastIndex, SystemClock.elapsedRealtime())
+        }
+    }
+
+    private fun handoffLivePriorityRemainingMs(): Long =
+        handoffLivePriority.remainingMs(SystemClock.elapsedRealtime())
+
+    // SensorOwnershipRuntime marks a genuine per-sensor release before calling
+    // setPause(true). The next acquisition gets a fresh bounded reservation;
+    // a routine vendor reconnect, or a duplicate pause, does not re-arm it.
+    @Synchronized
+    override fun setPause(pause: Boolean) {
+        if (pause && !pauseRequested() && SensorOwnershipRuntime.hasStoodDown(SerialNumber)) {
+            handoffLivePriority.reset()
+            pendingHandoffLivePriority = true
+        }
+        super.setPause(pause)
+    }
 
     @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
@@ -636,6 +678,9 @@ class SibionicsBleManager(
         publishStatus()
         val scheduled = super.connectDevice(delayMillis)
         if (scheduled) {
+            // A denied shared connection (e.g. the peer still holds this
+            // lane) must not spend the one reservation while waiting.
+            beginPendingHandoffLivePriority()
             armConnectCallbackTimeout(delayMillis)
         } else if (phase == Phase.CONNECTING) {
             handler.removeCallbacks(connectCallbackTimeoutRunnable)
@@ -1713,7 +1758,7 @@ class SibionicsBleManager(
             return
         }
         journalBackfillFromIndex = next
-        if (protocolMode != SibionicsConstants.ProtocolMode.V120) return
+        if (handoffLivePriorityRemainingMs() > 0L || protocolMode != SibionicsConstants.ProtocolMode.V120) return
         if (hasLive) {
             // The live sample is in hand; the link is worth more as a fresh
             // connection that asks for the next journal page than as an idle stream.
@@ -1941,7 +1986,7 @@ class SibionicsBleManager(
     }
 
     private fun maybeScheduleInitialLocalRebuild() {
-        if (!rebuildAfterNextSourceSample) return
+        if (!rebuildAfterNextSourceSample || handoffLivePriorityRemainingMs() > 0L) return
         rebuildAfterNextSourceSample = false
         val currentFingerprint = algorithmRebuildFingerprint(algorithmSelection)
         val savedFingerprint = Applic.app?.let {
@@ -2041,6 +2086,12 @@ class SibionicsBleManager(
     private fun rebuildAlgorithmLocally(generation: Long) {
         if (startupRecoveryIndex > 1) return
         if (generation != rebuildGeneration) return
+        val livePriority = handoffLivePriorityRemainingMs()
+        if (livePriority > 0L) {
+            handler.removeCallbacks(rebuildLaunchRunnable)
+            handler.postDelayed(rebuildLaunchRunnable, minOf(livePriority, ALGORITHM_REBUILD_BACKFILL_DEBOUNCE_MS))
+            return
+        }
         // The backfill schedules the rebuild itself once the journal is whole;
         // until then every attempt would only rediscover the same hole.
         if (journalBackfillFromIndex > 0) return
@@ -2267,7 +2318,9 @@ class SibionicsBleManager(
                 "source journal missing from idx=$gap below cursor $lastIndex; " +
                     "backfilling behind the live algorithm",
             )
-            scheduleReconnect("source journal backfill", JOURNAL_BACKFILL_RECONNECT_DELAY_MS)
+            if (handoffLivePriorityRemainingMs() <= 0L) {
+                scheduleReconnect("source journal backfill", JOURNAL_BACKFILL_RECONNECT_DELAY_MS)
+            }
         }
     }
 
@@ -2295,6 +2348,8 @@ class SibionicsBleManager(
     }
 
     private fun beginAlgorithmRehydration(previousIndex: Int, reason: String) {
+        handoffLivePriority.reset()
+        pendingHandoffLivePriority = false
         journalBackfillFromIndex = -1
         journalBackfillTurn = false
         unrequestedPageConnections = 0
@@ -2313,6 +2368,8 @@ class SibionicsBleManager(
     }
 
     private fun resetForSensorRestart() {
+        handoffLivePriority.reset()
+        pendingHandoffLivePriority = false
         Log.i(SibionicsConstants.TAG, "sensor index restarted; clearing exact algorithm state")
         rebuildGeneration++
         synchronized(algorithmLock) { algorithm.reset() }
@@ -2535,6 +2592,7 @@ class SibionicsBleManager(
         // over its own connection, which is what lets the phone stand down after
         // a handoff instead of holding the sensor as well.
         markLocalReadingAccepted(reading.sampleMs)
+        handoffLivePriority.acceptedLive(reading.index, reading.sampleMs, System.currentTimeMillis())
         HistorySyncAccess.storeCurrentReadingAsync(
             reading.sampleMs,
             reading.glucoseMgdl,
@@ -2671,8 +2729,9 @@ class SibionicsBleManager(
             return 1
         }
         val gap = journalBackfillFromIndex
-        val turn = journalBackfillTurn
-        if (gap > 0) journalBackfillTurn = !turn
+        val prioritizeLive = handoffLivePriorityRemainingMs() > 0L
+        val turn = journalBackfillTurn && !prioritizeLive
+        if (gap > 0 && !prioritizeLive) journalBackfillTurn = !turn
         val index = SibionicsSessionPolicy.dataRequestIndex(
             lastIndex = lastIndex,
             journalGapIndex = gap,
@@ -2683,7 +2742,9 @@ class SibionicsBleManager(
     }
 
     private val backfillPageSettleRunnable = Runnable {
-        if (connectionRequestedBackfillPage && phase == Phase.STREAMING && journalBackfillFromIndex > 0) {
+        if (connectionRequestedBackfillPage && phase == Phase.STREAMING && journalBackfillFromIndex > 0 &&
+            handoffLivePriorityRemainingMs() <= 0L
+        ) {
             scheduleReconnect("journal backfill page settled", 0L)
         }
     }

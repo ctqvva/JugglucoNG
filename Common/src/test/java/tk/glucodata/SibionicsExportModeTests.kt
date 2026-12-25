@@ -102,6 +102,98 @@ class SibionicsExportModeTests {
     }
 
     @Test
+    fun exactAdaptiveHandoffPrioritizesActualLivePollOverOptionalJournalRebuild() {
+        val registry = SibionicsRegistry
+        val context = Applic.app
+        val now = System.currentTimeMillis()
+        val start = now - 15 * 60_000L
+        registry.saveStartTimeMs(context, sensor, start)
+        val selection = tk.glucodata.drivers.sibionics.SibionicsAlgorithmSelection.ADAPTIVE_V2
+        registry.saveAlgorithmSelection(context, sensor, selection)
+        val setup = registry.localHandoffSetup(context, sensor)
+        val source = tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext(sensor)
+        val sensitivity = tk.glucodata.drivers.sibionics.SibionicsSensitivity.sensitivityFor(
+            setup.shortCode, setup.variant, setup.probeCode,
+        )
+        source.configure(setup.shortCode, sensitivity, setup.variant, selection)
+        fun input(index: Int) = source.process(
+            rawMmol = 6f, temperatureC = 34f, index = index,
+            mode = tk.glucodata.drivers.sibionics.SibionicsAlgorithmMode.REPLAY,
+            impedance = 2900f, eventTimeMs = start + index * 60_000L,
+        )
+        (1..9).forEach { input(it) }
+        assertTrue(source.hasExactContinuation(10))
+        registry.saveAlgorithmCheckpoint(context, sensor, 10, source.snapshot())
+        val callback = driver()
+        callback.restoreFromPersistence(context)
+        SensorBluetooth.gattcallbacks.add(callback)
+        (10..14).forEach { input(it) }
+        assertTrue(source.hasExactContinuation(15))
+        val clazz = SibionicsBleManager::class.java
+        fun field(name: String) = clazz.getDeclaredField(name).apply { isAccessible = true }
+        fun method(name: String) = clazz.getDeclaredMethod(name).apply { isAccessible = true }
+        // Ordinary restoration of an exact local cursor is not a handoff.
+        assertEquals(false, field("pendingHandoffLivePriority").getBoolean(callback))
+        callback.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 15, source.snapshot(), setup))
+        method("consumeHandoffCheckpoint").invoke(callback)
+        // No discovered peripheral yet: the real driver entry point must not
+        // consume the reservation while its connection cannot be scheduled.
+        assertEquals(false, callback.connectDevice(0))
+        assertTrue(field("pendingHandoffLivePriority").getBoolean(callback))
+        // The real connectDevice path begins the reservation only once its
+        // shared connection request was scheduled. Simulate that boundary.
+        method("beginPendingHandoffLivePriority").invoke(callback)
+        assertEquals(15, field("lastIndex").getInt(callback))
+        val before = field("rebuildGeneration").getLong(callback)
+        val page = clazz.getDeclaredMethod("processChineseEntries", List::class.java).apply { isAccessible = true }
+        fun entry(unreceived: Int) = tk.glucodata.drivers.sibionics.SibionicsProtocol.ChineseEntry(
+            index = 14, rawTemperature = 340, rawImpedance = 2900, rawGlucose = 60,
+            status = 0, numOfUnreceived = unreceived, addTimeSeconds = 0,
+        )
+        // Old history behind the accepted exact checkpoint is only journal
+        // input. It cannot kick off the forced custom-model rebuild before
+        // the first genuinely new local measurement.
+        page.invoke(callback, listOf(entry(1)))
+        assertEquals(before, field("rebuildGeneration").getLong(callback))
+        assertEquals(15, field("lastIndex").getInt(callback))
+        assertTrue(field("rebuildAfterNextSourceSample").getBoolean(callback))
+
+        // A prior optional source-gap turn may still be pending. Preserve it,
+        // but the ordinary 60-second polling path must request the live cursor.
+        field("journalBackfillFromIndex").setInt(callback, 1)
+        field("journalBackfillTurn").setBoolean(callback, true)
+        val next = method("nextDataRequestIndex")
+        assertEquals(15, next.invoke(callback))
+        assertTrue(field("journalBackfillTurn").getBoolean(callback))
+        // Repeated terminal flag from the sensor's previous index is not
+        // accepted live; it must not end the reservation or schedule a rebuild.
+        page.invoke(callback, listOf(entry(0)))
+        assertEquals(before, field("rebuildGeneration").getLong(callback))
+        assertEquals(15, next.invoke(callback))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(60))
+        assertEquals(15, next.invoke(callback))
+        assertTrue(field("journalBackfillTurn").getBoolean(callback))
+
+        // No real live measurement arrived: after the single bounded window,
+        // let the normal pending gap/rebuild path resume. No cursor rewind.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(76))
+        assertEquals(1, next.invoke(callback))
+        assertEquals(15, field("lastIndex").getInt(callback))
+        page.invoke(callback, listOf(entry(1)))
+        assertTrue(field("rebuildGeneration").getLong(callback) > before)
+
+        // The import that creates a callback also explicitly identifies its
+        // incoming checkpoint. Its reservation is not repeated on restore.
+        registry.noteProvisionedPeerCheckpoint(sensor, SibionicsRegistry.HandoffCheckpoint(start, 15, source.snapshot(), setup))
+        val newlyProvisioned = driver()
+        newlyProvisioned.restoreFromPersistence(context)
+        assertTrue(field("pendingHandoffLivePriority").getBoolean(newlyProvisioned))
+        val normalRestore = driver()
+        normalRestore.restoreFromPersistence(context)
+        assertEquals(false, field("pendingHandoffLivePriority").getBoolean(normalRestore))
+    }
+
+    @Test
     fun rejectedHandoffKeepsPersistedAlgorithmSetupAndSameSensorRecord() {
         val registry = SibionicsRegistry
         val context = Applic.app

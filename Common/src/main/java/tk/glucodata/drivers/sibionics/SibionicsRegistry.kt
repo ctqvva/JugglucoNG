@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import tk.glucodata.Applic
 import tk.glucodata.Log
 import tk.glucodata.Natives
@@ -712,6 +713,20 @@ object SibionicsRegistry {
         fun advances(localStartMs: Long, localNextIndex: Int): Boolean =
             startMs > 0L && startMs == localStartMs && nextIndex > maxOf(1, localNextIndex)
     }
+
+    // A setup import may materialize a callback before it is eligible to
+    // acquire. Keep only the identity of that incoming checkpoint in memory;
+    // an ordinary process restart of a locally persisted cursor is not a handoff.
+    private val provisionedPeerCheckpoints = ConcurrentHashMap<String, Pair<Long, Int>>()
+
+    internal fun noteProvisionedPeerCheckpoint(sensorId: String, checkpoint: HandoffCheckpoint) {
+        if (checkpoint.state != null && !checkpoint.setup.variant.usesGs1ProProtocol &&
+            !checkpoint.setup.variant.usesGs3Protocol
+        ) provisionedPeerCheckpoints[sensorId] = checkpoint.startMs to checkpoint.nextIndex
+    }
+
+    internal fun consumeProvisionedPeerCheckpoint(sensorId: String, startMs: Long, nextIndex: Int): Boolean =
+        provisionedPeerCheckpoints.remove(sensorId) == (startMs to nextIndex)
 
     /** The record/configuration and checkpoint form one continuation. An
      * existing callback owns its local setup and may only import a checkpoint

@@ -168,7 +168,8 @@ object ManagedSensorHandoff {
                 SensorBluetooth.mygatts()?.filterIsInstance<SibionicsBleManager>()
                     ?.firstOrNull { it.SerialNumber == sensorId }
             }
-            val sibiKeys = existingSibi?.let { SibionicsRegistry.handoffCheckpointKeys(it.SerialNumber) }.orEmpty()
+            val sibiSensor = existingSibi?.SerialNumber ?: managedSensor?.takeIf { parts.managed }
+            val sibiKeys = sibiSensor?.let(SibionicsRegistry::handoffCheckpointKeys).orEmpty()
             val sibiFields = HashMap<String, Any>()
             for (index in 0 until entries.length()) {
                 val entry = entries.optJSONObject(index) ?: continue
@@ -203,13 +204,14 @@ object ManagedSensorHandoff {
                         "float" -> sibiFields[key] = entry.optDouble("value").toFloat()
                         "boolean" -> sibiFields[key] = entry.optBoolean("value")
                     }
-                    continue
+                    if (existingSibi != null) continue
                 }
                 importEntry(ctx, entry)
             }
-            existingSibi?.let { driver ->
-                SibionicsRegistry.incomingCheckpoint(driver.SerialNumber, sibiFields)?.let {
-                    driver.stageHandoffCheckpoint(it)
+            sibiSensor?.let { sensorId ->
+                SibionicsRegistry.incomingCheckpoint(sensorId, sibiFields)?.let { checkpoint ->
+                    if (existingSibi != null) existingSibi.stageHandoffCheckpoint(checkpoint)
+                    else SibionicsRegistry.noteProvisionedPeerCheckpoint(sensorId, checkpoint)
                 }
             }
             if (applyMedtrum) {
