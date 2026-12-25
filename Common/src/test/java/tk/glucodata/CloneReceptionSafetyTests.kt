@@ -82,14 +82,20 @@ class CloneReceptionSafetyTests {
             .replace(Regex("\\s+"), " ")
 
         assertTrue(bridge.contains("\"syncSensorWindowFromNative\""))
+        val helperFn = bridge.substring(
+            bridge.indexOf("static void invokeMirrorAuthorizedSensorSync("),
+            bridge.indexOf("void javaMirrorSyncRecentSensor("),
+        )
+        val markCall = helperFn.indexOf("jhistoryMarkCloneSensor")
+        val rejectCheck = helperFn.indexOf("if (!accepted)")
+        val invokeCall = helperFn.indexOf("invoke(env, jserial, timeArg)")
+        assertTrue(markCall >= 0 && rejectCheck > markCall && invokeCall > rejectCheck)
         val windowFn = bridge.substring(
             bridge.indexOf("void javaMirrorSyncSensorWindow("),
             bridge.indexOf("void javaMirrorReconcilePrimarySensor("),
         )
-        val markCall = windowFn.indexOf("jhistoryMarkCloneSensor")
-        val rejectCheck = windowFn.indexOf("if (!accepted)")
-        val windowCall = windowFn.indexOf("jhistorySyncSensorWindow")
-        assertTrue(markCall >= 0 && rejectCheck > markCall && windowCall > rejectCheck)
+        assertTrue(windowFn.contains("invokeMirrorAuthorizedSensorSync("))
+        assertTrue(windowFn.contains("jhistorySyncSensorWindow"))
         assertTrue(cmdline.contains("void javaMirrorSyncSensorWindow("))
 
         assertTrue(commands.contains("mirrorSyncRecentSensorForPath(namesv, sendindex, startpos, cloneTransport"))

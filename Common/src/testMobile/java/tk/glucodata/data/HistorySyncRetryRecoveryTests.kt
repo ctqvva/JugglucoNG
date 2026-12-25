@@ -52,20 +52,39 @@ class HistorySyncRetryRecoveryTests {
     /** Strict native export contract (`g.cpp`): `timestamp > starttime`. */
     private fun exportStrict(samples: List<Pair<Long, Int>>, startSec: Long): LongArray {
         val rows = samples.filter { (timeSec, _) -> timeSec > startSec }
-        val packed = LongArray(rows.size * 3)
-        rows.forEachIndexed { idx, (timeSec, mgdlTenths) ->
-            packed[idx * 3] = timeSec
-            packed[idx * 3 + 1] = mgdlTenths.toLong()
-            packed[idx * 3 + 2] = mgdlTenths.toLong()
+        return LongArray(rows.size * 3).also { packed ->
+            rows.forEachIndexed { idx, (timeSec, mgdlTenths) ->
+                packed[idx * 3] = timeSec
+                packed[idx * 3 + 1] = mgdlTenths.toLong()
+                packed[idx * 3 + 2] = mgdlTenths.toLong()
+            }
         }
-        return packed
     }
+
+    private suspend fun syncStrictIntoRoom(
+        serial: String,
+        source: String,
+        samples: List<Pair<Long, Int>>?,
+        startMs: Long,
+    ): ExportOutcome = NativeWindowSyncRunner.writeNativeHistoryWindow(
+        roomSerial = serial,
+        readingSource = source,
+        rawHistory = samples?.let { exportStrict(it, startMs / 1000L) },
+        startSec = startMs / 1000L,
+        chunkSize = 2,
+        storeChunk = { chunk ->
+            repository.replaceSensorBuckets(
+                sensorSerial = serial,
+                readings = chunk,
+                bucketDurationMs = MINUTE_MS,
+            )
+        },
+    )
 
     @Test
     fun middleChunkRoomFailureRecoversExactBoundaryViaOrdinaryLiveTickWithPrefixAndTombstonesIntact() = runBlocking {
         val coalescer = SensorSyncCoalescer()
 
-        // Seed an already-committed prefix (minute 1) and a tombstoned reading (minute 2).
         val prefixTs = BASE_MS + 1 * MINUTE_MS
         val tombstoneTs = BASE_MS + 2 * MINUTE_MS
         database.historyDao().insertAll(
@@ -84,15 +103,13 @@ class HistorySyncRetryRecoveryTests {
             listOf(DeletedHistoryReading(sensorSerial = SENSOR_A, timestamp = tombstoneTs, deletedAt = tombstoneTs))
         )
 
-        // Native history for SENSOR_A with chunkSize=2:
-        // chunk 1: (2 tombstoned, 4), chunk 2: (5, 6),
-        // chunk 3: (7 exact boundary, 8) [forced SQLite failure], chunk 4: (9, 10), plus live (60).
+        // Chunk alignment (chunkSize=2): [2 tombstoned, 4], [5, 6], [7 exact boundary, 8] (fails), [9, 10], plus live 60.
         val sensorANative = listOf(
             ((BASE_MS + 2 * MINUTE_MS) / 1000L) to 1090,
             ((BASE_MS + 4 * MINUTE_MS) / 1000L) to 1140,
             ((BASE_MS + 5 * MINUTE_MS) / 1000L) to 1150,
             ((BASE_MS + 6 * MINUTE_MS) / 1000L) to 1160,
-            ((BASE_MS + 7 * MINUTE_MS) / 1000L) to 1170, // exact minute boundary in failed middle chunk
+            ((BASE_MS + 7 * MINUTE_MS) / 1000L) to 1170,
             ((BASE_MS + 8 * MINUTE_MS) / 1000L) to 1180,
             ((BASE_MS + 9 * MINUTE_MS) / 1000L) to 1190,
             ((BASE_MS + 10 * MINUTE_MS) / 1000L) to 1200,
@@ -103,7 +120,6 @@ class HistorySyncRetryRecoveryTests {
             ((BASE_MS + 60 * MINUTE_MS) / 1000L) to 1410,
         )
 
-        // Force middle chunk (minutes 7..8) to fail inside SQLite while chunks 1 and 3 commit.
         val failLow = BASE_MS + 7 * MINUTE_MS
         val failHigh = BASE_MS + 8 * MINUTE_MS
         database.openHelper.writableDatabase.execSQL(
@@ -112,64 +128,42 @@ class HistorySyncRetryRecoveryTests {
                 "BEGIN SELECT RAISE(ABORT, 'forced middle chunk failure'); END"
         )
 
-        // 1. Explicit historical catch-up window (>30m behind minute 60) with no concurrent traffic.
+        // 1. Explicit historical catch-up (>30m behind minute 60) with no concurrent traffic.
         val windowAttempts = mutableListOf<Long>()
         val windowDelays = mutableListOf<Long>()
         val windowInitial = coalescer.enqueueWindow(SENSOR_A, BASE_MS + 1 * MINUTE_MS)!!
-        NativeWindowSyncRunner.drainWindowSync(
+        NativeWindowSyncRunner.drainSync(
             serial = SENSOR_A,
-            initialStartMs = windowInitial,
+            initialRun = windowInitial,
             coalescer = coalescer,
             syncWindow = { startMs ->
                 windowAttempts.add(startMs)
-                NativeWindowSyncRunner.writeNativeHistoryWindow(
-                    roomSerial = SENSOR_A,
-                    readingSource = GlucoseReadingSource.CLONE_TURN,
-                    rawHistory = exportStrict(sensorANative.dropLast(1), startMs / 1000L),
-                    startSec = startMs / 1000L,
-                    chunkSize = 2,
-                    storeChunk = { chunk ->
-                        repository.replaceSensorBuckets(
-                            sensorSerial = SENSOR_A,
-                            readings = chunk,
-                            bucketDurationMs = MINUTE_MS,
-                        )
-                    },
-                )
+                syncStrictIntoRoom(SENSOR_A, GlucoseReadingSource.CLONE_TURN, sensorANative.dropLast(1), startMs)
             },
             delayMs = { windowDelays.add(it) },
         )
 
-        // Bounded: initial attempt + 1 delayed retry (1_000ms), then stopped without busy-spin.
         assertEquals(2, windowAttempts.size)
         assertEquals(listOf(1_000L), windowDelays)
-        // Chunks 1 (4), 2 (5, 6) and 4 (9, 10) committed; middle chunk 3 (7, 8) missing; tombstone (2) respected.
         val afterFailure = database.historyDao().getReadingsSinceForSensors(listOf(SENSOR_A), 0L)
         assertEquals(
             listOf(1, 4, 5, 6, 9, 10).map { BASE_MS + it * MINUTE_MS },
             afterFailure.map { it.timestamp },
         )
 
-        // Lift the transient Room write failure.
         database.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_middle_chunk")
 
-        // 2. Unexplained empty export on a live tick must not spin and must not clear repair floor.
+        // 2. Unexplained empty export on a live tick does not spin and does not clear repair floor.
         var emptyRuns = 0
-        val emptyLiveRun = coalescer.enqueueRecent(SENSOR_A, BASE_MS + 60 * MINUTE_MS)!!
-        assertEquals(BASE_MS + 7 * MINUTE_MS - 1_000L, emptyLiveRun.retryFromMs)
-        NativeWindowSyncRunner.drainRecentSync(
+        val emptyLiveRun = coalescer.enqueueLive(SENSOR_A, BASE_MS + 60 * MINUTE_MS)!!
+        assertEquals(BASE_MS + 7 * MINUTE_MS - 1_000L, emptyLiveRun.startMs)
+        NativeWindowSyncRunner.drainSync(
             serial = SENSOR_A,
-            initialRequest = emptyLiveRun,
+            initialRun = emptyLiveRun,
             coalescer = coalescer,
             syncWindow = {
                 emptyRuns++
-                NativeWindowSyncRunner.writeNativeHistoryWindow(
-                    roomSerial = SENSOR_A,
-                    readingSource = GlucoseReadingSource.CLONE_TURN,
-                    rawHistory = LongArray(0),
-                    startSec = it / 1000L,
-                    storeChunk = { HistoryRepository.BucketReplaceOutcome.NOTHING_TO_STORE },
-                )
+                syncStrictIntoRoom(SENSOR_A, GlucoseReadingSource.CLONE_TURN, emptyList(), it)
             },
             delayMs = {},
         )
@@ -177,28 +171,15 @@ class HistorySyncRetryRecoveryTests {
 
         // 3. Independent second sensor syncs normally from its own 5-minute lookback.
         val sensorBStarts = mutableListOf<Long>()
-        val sensorBRun = coalescer.enqueueRecent(SENSOR_B, BASE_MS + 60 * MINUTE_MS)!!
-        assertNull(sensorBRun.retryFromMs)
-        NativeWindowSyncRunner.drainRecentSync(
+        val sensorBRun = coalescer.enqueueLive(SENSOR_B, BASE_MS + 60 * MINUTE_MS)!!
+        assertEquals(BASE_MS + 55 * MINUTE_MS, sensorBRun.startMs)
+        NativeWindowSyncRunner.drainSync(
             serial = SENSOR_B,
-            initialRequest = sensorBRun,
+            initialRun = sensorBRun,
             coalescer = coalescer,
             syncWindow = { startMs ->
                 sensorBStarts.add(startMs)
-                NativeWindowSyncRunner.writeNativeHistoryWindow(
-                    roomSerial = SENSOR_B,
-                    readingSource = GlucoseReadingSource.CLONE_LOCAL_ICE,
-                    rawHistory = exportStrict(sensorBNative, startMs / 1000L),
-                    startSec = startMs / 1000L,
-                    chunkSize = 2,
-                    storeChunk = { chunk ->
-                        repository.replaceSensorBuckets(
-                            sensorSerial = SENSOR_B,
-                            readings = chunk,
-                            bucketDurationMs = MINUTE_MS,
-                        )
-                    },
-                )
+                syncStrictIntoRoom(SENSOR_B, GlucoseReadingSource.CLONE_LOCAL_ICE, sensorBNative, startMs)
             },
             delayMs = {},
         )
@@ -208,38 +189,23 @@ class HistorySyncRetryRecoveryTests {
             database.historyDao().getReadingsSinceForSensors(listOf(SENSOR_B), 0L).map { it.timestamp },
         )
 
-        // 4. Ordinary live-only trigger for SENSOR_A at minute 60 pulls back to exclusive
-        // `7m - 1s` and recovers the exact-boundary 7m:00s and 8m:00s rows with provenance.
+        // 4. Ordinary live-only trigger for SENSOR_A pulls back to exclusive `7m - 1s`
+        // and recovers the exact-boundary 7m:00s and 8m:00s rows with provenance.
         val recoveryStarts = mutableListOf<Long>()
-        val recoveryRun = coalescer.enqueueRecent(SENSOR_A, BASE_MS + 60 * MINUTE_MS)!!
-        assertEquals(BASE_MS + 7 * MINUTE_MS - 1_000L, recoveryRun.retryFromMs)
-        NativeWindowSyncRunner.drainRecentSync(
+        val recoveryRun = coalescer.enqueueLive(SENSOR_A, BASE_MS + 60 * MINUTE_MS)!!
+        assertEquals(BASE_MS + 7 * MINUTE_MS - 1_000L, recoveryRun.startMs)
+        NativeWindowSyncRunner.drainSync(
             serial = SENSOR_A,
-            initialRequest = recoveryRun,
+            initialRun = recoveryRun,
             coalescer = coalescer,
             syncWindow = { startMs ->
                 recoveryStarts.add(startMs)
-                NativeWindowSyncRunner.writeNativeHistoryWindow(
-                    roomSerial = SENSOR_A,
-                    readingSource = GlucoseReadingSource.CLONE_TURN,
-                    rawHistory = exportStrict(sensorANative, startMs / 1000L),
-                    startSec = startMs / 1000L,
-                    chunkSize = 2,
-                    storeChunk = { chunk ->
-                        repository.replaceSensorBuckets(
-                            sensorSerial = SENSOR_A,
-                            readings = chunk,
-                            bucketDurationMs = MINUTE_MS,
-                        )
-                    },
-                )
+                syncStrictIntoRoom(SENSOR_A, GlucoseReadingSource.CLONE_TURN, sensorANative, startMs)
             },
             delayMs = {},
         )
         assertEquals(listOf(BASE_MS + 7 * MINUTE_MS - 1_000L), recoveryStarts)
 
-        // Verify final Room state: prefix unchanged, tombstone untouched, exact-boundary
-        // rows recovered with CLONE_TURN provenance, zero duplicates, and identical retry suppressed.
         val finalRows = database.historyDao().getReadingsSinceForSensors(listOf(SENSOR_A), 0L)
         assertEquals(
             listOf(1, 4, 5, 6, 7, 8, 9, 10, 60).map { BASE_MS + it * MINUTE_MS },
@@ -254,6 +220,6 @@ class HistorySyncRetryRecoveryTests {
         assertEquals(118f, byTs.getValue(BASE_MS + 8 * MINUTE_MS).value)
         assertEquals(GlucoseReadingSource.CLONE_TURN, byTs.getValue(BASE_MS + 8 * MINUTE_MS).source)
         assertTrue(database.historyDao().isReadingDeleted(SENSOR_A, tombstoneTs) > 0)
-        assertNull(coalescer.enqueueRecent(SENSOR_A, BASE_MS + 60 * MINUTE_MS))
+        assertNull(coalescer.enqueueLive(SENSOR_A, BASE_MS + 60 * MINUTE_MS))
     }
 }

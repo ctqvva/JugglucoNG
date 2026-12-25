@@ -774,15 +774,24 @@ internal object HistoryDisplayMerge {
             .thenBy { isNightscoutFollowerSerial(it.sensorId) }
             .thenBy { it.sensorId }
 
-    private fun compareOtherRankIndex(
-        leftId: String?,
-        rightId: String?,
-        rankIndexBySensor: Map<String, Int>,
-    ): Int {
-        if (leftId == null || rightId == null || leftId == rightId) return 0
-        val leftRank = rankIndexBySensor[leftId] ?: return 0
-        val rightRank = rankIndexBySensor[rightId] ?: return 0
-        return leftRank.compareTo(rightRank)
+    private class OtherSensorRanking(entries: List<RankedOtherEntry>) {
+        val rankedOthers: List<Pair<String, List<LongRange>>>
+        private val rankIndexBySensor: Map<String, Int>
+
+        init {
+            val ordered = entries.sortedWith(OTHER_SENSOR_ORDER)
+            rankedOthers = ordered.map { it.sensorId to it.segments }
+            rankIndexBySensor = HashMap<String, Int>(ordered.size).apply {
+                ordered.forEachIndexed { index, entry -> put(entry.sensorId, index) }
+            }
+        }
+
+        fun compare(leftId: String?, rightId: String?): Int {
+            if (leftId == null || rightId == null || leftId == rightId) return 0
+            val leftRank = rankIndexBySensor[leftId] ?: return 0
+            val rightRank = rankIndexBySensor[rightId] ?: return 0
+            return leftRank.compareTo(rightRank)
+        }
     }
 
     /** Coverage read off the rows themselves — the whole timeline's rows, for [mergeReadings]. */
@@ -795,8 +804,8 @@ internal object HistoryDisplayMerge {
         private val preferredMinuteBuckets = preferredReadings
             .mapTo(HashSet(preferredReadings.size)) { it.timestamp / SENSOR_MINUTE_BUCKET_MS }
         override val preferredSegments: List<LongRange> = buildCoverageSegments(preferredReadings)
-        override val rankedOthers: List<Pair<String, List<LongRange>>>
-        private val otherRankIndex: Map<String, Int>
+        private val ranking: OtherSensorRanking
+        override val rankedOthers: List<Pair<String, List<LongRange>>> get() = ranking.rankedOthers
 
         init {
             // Rank the sensors that are not the preferred one, most recently read
@@ -809,8 +818,8 @@ internal object HistoryDisplayMerge {
                 val sensorId = logicalResolver.resolve(reading.sensorSerial) ?: continue
                 ownedBySensor.getOrPut(sensorId) { ArrayList() }.add(reading)
             }
-            val ordered = ownedBySensor.entries
-                .map { (sensorId, list) ->
+            ranking = OtherSensorRanking(
+                ownedBySensor.entries.map { (sensorId, list) ->
                     RankedOtherEntry(
                         sensorId = sensorId,
                         segments = buildCoverageSegments(list),
@@ -818,17 +827,13 @@ internal object HistoryDisplayMerge {
                         lastTimestamp = list.last().timestamp,
                     )
                 }
-                .sortedWith(OTHER_SENSOR_ORDER)
-            rankedOthers = ordered.map { it.sensorId to it.segments }
-            otherRankIndex = HashMap<String, Int>(ordered.size).apply {
-                ordered.forEachIndexed { index, entry -> put(entry.sensorId, index) }
-            }
+            )
         }
 
         override fun preferredHasMinute(minuteBucket: Long): Boolean = minuteBucket in preferredMinuteBuckets
         override fun logicalIdOf(sensorSerial: String?): String? = logicalResolver.resolve(sensorSerial)
         override fun compareOtherSensorRank(leftSerial: String?, rightSerial: String?): Int =
-            compareOtherRankIndex(logicalIdOf(leftSerial), logicalIdOf(rightSerial), otherRankIndex)
+            ranking.compare(logicalIdOf(leftSerial), logicalIdOf(rightSerial))
     }
 
     /**
@@ -843,8 +848,8 @@ internal object HistoryDisplayMerge {
     ) : DominanceCoverage {
         private val preferredSerials: List<String>
         override val preferredSegments: List<LongRange>
-        override val rankedOthers: List<Pair<String, List<LongRange>>>
-        private val otherRankIndex: Map<String, Int>
+        private val ranking: OtherSensorRanking
+        override val rankedOthers: List<Pair<String, List<LongRange>>> get() = ranking.rankedOthers
 
         init {
             val serials = coverage.rawSerials
@@ -857,8 +862,8 @@ internal object HistoryDisplayMerge {
                 val sensorId = logicalResolver.resolve(serial) ?: continue
                 othersByLogicalId.getOrPut(sensorId) { ArrayList() }.add(serial)
             }
-            val ordered = othersByLogicalId.entries
-                .mapNotNull { (sensorId, raws) ->
+            ranking = OtherSensorRanking(
+                othersByLogicalId.entries.mapNotNull { (sensorId, raws) ->
                     val segments = coverage.segmentsOf(raws, COVERAGE_SEGMENT_GAP_MS)
                     if (segments.isEmpty()) return@mapNotNull null
                     RankedOtherEntry(
@@ -868,11 +873,7 @@ internal object HistoryDisplayMerge {
                         lastTimestamp = coverage.lastTimestampOf(raws) ?: segments.last().last,
                     )
                 }
-                .sortedWith(OTHER_SENSOR_ORDER)
-            rankedOthers = ordered.map { it.sensorId to it.segments }
-            otherRankIndex = HashMap<String, Int>(ordered.size).apply {
-                ordered.forEachIndexed { index, entry -> put(entry.sensorId, index) }
-            }
+            )
         }
 
         override fun preferredHasMinute(minuteBucket: Long): Boolean =
@@ -880,7 +881,7 @@ internal object HistoryDisplayMerge {
 
         override fun logicalIdOf(sensorSerial: String?): String? = logicalResolver.resolve(sensorSerial)
         override fun compareOtherSensorRank(leftSerial: String?, rightSerial: String?): Int =
-            compareOtherRankIndex(logicalIdOf(leftSerial), logicalIdOf(rightSerial), otherRankIndex)
+            ranking.compare(logicalIdOf(leftSerial), logicalIdOf(rightSerial))
     }
 
     /** Whether [segments] reach [timestamp], allowing the handover padding. */

@@ -2,7 +2,6 @@ package tk.glucodata.data
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -15,474 +14,376 @@ class HistorySyncCoalescerTests {
         const val SERIAL = "X-22222G3B78"
         const val OTHER_SERIAL = "X-99999OTHER"
 
-        val STORED_RESULT = WindowSyncResult(
-            parsedCount = 5,
-            storedAny = true,
-            failedAny = false,
-        )
-        val EMPTY_CLEAN_RESULT = WindowSyncResult(
-            parsedCount = 0,
-            storedAny = false,
-            failedAny = false,
-        )
-        val NO_OP_RESULT = WindowSyncResult(
-            parsedCount = 5,
-            storedAny = false,
-            failedAny = false,
-        )
+        val STORED = ExportOutcome.Success(parsedCount = 5, storedAny = true)
+        val NO_OP = ExportOutcome.Success(parsedCount = 5, storedAny = false)
     }
 
     /** Matches native `getGlucoseHistoryForSensor`: strictly `timeSec > startSec`. */
     private fun exportStrictlyAfter(allSamples: List<Pair<Long, Int>>, startSec: Long): LongArray {
         val filtered = allSamples.filter { (timeSec, _) -> timeSec > startSec }
-        val out = LongArray(filtered.size * 3)
-        filtered.forEachIndexed { idx, (timeSec, mgdlTenths) ->
-            out[idx * 3] = timeSec
-            out[idx * 3 + 1] = mgdlTenths.toLong()
-            out[idx * 3 + 2] = mgdlTenths.toLong()
+        return LongArray(filtered.size * 3).also { out ->
+            filtered.forEachIndexed { idx, (timeSec, mgdlTenths) ->
+                out[idx * 3] = timeSec
+                out[idx * 3 + 1] = mgdlTenths.toLong()
+                out[idx * 3 + 2] = mgdlTenths.toLong()
+            }
         }
-        return out
+    }
+
+    private suspend fun writeSamples(
+        allSamples: List<Pair<Long, Int>>?,
+        startMs: Long,
+        source: String = GlucoseReadingSource.CLONE_LOCAL_ICE,
+        chunkSize: Int = 2,
+        historyTimestamps: Set<Long> = emptySet(),
+        storeChunk: suspend (List<HistoryReading>) -> HistoryRepository.BucketReplaceOutcome,
+    ): ExportOutcome = NativeWindowSyncRunner.writeNativeHistoryWindow(
+        roomSerial = SERIAL,
+        readingSource = source,
+        rawHistory = allSamples?.let { exportStrictlyAfter(it, startMs / 1000L) },
+        startSec = startMs / 1000L,
+        historyTimestamps = historyTimestamps,
+        chunkSize = chunkSize,
+        storeChunk = storeChunk,
+    )
+
+    @Test
+    fun liveTicksCoalesceConcurrentBurstsToLatestBucketWithoutDropping() {
+        val coalescer = SensorSyncCoalescer()
+
+        val first = coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS)
+        assertEquals(SensorSyncCoalescer.SyncRun(5 * MINUTE_MS, 10 * MINUTE_MS), first)
+
+        assertNull(coalescer.enqueueLive(SERIAL, 11 * MINUTE_MS))
+        assertNull(coalescer.enqueueLive(SERIAL, 13 * MINUTE_MS))
+        assertNull(coalescer.enqueueLive(SERIAL, 12 * MINUTE_MS))
+
+        val followUp = coalescer.complete(SERIAL, first!!, STORED)
+        assertEquals(SensorSyncCoalescer.SyncRun(8 * MINUTE_MS, 13 * MINUTE_MS), followUp)
+
+        assertNull(coalescer.complete(SERIAL, followUp!!, STORED))
+        assertNull(coalescer.enqueueLive(SERIAL, 13 * MINUTE_MS))
+        assertNull(coalescer.enqueueLive(SERIAL, 12 * MINUTE_MS))
     }
 
     @Test
-    fun recentSyncCoalescesConcurrentBurstsToLatestBucketWithoutDropping() {
+    fun mixedLiveAndExplicitBackfillConcurrencyMergesIntoSingleFollowUp() {
         val coalescer = SensorSyncCoalescer()
 
-        val first = coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS)
-        assertEquals(SensorSyncCoalescer.RecentRun(10 * MINUTE_MS, null), first)
+        val live = coalescer.enqueueLive(SERIAL, 60 * MINUTE_MS)
+        assertEquals(SensorSyncCoalescer.SyncRun(55 * MINUTE_MS, 60 * MINUTE_MS), live)
 
-        // Newer ticks arriving while the first sync is in flight are queued, not dropped.
-        assertNull(coalescer.enqueueRecent(SERIAL, 11 * MINUTE_MS))
-        assertNull(coalescer.enqueueRecent(SERIAL, 13 * MINUTE_MS))
-        assertNull(coalescer.enqueueRecent(SERIAL, 12 * MINUTE_MS))
+        // While live 60m is running, an explicit catch-up (10m) and newer live tick (62m) arrive.
+        assertNull(coalescer.enqueueWindow(SERIAL, 10 * MINUTE_MS))
+        assertNull(coalescer.enqueueLive(SERIAL, 62 * MINUTE_MS))
+        assertNull(coalescer.enqueueWindow(SERIAL, 25 * MINUTE_MS))
 
-        val followUp = coalescer.completeRecent(SERIAL, 5 * MINUTE_MS, 10 * MINUTE_MS, STORED_RESULT)
-        assertEquals(SensorSyncCoalescer.RecentRun(13 * MINUTE_MS, 10 * MINUTE_MS), followUp)
-
-        assertNull(coalescer.completeRecent(SERIAL, 8 * MINUTE_MS, 13 * MINUTE_MS, STORED_RESULT))
-        // Already synced through minute 13; duplicate/older ticks are ignored.
-        assertNull(coalescer.enqueueRecent(SERIAL, 13 * MINUTE_MS))
-        assertNull(coalescer.enqueueRecent(SERIAL, 12 * MINUTE_MS))
+        // Single merged follow-up covers earliest start (10m) and newest live bucket (62m).
+        val merged = coalescer.complete(SERIAL, live!!, STORED)
+        assertEquals(SensorSyncCoalescer.SyncRun(10 * MINUTE_MS, 62 * MINUTE_MS), merged)
+        assertNull(coalescer.complete(SERIAL, merged!!, STORED))
+        assertNull(coalescer.enqueueLive(SERIAL, 62 * MINUTE_MS))
     }
 
     @Test
-    fun recentSyncDoesNotAdvanceBucketWhenNoReadingsWereSynced() {
+    fun emptyExportDoesNotAdvanceLiveBucketOrBusySpin() = runBlocking {
         val coalescer = SensorSyncCoalescer()
 
-        val first = coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS)
-        assertEquals(SensorSyncCoalescer.RecentRun(10 * MINUTE_MS, null), first)
-        assertNull(coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS))
+        val first = coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS)!!
+        assertNull(coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS))
 
-        val retry = coalescer.completeRecent(SERIAL, 5 * MINUTE_MS, 10 * MINUTE_MS, EMPTY_CLEAN_RESULT)
-        assertEquals(SensorSyncCoalescer.RecentRun(10 * MINUTE_MS, null), retry)
-        assertNull(coalescer.completeRecent(SERIAL, 5 * MINUTE_MS, 10 * MINUTE_MS, STORED_RESULT))
-        assertNull(coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS))
+        val retry = coalescer.complete(SERIAL, first, ExportOutcome.Empty)
+        assertEquals(SensorSyncCoalescer.SyncRun(5 * MINUTE_MS, 10 * MINUTE_MS), retry)
+        assertNull(coalescer.complete(SERIAL, retry!!, STORED))
+        assertNull(coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS))
+
+        // Without concurrent traffic, Empty finishes in one run with zero delay.
+        var runs = 0
+        val emptyRun = coalescer.enqueueLive(SERIAL, 11 * MINUTE_MS)!!
+        NativeWindowSyncRunner.drainSync(
+            serial = SERIAL,
+            initialRun = emptyRun,
+            coalescer = coalescer,
+            syncWindow = { runs++; ExportOutcome.Empty },
+            delayMs = { throw AssertionError("Empty export must not delay or retry") },
+        )
+        assertEquals(1, runs)
+        assertNotNull(coalescer.enqueueLive(SERIAL, 11 * MINUTE_MS))
+    }
+
+    @Test
+    fun firstCallNullExportRetainsExplicitCatchUpForLaterLiveTickWithBoundedRetry() = runBlocking {
+        val coalescer = SensorSyncCoalescer()
+        val twoHoursBack = 10 * MINUTE_MS
+        val liveTick = 130 * MINUTE_MS
+        val allSamples = listOf(
+            (11 * 60L) to 1140,
+            (12 * 60L) to 1150,
+            (130 * 60L) to 1260,
+        )
+
+        // Fresh coalescer, zero prior failures: native lookup temporarily returns null.
+        val windowStarts = mutableListOf<Long>()
+        val delays = mutableListOf<Long>()
+        val initialWindow = coalescer.enqueueWindow(SERIAL, twoHoursBack)!!
+        assertEquals(SensorSyncCoalescer.SyncRun(twoHoursBack, null), initialWindow)
+        NativeWindowSyncRunner.drainSync(
+            serial = SERIAL,
+            initialRun = initialWindow,
+            coalescer = coalescer,
+            syncWindow = { startMs ->
+                windowStarts.add(startMs)
+                writeSamples(allSamples = null, startMs = startMs) {
+                    HistoryRepository.BucketReplaceOutcome.STORED
+                }
+            },
+            delayMs = { delays.add(it) },
+        )
+
+        // Initial attempt + 1 bounded delayed retry (1_000ms), then stopped cleanly.
+        assertEquals(listOf(twoHoursBack, twoHoursBack), windowStarts)
+        assertEquals(listOf(1_000L), delays)
+
+        // Subsequent ordinary live-only tick 2 hours later sees the retained repair floor
+        // and recovers the entire catch-up window.
+        val recoveredTimestamps = mutableListOf<Long>()
+        val liveStarts = mutableListOf<Long>()
+        val liveRun = coalescer.enqueueLive(SERIAL, liveTick)
+        assertEquals(SensorSyncCoalescer.SyncRun(twoHoursBack, liveTick), liveRun)
+        NativeWindowSyncRunner.drainSync(
+            serial = SERIAL,
+            initialRun = liveRun!!,
+            coalescer = coalescer,
+            syncWindow = { startMs ->
+                liveStarts.add(startMs)
+                writeSamples(allSamples, startMs) { chunk ->
+                    recoveredTimestamps.addAll(chunk.map { it.timestamp })
+                    HistoryRepository.BucketReplaceOutcome.STORED
+                }
+            },
+            delayMs = { throw AssertionError("Successful recovery must not delay") },
+        )
+        assertEquals(listOf(twoHoursBack), liveStarts)
+        assertEquals(listOf(11 * MINUTE_MS, 12 * MINUTE_MS, 130 * MINUTE_MS), recoveredTimestamps)
+        assertNull(coalescer.enqueueLive(SERIAL, liveTick))
     }
 
     @Test
     fun fullyFailedWritePerformsOneBoundedDelayedRetryThenAllowsSameBucketRetry() = runBlocking {
         val coalescer = SensorSyncCoalescer()
-        val allSamples = listOf(
-            (6 * 60L) to 1200, // exact minute boundary
-            (8 * 60L + 15L) to 1210,
-            (10 * 60L + 15L) to 1220,
-        )
+        val samples = listOf((6 * 60L) to 1200, (8 * 60L + 15L) to 1210, (10 * 60L + 15L) to 1220)
         val starts = mutableListOf<Long>()
         val delays = mutableListOf<Long>()
         var failWrites = true
 
-        val initial = coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS)
-        assertNotNull(initial)
-        NativeWindowSyncRunner.drainRecentSync(
+        val initial = coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS)!!
+        NativeWindowSyncRunner.drainSync(
             serial = SERIAL,
-            initialRequest = initial!!,
+            initialRun = initial,
             coalescer = coalescer,
             syncWindow = { startMs ->
                 starts.add(startMs)
-                NativeWindowSyncRunner.writeNativeHistoryWindow(
-                    roomSerial = SERIAL,
-                    readingSource = GlucoseReadingSource.CLONE_LOCAL_ICE,
-                    rawHistory = exportStrictlyAfter(allSamples, startMs / 1000L),
-                    startSec = startMs / 1000L,
-                    chunkSize = 2,
-                    storeChunk = {
-                        if (failWrites) HistoryRepository.BucketReplaceOutcome.FAILED
-                        else HistoryRepository.BucketReplaceOutcome.STORED
-                    },
-                )
+                writeSamples(samples, startMs) {
+                    if (failWrites) HistoryRepository.BucketReplaceOutcome.FAILED
+                    else HistoryRepository.BucketReplaceOutcome.STORED
+                }
             },
             delayMs = { delays.add(it) },
         )
-        // Initial attempt + exactly 1 bounded delayed retry without concurrent traffic.
         assertEquals(listOf(5 * MINUTE_MS, 5 * MINUTE_MS), starts)
         assertEquals(listOf(1_000L), delays)
 
-        // Same-bucket retry MUST be accepted and carry exclusive floorSec - 1 (6m - 1s).
         failWrites = false
-        val retry = coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS)
-        assertEquals(
-            SensorSyncCoalescer.RecentRun(
-                bucketMs = 10 * MINUTE_MS,
-                previousBucketMs = null,
-                retryFromMs = 6 * MINUTE_MS - 1_000L,
-            ),
-            retry,
-        )
-        NativeWindowSyncRunner.drainRecentSync(
+        val retry = coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS)
+        assertEquals(SensorSyncCoalescer.SyncRun(5 * MINUTE_MS, 10 * MINUTE_MS), retry)
+        NativeWindowSyncRunner.drainSync(
             serial = SERIAL,
-            initialRequest = retry!!,
+            initialRun = retry!!,
             coalescer = coalescer,
             syncWindow = { startMs ->
                 starts.add(startMs)
-                NativeWindowSyncRunner.writeNativeHistoryWindow(
-                    roomSerial = SERIAL,
-                    readingSource = GlucoseReadingSource.CLONE_LOCAL_ICE,
-                    rawHistory = exportStrictlyAfter(allSamples, startMs / 1000L),
-                    startSec = startMs / 1000L,
-                    chunkSize = 2,
-                    storeChunk = { HistoryRepository.BucketReplaceOutcome.STORED },
-                )
+                writeSamples(samples, startMs) { HistoryRepository.BucketReplaceOutcome.STORED }
             },
-            delayMs = { delays.add(it) },
+            delayMs = {},
         )
         assertEquals(listOf(5 * MINUTE_MS, 5 * MINUTE_MS, 5 * MINUTE_MS), starts)
-        assertNull(coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS))
+        assertNull(coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS))
     }
 
     @Test
     fun exclusiveBoundaryRetryRetrievesExactMinuteSampleUnderStrictTimeGreaterThanStart() = runBlocking {
         val coalescer = SensorSyncCoalescer()
-        // Exact minute boundary sample at 6m:00s (360s) in chunk 1, later sample at 8m:00s (480s) in chunk 2.
-        val allSamples = listOf(
-            (6 * 60L) to 1180,
-            (8 * 60L) to 1220,
-            (50 * 60L) to 1250,
-        )
+        val samples = listOf((6 * 60L) to 1180, (8 * 60L) to 1220, (50 * 60L) to 1250)
         val storedTimestamps = mutableListOf<Long>()
         var failBoundaryChunk = true
 
-        // Explicit historical catch-up fails on the exact-minute sample at 6m:00s
-        // while chunk 2 (8m:00s) commits.
-        val windowStart = coalescer.enqueueWindow(SERIAL, 5 * MINUTE_MS)!!
-        NativeWindowSyncRunner.drainWindowSync(
+        val windowRun = coalescer.enqueueWindow(SERIAL, 5 * MINUTE_MS)!!
+        NativeWindowSyncRunner.drainSync(
             serial = SERIAL,
-            initialStartMs = windowStart,
+            initialRun = windowRun,
             coalescer = coalescer,
             syncWindow = { startMs ->
-                NativeWindowSyncRunner.writeNativeHistoryWindow(
-                    roomSerial = SERIAL,
-                    readingSource = GlucoseReadingSource.CLONE_TURN,
-                    rawHistory = exportStrictlyAfter(allSamples, startMs / 1000L),
-                    startSec = startMs / 1000L,
-                    chunkSize = 1,
-                    storeChunk = { chunk ->
-                        if (failBoundaryChunk && chunk.any { it.timestamp == 6 * MINUTE_MS }) {
-                            HistoryRepository.BucketReplaceOutcome.FAILED
-                        } else {
-                            storedTimestamps.addAll(chunk.map { it.timestamp })
-                            HistoryRepository.BucketReplaceOutcome.STORED
-                        }
-                    },
-                )
+                writeSamples(samples, startMs, source = GlucoseReadingSource.CLONE_TURN, chunkSize = 1) { chunk ->
+                    if (failBoundaryChunk && chunk.any { it.timestamp == 6 * MINUTE_MS }) {
+                        HistoryRepository.BucketReplaceOutcome.FAILED
+                    } else {
+                        storedTimestamps.addAll(chunk.map { it.timestamp })
+                        HistoryRepository.BucketReplaceOutcome.STORED
+                    }
+                }
             },
             delayMs = {},
         )
 
-        // Later ordinary live tick at minute 50 (>30m later) pulls back to 6m - 1s
-        // without re-flooring, so `timeSec > 359` retrieves the exact 360s sample!
+        // Later live tick (>30m later) pulls back to exclusive 6m - 1s without re-flooring.
         failBoundaryChunk = false
         val observedStarts = mutableListOf<Long>()
-        val liveRun = coalescer.enqueueRecent(SERIAL, 50 * MINUTE_MS)
-        assertEquals(
-            SensorSyncCoalescer.RecentRun(
-                bucketMs = 50 * MINUTE_MS,
-                previousBucketMs = null,
-                retryFromMs = 6 * MINUTE_MS - 1_000L,
-            ),
-            liveRun,
-        )
-        NativeWindowSyncRunner.drainRecentSync(
+        val liveRun = coalescer.enqueueLive(SERIAL, 50 * MINUTE_MS)
+        assertEquals(SensorSyncCoalescer.SyncRun(6 * MINUTE_MS - 1_000L, 50 * MINUTE_MS), liveRun)
+        NativeWindowSyncRunner.drainSync(
             serial = SERIAL,
-            initialRequest = liveRun!!,
+            initialRun = liveRun!!,
             coalescer = coalescer,
             syncWindow = { startMs ->
                 observedStarts.add(startMs)
-                NativeWindowSyncRunner.writeNativeHistoryWindow(
-                    roomSerial = SERIAL,
-                    readingSource = GlucoseReadingSource.CLONE_TURN,
-                    rawHistory = exportStrictlyAfter(allSamples, startMs / 1000L),
-                    startSec = startMs / 1000L,
-                    chunkSize = 1,
-                    storeChunk = { chunk ->
-                        storedTimestamps.addAll(chunk.map { it.timestamp })
-                        HistoryRepository.BucketReplaceOutcome.STORED
-                    },
-                )
+                writeSamples(samples, startMs, source = GlucoseReadingSource.CLONE_TURN, chunkSize = 1) { chunk ->
+                    storedTimestamps.addAll(chunk.map { it.timestamp })
+                    HistoryRepository.BucketReplaceOutcome.STORED
+                }
             },
             delayMs = {},
         )
 
         assertEquals(listOf(6 * MINUTE_MS - 1_000L), observedStarts)
         assertTrue("exact boundary sample at 6m:00s must be recovered", 6 * MINUTE_MS in storedTimestamps)
-        assertNull(coalescer.enqueueRecent(SERIAL, 50 * MINUTE_MS))
+        assertNull(coalescer.enqueueLive(SERIAL, 50 * MINUTE_MS))
     }
 
     @Test
-    fun unexplainedEmptyOrNullExportDoesNotClearSharedRepairFloorAndDoesNotBusySpin() = runBlocking {
+    fun sharedRepairFloorSurvivesEmptyAndUnavailableAndKeepsSecondSensorIndependent() = runBlocking {
         val coalescer = SensorSyncCoalescer()
-        // Explicit catch-up fails at 10m (stored as exclusive 10m - 1s).
-        val failed = WindowSyncResult(
-            parsedCount = 4,
-            storedAny = true,
-            failedAny = true,
-            earliestFailedStartMs = 10 * MINUTE_MS - 1_000L,
-        )
-        assertEquals(10 * MINUTE_MS, coalescer.enqueueWindow(SERIAL, 10 * MINUTE_MS))
-        assertNull(coalescer.completeWindow(SERIAL, 10 * MINUTE_MS, failed, allowAutoRetry = false))
+        val repairFloor = 10 * MINUTE_MS - 1_000L
 
-        // Ordinary live tick receives an unexplained empty export: runs once, does NOT spin,
-        // and MUST NOT clear the shared repair floor.
+        val win = coalescer.enqueueWindow(SERIAL, 10 * MINUTE_MS)!!
+        assertNull(
+            coalescer.complete(
+                SERIAL,
+                win,
+                ExportOutcome.Failed(parsedCount = 4, storedAny = true, retryFromMs = repairFloor),
+                allowAutoRetry = false,
+            )
+        )
+
+        // Empty export on a live tick runs once and does not clear repairFloor.
         var emptyRuns = 0
-        val liveEmpty = coalescer.enqueueRecent(SERIAL, 60 * MINUTE_MS)!!
-        assertEquals(10 * MINUTE_MS - 1_000L, liveEmpty.retryFromMs)
-        NativeWindowSyncRunner.drainRecentSync(
+        val liveEmpty = coalescer.enqueueLive(SERIAL, 60 * MINUTE_MS)!!
+        assertEquals(repairFloor, liveEmpty.startMs)
+        NativeWindowSyncRunner.drainSync(
             serial = SERIAL,
-            initialRequest = liveEmpty,
+            initialRun = liveEmpty,
             coalescer = coalescer,
-            syncWindow = {
-                emptyRuns++
-                EMPTY_CLEAN_RESULT
-            },
+            syncWindow = { emptyRuns++; ExportOutcome.Empty },
             delayMs = {},
         )
         assertEquals(1, emptyRuns)
+        assertEquals(repairFloor, coalescer.effectiveStartMs(SERIAL, 40 * MINUTE_MS))
 
-        // Null export from full/incremental lane also must not clear the shared repair floor.
-        assertEquals(10 * MINUTE_MS - 1_000L, coalescer.effectiveStartMs(SERIAL, 40 * MINUTE_MS))
-        coalescer.recordExportOutcome(
-            SERIAL,
-            10 * MINUTE_MS - 1_000L,
-            WindowSyncResult(parsedCount = 0, storedAny = false, failedAny = false, nativeLoaded = false),
-        )
-        assertEquals(10 * MINUTE_MS - 1_000L, coalescer.effectiveStartMs(SERIAL, 40 * MINUTE_MS))
+        // Unavailable from full/incremental lane preserves repairFloor.
+        coalescer.recordExportOutcome(SERIAL, repairFloor, ExportOutcome.Unavailable)
+        assertEquals(repairFloor, coalescer.effectiveStartMs(SERIAL, 40 * MINUTE_MS))
 
-        // Second sensor remains completely independent.
+        // Second sensor stays completely independent.
         assertEquals(40 * MINUTE_MS, coalescer.effectiveStartMs(OTHER_SERIAL, 40 * MINUTE_MS))
         assertEquals(
-            SensorSyncCoalescer.RecentRun(60 * MINUTE_MS, null, retryFromMs = null),
-            coalescer.enqueueRecent(OTHER_SERIAL, 60 * MINUTE_MS),
+            SensorSyncCoalescer.SyncRun(55 * MINUTE_MS, 60 * MINUTE_MS),
+            coalescer.enqueueLive(OTHER_SERIAL, 60 * MINUTE_MS),
         )
 
-        // Durable incremental export covering <= repair floor clears the shared floor.
-        coalescer.recordExportOutcome(SERIAL, 10 * MINUTE_MS - 1_000L, STORED_RESULT)
+        // Durable incremental export covering <= repairFloor clears it.
+        coalescer.recordExportOutcome(SERIAL, repairFloor, STORED)
         assertEquals(40 * MINUTE_MS, coalescer.effectiveStartMs(SERIAL, 40 * MINUTE_MS))
     }
 
     @Test
     fun libreFailedChunkRetainsOriginalExportStartWhenCleanupIsSkipped() = runBlocking {
-        val allSamples = listOf(
-            (10 * 60L) to 1100,
-            (15 * 60L) to 1150,
-            (20 * 60L) to 1200,
-        )
+        val samples = listOf((10 * 60L) to 1100, (15 * 60L) to 1150, (20 * 60L) to 1200)
         var chunkIndex = 0
-        val result = NativeWindowSyncRunner.writeNativeHistoryWindow(
-            roomSerial = SERIAL,
-            readingSource = GlucoseReadingSource.SENSOR,
-            rawHistory = exportStrictlyAfter(allSamples, 5 * 60L),
-            startSec = 5 * 60L,
-            historyTimestamps = setOf(10 * MINUTE_MS, 20 * MINUTE_MS),
+        val outcome = writeSamples(
+            allSamples = samples,
+            startMs = 5 * MINUTE_MS,
+            source = GlucoseReadingSource.SENSOR,
             chunkSize = 1,
-            storeChunk = {
-                val outcome = if (chunkIndex == 2) {
-                    HistoryRepository.BucketReplaceOutcome.FAILED
-                } else {
-                    HistoryRepository.BucketReplaceOutcome.STORED
-                }
-                chunkIndex++
-                outcome
-            },
-        )
-        assertTrue(result.failedAny)
-        assertFalse(result.durableProgress)
-        // Chunk 3 failed at minute 20, skipping Libre cleanup from 5m; must retain 5m!
-        assertEquals(5 * MINUTE_MS, result.earliestFailedStartMs)
+            historyTimestamps = setOf(10 * MINUTE_MS, 20 * MINUTE_MS),
+        ) {
+            if (chunkIndex++ == 2) HistoryRepository.BucketReplaceOutcome.FAILED
+            else HistoryRepository.BucketReplaceOutcome.STORED
+        }
+        assertEquals(ExportOutcome.Failed(parsedCount = 3, storedAny = true, retryFromMs = 5 * MINUTE_MS), outcome)
     }
 
     @Test
-    fun successfulNoOpAcknowledgesBucketAndDoesNotBusySpin() = runBlocking {
+    fun successfulNoOpAcknowledgesBucketWithoutBusySpin() = runBlocking {
         val coalescer = SensorSyncCoalescer()
-        val samples = listOf(
-            (8 * 60L) to 1150,
-            (10 * 60L) to 1160,
-        )
+        val samples = listOf((8 * 60L) to 1150, (10 * 60L) to 1160)
         var runs = 0
 
-        val initial = coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS)!!
-        NativeWindowSyncRunner.drainRecentSync(
+        val initial = coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS)!!
+        NativeWindowSyncRunner.drainSync(
             serial = SERIAL,
-            initialRequest = initial,
+            initialRun = initial,
             coalescer = coalescer,
             syncWindow = { startMs ->
                 runs++
-                NativeWindowSyncRunner.writeNativeHistoryWindow(
-                    roomSerial = SERIAL,
-                    readingSource = GlucoseReadingSource.CLONE_LOCAL_ICE,
-                    rawHistory = exportStrictlyAfter(samples, startMs / 1000L),
-                    startSec = startMs / 1000L,
-                    storeChunk = { HistoryRepository.BucketReplaceOutcome.NOTHING_TO_STORE },
-                )
+                writeSamples(samples, startMs) { HistoryRepository.BucketReplaceOutcome.NOTHING_TO_STORE }
             },
-            delayMs = {},
+            delayMs = { throw AssertionError("No-op must not delay") },
         )
         assertEquals(1, runs)
-        assertNull(coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS))
-
-        // Clean empty native window finishes in one pass without spinning,
-        // while allowing a later trigger for the same bucket once data arrives.
-        var emptyRuns = 0
-        val emptyRun = coalescer.enqueueRecent(SERIAL, 11 * MINUTE_MS)!!
-        NativeWindowSyncRunner.drainRecentSync(
-            serial = SERIAL,
-            initialRequest = emptyRun,
-            coalescer = coalescer,
-            syncWindow = {
-                emptyRuns++
-                EMPTY_CLEAN_RESULT
-            },
-            delayMs = {},
-        )
-        assertEquals(1, emptyRuns)
-
-        val retryNoOp = coalescer.enqueueRecent(SERIAL, 11 * MINUTE_MS)
-        assertEquals(SensorSyncCoalescer.RecentRun(11 * MINUTE_MS, 10 * MINUTE_MS), retryNoOp)
-        NativeWindowSyncRunner.drainRecentSync(
-            serial = SERIAL,
-            initialRequest = retryNoOp!!,
-            coalescer = coalescer,
-            syncWindow = { NO_OP_RESULT },
-            delayMs = {},
-        )
-        assertNull(coalescer.enqueueRecent(SERIAL, 11 * MINUTE_MS))
+        assertNull(coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS))
+        assertEquals(NO_OP.parsed, 5)
     }
 
     @Test
-    fun failedFollowUpsUseBoundedBackoffAndCapConsecutiveRetries() = runBlocking {
-        val coalescer = SensorSyncCoalescer()
-        val delays = mutableListOf<Long>()
-        var attempts = 0
-
-        val initial = coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS)!!
-        NativeWindowSyncRunner.drainRecentSync(
-            serial = SERIAL,
-            initialRequest = initial,
-            coalescer = coalescer,
-            syncWindow = { startMs ->
-                attempts++
-                coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS)
-                WindowSyncResult(
-                    parsedCount = 3,
-                    storedAny = false,
-                    failedAny = true,
-                    earliestFailedStartMs = startMs,
-                )
-            },
-            delayMs = { delays.add(it) },
-        )
-
-        assertEquals(NativeWindowSyncRunner.MAX_CONSECUTIVE_FAILED_FOLLOWUPS, attempts)
-        assertEquals(listOf(1_000L, 2_000L), delays)
-        val nextTrigger = coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS)
-        assertEquals(
-            SensorSyncCoalescer.RecentRun(
-                bucketMs = 10 * MINUTE_MS,
-                previousBucketMs = null,
-                retryFromMs = 5 * MINUTE_MS,
-            ),
-            nextTrigger,
-        )
-    }
-
-    @Test
-    fun windowSyncCappedFailuresRetainEarlierPendingCatchUpRequest() = runBlocking {
+    fun cappedFailuresUseBoundedBackoffAndPreserveEarlierPendingWindow() = runBlocking {
         val coalescer = SensorSyncCoalescer()
         val delays = mutableListOf<Long>()
         var attempts = 0
 
         val initial = coalescer.enqueueWindow(SERIAL, 50 * MINUTE_MS)!!
-        NativeWindowSyncRunner.drainWindowSync(
+        NativeWindowSyncRunner.drainSync(
             serial = SERIAL,
-            initialStartMs = initial,
+            initialRun = initial,
             coalescer = coalescer,
             syncWindow = { startMs ->
                 attempts++
-                val pendingRequest = if (attempts == NativeWindowSyncRunner.MAX_CONSECUTIVE_FAILED_FOLLOWUPS) {
+                val pending = if (attempts == NativeWindowSyncRunner.MAX_CONSECUTIVE_FAILED_FOLLOWUPS) {
                     10 * MINUTE_MS
                 } else {
                     50 * MINUTE_MS
                 }
-                coalescer.enqueueWindow(SERIAL, pendingRequest)
-                WindowSyncResult(
-                    parsedCount = 3,
-                    storedAny = false,
-                    failedAny = true,
-                    earliestFailedStartMs = startMs,
-                )
+                coalescer.enqueueWindow(SERIAL, pending)
+                ExportOutcome.Failed(parsedCount = 3, storedAny = false, retryFromMs = startMs)
             },
             delayMs = { delays.add(it) },
         )
 
         assertEquals(NativeWindowSyncRunner.MAX_CONSECUTIVE_FAILED_FOLLOWUPS, attempts)
         assertEquals(listOf(1_000L, 2_000L), delays)
-        // Next trigger (window OR live tick) recovers the earlier 10m pending request.
-        assertEquals(10 * MINUTE_MS, coalescer.enqueueWindow(SERIAL, 80 * MINUTE_MS))
+        // Both window and live triggers see the preserved earlier 10m pending start.
+        assertEquals(SensorSyncCoalescer.SyncRun(10 * MINUTE_MS, 80 * MINUTE_MS), coalescer.enqueueLive(SERIAL, 80 * MINUTE_MS))
     }
 
     @Test
-    fun abortReleasesInProgressStateAndPreservesOptionalFailedStart() {
+    fun abortReleasesRunningStateAndPreservesActiveOrPendingStart() {
         val coalescer = SensorSyncCoalescer()
 
-        assertEquals(
-            SensorSyncCoalescer.RecentRun(10 * MINUTE_MS, null),
-            coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS),
-        )
-        coalescer.abortRecent(SERIAL)
-        assertEquals(
-            SensorSyncCoalescer.RecentRun(10 * MINUTE_MS, null),
-            coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS),
-        )
-        coalescer.abortRecent(SERIAL, failedStartMs = 4 * MINUTE_MS - 1_000L)
-        assertEquals(
-            SensorSyncCoalescer.RecentRun(10 * MINUTE_MS, null, retryFromMs = 4 * MINUTE_MS - 1_000L),
-            coalescer.enqueueRecent(SERIAL, 10 * MINUTE_MS),
-        )
+        val first = coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS)
+        assertEquals(SensorSyncCoalescer.SyncRun(5 * MINUTE_MS, 10 * MINUTE_MS), first)
+        coalescer.abort(SERIAL)
+        assertEquals(SensorSyncCoalescer.SyncRun(5 * MINUTE_MS, 10 * MINUTE_MS), coalescer.enqueueLive(SERIAL, 10 * MINUTE_MS))
 
-        // Shared repair floor is visible across lanes; use a fresh coalescer for clean window abort.
-        val windowCoalescer = SensorSyncCoalescer()
-        assertEquals(5 * MINUTE_MS, windowCoalescer.enqueueWindow(SERIAL, 5 * MINUTE_MS))
-        windowCoalescer.abortWindow(SERIAL)
-        assertEquals(5 * MINUTE_MS, windowCoalescer.enqueueWindow(SERIAL, 5 * MINUTE_MS))
-        windowCoalescer.abortWindow(SERIAL, failedStartMs = 5 * MINUTE_MS - 1_000L)
-        assertEquals(5 * MINUTE_MS - 1_000L, windowCoalescer.enqueueWindow(SERIAL, 20 * MINUTE_MS))
-    }
-
-    @Test
-    fun windowSyncResultFlagsDistinguishDurableProgressFailureAndUnloaded() {
-        assertTrue(STORED_RESULT.durableProgress)
-        assertTrue(STORED_RESULT.clean)
-
-        assertTrue(NO_OP_RESULT.durableProgress)
-        assertTrue(NO_OP_RESULT.clean)
-
-        assertFalse(EMPTY_CLEAN_RESULT.durableProgress)
-        assertTrue(EMPTY_CLEAN_RESULT.clean)
-
-        val failed = WindowSyncResult(parsedCount = 4, storedAny = true, failedAny = true, earliestFailedStartMs = 59_000L)
-        assertFalse(failed.durableProgress)
-        assertFalse(failed.clean)
-
-        val unloaded = WindowSyncResult(parsedCount = 0, storedAny = false, failedAny = false, nativeLoaded = false)
-        assertFalse(unloaded.durableProgress)
-        assertFalse(unloaded.clean)
+        assertNull(coalescer.enqueueWindow(SERIAL, 3 * MINUTE_MS))
+        coalescer.abort(SERIAL, activeStartMs = 5 * MINUTE_MS)
+        assertEquals(SensorSyncCoalescer.SyncRun(3 * MINUTE_MS, null), coalescer.enqueueWindow(SERIAL, 20 * MINUTE_MS))
     }
 }
