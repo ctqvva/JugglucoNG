@@ -1006,7 +1006,8 @@ class Libre3BleManager(sensorId: String) :
         Log.i(
             TAG,
             "$sensorId: status state=${status.patchState} error=${status.errorData} life=${status.currentLifeCount} " +
-                "event=${status.eventIndex} disconnect=${status.stackDisconnectReason}/${status.appDisconnectReason}",
+                "event=${status.eventIndex} disconnect=${status.stackDisconnectReason}/${status.appDisconnectReason} " +
+                "statusLife=${status.lifeCount} eventDataRaw=${status.eventDataRaw}",
         )
         // Only a shut-down sensor stops reconnects. Normal end of wear (errorData 5) keeps
         // advertising and is shown, not treated as terminal.
