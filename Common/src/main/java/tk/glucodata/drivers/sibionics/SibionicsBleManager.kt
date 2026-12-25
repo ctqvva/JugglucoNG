@@ -549,10 +549,6 @@ class SibionicsBleManager(
             SensorOwnershipRuntime.readsLocally(SerialNumber)) return
         pendingHandoffCheckpoint = null
         val context = Applic.app ?: return
-        val replacement = SibionicsAlgorithmContext(SerialNumber).apply {
-            configure(shortCode, sensitivity, variant, algorithmSelection)
-        }
-        val exact = replacement.restore(checkpoint.state) && replacement.hasExactContinuation(checkpoint.nextIndex)
         synchronized(algorithmLock) {
             // The rebuild commits its cursor under this same lock. Recheck
             // monotonicity here, then invalidate and replace the pair atomically.
@@ -560,6 +556,10 @@ class SibionicsBleManager(
                     SibionicsRegistry.loadLastIndex(context, SerialNumber)))) return
             if (checkpoint.setup != handoffSetup() ||
                 checkpoint.setup != SibionicsRegistry.localHandoffSetup(context, SerialNumber)) return
+            val replacement = SibionicsAlgorithmContext(SerialNumber).apply {
+                configure(shortCode, sensitivity, variant, algorithmSelection)
+            }
+            val exact = replacement.restore(checkpoint.state) && replacement.hasExactContinuation(checkpoint.nextIndex)
             rebuildGeneration++
             handler.removeCallbacks(rebuildLaunchRunnable)
             startupRecoveryGeneration++
@@ -2800,8 +2800,9 @@ class SibionicsBleManager(
         synchronized(algorithmLock) {
             algorithmSelection = selection
             algorithm.setSelection(selection)
+            algorithmStateDirty = true
+            Applic.app?.let { SibionicsRegistry.saveAlgorithmSelection(it, SerialNumber, selection) }
         }
-        algorithmStateDirty = true
         // Stored intervals describe values the rebuild is about to replace. If
         // the new model does not estimate uncertainty they describe nothing at
         // all, so they go now rather than lingering on the chart until a
@@ -2809,7 +2810,6 @@ class SibionicsBleManager(
         if (!selection.model.providesUncertainty) {
             tk.glucodata.GlucoseUncertaintyAccess.clearForSensor(SerialNumber)
         }
-        Applic.app?.let { SibionicsRegistry.saveAlgorithmSelection(it, SerialNumber, selection) }
         // The selection flips integratesUserCalibration(); drop the memoized value so manual
         // calibration isn't double-applied (or silently skipped) until the next record write.
         ManagedSensorRuntime.clearCaches()
@@ -2822,7 +2822,7 @@ class SibionicsBleManager(
 
     internal fun refreshProbeCalibration(context: Context) {
         // Setup can rescan an already active sensor; updateDevices retains its callback.
-        handler.post {
+        handler.post { synchronized(this@SibionicsBleManager) {
             val scannedProbe = SibionicsRegistry.loadProbeCode(context, SerialNumber)
             val decoded = if (variant == SibionicsConstants.Variant.SIBIONICS2) {
                 SibionicsProbeSensitivity.tryDecode(scannedProbe)
@@ -2854,7 +2854,7 @@ class SibionicsBleManager(
                 UiRefreshBus.requestStatusRefresh()
                 UiRefreshBus.requestDataRefresh()
             }
-        }
+        } }
     }
 
     override fun supportsAlgorithmSensitivity(): Boolean = true
@@ -2870,17 +2870,18 @@ class SibionicsBleManager(
         val normalized = sensitivity
             ?.let { (it * 100f).roundToInt() / 100f }
             ?.takeIf(SibionicsSensitivity::isSupported)
-        if (normalized == sensitivityOverride) return true
-
-        sensitivityOverride = normalized
-        this.sensitivity = normalized ?: automaticSensitivity
-        Applic.app?.let {
-            SibionicsRegistry.saveAlgorithmSensitivityOverride(it, SerialNumber, normalized)
-            // A checkpoint encodes calculations made with the previous sensitivity.
-            // Clearing it makes a killed/restarted rebuild resume from source samples.
-            SibionicsRegistry.clearAlgorithmState(it, SerialNumber)
+        synchronized(algorithmLock) {
+            if (normalized == sensitivityOverride) return true
+            sensitivityOverride = normalized
+            this.sensitivity = normalized ?: automaticSensitivity
+            Applic.app?.let {
+                SibionicsRegistry.saveAlgorithmSensitivityOverride(it, SerialNumber, normalized)
+                // A checkpoint encodes calculations made with the previous sensitivity.
+                // Clearing it makes a killed/restarted rebuild resume from source samples.
+                SibionicsRegistry.clearAlgorithmState(it, SerialNumber)
+            }
+            algorithmStateDirty = true
         }
-        algorithmStateDirty = true
         scheduleAlgorithmRebuild(
             reason = if (normalized == null) {
                 "restore sensor sensitivity $automaticSensitivity"
