@@ -30,6 +30,7 @@ def main():
 #include <cstdint>
 #include <cstring>
 #include <ctime>
+#include <functional>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -50,9 +51,15 @@ struct Connect {
     std::vector<std::string> pulled;
     std::vector<std::pair<std::string, bool>> pulledWithActivity;
     bool fail = false, skipCachedPush = false, failPull = false;
+    std::function<void()> onPull;
     int pullMirrorCalibrationProfile(crypt_t *, std::string_view id, bool active = true) {
         pulled.emplace_back(id);
         pulledWithActivity.emplace_back(std::string(id), active);
+        if (onPull) {
+            auto cb = std::move(onPull);
+            onPull = nullptr;
+            cb();
+        }
         return failPull ? 0 : 1;
     }
     int pushMirrorCalibrationProfile(crypt_t *pass, const std::string &path, const std::string &json) {
@@ -333,6 +340,30 @@ int main() {
     assert(store.sendCalibrates(nullptr, &con, 0, cursor) & 1);
     assert(con.pulled == (std::vector<std::string>{"ROOM-INDEP", "KEEP0", "KEEP3"}));
     assert(cursor == 3); // cleared holes do not pin the cursor
+
+    // P2 (roster growth during profile exchange): two sensors appended while a
+    // profile pull is in flight must not be skipped by advancing past lastsens.
+    store.native = {
+        {"BASE0", 0, now + 3600, false, now + 3600, false, false},
+    };
+    store.prepareNames();
+    store.nativeCaliUpdates.clear();
+    roomIds.clear();
+    con.paths.clear();
+    con.pulled.clear();
+    con.onPull = [&]() {
+        store.native.push_back({"ADDED1", 0, now + 3600, false, now + 3600, false, false});
+        store.native.push_back({"ADDED2", 0, now + 3600, false, now + 3600, false, false});
+        store.prepareNames();
+    };
+    cursor = 0;
+    assert(store.sendCalibrates(nullptr, &con, 0, cursor) & 1);
+    assert(store.nativeCaliUpdates == std::vector<int>{0});
+    assert(cursor == 0); // capped at visited lastsens (0), not grown last() (2)
+    store.nativeCaliUpdates.clear();
+    assert(store.sendCalibrates(nullptr, &con, 0, cursor) & 1);
+    assert(store.nativeCaliUpdates == (std::vector<int>{0, 1, 2}));
+    assert(cursor == 2);
 
     JNIEnv env;
     requestMirrorCalibrationSync(&env, nullptr, "ROOM-ONLY");

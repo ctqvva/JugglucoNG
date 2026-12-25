@@ -1924,11 +1924,11 @@ public:
       if (!connect->pullMirrorCalibrationProfile(pass, id, isActiveSensor(id)))
         return 0;
     }
-    const int currentLast = last();
+    const int visitedLast = std::min(lastsens, last());
     if (earliestFailedNativeSlot >= 0)
       startSendCalibrate = earliestFailedNativeSlot;
-    else if (currentLast >= first)
-      startSendCalibrate = currentLast;
+    else if (visitedLast >= first)
+      startSendCalibrate = visitedLast;
     return did;
   }
   int update(crypt_t *pass, Connect *connect, const int ind, int &startupdate,
