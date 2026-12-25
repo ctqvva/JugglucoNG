@@ -1415,18 +1415,22 @@ sendindex); extern bool doend(int sendindex); */
 
   void doupdates(const uintptr_t current, const int h, condvar_t *own) {
     int didnums = 0, didstream = 0, didscans = 0, didupdate = 0;
-    (didnums =
-         updateproc(own, current & wakenums, getupdatedata()->tosend[h],
-                    &updateone::updatenums)) &&
-        (didstream = updateproc(own, current & wakestream,
-                                getupdatedata()->tosend[h],
-                                &updateone::updatestreamu)) &&
+    // Live glucose streams and scans precede wakenums (which runs
+    // sendCalibrate()). When wakeall is also pending, skip the separate
+    // wakenums branch because update() already sends numbers, then glucose,
+    // then calibrations.
+    const uintptr_t numsCond = (current & wakeall) ? 0 : (current & wakenums);
+    (didstream = updateproc(own, current & wakestream,
+                            getupdatedata()->tosend[h],
+                            &updateone::updatestreamu)) &&
         (didscans = updateproc(own, current & wakescan,
                                getupdatedata()->tosend[h],
                                &updateone::updatescansu)) &&
-        (didupdate =
-             updateproc(own, current & wakeall,
-                        getupdatedata()->tosend[h], &updateone::update));
+        (didnums = updateproc(own, numsCond, getupdatedata()->tosend[h],
+                              &updateone::updatenums)) &&
+        (didupdate = updateproc(own, current & wakeall,
+                                getupdatedata()->tosend[h],
+                                &updateone::update));
     const uint16_t command =
         ((didnums & 1) ? wakenums : 0) | (didstream & 1 ? wakestream : 0) |
         (didscans & 1 ? wakescan : 0) | (didupdate & 1 ? wakeall : 0);
@@ -1435,7 +1439,7 @@ sendindex); extern bool doend(int sendindex); */
         con->sendrender(getupdatedata()->tosend[h].getcrypt(), command);
       }
     }
-    /* Live numbers, stream updates, scans and normal metadata always run
+    /* Live stream updates, scans, numbers and normal metadata always run
        first. Exactly one recovery transaction may follow, then Java decides
        whether to schedule another wake now or later. */
     if (current & (wakerecovery | wakereconnect | wakeall)) {

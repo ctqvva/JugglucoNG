@@ -20,6 +20,8 @@ def main():
 
     sender = source('Common/src/main/cpp/sensoren.hpp')
     sender = sender[sender.index('  int sendCalibrates('):sender.index('  int update(', sender.index('  int sendCalibrates('))]
+    backup_hpp = source('Common/src/main/cpp/datbackup.hpp')
+    doupdates = backup_hpp[backup_hpp.index('  void doupdates('):backup_hpp.index('  void lockwait(', backup_hpp.index('  void doupdates('))]
     request = source('Common/src/main/cpp/calibrate/java.cpp')
     request = request[request.index('extern "C" JNIEXPORT void JNICALL fromjava(requestMirrorCalibrationSync)'):]
     code = r'''
@@ -119,6 +121,43 @@ Index *sensors = nullptr;
 int wakes = 0, marked = -1;
 void setCalibrates(uint16_t index) { marked = index; }
 void wakeupall() { ++wakes; }
+struct FakeRenderConnect {
+    std::vector<uint16_t> renders;
+    void sendrender(crypt_t *, uint16_t type) { renders.push_back(type); }
+};
+struct condvar_t {
+    std::vector<uintptr_t> wakes;
+    void wakebackup(uintptr_t kind) { wakes.push_back(kind); }
+};
+struct updateone {
+    std::vector<std::string> calls;
+    FakeRenderConnect con;
+    FakeRenderConnect *getConnect() { return &con; }
+    crypt_t *getcrypt() { return nullptr; }
+    int updatenums() { calls.emplace_back("updatenums"); return 1; }
+    int updatestreamu() { calls.emplace_back("updatestreamu"); return 1; }
+    int updatescansu() { calls.emplace_back("updatescansu"); return 1; }
+    int update() { calls.emplace_back("update"); return 1; }
+};
+struct FakeUpdateData {
+    updateone tosend[1];
+};
+struct BackupHarness {
+    static constexpr uintptr_t wakestream = 1;
+    static constexpr uintptr_t wakescan = 2;
+    static constexpr uintptr_t wakenums = 4;
+    static constexpr uintptr_t wakeall = 8;
+    static constexpr uintptr_t wakereconnect = 16;
+    static constexpr uintptr_t wakerecovery = 64;
+    FakeUpdateData data;
+    FakeUpdateData *getupdatedata() { return &data; }
+    int updateproc(condvar_t *, uintptr_t cond, updateone &shost, int (updateone::*proc)()) {
+        return cond ? (shost.*proc)() : 2;
+    }
+    int processCloneRecoveryAction(int) { return 0; }
+'''
+    code += doupdates + r'''
+};
 '''
     code += request + r'''
 int main() {
@@ -229,6 +268,27 @@ int main() {
     assert(wakes == 3 && marked == 3);
     requestMirrorCalibrationSync(&env, nullptr, nullptr);
     assert(wakes == 3);
+
+    // Combined wakes must deliver live glucose before numbers/calibrations and
+    // must not run a duplicate updatenums()/sendCalibrate() ahead of wakeall.
+    BackupHarness harness;
+    condvar_t cv;
+    harness.doupdates(BackupHarness::wakenums | BackupHarness::wakeall, 0, &cv);
+    assert(harness.data.tosend[0].calls == std::vector<std::string>{"update"});
+    assert(harness.data.tosend[0].con.renders == std::vector<uint16_t>{BackupHarness::wakeall});
+
+    harness.data.tosend[0].calls.clear();
+    harness.data.tosend[0].con.renders.clear();
+    harness.doupdates(BackupHarness::wakenums | BackupHarness::wakestream | BackupHarness::wakescan, 0, &cv);
+    assert(harness.data.tosend[0].calls == (std::vector<std::string>{"updatestreamu", "updatescansu", "updatenums"}));
+    assert(harness.data.tosend[0].con.renders == std::vector<uint16_t>{
+        BackupHarness::wakestream | BackupHarness::wakescan | BackupHarness::wakenums});
+
+    harness.data.tosend[0].calls.clear();
+    harness.data.tosend[0].con.renders.clear();
+    harness.doupdates(BackupHarness::wakenums, 0, &cv);
+    assert(harness.data.tosend[0].calls == std::vector<std::string>{"updatenums"});
+    assert(harness.data.tosend[0].con.renders == std::vector<uint16_t>{BackupHarness::wakenums});
 }
 '''
     with tempfile.TemporaryDirectory(prefix='mirror-calibration-test-') as tmp:
