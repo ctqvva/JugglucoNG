@@ -32,8 +32,6 @@ enum class WearMessagePath(val wire: String) {
     GLUCOSE_COLORS("/glucosecolors"),
     MESSAGES("/messages"),
     NETINFO("/netinfo"),
-    NS_CREDS("/nscreds"),
-    NS_CREDS_REQ("/nscreds/req"),
     PROTOCOL("/protocol"),
     SENSOR_CLAIM_STATUS("/sensorclaimstatus"),
     SENSOR_HANDOFF("/sensorhandoff"),

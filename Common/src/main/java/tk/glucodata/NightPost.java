@@ -1077,7 +1077,6 @@ public static void  config(MainActivity act, View settingsview) {
             act.poponback();
             closerun.run();
             setNightUploader(url.getText().toString(),editsecret.getText().toString(),activebox.isChecked(),isWearable?false:v3box.isChecked());
-            tk.glucodata.WearNightscoutCredentialSync.push();
             });
     
     }

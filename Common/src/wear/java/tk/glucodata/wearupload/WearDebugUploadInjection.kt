@@ -17,9 +17,9 @@ import tk.glucodata.Log
 
 /**
  * Debug builds only: adb supplies the Nightscout upload credentials, because
- * the watch keyboard cannot reliably enter an address and token. The primary
- * path for real setups is [tk.glucodata.WearNightscoutCredentialSync]; this
- * helper exists for a watch that has no phone nearby yet.
+ * the watch keyboard cannot reliably enter an address and token. Real setups
+ * enter the watch token on the watch; this helper exists for a watch that has
+ * no phone nearby yet.
  *
  * The primary path here is a request file: `run-as <package> sh -c 'cat >
  * files/debug-upload-request'` a one-line JSON `{"address":...,
