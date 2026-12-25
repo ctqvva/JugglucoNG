@@ -194,6 +194,95 @@ class SibionicsExportModeTests {
     }
 
     @Test
+    fun exactChineseHandoffArmsRealJournalGapAndAlternatesWithoutRewindingOrPublishingHistory() {
+        val registry = SibionicsRegistry
+        val context = Applic.app
+        val now = System.currentTimeMillis()
+        val start = now - 15 * 60_000L
+        val variant = tk.glucodata.drivers.sibionics.SibionicsConstants.Variant.CHINESE
+        val selection = tk.glucodata.drivers.sibionics.SibionicsAlgorithmSelection.ADAPTIVE_V2
+        registry.saveVariant(context, sensor, variant)
+        registry.saveShortCode(context, sensor, "46HU804EBJ4")
+        registry.saveAlgorithmSensitivityOverride(context, sensor, 1.4f)
+        registry.saveAlgorithmSelection(context, sensor, selection)
+        registry.saveStartTimeMs(context, sensor, start)
+        registry.saveProtocolMode(context, sensor, tk.glucodata.drivers.sibionics.SibionicsConstants.ProtocolMode.CHINESE)
+        val setup = registry.localHandoffSetup(context, sensor)
+        val source = tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext(sensor)
+        source.configure(setup.shortCode, 1.4f, variant, selection)
+        fun input(index: Int) = source.process(6f, 34f, index,
+            tk.glucodata.drivers.sibionics.SibionicsAlgorithmMode.REPLAY,
+            impedance = 2900f, eventTimeMs = start + index * 60_000L)
+        (1..9).forEach { input(it) }
+        registry.saveAlgorithmCheckpoint(context, sensor, 10, source.snapshot())
+        val callback = driver().also { it.restoreFromPersistence(context) }
+        val clazz = SibionicsBleManager::class.java
+        fun field(name: String) = clazz.getDeclaredField(name).apply { isAccessible = true }
+        fun method(name: String) = clazz.getDeclaredMethod(name).apply { isAccessible = true }
+        val journal = field("sampleJournal").get(callback) as tk.glucodata.drivers.sibionics.SibionicsSampleJournal
+        fun sample(index: Int) = tk.glucodata.drivers.sibionics.SibionicsSourceSample(index,
+            start + index * 60_000L, 6f, 34f, 2900f, variant.ordinal)
+        journal.appendAll((1..11).map(::sample))
+        (10..14).forEach { input(it) }
+        val checkpoint = SibionicsRegistry.HandoffCheckpoint(start, 15, source.snapshot(), setup)
+        callback.stageHandoffCheckpoint(checkpoint)
+        method("consumeHandoffCheckpoint").invoke(callback)
+        assertEquals(15, field("lastIndex").getInt(callback))
+        val before = (field("algorithm").get(callback) as tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext).snapshot()
+        val rebuildGeneration = field("rebuildGeneration").getLong(callback)
+        method("beginPendingHandoffLivePriority").invoke(callback)
+        assertEquals(12, field("journalBackfillFromIndex").getInt(callback))
+        val next = method("nextDataRequestIndex")
+        assertEquals(12, next.invoke(callback))
+        assertTrue(field("connectionRequestedBackfillPage").getBoolean(callback))
+        val receive = clazz.getDeclaredMethod("handleChinese", tk.glucodata.drivers.sibionics.SibionicsProtocol.ParseResult::class.java)
+            .apply { isAccessible = true }
+        receive.invoke(callback, tk.glucodata.drivers.sibionics.SibionicsProtocol.ParseResult.ChineseData(listOf(
+            tk.glucodata.drivers.sibionics.SibionicsProtocol.ChineseEntry(12, 340, 2900, 60, 0, 3, 0))))
+        assertEquals(13, field("journalBackfillFromIndex").getInt(callback))
+        assertTrue(journal.snapshot().any { it.index == 12 })
+        assertEquals(15, field("lastIndex").getInt(callback))
+        assertEquals(15, registry.loadLastIndex(context, sensor))
+        assertEquals(-1, field("lastLiveIndexSeen").getInt(callback))
+        assertEquals(14, field("lastLiveAlgorithmIndexSeen").getInt(callback))
+        assertEquals(0, field("unrequestedPageConnections").getInt(callback))
+        assertEquals(false, field("algorithmRehydrating").getBoolean(callback))
+        assertEquals(rebuildGeneration, field("rebuildGeneration").getLong(callback))
+        assertTrue(before.contentEquals((field("algorithm").get(callback) as tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext).snapshot()))
+        assertTrue(field("rebuildAfterNextSourceSample").getBoolean(callback))
+        assertEquals(15, next.invoke(callback))
+        assertEquals(false, field("connectionRequestedBackfillPage").getBoolean(callback))
+        assertEquals(13, next.invoke(callback))
+
+        // A fully present journal leaves the exact current request untouched.
+        journal.appendAll((13..14).map(::sample))
+        registry.noteProvisionedPeerCheckpoint(sensor, checkpoint)
+        val complete = driver().also { it.restoreFromPersistence(context) }
+        assertTrue(field("pendingHandoffLivePriority").getBoolean(complete))
+        method("beginPendingHandoffLivePriority").invoke(complete)
+        assertEquals(-1, field("journalBackfillFromIndex").getInt(complete))
+        assertEquals(15, next.invoke(complete))
+
+        // A stock algorithm must not start optional historical requests even
+        // when an exact peer checkpoint crosses a genuine missing raw slot.
+        journal.clear()
+        val stock = tk.glucodata.drivers.sibionics.SibionicsAlgorithmSelection.STOCK
+        registry.saveAlgorithmSelection(context, sensor, stock)
+        val stockSource = tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext(sensor)
+        stockSource.configure(setup.shortCode, 1.4f, variant, stock)
+        (1..14).forEach { index -> stockSource.process(6f, 34f, index,
+            tk.glucodata.drivers.sibionics.SibionicsAlgorithmMode.REPLAY) }
+        val stockCheckpoint = checkpoint.copy(state = stockSource.snapshot(), setup = registry.localHandoffSetup(context, sensor))
+        registry.saveHandoffCheckpoint(context, sensor, stockCheckpoint)
+        registry.noteProvisionedPeerCheckpoint(sensor, stockCheckpoint)
+        val stockDriver = driver().also { it.restoreFromPersistence(context) }
+        assertTrue(field("pendingHandoffLivePriority").getBoolean(stockDriver))
+        method("beginPendingHandoffLivePriority").invoke(stockDriver)
+        assertEquals(-1, field("journalBackfillFromIndex").getInt(stockDriver))
+        assertEquals(15, next.invoke(stockDriver))
+    }
+
+    @Test
     fun rejectedHandoffKeepsPersistedAlgorithmSetupAndSameSensorRecord() {
         val registry = SibionicsRegistry
         val context = Applic.app

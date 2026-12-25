@@ -90,8 +90,8 @@ class SibionicsBleManager(
         private const val BATTERY_PERIODIC_INTERVAL_MS = 6L * 60L * 60L * 1000L
         private const val STREAMING_TIMEOUT_MS = 180_000L
         private const val CHINESE_POLL_INTERVAL_MS = 60_000L
-        // Reserve two ordinary polls for the first new measurement of an exact
-        // handoff. No new history/journal reconnect may pre-empt this window.
+        // Bound first-live acquisition after an exact handoff. Defer optional
+        // rebuild/reconnect work, not ordinary Chinese journal/current requests.
         private const val HANDOFF_LIVE_PRIORITY_MS = 2L * CHINESE_POLL_INTERVAL_MS + 15_000L
         // The shared scanner backs off on its own; this only stops the reconnect
         // loop from asking it every eight seconds.
@@ -611,8 +611,38 @@ class SibionicsBleManager(
             synchronized(algorithmLock) { algorithm.hasExactContinuation(lastIndex) }
         ) {
             handoffLivePriority.begin(lastIndex, SystemClock.elapsedRealtime())
+            // Preserve exact continuation and deferred rebuild, but do not starve
+            // a real Chinese source-journal gap while acquiring the current stream.
+            armExactChineseHandoffJournalGap()
         }
     }
+
+    private fun armExactChineseHandoffJournalGap() {
+        if (protocolMode != SibionicsConstants.ProtocolMode.CHINESE ||
+            algorithmSelection == SibionicsAlgorithmSelection.STOCK || !rebuildAfterNextSourceSample ||
+            journalBackfillFromIndex in 1 until lastIndex) return
+        // Same eligibility as the existing optional rebuild. The gap check is
+        // opportunistic: failure to read the optional input must not block BLE.
+        if (!forceInitialLocalRebuild) {
+            val needsRebuild = runCatching {
+                val savedFingerprint = Applic.app?.let {
+                    SibionicsRegistry.loadLocalRebuildFingerprint(it, SerialNumber)
+                }.orEmpty()
+                savedFingerprint != algorithmRebuildFingerprint(algorithmSelection)
+            }.getOrDefault(false)
+            if (!needsRebuild) return
+        }
+        val cursor = lastIndex
+        val generation = rebuildGeneration
+        val gap = runCatching { sampleJournal?.firstMissingIndex(1, cursor) }.getOrNull() ?: return
+        if (gap !in 1 until cursor || generation != rebuildGeneration || cursor != lastIndex ||
+            algorithmRehydrating || startupRecoveryIndex > 1) return
+        journalBackfillFromIndex = gap
+        journalBackfillTurn = true
+    }
+
+    private fun knownChineseJournalGap(): Boolean = protocolMode == SibionicsConstants.ProtocolMode.CHINESE &&
+        algorithmSelection != SibionicsAlgorithmSelection.STOCK && journalBackfillFromIndex in 1 until lastIndex
 
     private fun handoffLivePriorityRemainingMs(): Long =
         handoffLivePriority.remainingMs(SystemClock.elapsedRealtime())
@@ -2738,7 +2768,7 @@ class SibionicsBleManager(
             return 1
         }
         val gap = journalBackfillFromIndex
-        val prioritizeLive = handoffLivePriorityRemainingMs() > 0L
+        val prioritizeLive = handoffLivePriorityRemainingMs() > 0L && !knownChineseJournalGap()
         val turn = journalBackfillTurn && !prioritizeLive
         if (gap > 0 && !prioritizeLive) journalBackfillTurn = !turn
         val index = SibionicsSessionPolicy.dataRequestIndex(
