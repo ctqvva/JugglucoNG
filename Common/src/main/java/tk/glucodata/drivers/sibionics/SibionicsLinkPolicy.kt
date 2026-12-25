@@ -182,7 +182,11 @@ internal object SibionicsLinkPolicy {
             -> SibionicsLinkView.PHASE_STEP
             SibionicsLinkPhase.STREAMING -> when {
                 hasLiveReading -> SibionicsLinkView.CONNECTED
-                historyShowable -> SibionicsLinkView.HISTORY
+                history -> SibionicsLinkView.HISTORY
+                // The estimated total may exceed the received unique-count
+                // even after a terminal packet, or the transfer may have
+                // stalled. Old counters aren't evidence of active backfill.
+                historyShowable -> SibionicsLinkView.WAITING_FOR_DATA
                 hasAnyReading -> SibionicsLinkView.CONNECTED
                 else -> SibionicsLinkView.WAITING_FOR_DATA
             }

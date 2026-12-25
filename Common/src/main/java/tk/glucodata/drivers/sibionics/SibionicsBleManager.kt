@@ -2994,8 +2994,7 @@ class SibionicsBleManager(
             sensorDetailTelemetry = detailTelemetry(),
             isVendorPaired = true,
             isVendorConnected = mBluetoothGatt != null && phase == Phase.STREAMING,
-            catchingUp = (historyTransferActive || algorithmRehydrating) &&
-                System.currentTimeMillis() - historyGrewAtMs < CATCH_UP_GROWTH_WINDOW_MS,
+            catchingUp = hasProgressingHistory(),
             sensorRemainingHours = remainingHours(),
             sensorAgeHours = ageHours(),
             batteryPercent = if (variant == SibionicsConstants.Variant.SIBIONICS2) lastBatteryPercent else -1,
@@ -3009,13 +3008,19 @@ class SibionicsBleManager(
         (Applic.app?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled
     }.getOrNull() ?: true
 
+    // Presentation only; never clear transfer flags or change the request
+    // cursor/retry policy because of a stale progress counter.
+    private fun hasProgressingHistory(): Boolean =
+        (historyTransferActive || algorithmRehydrating) &&
+            System.currentTimeMillis() - historyGrewAtMs in 0L until CATCH_UP_GROWTH_WINDOW_MS
+
     private fun currentLinkView(): SibionicsLinkView = SibionicsLinkPolicy.view(
         phase = phase,
         idleReason = idleReason,
         paused = uiPaused || stop,
         bluetoothOn = bluetoothEnabled(),
         restoring = startupRecoveryRunning,
-        inHistoryTransfer = historyTransferActive || algorithmRehydrating,
+        inHistoryTransfer = hasProgressingHistory(),
         historyShowable = SibionicsSessionPolicy.shouldShowHistoryProgress(
             historyReceivedCount,
             historyTotalCount,
