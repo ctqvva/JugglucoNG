@@ -285,6 +285,71 @@ class SibionicsExportModeTests {
     }
 
     @Test
+    fun rebuildCommitsRejectedFinalSourceAndDoesNotWriteAfterCursorAdvances() {
+        val context = Applic.app
+        val start = 1_760_000_000_000L
+        val variant = tk.glucodata.drivers.sibionics.SibionicsConstants.Variant.CHINESE
+        SibionicsRegistry.saveVariant(context, sensor, variant)
+        SibionicsRegistry.saveShortCode(context, sensor, "46HU804EBJ4")
+        SibionicsRegistry.saveAlgorithmSensitivityOverride(context, sensor, 1.4f)
+        SibionicsRegistry.saveAlgorithmSelection(context, sensor,
+            tk.glucodata.drivers.sibionics.SibionicsAlgorithmSelection.STOCK_CALIBRATED)
+        SibionicsRegistry.saveStartTimeMs(context, sensor, start)
+        ManagedSensorViewModeStore.write(context, sensor, 3)
+        val callback = driver().also { it.restoreFromPersistence(context) }
+        val clazz = SibionicsBleManager::class.java
+        fun field(name: String) = clazz.getDeclaredField(name).apply { isAccessible = true }
+        val cursor = field("lastIndex")
+        val generation = field("rebuildGeneration")
+        val journal = field("sampleJournal").get(callback) as tk.glucodata.drivers.sibionics.SibionicsSampleJournal
+        val process = clazz.getDeclaredMethod("processEntry", Int::class.javaPrimitiveType,
+            Float::class.javaPrimitiveType, Float::class.javaPrimitiveType, Float::class.javaPrimitiveType,
+            Float::class.javaPrimitiveType, Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+        val rebuild = clazz.getDeclaredMethod("rebuildAlgorithmLocally", Long::class.javaPrimitiveType).apply { isAccessible = true }
+        var adoptDuringReplay = false
+        CalibrationAccess.register(object : CalibrationProvider {
+            override fun hasActiveCalibration(isRawMode: Boolean, sensorId: String?) = true
+            override fun getCalibratedValue(value: Float, timestamp: Long, isRawMode: Boolean,
+                emitDiagnostics: Boolean, sensorId: String?) = value
+            override fun getIntegratedCalibratedSeries(values: FloatArray, timestamps: LongArray,
+                isRawMode: Boolean, sensorId: String?): FloatArray {
+                if (adoptDuringReplay && values.size > 1) cursor.setInt(callback, 12)
+                return FloatArray(values.size) { if (timestamps[it] == start + 8 * 60_000L) 18_000f else 102.6f }
+            }
+        })
+        val bridgeField = HistoryRepositoryAccess::class.java.getDeclaredField("bridge").apply { isAccessible = true }
+        val oldBridge = bridgeField.get(HistoryRepositoryAccess)
+        var writes = 0
+        HistoryRepositoryAccess.register(java.lang.reflect.Proxy.newProxyInstance(
+            HistoryRepositoryBridge::class.java.classLoader, arrayOf(HistoryRepositoryBridge::class.java),
+        ) { _, method, _ -> when (method.name) {
+            "storeHistoryBatchBlocking" -> true.also { writes++ }
+            else -> null
+        } } as HistoryRepositoryBridge)
+        try {
+            for (index in 1..8) {
+                val timestamp = start + index * 60_000L
+                journal.append(tk.glucodata.drivers.sibionics.SibionicsSourceSample(index, timestamp, 8f, 34f, 1_000f, variant.ordinal))
+                val emitted = process.invoke(callback, index, 8f, 144f, 34f, 1_000f, timestamp, true)
+                if (index == 8) assertEquals(null, emitted) else assertTrue(emitted != null)
+            }
+            assertEquals(9, cursor.getInt(callback))
+            val before = generation.getLong(callback)
+            rebuild.invoke(callback, before)
+            assertEquals(9, cursor.getInt(callback))
+            assertEquals(9, SibionicsRegistry.loadLastIndex(context, sensor))
+            assertEquals(7, field("lastLiveIndexSeen").getInt(callback))
+            assertEquals(8, field("lastLiveAlgorithmIndexSeen").getInt(callback))
+            assertEquals(before, generation.getLong(callback)) // unchanged input must not schedule another rebuild
+            assertEquals(1, writes)
+            adoptDuringReplay = true
+            rebuild.invoke(callback, before)
+            assertEquals(12, cursor.getInt(callback))
+            assertEquals(1, writes) // stale result must not write history before rejecting the cursor
+        } finally { bridgeField.set(HistoryRepositoryAccess, oldBridge) }
+    }
+
+    @Test
     fun liveDriverWinsAndSwitchingPrimaryUpdatesNativeDespiteZeroUiPointer() {
         val driver = driver()
         SensorBluetooth.gattcallbacks.add(driver)

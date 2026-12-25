@@ -69,6 +69,7 @@ class SibionicsBleManager(
         val context: SibionicsAlgorithmContext,
         val readings: List<EmittedReading>,
         val sourceSamples: List<SibionicsSourceSample>,
+        val processedNextIndex: Int,
     )
 
     companion object {
@@ -2129,6 +2130,17 @@ class SibionicsBleManager(
             variantSnapshot != variant || shortCodeSnapshot != shortCode || sensitivitySnapshot != sensitivity
         ) return
 
+        // A checkpoint can be adopted while replay runs. Do not write stale
+        // history if the source or cursor already changed before the Room call.
+        fun inputsStillCurrent(): Boolean = generation == rebuildGeneration && selection == algorithmSelection &&
+            variantSnapshot == variant && shortCodeSnapshot == shortCode && sensitivitySnapshot == sensitivity &&
+            journal.snapshot().filter { it.variantId == variantSnapshot.ordinal } == result.sourceSamples &&
+            result.processedNextIndex >= lastIndex
+        if (!synchronized(algorithmLock) { inputsStillCurrent() }) {
+            if (generation == rebuildGeneration) scheduleAlgorithmRebuild("source/settings changed during rebuild")
+            return
+        }
+
         val timestamps = LongArray(result.readings.size) { result.readings[it].sampleMs }
         val values = FloatArray(result.readings.size) { result.readings[it].glucoseMgdl }
         val raws = FloatArray(result.readings.size) { result.readings[it].rawMgdl }
@@ -2138,19 +2150,15 @@ class SibionicsBleManager(
         }
 
         val committed = synchronized(algorithmLock) {
-            val currentSources = journal.snapshot().filter { it.variantId == variantSnapshot.ordinal }
-            if (generation != rebuildGeneration || selection != algorithmSelection ||
-                variantSnapshot != variant || shortCodeSnapshot != shortCode || sensitivitySnapshot != sensitivity ||
-                currentSources != result.sourceSamples || result.readings.last().index + 1 < lastIndex
-            ) {
+            if (!inputsStillCurrent()) {
                 false
             } else {
                 algorithm = result.context
                 val last = result.readings.last()
                 val previous = result.readings.getOrNull(result.readings.lastIndex - 1)
-                lastIndex = last.index + 1
+                lastIndex = result.processedNextIndex
                 lastLiveIndexSeen = last.index
-                lastLiveAlgorithmIndexSeen = last.index
+                lastLiveAlgorithmIndexSeen = result.processedNextIndex - 1
                 algorithmRehydrating = false
                 rehydrationExpectedIndex = -1
                 rehydrationTargetIndex = 0
@@ -2257,6 +2265,7 @@ class SibionicsBleManager(
                 )
             },
             sourceSamples = replay.sourceSamples,
+            processedNextIndex = replay.processedNextIndex,
         )
     }
 
