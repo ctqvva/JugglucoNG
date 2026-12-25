@@ -28,9 +28,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import tk.glucodata.Applic
+import tk.glucodata.R
 import tk.glucodata.data.journal.JournalActionOrder
 import tk.glucodata.data.journal.JournalActiveInsulinSummary
 import tk.glucodata.data.journal.JournalEntryType
+import tk.glucodata.ui.components.SettingsSearchReveal
 import tk.glucodata.ui.journal.JournalEntryTypesContent
 import tk.glucodata.ui.journal.JournalFloatingActionMenu
 import tk.glucodata.ui.theme.AppTypography
@@ -75,6 +77,26 @@ class JournalChartControlsTests {
         compose.onNodeWithText("Temp Basal").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Marker shortcut").performScrollTo().assertIsDisplayed()
         save("entries-rtl", compose.onNodeWithTag("settings"))
+    }
+
+    @Test
+    fun searchRevealsMarkerShortcutBelowTheFold() {
+        val result = SettingsSearchIndex.entries.single { it.title == R.string.journal_chart_shortcut }
+        assertEquals(SettingsSearchTarget.Route("settings/journal/entry-types"), result.target)
+        SettingsSearchReveal.request(result.anchor)
+        try {
+            compose.setContent {
+                JournalEntryTypesContent(
+                    journalEnabled = true, hiddenTypes = emptySet(), actionOrder = JournalActionOrder.DEFAULT,
+                    onShownChange = { _, _ -> fail() }, onOrderChange = { fail() },
+                    hasTempBasals = true, shortcutEnabled = false, onShortcutChange = { fail() },
+                    modifier = Modifier.height(240.dp)
+                )
+            }
+            compose.onNodeWithText("Marker shortcut").assertIsDisplayed()
+        } finally {
+            SettingsSearchReveal.request(null)
+        }
     }
 
     @Test

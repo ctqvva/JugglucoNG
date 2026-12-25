@@ -527,8 +527,10 @@ internal fun JournalEntryTypesContent(
     // The drop reads the order it lands on, not the one the gesture started from.
     val currentOrder by rememberUpdatedState(actionOrder)
     val currentOnOrderChange by rememberUpdatedState(onOrderChange)
+    val listState = rememberLazyListState().scrollsUnderTopBar()
+    RevealSettingsSearchAnchor(listState, setOf(SettingsSearchAnchors.forRow(R.string.journal_chart_shortcut)))
     LazyColumn(
-        state = rememberLazyListState().scrollsUnderTopBar(),
+        state = listState,
         modifier = modifier,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -613,6 +615,7 @@ internal fun JournalEntryTypesContent(
                 icon = Symbols.VisibilityFilled,
                 checked = shortcutEnabled,
                 onCheckedChange = onShortcutChange,
+                searchAnchor = SettingsSearchAnchors.forRow(R.string.journal_chart_shortcut),
                 enabled = journalEnabled,
                 modifier = Modifier.padding(top = 8.dp)
             )
