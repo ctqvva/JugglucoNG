@@ -213,12 +213,17 @@ class WearSurfaceRefreshTests {
             assertFalse(SensorOwnershipRuntime.readsLocally(mirror))
             SuperGattCallback.dowithglucose(mirror, 120, 120f, 0f, 0, now, 0L, 330_000L, 0)
             assertEquals(0L, WearSync2.lastTailOfferForTests(mirror))
-            // A stale or future packet cannot wake a new tail even if received locally.
+            // A modest sensor-clock lead is still a genuine accepted sample.
+            val skewed = now + 5_000L
+            SensorOwnershipRuntime.noteLocalReading(secondary, skewed)
+            SuperGattCallback.dowithglucose(secondary, 125, 125f, 0f, 0, skewed, 0L, 330_000L, 0)
+            assertEquals(skewed / 1000L, WearSync2.lastTailOfferForTests(secondary))
+            // A stale or materially future packet cannot wake a new tail even if received locally.
             SensorOwnershipRuntime.noteLocalReading(secondary, now - 400_000L)
             SuperGattCallback.dowithglucose(secondary, 125, 125f, 0f, 0, now - 400_000L, 0L, 330_000L, 0)
             SensorOwnershipRuntime.noteLocalReading(secondary, now + 60_000L)
             SuperGattCallback.dowithglucose(secondary, 125, 125f, 0f, 0, now + 60_000L, 0L, 330_000L, 0)
-            assertEquals(now / 1000L, WearSync2.lastTailOfferForTests(secondary))
+            assertEquals(skewed / 1000L, WearSync2.lastTailOfferForTests(secondary))
         } finally {
             senderField.set(null, savedSender)
             SuperGattCallback.glucosealarms = savedAlarms

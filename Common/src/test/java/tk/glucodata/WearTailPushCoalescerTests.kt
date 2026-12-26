@@ -39,7 +39,7 @@ class WearTailPushCoalescerTests {
 
     @Test fun staleFutureReplayAndExpiredPendingDoNotWakeTheLink() {
         val tail = WearTailPushCoalescer(interval)
-        assertNull(tail.offer("secondary", now + 1, now, elapsed, freshness))
+        assertNull(tail.offer("secondary", now + 15_001L, now, elapsed, freshness))
         assertNull(tail.offer("secondary", now - freshness - 1, now, elapsed, freshness))
         assertFalse(tail.wake(elapsed).send)
         assertEquals(0L, tail.offer("secondary", now, now, elapsed, freshness))
@@ -51,6 +51,15 @@ class WearTailPushCoalescerTests {
             now + 10_000L, elapsed + 10_000L, freshness))
         assertFalse(tail.wake(elapsed + interval).send)
         assertFalse(tail.wake(elapsed + interval * 2).send)
+    }
+
+    @Test fun smallSkewDoesNotDropOrDuplicateAnAcceptedTail() {
+        val tail = WearTailPushCoalescer(interval)
+        assertEquals(0L, tail.offer("secondary", now + 15_000L, now, elapsed, freshness))
+        assertTrue(tail.wake(elapsed).send)
+        assertNull(tail.offer("secondary", now + 15_000L, now + 1_000L, elapsed + 1_000L, freshness))
+        assertNull(tail.offer("secondary", now + 14_000L, now + 1_000L, elapsed + 1_000L, freshness))
+        assertFalse(tail.wake(elapsed + interval).send)
     }
 
     @Test fun monotonicThrottleSurvivesWallClockRollbackWithoutBlockingFreshReading() {

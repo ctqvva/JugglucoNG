@@ -12,15 +12,16 @@ internal class WearTailPushCoalescer(private val intervalMs: Long) {
     /** Returns the delay for a new executor task, or null when no new task is needed. */
     @Synchronized
     fun offer(sensor: String, sampleMs: Long, nowMs: Long, elapsedMs: Long, freshForMs: Long): Long? {
-        if (sensor.isBlank() || sampleMs <= 0L || sampleMs > nowMs || freshForMs <= 0L ||
-            nowMs - sampleMs > freshForMs
-        ) return null
+        if (sensor.isBlank() || !WearLiveTimeWindow.isFresh(sampleMs, nowMs, freshForMs)) return null
         val sampleSec = sampleMs / 1000L
         // The wire truncates milliseconds. A repeated callback for the same sample
-        // must not schedule another tail. After a wall-clock rollback a formerly
-        // offered timestamp can be in the future; do not make that a permanent gate.
+        // must not schedule another tail, including an accepted clock-skewed end.
+        // After a larger wall-clock rollback the prior end may be beyond the
+        // live window; do not make that a permanent gate.
         val previous = offeredWireSeconds[sensor]
-        if (previous != null && previous <= nowMs / 1000L && sampleSec <= previous) return null
+        if (previous != null && previous <= WearLiveTimeWindow.latestAllowedMs(nowMs) / 1000L &&
+            sampleSec <= previous
+        ) return null
         offeredWireSeconds.remove(sensor)
         offeredWireSeconds[sensor] = sampleSec
         if (offeredWireSeconds.size > 32) offeredWireSeconds.remove(offeredWireSeconds.keys.first())
