@@ -197,6 +197,135 @@ class SibionicsExportModeTests {
     }
 
     @Test
+    fun warmupProvisionedCallbackDurablyAdoptsFirstPeerContinuation() {
+        val registry = SibionicsRegistry
+        val context = Applic.app
+        val start = System.currentTimeMillis() - 15 * 60_000L
+        val initialSetup = registry.localHandoffSetup(context, sensor)
+        val record = "$sensor||test|${initialSetup.variant.id}|${initialSetup.shortCode}||"
+        fun payload(anchor: Long, cursor: Int, state: ByteArray? = null, code: String = initialSetup.shortCode): ByteArray {
+            val entries = org.json.JSONArray()
+            fun entry(key: String, type: String, value: Any) {
+                entries.put(org.json.JSONObject().put("prefs", "tk.glucodata_preferences")
+                    .put("key", key).put("type", type).put("value", value))
+            }
+            entry("sibionics_managed_start_time_$sensor", "long", anchor)
+            entry("sibionics_managed_last_index_$sensor", "int", cursor)
+            if (state != null) entry("sibionics_managed_algorithm_state_$sensor", "string", java.util.Base64.getEncoder().encodeToString(state))
+            entry("sibionics_managed_short_code_$sensor", "string", code)
+            entry("sibionics_managed_variant_$sensor", "string", initialSetup.variant.id)
+            entry("sibionics_managed_algorithm_selection_$sensor", "int", initialSetup.selection.storageId)
+            entry("sibionics_managed_sensors", "stringSet", org.json.JSONArray(listOf(record.replace(initialSetup.shortCode, code))))
+            return org.json.JSONObject().put("version", 1).put("takeover", true).put("refresh", true)
+                .put("managedSensorId", sensor).put("entries", entries).toString().toByteArray()
+        }
+        fun apply(bytes: ByteArray) = ManagedSensorHandoff.applyIncomingChecked(context, bytes, true)
+        fun ready(bytes: ByteArray) = ManagedSensorHandoff.sibionicsCheckpointReady(context, sensor,
+            org.json.JSONObject(bytes.toString(Charsets.UTF_8)).getJSONArray("entries"))
+        fun restored(): SibionicsBleManager = (registry.createRestoredCallback(context, sensor, 0L) as SibionicsBleManager)
+            .also { drivers += it; SensorBluetooth.gattcallbacks.add(it) }
+        fun field(name: String) = SibionicsBleManager::class.java.getDeclaredField(name).apply { isAccessible = true }
+        assertTrue(apply(payload(0L, 0)))
+        val callback = restored()
+        assertEquals(0L, field("startTimeMs").getLong(callback))
+        assertEquals(0, field("lastIndex").getInt(callback))
+        val setup = registry.localHandoffSetup(context, sensor)
+        val source = tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext(sensor)
+        source.configure(setup.shortCode, tk.glucodata.drivers.sibionics.SibionicsSensitivity.sensitivityFor(
+            setup.shortCode, setup.variant, setup.probeCode), setup.variant, setup.selection)
+        fun input(index: Int) = source.process(rawMmol = 6f, temperatureC = 34f, index = index,
+            mode = tk.glucodata.drivers.sibionics.SibionicsAlgorithmMode.REPLAY,
+            impedance = 2900f, eventTimeMs = start + index * 60_000L)
+        (1..14).forEach { input(it) }
+        assertTrue(source.hasExactContinuation(15))
+        val state = source.snapshot()
+        val continuation = payload(start, 15, state)
+        // An unknown anchor alone is not permission to replace local progress;
+        // staging checks both the running driver and its durable cursor.
+        field("startupRecoveryIndex").setInt(callback, 12)
+        assertEquals(false, apply(continuation))
+        field("startupRecoveryIndex").setInt(callback, 0)
+        registry.saveLastIndex(context, sensor, 12)
+        assertEquals(false, apply(continuation))
+        registry.saveLastIndex(context, sensor, 0)
+        field("startTimeMs").setLong(callback, start + 60_000L)
+        assertEquals(false, apply(continuation))
+        field("startTimeMs").setLong(callback, 0L)
+        registry.saveStartTimeMs(context, sensor, start + 60_000L)
+        assertEquals(false, apply(continuation))
+        registry.clearStartTimeMs(context, sensor)
+        assertEquals(null, registry.loadPendingHandoffCheckpoint(context, sensor))
+        // Initially a fresh peer should be accepted only as a durable stage.
+        assertTrue(apply(continuation))
+        assertTrue(ready(continuation))
+        assertEquals(0L, registry.loadStartTimeMs(context, sensor))
+        assertEquals(0, registry.loadLastIndex(context, sensor))
+        assertEquals(0L, field("startTimeMs").getLong(callback))
+        assertEquals(0, field("lastIndex").getInt(callback))
+        assertEquals(start, registry.loadPendingHandoffCheckpoint(context, sensor)?.startMs)
+        assertTrue(state.contentEquals(registry.loadPendingHandoffCheckpoint(context, sensor)?.state!!))
+        // A contradictory anchor or setup cannot replace the accepted stage.
+        assertEquals(false, apply(payload(start + 60_000L, 16, state)))
+        assertEquals(false, apply(payload(start, 16, state, "DIFFERENT")))
+        assertEquals(false, ready(payload(start + 60_000L, 16, state)))
+        assertEquals(false, ready(payload(start, 16, state)))
+        assertTrue(apply(payload(start, 12, state)))
+        assertEquals(15, registry.loadPendingHandoffCheckpoint(context, sensor)?.nextIndex)
+        // Recreate the callback while the active anchor and cursor are still zero.
+        SensorBluetooth.gattcallbacks.remove(callback)
+        callback.close()
+        drivers.remove(callback)
+        val watch = restored()
+        assertEquals(0L, field("startTimeMs").getLong(watch))
+        assertTrue(ready(continuation))
+        watch.connectDevice(0)
+        assertEquals(start, field("startTimeMs").getLong(watch))
+        assertEquals(15, field("lastIndex").getInt(watch))
+        assertEquals(start, registry.loadStartTimeMs(context, sensor))
+        assertEquals(15, registry.loadLastIndex(context, sensor))
+        assertTrue(state.contentEquals(registry.loadAlgorithmState(context, sensor)!!))
+        assertEquals(null, registry.loadPendingHandoffCheckpoint(context, sensor))
+        assertTrue(ready(continuation))
+        assertEquals(null, SensorOwnershipRuntime.localReadingArrivalMs(sensor, start + 14 * 60_000L))
+        val algorithm = field("algorithm").get(watch) as tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext
+        assertTrue(algorithm.hasExactContinuation(15))
+        assertEquals(input(15), algorithm.process(rawMmol = 6f, temperatureC = 34f, index = 15,
+            mode = tk.glucodata.drivers.sibionics.SibionicsAlgorithmMode.REPLAY,
+            impedance = 2900f, eventTimeMs = start + 15 * 60_000L), 0f)
+        assertEquals(false, apply(payload(start + 60_000L, 16, source.snapshot())))
+        assertEquals(start, registry.loadStartTimeMs(context, sensor))
+    }
+
+    @Test
+    fun warmupCheckpointCannotOverwriteLocalSessionEstablishedBeforeConnect() {
+        val registry = SibionicsRegistry
+        val context = Applic.app
+        val start = System.currentTimeMillis() - 15 * 60_000L
+        val setup = registry.localHandoffSetup(context, sensor)
+        val callback = driver().also { it.restoreFromPersistence(context) }
+        SensorBluetooth.gattcallbacks.add(callback)
+        val checkpoint = SibionicsRegistry.HandoffCheckpoint(start, 15, null, setup)
+        assertTrue(callback.stageHandoffCheckpoint(checkpoint))
+        // Between setup and the next connection, the local collector can
+        // durably establish its own session. The stage must not change it.
+        SensorBluetooth.gattcallbacks.remove(callback)
+        callback.close()
+        drivers.remove(callback)
+        val localStart = start + 60_000L
+        registry.saveStartTimeMs(context, sensor, localStart)
+        registry.saveLastIndex(context, sensor, 4)
+        val restarted = driver().also { it.restoreFromPersistence(context) }
+        SensorBluetooth.gattcallbacks.add(restarted)
+        restarted.connectDevice(0)
+        fun field(name: String) = SibionicsBleManager::class.java.getDeclaredField(name).apply { isAccessible = true }
+        assertEquals(localStart, field("startTimeMs").getLong(restarted))
+        assertEquals(4, field("lastIndex").getInt(restarted))
+        assertEquals(localStart, registry.loadStartTimeMs(context, sensor))
+        assertEquals(4, registry.loadLastIndex(context, sensor))
+        assertEquals(null, registry.loadPendingHandoffCheckpoint(context, sensor))
+    }
+
+    @Test
     fun exactAdaptiveHandoffPrioritizesActualLivePollOverOptionalJournalRebuild() {
         val registry = SibionicsRegistry
         val context = Applic.app
