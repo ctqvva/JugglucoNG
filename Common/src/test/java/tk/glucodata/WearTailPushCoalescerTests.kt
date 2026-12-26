@@ -27,13 +27,13 @@ class WearTailPushCoalescerTests {
         val tail = WearTailPushCoalescer(interval, 4)
         assertEquals(0L, tail.offer("primary", now, now, elapsed, freshness))
         assertNull(tail.offer("secondary", now, now, elapsed, freshness))
-        assertEquals(listOf("primary", "secondary"), tail.takeReady(elapsed))
+        assertEquals(listOf("primary", "secondary"), tail.takeReady(elapsed).map { it.serial })
         assertFalse(tail.wake(elapsed).sensors.isNotEmpty())
         assertEquals(interval - 1, tail.offer("secondary", now + 1_000L, now + 1_000L, elapsed + 1, freshness))
         val early = tail.wake(elapsed + interval - 1)
         assertFalse(early.sensors.isNotEmpty())
         assertEquals(1L, early.delayMs)
-        assertEquals(listOf("secondary"), tail.takeReady(elapsed + interval))
+        assertEquals(listOf("secondary"), tail.takeReady(elapsed + interval).map { it.serial })
         assertFalse(tail.wake(elapsed + interval).sensors.isNotEmpty())
     }
 
@@ -47,7 +47,7 @@ class WearTailPushCoalescerTests {
         assertNull(tail.offer("secondary", now - 60_000L, now + 10_000L, elapsed + 10_000L, freshness))
         // A live request already near expiry is delayed by the throttle; once
         // stale it is no longer a reason to run radio work, and it cannot loop.
-        assertEquals(interval - 10_000L, tail.offer("primary", now - freshness + 11_000L,
+        assertNull( tail.offer("primary", now - freshness + 11_000L,
             now + 10_000L, elapsed + 10_000L, freshness))
         assertFalse(tail.wake(elapsed + interval).sensors.isNotEmpty())
         assertFalse(tail.wake(elapsed + interval * 2).sensors.isNotEmpty())
@@ -66,6 +66,40 @@ class WearTailPushCoalescerTests {
         val second = tail.wake(elapsed + interval)
         assertEquals(listOf("Lane-C"), second.sensors)
         assertNull(second.delayMs)
+    }
+
+    @Test fun failuresKeepOwnDeadlineAndRetryOnlyUnsentLanes() {
+        val tail = WearTailPushCoalescer(interval, 4)
+        tail.offer("Primary", now, now, elapsed, freshness)
+        tail.offer("Secondary", now, now, elapsed, freshness)
+        val first = tail.wake(elapsed)
+        assertEquals(interval, tail.complete(first.attempts, setOf(first.attempts[0]), true, elapsed))
+        for (i in 1..7) {
+            val at = elapsed + i * interval
+            val wake = tail.wake(at)
+            assertEquals(listOf("Secondary"), wake.sensors)
+            assertFalse(wake.attempts.single().includeRoster)
+            // Duplicate accepted seconds do not renew the original deadline.
+            assertNull(tail.offer("secondary", now, now + i * interval, at, freshness))
+            assertEquals(if (i == 7) null else interval,
+                tail.complete(wake.attempts, emptySet(), true, at))
+        }
+        assertTrue(tail.wake(elapsed + 8 * interval).sensors.isEmpty())
+    }
+
+    @Test fun olderCompletionCannotConsumeOrRequeueNewerOfferDuringSend() {
+        val tail = WearTailPushCoalescer(interval, 4)
+        tail.offer("Secondary", now, now, elapsed, freshness)
+        val first = tail.wake(elapsed).attempts.single()
+        tail.offer("secondary", now + 1000L, now + 1000L, elapsed + 1000L, freshness)
+        assertFalse(tail.isCurrent(first, elapsed + 1000L))
+        tail.complete(listOf(first), setOf(first), true, elapsed + 2000L)
+        val second = tail.wake(elapsed + interval).attempts.single()
+        assertEquals(now / 1000L + 1, second.wireSec)
+        tail.complete(listOf(first), emptySet(), false, elapsed + interval)
+        assertTrue(tail.isCurrent(second, elapsed + interval))
+        tail.complete(listOf(second), setOf(second), true, elapsed + interval)
+        assertTrue(tail.wake(elapsed + 2 * interval).sensors.isEmpty())
     }
 
     @Test fun smallSkewDoesNotDropOrDuplicateAnAcceptedTail() {

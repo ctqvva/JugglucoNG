@@ -3,8 +3,17 @@ package tk.glucodata
 /** Coalesce live history work without losing the source lanes or extending their freshness. */
 internal class WearTailPushCoalescer(private val intervalMs: Long, private val maxBatch: Int) {
     init { require(maxBatch > 0) }
-    data class Wake(val sensors: List<String>, val delayMs: Long? = null)
-    private data class Offer(val serial: String, val wireSec: Long, var pendingUntil: Long)
+    // Distinct attempt identity also fences completion against a replaced wire
+    // generation (including equal seconds accepted after wall-clock correction).
+    class Attempt internal constructor(val serial: String, val wireSec: Long, val includeRoster: Boolean)
+    data class Wake(val attempts: List<Attempt>, val delayMs: Long? = null) {
+        val sensors: List<String> get() = attempts.map { it.serial }
+    }
+    private class Offer(val serial: String, val wireSec: Long, val deadline: Long) {
+        var pending = true
+        var includeRoster = true
+        var inFlight: Attempt? = null
+    }
 
     private val offers = LinkedHashMap<String, Offer>()
     private var nextAtMs = 0L
@@ -31,20 +40,55 @@ internal class WearTailPushCoalescer(private val intervalMs: Long, private val m
     }
 
     private fun scheduleIfNeeded(elapsedMs: Long): Long? {
-        if (wakeScheduled || offers.values.none { it.pendingUntil >= elapsedMs }) return null
+        val at = maxOf(nextAtMs, elapsedMs)
+        if (wakeScheduled || offers.values.none { it.pending && it.deadline >= at }) return null
         wakeScheduled = true
         return (nextAtMs - elapsedMs).coerceAtLeast(0L)
     }
 
     /** A deep history send may satisfy the pending tail between chunks. */
     @Synchronized
-    fun takeReady(elapsedMs: Long): List<String> {
+    fun takeReady(elapsedMs: Long): List<Attempt> {
         if (elapsedMs < nextAtMs) return emptyList()
-        val ready = offers.values.filter { it.pendingUntil >= elapsedMs }.take(maxBatch)
+        val ready = offers.values.filter { it.pending && it.deadline >= elapsedMs }.take(maxBatch)
         if (ready.isEmpty()) return emptyList()
-        ready.forEach { it.pendingUntil = -1L }
         nextAtMs = elapsedMs + intervalMs
-        return ready.map { it.serial }
+        return ready.map {
+            it.pending = false
+            Attempt(it.serial, it.wireSec, it.includeRoster).also { attempt -> it.inFlight = attempt }
+        }
+    }
+
+    @Synchronized
+    fun isCurrent(attempt: Attempt, elapsedMs: Long): Boolean =
+        offers[attempt.serial.lowercase(java.util.Locale.ROOT)]?.let {
+            it.inFlight === attempt && it.deadline >= elapsedMs
+        } == true
+
+    /**
+     * Completion is a transport result, never a peer storage acknowledgement.
+     * Retain unsent lanes until their original deadline. Duplicates cannot
+     * extend it, and an old attempt cannot clear a newer accepted sample.
+     */
+    @Synchronized
+    fun complete(
+        attempted: List<Attempt>, settled: Set<Attempt>, rosterServed: Boolean, elapsedMs: Long,
+    ): Long? {
+        attempted.forEach { attempt ->
+            val key = attempt.serial.lowercase(java.util.Locale.ROOT)
+            val item = offers[key] ?: return@forEach
+            if (item.inFlight !== attempt) return@forEach
+            item.inFlight = null
+            if (attempt !in settled && item.deadline >= elapsedMs) {
+                item.pending = true
+                item.includeRoster = item.includeRoster && !rosterServed
+                // Other pending lanes (including batch overflow) get a turn
+                // before retrying this one. The global cadence is unchanged.
+                offers.remove(key)
+                offers[key] = item
+            }
+        }
+        return scheduleIfNeeded(elapsedMs)
     }
 
     /** A scheduled task may find its tail already sent by an interleaved history transfer. */
