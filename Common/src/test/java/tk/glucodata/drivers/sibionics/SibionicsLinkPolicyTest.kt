@@ -96,9 +96,27 @@ class SibionicsLinkPolicyTest {
     @Test
     fun streamingMatchesThePreviousHeaderRules() {
         assertEquals(SibionicsLinkView.CONNECTED, view(SibionicsLinkPhase.STREAMING, hasLiveReading = true))
-        assertEquals(SibionicsLinkView.HISTORY, view(SibionicsLinkPhase.STREAMING, historyShowable = true))
+        assertEquals(SibionicsLinkView.HISTORY,
+            view(SibionicsLinkPhase.STREAMING, inHistoryTransfer = true, historyShowable = true))
         assertEquals(SibionicsLinkView.CONNECTED, view(SibionicsLinkPhase.STREAMING, hasAnyReading = true))
         assertEquals(SibionicsLinkView.WAITING_FOR_DATA, view(SibionicsLinkPhase.STREAMING))
+    }
+
+    @Test
+    fun endedOrStalledHistoryWithStaleEstimateWaitsForCurrentReading() {
+        // A terminal/stale history transfer can leave an overestimated total
+        // (e.g. 503 / 504); having an old reading does not make it live.
+        assertEquals(SibionicsLinkView.WAITING_FOR_DATA,
+            view(SibionicsLinkPhase.STREAMING, inHistoryTransfer = false,
+                historyShowable = true, hasAnyReading = true))
+        assertEquals(SibionicsLinkView.CONNECTING,
+            view(SibionicsLinkPhase.IDLE, SibionicsIdleReason.RECONNECT_SCHEDULED,
+                inHistoryTransfer = false, historyShowable = true, hasAnyReading = true))
+        assertEquals(SibionicsLinkView.HISTORY,
+            view(SibionicsLinkPhase.STREAMING, inHistoryTransfer = true,
+                historyShowable = true, hasAnyReading = true))
+        assertEquals(SibionicsLinkView.CONNECTED,
+            view(SibionicsLinkPhase.STREAMING, historyShowable = true, hasLiveReading = true))
     }
 
     @Test

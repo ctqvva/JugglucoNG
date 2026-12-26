@@ -693,6 +693,7 @@ class SibionicsBleManager(
         rebuildGeneration++
         if (wipeData) sampleJournal?.clear()
         Applic.app?.let {
+            if (wipeData) SibionicsPeerTimeline.clearForSensor(it, SerialNumber)
             SibionicsRegistry.removeSensor(
                 context = it,
                 sensorId = SerialNumber,
@@ -708,6 +709,7 @@ class SibionicsBleManager(
     override fun removeManagedPersistence(context: Context) {
         if (!preserveResumeStateOnRemoval) {
             SibionicsSampleJournal(sampleJournalFile(context, SerialNumber)).clear()
+            SibionicsPeerTimeline.clearForSensor(context, SerialNumber)
         }
         SibionicsRegistry.removeSensor(
             context = context,
@@ -1455,6 +1457,16 @@ class SibionicsBleManager(
         writeCommand(packet, "chinese-data-request", retryWhenBusy = true)
     }
 
+    /** Only this driver’s raw BLE observations can annotate its synced history. */
+    internal fun wearSequenceTimes(requestedSeconds: Set<Long>): SibionicsPeerTimes? {
+        if (protocolMode != SibionicsConstants.ProtocolMode.CHINESE) return null
+        val session = startTimeMs
+        val generation = rebuildGeneration
+        val samples = sampleJournal?.samplesAtSeconds(requestedSeconds, variant.ordinal) ?: return null
+        return SibionicsPeerTimeline.fromJournal(session, samples, requestedSeconds)
+            ?.takeIf { session == startTimeMs && generation == rebuildGeneration }
+    }
+
     private fun processChineseEntries(entries: List<SibionicsProtocol.ChineseEntry>) {
         if (entries.isEmpty()) {
             publishStatus()
@@ -1462,22 +1474,34 @@ class SibionicsBleManager(
         }
         observeCalibrationRevision()
         val now = System.currentTimeMillis()
-        val ordered = entries.sortedBy { it.index }.map { entry ->
+        val packetTimes = entries.sortedBy { it.index }.map { entry ->
             entry to sanitizeSampleTime(entry.eventTimeMs(now))
         }
-        val sessionSamples = ordered.map { (entry, eventMs) ->
-            SibionicsSessionPolicy.SessionSample(entry.index, eventMs, entry.isLive)
-        }
-        if (!checkSessionRestart(sessionSamples)) return
+        if (restartDownloadPending) return
+        // A retransmitted Chinese record gets a different receipt-relative time.
+        // Read exact-index evidence before classifying a session restart, which
+        // would irreversibly clear it. Never extrapolate an unseen index's date.
+        val peerTimes = Applic.app?.let { context ->
+            runCatching { SibionicsPeerTimeline.resolve(SibionicsPeerTimeline.fileFor(context, SerialNumber, startTimeMs), startTimeMs, entries, now) }
+                .onFailure { Log.stack(SibionicsConstants.TAG, "read peer timestamp evidence", it) }.getOrNull()
+        }.orEmpty()
+        val localSamples = entries.mapNotNull { entry -> sampleJournal?.sampleFor(entry.index)?.let { entry.index to it } }.toMap()
+        val knownCursor = if (algorithmRehydrating) maxOf(lastIndex, rehydrationTargetIndex) else lastIndex
+        val plan = SibionicsPeerTimeline.planChineseBatch(
+            packetTimes, localSamples, peerTimes, variant.ordinal, startTimeMs, knownCursor,
+            latestReadingTimeMs, algorithmRehydrating, now,
+        )
+        if (!applySessionRestart(plan.sessionSamples, knownCursor, plan.restartedAtMs)) return
+        val ordered = plan.ordered
         // Counted after the session check, so a restart's reset of the counters
         // does not wipe the page that proved it.
         updateChineseHistoryProgress(ordered.map { (entry, _) -> entry })
         // Every page is journal input, including ones behind the cursor: a
         // backfill fetches exactly those, and the journal de-duplicates by index.
-        sampleJournal?.appendAll(ordered.map { (entry, eventMs) ->
+        sampleJournal?.appendAll(ordered.map { (entry, time) ->
             SibionicsSourceSample(
                 index = entry.index,
-                timestampMs = eventMs,
+                timestampMs = time.timestampMs,
                 rawMmol = entry.rawMmol,
                 temperatureC = entry.temperatureC,
                 impedance = entry.rawImpedance.toFloat(),
@@ -1485,26 +1509,26 @@ class SibionicsBleManager(
             )
         })
         val emitted = ordered
-            .mapNotNull { (entry, eventMs) ->
+            .mapNotNull { (entry, time) ->
                 processEntry(
                     index = entry.index,
                     rawMmol = entry.rawMmol,
                     rawMgdl = entry.rawMgdl,
                     temperatureC = entry.temperatureC,
                     impedance = entry.rawImpedance.toFloat(),
-                    eventMs = eventMs,
-                    live = entry.isLive,
+                    eventMs = time.timestampMs,
+                    live = time.live,
                 )
             }
         flushAlgorithmCheckpointIfDirty()
         storeAndPublish(emitted)
         maybeScheduleInitialLocalRebuild()
-        val hasLive = ordered.any { (entry, _) -> entry.isLive }
-        if (!hasLive) {
+        val hasLive = ordered.any { (_, time) -> time.live }
+        if (!plan.reachedHistoryEnd) {
             historyTransferActive = true
             lastHistoryPageMs = System.currentTimeMillis()
         }
-        updateHistoryStatus(resultHasLive = hasLive)
+        updateHistoryStatus(resultHasLive = hasLive, reachedHistoryEnd = plan.reachedHistoryEnd)
         afterEntryBatch(hasLive)
     }
 
@@ -1597,7 +1621,12 @@ class SibionicsBleManager(
             lastSeenMs = latestReadingTimeMs,
             isRehydrating = algorithmRehydrating,
             nowMs = System.currentTimeMillis(),
-        ) ?: return true
+        )
+        return applySessionRestart(samples, knownCursor, restartedAtMs)
+    }
+
+    private fun applySessionRestart(samples: List<SibionicsSessionPolicy.SessionSample>, knownCursor: Int, restartedAtMs: Long?): Boolean {
+        if (restartedAtMs == null) return true
         Log.i(
             SibionicsConstants.TAG,
             "sensor session restarted: new start=$restartedAtMs previous start=$startTimeMs " +
@@ -1701,15 +1730,14 @@ class SibionicsBleManager(
     private fun isV120Current(entry: SibionicsProtocol.V120Entry, now: Long): Boolean =
         entry.eventTimeMs in (now - 90_000L)..(now + MAX_FUTURE_DRIFT_MS)
 
-    private fun updateHistoryStatus(resultHasLive: Boolean) {
-        if (resultHasLive) {
+    private fun updateHistoryStatus(resultHasLive: Boolean, reachedHistoryEnd: Boolean = resultHasLive) {
+        if (reachedHistoryEnd) {
             historyTransferActive = false
-            // Keep high priority through authentication and history recovery. Relax only once
-            // the sensor has delivered a current sample, otherwise large V120 history transfers
-            // become unnecessarily slow on conservative Android Bluetooth stacks.
+            // Keep high priority through authentication and history recovery. Relax once
+            // the backlog ends; on Chinese firmware this may be a repeated stale tail.
             settleConnectionPriority()
-            scheduleBatteryRefreshAfterStreaming()
         }
+        if (resultHasLive) scheduleBatteryRefreshAfterStreaming()
         publishStatus()
     }
 
@@ -2255,6 +2283,7 @@ class SibionicsBleManager(
         rebuildGeneration++
         synchronized(algorithmLock) { algorithm.reset() }
         sampleJournal?.clear()
+        Applic.app?.let { SibionicsPeerTimeline.clearForSensor(it, SerialNumber) }
         lastIndex = 0
         lastIndexDirty = true
         algorithmStateDirty = true
@@ -2965,8 +2994,7 @@ class SibionicsBleManager(
             sensorDetailTelemetry = detailTelemetry(),
             isVendorPaired = true,
             isVendorConnected = mBluetoothGatt != null && phase == Phase.STREAMING,
-            catchingUp = (historyTransferActive || algorithmRehydrating) &&
-                System.currentTimeMillis() - historyGrewAtMs < CATCH_UP_GROWTH_WINDOW_MS,
+            catchingUp = hasProgressingHistory(),
             sensorRemainingHours = remainingHours(),
             sensorAgeHours = ageHours(),
             batteryPercent = if (variant == SibionicsConstants.Variant.SIBIONICS2) lastBatteryPercent else -1,
@@ -2980,13 +3008,19 @@ class SibionicsBleManager(
         (Applic.app?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled
     }.getOrNull() ?: true
 
+    // Presentation only; never clear transfer flags or change the request
+    // cursor/retry policy because of a stale progress counter.
+    private fun hasProgressingHistory(): Boolean =
+        (historyTransferActive || algorithmRehydrating) &&
+            System.currentTimeMillis() - historyGrewAtMs in 0L until CATCH_UP_GROWTH_WINDOW_MS
+
     private fun currentLinkView(): SibionicsLinkView = SibionicsLinkPolicy.view(
         phase = phase,
         idleReason = idleReason,
         paused = uiPaused || stop,
         bluetoothOn = bluetoothEnabled(),
         restoring = startupRecoveryRunning,
-        inHistoryTransfer = historyTransferActive || algorithmRehydrating,
+        inHistoryTransfer = hasProgressingHistory(),
         historyShowable = SibionicsSessionPolicy.shouldShowHistoryProgress(
             historyReceivedCount,
             historyTotalCount,
