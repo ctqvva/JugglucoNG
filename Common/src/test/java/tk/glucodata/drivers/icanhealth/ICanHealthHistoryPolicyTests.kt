@@ -232,4 +232,35 @@ class ICanHealthHistoryPolicyTests {
             sequences, stored, deleted, 300, anchor, 3,
         ))
     }
+
+    private fun recovered(sequence: Int, timestampMs: Long, glucose: Float = 58f) =
+        ICanHealthHistoryReading(sequence, timestampMs, glucose)
+
+    @Test
+    fun theNewestRecoveredReadingReplacesAnOlderLiveOne() {
+        val now = 1_800_000_000_000L
+        val picked = ICanHealthHistoryPolicy.newerCurrentReading(
+            listOf(recovered(69, now - 60_000L), recovered(66, now - 240_000L)), now - 300_000L, now, 330_000L)
+        org.junit.Assert.assertEquals(69, picked?.sequenceNumber)
+    }
+
+    @Test
+    fun recoveredReadingsNeverReplaceANewerOrEqualLiveOne() {
+        val now = 1_800_000_000_000L
+        val batch = listOf(recovered(66, now - 120_000L))
+        org.junit.Assert.assertNull(ICanHealthHistoryPolicy.newerCurrentReading(batch, now - 60_000L, now, 330_000L))
+        org.junit.Assert.assertNull(ICanHealthHistoryPolicy.newerCurrentReading(batch, now - 120_000L, now, 330_000L))
+    }
+
+    @Test
+    fun staleFutureAndInvalidRecoveredReadingsAreNotCurrent() {
+        val now = 1_800_000_000_000L
+        fun pick(reading: ICanHealthHistoryReading) =
+            ICanHealthHistoryPolicy.newerCurrentReading(listOf(reading), 0L, now, 330_000L)
+        org.junit.Assert.assertNotNull(pick(recovered(3, now - 330_000L)))
+        org.junit.Assert.assertNull(pick(recovered(3, now - 330_001L)))
+        org.junit.Assert.assertNull(pick(recovered(3, now + 1L)))
+        org.junit.Assert.assertNull(pick(recovered(3, now, Float.NaN)))
+        org.junit.Assert.assertNull(pick(recovered(3, now, 0f)))
+    }
 }

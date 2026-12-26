@@ -34,6 +34,20 @@ internal object ICanHealthHistoryPolicy {
     private const val OLD_SLOT_BASE_MS = 30 * 60_000L
     private const val OLD_SLOT_MAX_MS = 24 * 60 * 60_000L
 
+    /**
+     * The recovered reading that should become the driver's current one, or null when the
+     * reading it already holds is as new or the recovered ones are no longer current.
+     */
+    fun newerCurrentReading(
+        recovered: List<ICanHealthHistoryReading>,
+        currentTimestampMs: Long,
+        nowMs: Long,
+        maxAgeMs: Long,
+    ): ICanHealthHistoryReading? = recovered
+        .filter { it.glucoseMgdl.isFinite() && it.glucoseMgdl > 0f && nowMs - it.timestampMs in 0L..maxAgeMs }
+        .maxByOrNull { it.timestampMs }
+        ?.takeIf { it.timestampMs > currentTimestampMs }
+
     fun nativeSlotFits(originSec: Long, readingSec: Long, capacity: Int): Boolean =
         originSec > 0L && readingSec >= originSec && capacity > 0 &&
             (readingSec - originSec) / 60L < capacity

@@ -61,4 +61,11 @@ class FullScreenIntentReadinessTests {
     fun checkNeverRunsBelowAndroid14() {
         assertFalse(FullScreenIntentReadiness.shouldCheck(33, true))
     }
+
+    @Test
+    fun overlayIsAskedForOnlyWhenAnAlarmScreenNeedsIt() {
+        assertTrue(FullScreenIntentReadiness.alarmsNeedOverlay(29, true))
+        assertFalse(FullScreenIntentReadiness.alarmsNeedOverlay(28, true))
+        assertFalse(FullScreenIntentReadiness.alarmsNeedOverlay(34, false))
+    }
 }

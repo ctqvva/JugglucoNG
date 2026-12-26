@@ -1017,7 +1017,10 @@ private fun isDndOverrideEnabledForAnyAlert(): Boolean {
 private fun overlayItem(context: Context): CgmReadinessItem? {
     val prefs = context.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
     val enabled = prefs.getBoolean(FloatingSettingsRepository.KEY_ENABLED, false)
-    if (!enabled) {
+    // One permission serves both uses, so it gets one row. Alarms are the more important one.
+    val alarmsNeedIt = FullScreenIntentReadiness.alarmsNeedOverlay(
+        Build.VERSION.SDK_INT, isFullScreenDeliveryEnabledForAnyAlert())
+    if (!enabled && !alarmsNeedIt) {
         return CgmReadinessItem(
             id = "overlay",
             titleRes = R.string.cgm_readiness_overlay_title,
@@ -1030,11 +1033,16 @@ private fun overlayItem(context: Context): CgmReadinessItem? {
     val ready = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
     return CgmReadinessItem(
         id = "overlay",
-        titleRes = R.string.cgm_readiness_overlay_title,
-        detailRes = if (ready) {
-            R.string.cgm_readiness_overlay_ready_detail
+        titleRes = if (alarmsNeedIt) {
+            R.string.cgm_readiness_alarm_over_apps_title
         } else {
-            R.string.cgm_readiness_overlay_detail
+            R.string.cgm_readiness_overlay_title
+        },
+        detailRes = when {
+            alarmsNeedIt && ready -> R.string.cgm_readiness_alarm_over_apps_ready_detail
+            alarmsNeedIt -> R.string.cgm_readiness_alarm_over_apps_detail
+            ready -> R.string.cgm_readiness_overlay_ready_detail
+            else -> R.string.cgm_readiness_overlay_detail
         },
         status = if (ready) CgmReadinessStatus.Ready else CgmReadinessStatus.Warning,
         icon = Symbols.PhoneAndroidFilled,

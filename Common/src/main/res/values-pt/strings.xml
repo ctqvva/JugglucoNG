@@ -1884,6 +1884,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="cgm_readiness_exact_alarm_title">Alarmes exatos</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Agendamento de alarmes exatos permitido.</string>
     <string name="cgm_readiness_exact_alarm_detail">Permita alarmes exatos para lembretes confiáveis, checagens de reconexão e alertas críticos.</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Sobrepor a outras apps</string>
+    <string name="cgm_readiness_alarm_over_apps_ready_detail">Os alarmes podem abrir em ecrã inteiro enquanto usa outra app.</string>
+    <string name="cgm_readiness_alarm_over_apps_detail">Sem esta permissão, um alarme aparece apenas como notificação enquanto usa outra app.</string>
     <string name="cgm_readiness_full_screen_title">Alarmes em ecrã inteiro</string>
     <string name="cgm_readiness_full_screen_ready_detail">Os alarmes podem acordar o ecrã bloqueado.</string>
     <string name="cgm_readiness_full_screen_detail">Sem esta permissão, os alarmes deixam de acordar o ecrã bloqueado e aparecem apenas como notificação. O Android pode retirá-la a cada atualização da app; verifique após atualizar.</string>

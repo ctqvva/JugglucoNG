@@ -402,6 +402,25 @@ class ICanHealthTimezoneRepairTests {
 
     private fun repaired() = prefs().getInt(ICanHealthConstants.PREF_HISTORY_TZ_REPAIR_PREFIX + sensor, 0) ==
         ICanHealthConstants.HISTORY_TIMEZONE_REPAIR_GENERATION
+
+    @Test fun aRecoveredReadingBecomesTheCurrentOneAsSoonAsItIsStored() {
+        val now = System.currentTimeMillis()
+        fun method(name: String, vararg types: Class<*>) =
+            ICanHealthBleManager::class.java.getDeclaredMethod(name, *types).apply { isAccessible = true }
+        prefs().edit().clear().commit()
+        method("rememberDriverCurrentReading", Float::class.java, Long::class.java).invoke(manager, 100f, now - 300_000L)
+        method("recordHistoryBackfillSample", Int::class.java, Long::class.java, Float::class.java, Float::class.java,
+            Float::class.java).invoke(manager, 66, now - 60_000L, 58f, Float.NaN, Float.NaN)
+        (ICanHealthBleManager::class.java.getDeclaredField("historyImport").apply { isAccessible = true }
+            .get(manager) as ICanHealthHistoryImport).completeTransfer()
+        try {
+            method("persistUnsavedHistory").invoke(manager)
+            assertEquals(1, plainStores)
+            assertEquals(now - 60_000L, manager.getCurrentSnapshot(330_000L)?.timeMillis)
+        } finally {
+            tk.glucodata.alerts.AlertRuntimeManager.resetForTests()
+        }
+    }
 }
 
 @Implements(value = Natives::class, callThroughByDefault = false)

@@ -2499,6 +2499,9 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
      <string name="cgm_readiness_exact_alarm_title">Alarmas exactas</string>
      <string name="cgm_readiness_exact_alarm_ready_detail">Programación de alarmas exactas permitida.</string>
      <string name="cgm_readiness_exact_alarm_detail">Permite las alarmas exactas para recibir a tiempo recordatorios, comprobaciones de reconexión y alertas críticas.</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Mostrar sobre otras apps</string>
+    <string name="cgm_readiness_alarm_over_apps_ready_detail">Las alarmas pueden abrirse a pantalla completa mientras usas otra app.</string>
+    <string name="cgm_readiness_alarm_over_apps_detail">Sin este permiso, una alarma solo aparece como notificación mientras usas otra app.</string>
      <string name="cgm_readiness_full_screen_title">Alarmas a pantalla completa</string>
      <string name="cgm_readiness_full_screen_ready_detail">Las alarmas pueden despertar la pantalla bloqueada.</string>
      <string name="cgm_readiness_full_screen_detail">Sin este permiso las alarmas ya no despiertan una pantalla bloqueada y solo se muestran como notificación. Android puede quitarlo de nuevo con cada actualización de la app, así que compruébalo tras actualizar.</string>

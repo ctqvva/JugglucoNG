@@ -2491,6 +2491,9 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="cgm_readiness_exact_alarm_title">Presné alarmy</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Plánovanie presných alarmov je povolené.</string>
     <string name="cgm_readiness_exact_alarm_detail">Povoľte presné alarmy na spoľahlivé pripomienky, kontroly opätovného pripojenia a časovo kritické upozornenia.</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Zobrazenie nad inými aplikáciami</string>
+    <string name="cgm_readiness_alarm_over_apps_ready_detail">Alarmy sa môžu otvoriť na celú obrazovku, keď používate inú aplikáciu.</string>
+    <string name="cgm_readiness_alarm_over_apps_detail">Bez tohto povolenia sa alarm zobrazí iba ako upozornenie, keď používate inú aplikáciu.</string>
     <string name="cgm_readiness_full_screen_title">Alarmy na celú obrazovku</string>
     <string name="cgm_readiness_full_screen_ready_detail">Alarmy môžu prebudiť uzamknutú obrazovku.</string>
     <string name="cgm_readiness_full_screen_detail">Bez tohto povolenia alarmy už neprebudia uzamknutú obrazovku a zobrazia sa len ako oznámenie. Android ho môže pri každej aktualizácii aplikácie znova odobrať, preto ho po aktualizácii skontrolujte.</string>

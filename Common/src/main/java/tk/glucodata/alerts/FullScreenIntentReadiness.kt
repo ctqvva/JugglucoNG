@@ -17,6 +17,13 @@ object FullScreenIntentReadiness {
     /** Build.VERSION_CODES.UPSIDE_DOWN_CAKE, kept as a plain int so tests need no Android stubs. */
     const val FIRST_ENFORCED_SDK = 34
 
+    /** Build.VERSION_CODES.Q: from here on a background activity start needs the overlay permission. */
+    const val FIRST_BACKGROUND_START_LIMIT_SDK = 29
+
+    /** While another app is in use the alarm screen can open by itself only with this permission. */
+    fun alarmsNeedOverlay(sdkInt: Int, anyAlertUsesFullScreen: Boolean): Boolean =
+        sdkInt >= FIRST_BACKGROUND_START_LIMIT_SDK && anyAlertUsesFullScreen
+
     fun isEnforced(sdkInt: Int): Boolean = sdkInt >= FIRST_ENFORCED_SDK
 
     fun usesFullScreenDelivery(config: AlertConfig): Boolean {

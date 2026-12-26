@@ -1873,6 +1873,9 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="cgm_readiness_exact_alarm_title">Allarmi esatti</string>
     <string name="cgm_readiness_exact_alarm_ready_detail">Pianificazione allarmi esatti consentita.</string>
     <string name="cgm_readiness_exact_alarm_detail">Consenti allarmi esatti per promemoria affidabili, controlli di riconnessione e avvisi urgenti.</string>
+    <string name="cgm_readiness_alarm_over_apps_title">Mostra sopra altre app</string>
+    <string name="cgm_readiness_alarm_over_apps_ready_detail">Gli allarmi possono aprirsi a schermo intero mentre usi un’altra app.</string>
+    <string name="cgm_readiness_alarm_over_apps_detail">Senza questo permesso un allarme appare solo come notifica mentre usi un’altra app.</string>
     <string name="cgm_readiness_full_screen_title">Allarmi a schermo intero</string>
     <string name="cgm_readiness_full_screen_ready_detail">Gli allarmi possono riattivare lo schermo bloccato.</string>
     <string name="cgm_readiness_full_screen_detail">Senza questa autorizzazione gli allarmi non riattivano più lo schermo bloccato e compaiono solo come notifica. Android può revocarla a ogni aggiornamento dell’app: controllala dopo gli aggiornamenti.</string>
