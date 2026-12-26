@@ -18,6 +18,20 @@ class SensorOwnershipPolicyTests {
     private val yieldWindow = 3L * 60L * 1000L
     private val yieldRetry = 15L * 60L * 1000L
 
+    @Test fun recentReceiptCannotHideActiveDirectRetryOrConnectionOnlyFallback() {
+        val freshFor = 330_000L
+        val sample = now - 60_000L
+        val arrival = now - 50_000L
+        assertTrue(hasConfirmedPhoneFallback(true, sample, arrival, now, freshFor))
+        // Same saved receipt while the phone has just stood down for the watch.
+        assertFalse(hasConfirmedPhoneFallback(false, sample, arrival, now, freshFor))
+        // GATT resumed but no accepted reading, or only an old history sample.
+        assertFalse(hasConfirmedPhoneFallback(true, null, null, now, freshFor))
+        assertFalse(hasConfirmedPhoneFallback(true, now - 2 * freshFor, arrival, now, freshFor))
+        assertFalse(hasConfirmedPhoneFallback(true, sample, now - 2 * freshFor, now, freshFor))
+    }
+
+
     private fun decide(
         isPhone: Boolean = true,
         intent: Intent = Intent.TAKE,
@@ -35,6 +49,26 @@ class SensorOwnershipPolicyTests {
         peerSilentAfterMs = silentAfter,
         yieldUntilMs = yieldUntilMs,
     )
+
+    @Test
+    fun radioOnlyWatchCannotCompleteDirectHandoverOrKeepPhoneOffAfterTimeout() {
+        val linkOnly = PeerReport(owns = true, lastReadingMs = 0, receivedAtMs = now)
+        val window = resolveYieldWindow(Intent.YIELD, linkOnly.hasReadingProof, false, null, now, 180_000, 900_000)
+        fun reads(t: Long, report: PeerReport) = SensorOwnershipPolicy.shouldReadLocally(
+            true, Intent.YIELD, false, 0, report, t, 300_000, window.deadlineMs,
+        )
+        assertFalse(reads(now + 179_999, linkOnly))
+        assertTrue(reads(now + 180_000, linkOnly))
+        assertFalse(reads(now + 180_000, linkOnly.copy(lastReadingMs = now + 180_000)))
+    }
+
+    @Test
+    fun legacyWatchClaimCanRearmAnEligiblePhoneWithoutOverridingAnUnrelatedRadioOff() {
+        assertTrue(shouldRestorePhoneCompanionRadio(true, -1))
+        assertTrue(shouldRestorePhoneCompanionRadio(false, 1))
+        assertFalse(shouldRestorePhoneCompanionRadio(false, -1))
+        assertFalse(shouldRestorePhoneCompanionRadio(false, 0))
+    }
 
     @Test
     fun readsWhenNothingHasEverBeenHeardFromThePeer() {
@@ -490,6 +524,17 @@ class SensorOwnershipPolicyTests {
         // Remembered as of now: the peer later dropping the sensor must not read
         // as a fresh handover and blank the phone again.
         assertEquals(now, held.startedAtMs)
+        // The next two calls used to stop the phone for a full new 3m window.
+        val lost = resolveYieldWindow(Intent.YIELD, false, false, held.startedAtMs, now + 16_000,
+            yieldWindow, yieldRetry, held.completed)
+        assertTrue(decide(intent = Intent.YIELD, yieldUntilMs = lost.deadlineMs))
+        val quiet = resolveYieldWindow(Intent.YIELD, false, false, lost.startedAtMs, now + 30_000,
+            yieldWindow, yieldRetry, lost.completed)
+        assertEquals(0L, quiet.deadlineMs)
+        val retry = resolveYieldWindow(Intent.YIELD, false, false, quiet.startedAtMs, now + yieldRetry,
+            yieldWindow, yieldRetry, quiet.completed)
+        assertEquals(now + yieldRetry + yieldWindow, retry.deadlineMs)
+        assertFalse(retry.completed)
     }
 
     @Test

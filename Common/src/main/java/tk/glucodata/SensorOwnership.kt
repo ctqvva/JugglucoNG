@@ -46,7 +46,11 @@ object SensorOwnershipPolicy {
         val lastReadingMs: Long,
         /** When we received this, our clock. Never compared with peer times. */
         val receivedAtMs: Long,
-    )
+    ) {
+        // A connected driver may announce ownership during warm-up before its first
+        // live acceptance. That must not complete a direct transfer on its own.
+        val hasReadingProof get() = owns && lastReadingMs > 0L
+    }
 
     /**
      * Whether this device should be reading [serial] itself.
@@ -94,7 +98,7 @@ object SensorOwnershipPolicy {
         // same minute must not win it back on the phone tie-breaker; that was
         // the ownership flap seen on hardware. A current peer ownership proof
         // keeps the assignment until the peer drops or goes silent.
-        if (intent == Intent.YIELD) return false
+        if (intent == Intent.YIELD) return !peer.hasReadingProof
 
         // The peer is reading it and we are not: leave it to them.
         if (!localHasConnection) return false

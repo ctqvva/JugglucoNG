@@ -1565,20 +1565,7 @@ public class Applic extends Application implements androidx.work.Configuration.P
 
     @Keep
     static boolean switchbluetooth(String name, byte[] netinfo, boolean watchBluetooth) {
-        if (!isWearable) {
-            if (netinfo != null) {
-                var sender = tk.glucodata.MessageSender.getMessageSender();
-                if (sender != null) {
-                    sender.sendnetinfo(name, netinfo);
-                    sender.sendbluetooth(name, watchBluetooth);
-                    var main = MainActivity.thisone;
-                    boolean here = !watchBluetooth;
-                    Applic.setbluetooth(main == null ? Applic.app : main, here);
-                    return true;
-                }
-            }
-        }
-        return false;
+        return WearRoutingRequest.applyNativeLegacyRouting(name, netinfo, watchBluetooth);
     }
 
 

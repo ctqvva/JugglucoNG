@@ -88,9 +88,9 @@ object AutoSensorSwitch {
      */
     @JvmStatic
     fun keepWatchRadioArmed(reason: String) {
-        if (!Applic.isWearable || !isEnabled()) return
-        if (runCatching { Natives.getusebluetooth() }.getOrDefault(true)) return
-        Log.i(LOG_ID, "re-arming watch Bluetooth for automatic switching ($reason)")
+        if (!Applic.isWearable || (!isEnabled() && !WearSensorClaim.isDirectRequested())) return
+        if (runCatching { Natives.getusebluetooth() }.getOrDefault(true) && SensorBluetooth.blueone?.bluetoothStarted == true) return
+        Log.i(LOG_ID, "re-arming watch Bluetooth for sensor routing ($reason)")
         if (SensorBluetooth.blueone?.bluetoothStarted == true) {
             // Drivers still running: restoring the flag is all that is needed,
             // and a full start would kick every connection.
@@ -157,6 +157,24 @@ object AutoSensorSwitch {
                 DexcomWatchSetup.canSendToWatch(main)
             )
         val prefs = context.getSharedPreferences(PROVISION_PREFS, Context.MODE_PRIVATE)
+        // The primary can be native-only or already provisioned while a second
+        // live managed BLE lane needs its first setup. Do not copy archived or
+        // user-paused sensors, or refresh from a follower's stale state.
+        val sender = MessageSender.getMessageSender() ?: return
+        SensorBluetooth.mygatts()?.filterIsInstance<tk.glucodata.drivers.ManagedBluetoothSensorDriver>()
+            ?.mapNotNull { (it as? SuperGattCallback)?.SerialNumber }?.distinct()?.forEach { serial ->
+                if (!isEnabled() || !SensorIdentity.isUsableSensorId(serial) ||
+                    (main != null && SensorIdentity.matches(serial, main)) ||
+                    !SensorOwnershipRuntime.readsLocally(serial) || SensorOwnershipRuntime.peerReportsOwning(serial)
+                ) return@forEach
+                val key = "standby.$nodeId." + (SensorIdentity.canonicalSensorId(serial) ?: serial)
+                val now = System.currentTimeMillis()
+                val sentAt = prefs.getLong(key, 0)
+                if (sentAt > 0 && now - sentAt in 0 until PROVISION_REFRESH_MS) return@forEach
+                if (sender.sendSensorHandoff(nodeId, ManagedSensorHandoff.createStandbyPayload(context, serial))) {
+                    prefs.edit().putLong(key, now).apply()
+                }
+            }
         val send = shouldProvisionWatch(
             enabled = isEnabled(),
             mainSensor = main,
@@ -170,9 +188,8 @@ object AutoSensorSwitch {
             sameSensor = SensorIdentity::matches,
         )
         if (!send || main == null) return
-        val sender = MessageSender.getMessageSender() ?: return
         val refresh = prefs.getString(nodeId, null)?.let { SensorIdentity.matches(it, main) } == true
-        val payload = ManagedSensorHandoff.createOutgoingPayload(context, refresh)
+        val payload = ManagedSensorHandoff.forSelectedSensor(context, main, refresh)
         if (sender.sendSensorHandoff(nodeId, payload)) {
             recordProvisioned(nodeId, main)
             Log.i(LOG_ID, "sent $main setup to $nodeId for automatic switching")
