@@ -58,6 +58,14 @@ class CooperativeReleaseGrantTests {
         }
         fun accepted(sample: Long) = markLocalReadingAccepted(sample)
     }
+    private class ColdDriver(serial: String) : SuperGattCallback(serial, 1L, 0) {
+        fun schedule(): Boolean {
+            mActiveDeviceAddress = "AA:BB:CC:DD:EE:10"
+            mActiveBluetoothDevice = android.bluetooth.BluetoothAdapter.getDefaultAdapter().getRemoteDevice(mActiveDeviceAddress)
+            return connectDevice(60_000L)
+        }
+        fun pending() = connectScheduled()
+    }
     private fun driver() = Driver(serial).also { SensorBluetooth.gattcallbacks.add(it) }
     private val senderField = MessageSender::class.java.getDeclaredField("messagesender").apply { isAccessible = true }
     private var oldSender: Any? = null
@@ -457,6 +465,74 @@ class CooperativeReleaseGrantTests {
             reconcile()
             assertEquals(0L, WearDirectSet.phoneGrantHoldUntil(serial))
             assertFalse(cb.pauseRequested())
+        }
+    }
+
+    @Test fun coldSourceCannotScheduleBluetoothBeforeFirstReconcileWhileActiveGrantIsUnproved() {
+        if (Applic.isWearable) return
+        negotiate()
+        park {
+            val settings = Applic.app.contentResolver
+            android.provider.Settings.Global.putInt(settings, android.provider.Settings.Global.BOOT_COUNT, 31)
+            driver()
+            val snapshot = phoneRoute()
+            WearSensorClaimStatus.onRemoteStatus(source, WearDirectSet.ack(snapshot, ready = "ready-cold-source"))
+            reconcile()
+            assertTrue(WearDirectSet.tryReleaseGrant(source))
+            waitForFrame(WearMessagePath.BLUETOOTH) { it.has("releaseGrant") }
+            // Process death leaves the real persisted grant in place, without
+            // the prior driver's pause/release state or a cancellation fence.
+            val releases = SensorOwnershipRuntime::class.java.getDeclaredField("releaseState").apply { isAccessible = true }
+                .get(SensorOwnershipRuntime) as SensorOwnershipReleaseState
+            releases.resume(serial)
+            SensorBluetooth.gattcallbacks.clear()
+            val cold = ColdDriver(serial).also { SensorBluetooth.gattcallbacks.add(it) }
+            assertEquals(0L, WearDirectSet.phoneGrantHoldUntil(serial)) // no OFF yet
+            assertFalse("actual base callback must refuse scheduling before ownership reconciliation", cold.schedule())
+            assertFalse(cold.pending())
+            android.provider.Settings.Global.putInt(settings, android.provider.Settings.Global.BOOT_COUNT, 32)
+            advance(31)
+            assertFalse("a source reboot does not shorten target initial authority", cold.schedule())
+            assertFalse(cold.pending())
+            advance(360)
+            assertTrue("grant expiry permits a cold ordinary connection", cold.schedule())
+            assertTrue(cold.pending())
+            cold.setPause(true)
+        }
+    }
+
+    @Test fun concurrentNewTargetCannotImplicitlyDiscardTheOldGrantedRoute() {
+        if (Applic.isWearable) return
+        negotiate()
+        park {
+            driver()
+            val old = phoneRoute()
+            WearSensorClaimStatus.onRemoteStatus(source, WearDirectSet.ack(old, ready = "ready-old-target"))
+            reconcile()
+            assertTrue(WearDirectSet.tryReleaseGrant(source))
+            waitForFrame(WearMessagePath.BLUETOOTH) { it.has("releaseGrant") }
+            val other = "another-watch-$suffix"
+            WearProtocol.onPeerVersionReport(("v:1\n${WearDirectSet.CAPABILITY}\ncooperative-release-1").toByteArray(), other)
+            val intent = WearDirectSet.begin(other, true)!!
+            val setup = WearDirectSetup.begin(other, serial, intent.epoch)!!.also {
+                assertTrue(WearDirectSetup.acceptReceipt(other, WearDirectSetup.Receipt(it.ticket, true)))
+                WearDirectSetup.finish(it)
+            }
+            assertNull(WearDirectSet.commitPreparedAll(other, intent.epoch, listOf(setup)) { setOf(setup.ticket.sensor) })
+            assertEquals(old, WearDirectSet.phoneIntent(source)!!.snapshot)
+            assertTrue(WearDirectSet.phoneIntent(source)!!.releasedElapsed >= 0L)
+            assertFalse(WearDirectSet.tryReleaseGrant(other))
+            val legacy = "legacy-watch-$suffix"
+            var sentLegacy = 0
+            fun attemptLegacy() = WearRoutingRequest.applyPreparedRoute(legacy, true, false, serial,
+                sendNetInfo = {}, sendRoute = { sentLegacy++; true }, onChanged = { _, _ -> })
+            assertFalse("legacy routing cannot bypass a still-present global assignment", attemptLegacy())
+            // Legacy downgrade/return removes the old effective assignment,
+            // but its still-consumable initial grant fence remains durable.
+            assertTrue(WearDirectSet.abortGlobal(source, WearDirectSet.phoneIntent(source)!!.epoch))
+            assertTrue(WearDirectSet.phoneGrantHoldUntil(serial) > 0L)
+            assertFalse("legacy routing must also respect the canceled old grant", attemptLegacy())
+            assertEquals(0, sentLegacy)
         }
     }
 

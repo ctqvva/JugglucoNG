@@ -62,6 +62,9 @@ internal object WearDirectSet {
     private val restoreProbes = ConcurrentHashMap<String, RestoreProbe>()
     private val progressSent = ConcurrentHashMap<Pair<Long, String>, Long>()
     private val revocationSent = ConcurrentHashMap<Pair<Long, String>, Long>()
+    // Only needed if BOOT_COUNT is unavailable and a prior process/boot cannot
+    // be identified. Anchor once for this route, not on every BLE gate query.
+    private val uncertainSourceFences = ConcurrentHashMap<Triple<String, Long, String>, Long>()
     private fun prefs() = Applic.app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     // Elapsed time survives process death, but not a device reboot. If BOOT_COUNT
     // is unavailable, an incomplete route can safely survive only this process.
@@ -78,6 +81,10 @@ internal object WearDirectSet {
         oldBoot.startsWith("boot:") && currentBoot.startsWith("boot:") -> DirectAcquisitionBudget.MAX_MS
         else -> now + DirectAcquisitionBudget.MAX_MS
     }
+    private fun sourceFenceDeadline(node: String, generation: Long, oldBoot: String, boot: String, saved: Long, now: Long): Long =
+        if (oldBoot == boot || oldBoot.startsWith("boot:") && boot.startsWith("boot:")) boundedFenceDeadline(oldBoot, boot, saved, now)
+        else uncertainSourceFences.computeIfAbsent(Triple(node, generation, boot)) { now + DirectAcquisitionBudget.MAX_MS }
+
     private fun phoneKey(node: String) = "phone.$node"
     private fun seenKey(node: String) = "seen.$node"
     private fun pendingKey(node: String) = "returns.$node"
@@ -151,8 +158,9 @@ internal object WearDirectSet {
         })
     private fun returnWire(r: Return) = wire(0, JSONObject().put("kind", "return").put("sensor", r.sensor).put("token", r.token))
 
-    internal fun phoneIntent(node: String): Intent? = runCatching {
-        val root = JSONObject(prefs()?.getString(phoneKey(node), null) ?: return null)
+    internal fun phoneIntent(node: String): Intent? = decodePhoneIntent(prefs()?.getString(phoneKey(node), null))
+    private fun decodePhoneIntent(value: String?): Intent? = runCatching {
+        val root = JSONObject(value ?: return null)
         val snapshot = decodeFrame(root) ?: return null
         val values = root.optJSONObject("firstProofBaselines")
         val baselines = snapshot.lanes.keys.associateWith { values?.optLong(it, 0L)?.coerceAtLeast(0L) ?: 0L }
@@ -224,12 +232,12 @@ internal object WearDirectSet {
     /** Source holds each possibly consumed initial grant until its actual
      * original authority expires, or the exact target application confirms
      * revocation. Admission TTL alone cannot fence an already active target. */
-    private fun grantHoldFrame(state: Intent, offGeneration: Long): String? {
+    private fun grantHoldFrame(node: String, state: Intent, offGeneration: Long): String? {
         if (!state.snapshot.releaseRequired || state.releasedElapsed < 0L) return null
         val now = SystemClock.elapsedRealtime()
         val boot = bootMarker()
         val deadlines = state.snapshot.lanes.keys.mapNotNull { lane ->
-            val until = boundedFenceDeadline(state.boot, boot, now + remaining(state, lane, now), now)
+            val until = sourceFenceDeadline(node, state.snapshot.generation, state.boot, boot, now + remaining(state, lane, now), now)
             (until.takeIf { it > now })?.let { lane to it }
         }.toMap()
         if (deadlines.isEmpty()) return null
@@ -240,21 +248,48 @@ internal object WearDirectSet {
     private fun grantHold(node: String): JSONObject? = runCatching {
         JSONObject(prefs()?.getString("grant.hold.$node", null) ?: return null)
     }.getOrNull()
-    private fun grantHoldUntil(node: String, serial: String? = null): Long {
-        val root = grantHold(node) ?: return 0L
+    private fun grantHoldUntil(node: String, serial: String? = null): Long = grantHold(node)?.let { root ->
+        holdDeadline(node, root, serial, bootMarker(), SystemClock.elapsedRealtime())
+    } ?: 0L
+
+    private fun holdDeadline(node: String, root: JSONObject, serial: String?, boot: String, now: Long): Long {
         val lanes = root.optJSONObject("deadlines") ?: return 0L
-        val boot = bootMarker()
-        val now = SystemClock.elapsedRealtime()
         return lanes.keys().asSequence().filter { serial == null || SensorIdentity.matches(it, serial) }
-            .map { boundedFenceDeadline(root.optString("boot"), boot, lanes.optLong(it, 0L), now) }
+            .map { sourceFenceDeadline(node, root.optLong("generation"), root.optString("boot"), boot, lanes.optLong(it, 0L), now) }
             .filter { it > now }.maxOrNull() ?: 0L
     }
     internal fun phoneGrantHoldUntil(serial: String): Long = prefs()?.all?.keys.orEmpty().asSequence()
         .filter { it.startsWith("grant.hold.") }.maxOfOrNull { grantHoldUntil(it.removePrefix("grant.hold."), serial) } ?: 0L
 
+    /** A cold source has not yet reconstructed its callback release cohort,
+     * but the persisted grant can already be in use at the target. Read both
+     * live grant and canceled hold from ONE preference snapshot: OFF moves the
+     * authority into its hold atomically, so a connection cannot slip between
+     * the two reads. No route/driver monitor, no I/O beyond local prefs. */
+    internal fun phoneAcquisitionFenceUntil(serial: String): Long {
+        val values = prefs()?.all.orEmpty()
+        val boot = bootMarker()
+        val now = SystemClock.elapsedRealtime()
+        return values.entries.maxOfOrNull { (key, value) ->
+            when {
+                key.startsWith("grant.hold.") -> runCatching {
+                    holdDeadline(key.removePrefix("grant.hold."), JSONObject(value as? String ?: "{}"), serial, boot, now)
+                }.getOrDefault(0L)
+                key.startsWith("phone.") -> {
+                    val state = decodePhoneIntent(value as? String)
+                    val lane = state?.snapshot?.takeIf { it.enabled && it.releaseRequired && state.releasedElapsed >= 0L }
+                        ?.lanes?.keys?.firstOrNull { SensorIdentity.matches(it, serial) && it !in state.provedSamples }
+                    if (state == null || lane == null) 0L else sourceFenceDeadline(key.removePrefix("phone."),
+                        state.snapshot.generation, state.boot, boot, now + remaining(state, lane, now), now).takeIf { it > now } ?: 0L
+                }
+                else -> 0L
+            }
+        } ?: 0L
+    }
+
     /** Reconciliation at the expiry removes spent fences, so an unrelated
      * later reboot cannot recreate a hold that already ended. */
-    private fun normalizeFence(root: JSONObject): Boolean {
+    private fun normalizeFence(root: JSONObject, sourceNode: String? = null): Boolean {
         val lanes = root.optJSONObject("deadlines") ?: return false
         val boot = bootMarker()
         val oldBoot = root.optString("boot")
@@ -262,7 +297,8 @@ internal object WearDirectSet {
         var changed = oldBoot != boot
         for (lane in lanes.keys().asSequence().toList()) {
             val old = lanes.optLong(lane, 0L)
-            val until = boundedFenceDeadline(oldBoot, boot, old, now)
+            val until = if (sourceNode == null) boundedFenceDeadline(oldBoot, boot, old, now)
+                else sourceFenceDeadline(sourceNode, root.optLong("generation"), oldBoot, boot, old, now)
             if (until <= now) { lanes.remove(lane); changed = true }
             else if (until != old) { lanes.put(lane, until); changed = true }
         }
@@ -279,7 +315,7 @@ internal object WearDirectSet {
             var changed = false
             for (key in keys) {
                 val root = grantHold(key.removePrefix("grant.hold.")) ?: continue
-                if (!normalizeFence(root)) continue
+                if (!normalizeFence(root, key.removePrefix("grant.hold."))) continue
                 changed = true
                 if (root.optJSONObject("deadlines")?.length() == 0) edit.remove(key)
                 else edit.putString(key, root.toString())
@@ -312,7 +348,7 @@ internal object WearDirectSet {
         if (enabled && grantHoldUntil(node) > 0L) return null
         val state = Intent(Snapshot(next(previous?.snapshot), enabled, emptyMap()))
         WearDirectSetup.cancel(node)
-        state.takeIf { savePhone(node, it, if (!enabled && previous != null) grantHoldFrame(previous, state.snapshot.generation) else null) }
+        state.takeIf { savePhone(node, it, if (!enabled && previous != null) grantHoldFrame(node, previous, state.snapshot.generation) else null) }
     } }
     /** New peer capability is explicit, never inferred from silence. */
     fun negotiate(node: String): Boolean? {
@@ -891,7 +927,7 @@ internal object WearDirectSet {
         val previous = phoneIntent(node) ?: return
         WearDirectSetup.cancel(node)
         if (prefs()?.edit()?.remove(phoneKey(node))?.remove("ack.$node")?.remove("ack.snapshot.$node")?.remove("acquired.$node")
-                ?.apply { grantHoldFrame(previous, 0L)?.let { putString("grant.hold.$node", it) } }?.commit() != true) return
+                ?.apply { grantHoldFrame(node, previous, 0L)?.let { putString("grant.hold.$node", it) } }?.commit() != true) return
         // The older wire cannot express the global route. Return all lanes;
         // a new deliberate legacy request uses the existing legacy path.
         WearRoutingRequest.record(node, false, WearRoutingRequest.enterRequested(node), null)

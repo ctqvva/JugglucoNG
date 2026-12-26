@@ -70,7 +70,8 @@ object WearRoutingRequest {
         val shared = prefs() ?: return null
         val old = currentCommand(nodeId)
         val target = if (direct) SensorIdentity.canonicalSensorId(sensorId ?: assignedSensor(nodeId)) else old?.serial ?: sensorId
-        if (direct && (!SensorIdentity.isUsableSensorId(target) || assignedElsewhere(nodeId, target!!))) return null
+        if (direct && (!SensorIdentity.isUsableSensorId(target) || assignedElsewhere(nodeId, target!!) ||
+            WearDirectSet.phoneAcquisitionFenceUntil(target) > 0L)) return null
         if (old == null && !direct) {
             shared.edit().putBoolean(KEY_DIRECT + nodeId, false).putBoolean(KEY_ENTER + nodeId, enter).remove(KEY_SENSOR + nodeId).apply()
             return null

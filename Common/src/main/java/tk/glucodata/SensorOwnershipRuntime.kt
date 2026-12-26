@@ -645,7 +645,7 @@ object SensorOwnershipRuntime {
     private fun cooperativeAcquisitionBlocked(serial: String): Boolean = if (Applic.isWearable) {
         WearDirectSet.watchRevocationDeadline(serial) != null ||
             WearDirectSet.watchBlocksAcquisition(serial) && !(autoSwitchEnabled() && (peerGone(true) || WearDirectSet.watchPrepareExpired(serial)))
-    } else WearDirectSet.phoneGrantHoldUntil(serial) > 0L
+    } else WearDirectSet.phoneAcquisitionFenceUntil(serial) > 0L
 
     /** Hard gate consulted at every route to connectGatt while the peer owns it. */
     @JvmStatic
@@ -1628,7 +1628,7 @@ object SensorOwnershipRuntime {
     private fun resume(serial: String, reason: String = "the other device is no longer reading it") {
         val id = key(serial)
         if (!Applic.isWearable) {
-            val until = WearDirectSet.phoneGrantHoldUntil(serial)
+            val until = WearDirectSet.phoneAcquisitionFenceUntil(serial)
             if (until > 0L) {
                 reconcileAt("grant-hold:$id", until, android.os.SystemClock.elapsedRealtime())
                 return
