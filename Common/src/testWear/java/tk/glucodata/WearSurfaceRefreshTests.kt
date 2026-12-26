@@ -3,10 +3,11 @@ package tk.glucodata
 import android.os.Looper
 import java.io.File
 import java.time.Duration
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.ConcurrentHashMap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +34,11 @@ class WearSurfaceRefreshTests {
     @Implements(value = Natives::class, callThroughByDefault = false)
     class NativeInputs {
         companion object {
+            var primary: String? = null
+            var sensors: Array<String> = emptyArray()
             @JvmStatic @Implementation fun getSoundType() = 0
+            @JvmStatic @Implementation fun lastsensorname(): String? = primary
+            @JvmStatic @Implementation fun activeSensors(): Array<String> = sensors
         }
     }
 
@@ -137,25 +142,99 @@ class WearSurfaceRefreshTests {
     @Test
     fun knownEmptyPeerSetDoesNotQueueHistoryOrSpendTheTailInterval() {
         val senderField = MessageSender::class.java.getDeclaredField("messagesender").apply { isAccessible = true }
-        val lastPushField = WearSync2::class.java.getDeclaredField("lastPushMs").apply { isAccessible = true }
-        val lastPush = lastPushField.get(null) as AtomicLong
-        val savedTime = lastPush.getAndSet(0L)
+        val serial = "TAILTEST"
+        val now = System.currentTimeMillis()
         val savedSender = senderField.get(null)
+        WearSync2.clearPendingSealSyncForTests()
         try {
             senderField.set(null, null)
-            WearSync2.pushTail()
-            assertEquals(0L, lastPush.get())
+            WearSync2.pushTail(serial, now)
+            assertEquals(0L, WearSync2.lastTailOfferForTests(serial))
             val sender = MessageSender(RuntimeEnvironment.getApplication())
             sender.nodes = emptySet()
             senderField.set(null, sender)
-            WearSync2.pushTail()
-            assertEquals(0L, lastPush.get())
+            WearSync2.pushTail(serial, now)
+            assertEquals(0L, WearSync2.lastTailOfferForTests(serial))
             sender.nodes = null
-            WearSync2.pushTail()
-            assertTrue("An unfinished discovery is not a negative result", lastPush.get() > 0L)
+            WearSync2.pushTail(serial, now)
+            assertEquals("An unfinished discovery is not a negative result", now / 1000L,
+                WearSync2.lastTailOfferForTests(serial))
         } finally {
             senderField.set(null, savedSender)
-            lastPush.set(savedTime)
+            WearSync2.clearPendingSealSyncForTests()
+        }
+    }
+
+    @Test
+    fun acceptedSecondaryDispatchQueuesTailButMirroredCallbackDoesNotDriveAlarmsOrTail() {
+        val primary = "TAILPRIMARY"
+        val secondary = "TAILSECONDARY"
+        val mirror = "TAILMIRROR"
+        val now = System.currentTimeMillis()
+        val savedApp = Applic.app
+        val savedAlarms = SuperGattCallback.glucosealarms
+        val senderField = MessageSender::class.java.getDeclaredField("messagesender").apply { isAccessible = true }
+        val savedSender = senderField.get(null)
+        val receiptField = SensorOwnershipRuntime::class.java.getDeclaredField("localReadingSeenAt").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val receipts = receiptField.get(SensorOwnershipRuntime) as ConcurrentHashMap<String, SensorOwnershipRuntime.LocalReadingReceipt>
+        val lastReadingsField = SensorOwnershipRuntime::class.java.getDeclaredField("localReadings").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val lastReadings = lastReadingsField.get(SensorOwnershipRuntime) as ConcurrentHashMap<String, Long>
+        val key = secondary.lowercase()
+        val callback = object : SuperGattCallback(secondary, 0L, 0) {
+            override fun connectsPerReading() = true
+        }
+        val savedReceipt = receipts.put(key, SensorOwnershipRuntime.LocalReadingReceipt(now - 60_000L, now - 1_000L))
+        val savedReading = lastReadings[key]
+        Applic.app = RuntimeEnvironment.getApplication() as TestApplication
+        NativeInputs.primary = primary
+        NativeInputs.sensors = arrayOf(primary, secondary, mirror)
+        SensorBluetooth.gattcallbacks.add(callback)
+        SensorIdentity.invalidateCaches()
+        WearSync2.clearPendingSealSyncForTests()
+        try {
+            val sender = MessageSender(RuntimeEnvironment.getApplication())
+            sender.nodes = null
+            senderField.set(null, sender)
+            SuperGattCallback.glucosealarms = object : GlucoseAlarmHandler {
+                override fun handlealarm() = fail("Secondary must not handle an alarm")
+                override fun setLossAlarm() = fail("Secondary must not set loss alarm")
+                override fun setagealarm(numsec: Long, showtime: Long) = fail("Secondary must not drive main freshness")
+            }
+            // The previously observed local receipt avoids triggering async routing
+            // reconciliation in the fixture; the new receipt uses the real policy.
+            SensorOwnershipRuntime.noteLocalReading(secondary, now)
+            assertTrue(SensorOwnershipRuntime.readsLocally(secondary))
+            assertEquals(primary, SensorIdentity.resolveLiveMainSensor(secondary))
+            SuperGattCallback.dowithglucose(secondary, 125, 125f, 0f, 0, now, 0L, 330_000L, 0)
+            assertEquals(now / 1000L, WearSync2.lastTailOfferForTests(secondary))
+
+            assertFalse(SensorOwnershipRuntime.readsLocally(mirror))
+            SuperGattCallback.dowithglucose(mirror, 120, 120f, 0f, 0, now, 0L, 330_000L, 0)
+            assertEquals(0L, WearSync2.lastTailOfferForTests(mirror))
+            // A modest sensor-clock lead is still a genuine accepted sample.
+            val skewed = now + 5_000L
+            SensorOwnershipRuntime.noteLocalReading(secondary, skewed)
+            SuperGattCallback.dowithglucose(secondary, 125, 125f, 0f, 0, skewed, 0L, 330_000L, 0)
+            assertEquals(skewed / 1000L, WearSync2.lastTailOfferForTests(secondary))
+            // A stale or materially future packet cannot wake a new tail even if received locally.
+            SensorOwnershipRuntime.noteLocalReading(secondary, now - 400_000L)
+            SuperGattCallback.dowithglucose(secondary, 125, 125f, 0f, 0, now - 400_000L, 0L, 330_000L, 0)
+            SensorOwnershipRuntime.noteLocalReading(secondary, now + 60_000L)
+            SuperGattCallback.dowithglucose(secondary, 125, 125f, 0f, 0, now + 60_000L, 0L, 330_000L, 0)
+            assertEquals(skewed / 1000L, WearSync2.lastTailOfferForTests(secondary))
+        } finally {
+            senderField.set(null, savedSender)
+            SuperGattCallback.glucosealarms = savedAlarms
+            SensorBluetooth.gattcallbacks.remove(callback)
+            if (savedReceipt == null) receipts.remove(key) else receipts[key] = savedReceipt
+            if (savedReading == null) lastReadings.remove(key) else lastReadings[key] = savedReading
+            NativeInputs.primary = null
+            NativeInputs.sensors = emptyArray()
+            SensorIdentity.invalidateCaches()
+            WearSync2.clearPendingSealSyncForTests()
+            Applic.app = savedApp
         }
     }
 

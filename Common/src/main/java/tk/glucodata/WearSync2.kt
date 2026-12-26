@@ -1,5 +1,6 @@
 package tk.glucodata
 
+import android.os.SystemClock
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -75,7 +76,6 @@ object WearSync2 {
     private val executor = ScheduledThreadPoolExecutor(1) { r ->
         Thread(r, "WearSync2").apply { isDaemon = true }
     }.apply { removeOnCancelPolicy = true }
-    private val lastPushMs = AtomicLong(0L)
     private val lastServedMs = AtomicLong(0L)
     private val lastServedChunkCount = AtomicLong(0L)
     private val calibrationWireRevision = AtomicLong(0L)
@@ -84,7 +84,7 @@ object WearSync2 {
     private var lastDeepAttemptMs = 0L
     private val pendingSealSyncFromSec = AtomicLong(Long.MAX_VALUE)
     private val sealSyncScheduled = AtomicBoolean(false)
-    private val liveTailPending = AtomicBoolean(false)
+    private val liveTailQueue = WearTailPushCoalescer(PUSH_THROTTLE_MS)
     private val watchLiveReceipts = WearLiveReadingReceipts { serial ->
         (SensorIdentity.canonicalSensorId(serial) ?: serial).lowercase(java.util.Locale.ROOT)
     }
@@ -104,22 +104,49 @@ object WearSync2 {
 
     // ---- phone side ----
 
-    /** Called from the reading dispatch path; throttled tail push. */
+    /** Called by the existing main reading dispatch (including its external follower path). */
     @JvmStatic
-    fun pushTail() {
+    fun pushTail(serial: String?, sampleMs: Long) {
+        val id = serial?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return
         // Use the same routing test as chunk delivery: a verified requester
         // can still receive live readings when capability discovery is empty.
         if (MessageSender.getMessageSender() == null || MessageSender.historyPeerUnreachable()) return
-        val now = System.currentTimeMillis()
-        val last = lastPushMs.get()
-        if (now - last < PUSH_THROTTLE_MS || !lastPushMs.compareAndSet(last, now)) return
-        liveTailPending.set(true)
-        executor.execute {
-            if (!liveTailPending.compareAndSet(true, false)) return@execute
-            if (MessageSender.historyPeerUnreachable()) return@execute
-            runCatching { serveSince(tailStartSec(), liveTail = true) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
-        }
+        val delay = liveTailQueue.offer(
+            tailSensorKey(id), sampleMs, System.currentTimeMillis(), SystemClock.elapsedRealtime(),
+            minOf(Notify.glucosetimeout, TAIL_TRIPLES * 60_000L),
+        ) ?: return
+        scheduleLiveTail(delay)
     }
+
+    /** A secondary sensor can own local acquisition without owning alarms or exchange outputs. */
+    @JvmStatic
+    fun pushLocalTail(serial: String?, sampleMs: Long) {
+        val id = serial?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return
+        // This is transport, not another live publication. A replay, virtual
+        // follower or a peer import cannot establish local receipt/ownership.
+        if (!SensorOwnershipRuntime.readsLocally(id) ||
+            !SensorOwnershipRuntime.hasRecentLocalReadingAtWireTime(id, sampleMs / 1000L, 2 * PUSH_THROTTLE_MS)
+        ) return
+        pushTail(id, sampleMs)
+    }
+
+    private fun tailSensorKey(serial: String): String =
+        (SensorIdentity.canonicalSensorId(serial) ?: serial).lowercase(java.util.Locale.ROOT)
+
+    private fun scheduleLiveTail(delayMs: Long) {
+        executor.schedule({
+            val wake = liveTailQueue.wake(SystemClock.elapsedRealtime())
+            if (wake.send) sendLiveTail()
+            wake.delayMs?.let(::scheduleLiveTail)
+        }, delayMs, TimeUnit.MILLISECONDS)
+    }
+
+    private fun sendLiveTail() {
+        if (MessageSender.historyPeerUnreachable()) return
+        runCatching { serveSince(tailStartSec(), liveTail = true) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
+    }
+
+    internal fun lastTailOfferForTests(serial: String): Long = liveTailQueue.lastOfferForTests(tailSensorKey(serial))
 
     /** Tell the watch a sensor was removed on the phone. */
     @JvmStatic
@@ -255,7 +282,7 @@ object WearSync2 {
     internal fun clearPendingSealSyncForTests() {
         pendingSealSyncFromSec.set(Long.MAX_VALUE)
         sealSyncScheduled.set(false)
-        liveTailPending.set(false)
+        liveTailQueue.clearForTests()
     }
 
     private fun schedulePendingSealSync() {
@@ -473,9 +500,10 @@ object WearSync2 {
         // remains a display operation and is reproduced from the payload.
         val includeSealedTrailer = !Applic.isWearable
         val freezeEnabled = includeSealedTrailer && CalibrationAccess.shouldFreezeDisplayedValues()
+        val latestTailTimeMs = if (liveTail) WearLiveTimeWindow.latestAllowedMs(System.currentTimeMillis()) else Long.MAX_VALUE
         var points = runCatching { NotificationHistorySource.getRawHistory(fromSec * 1000L, serial) }
             .getOrElse { if (repair != null) throw it else emptyList() }
-            .filter { it.timestamp > 0L && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
+            .filter { it.timestamp in 1L..latestTailTimeMs && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
             .sortedBy { it.timestamp }
         if (repair != null) {
             val missing = repair.request.missing(serial, points.asSequence().map { it.timestamp / 1000L })
@@ -493,7 +521,7 @@ object WearSync2 {
                 points = runCatching {
                     NotificationHistorySource.getRawHistory(floorSec * 1000L, serial)
                 }.getOrDefault(emptyList())
-                    .filter { it.timestamp > 0L && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
+                    .filter { it.timestamp in 1L..latestTailTimeMs && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
                     .sortedBy { it.timestamp }
                     .takeLast(1)
             }
@@ -549,6 +577,7 @@ object WearSync2 {
                     freezeEnabled, sealedMgdl10, sealedViewModes, sourceOrigin, repair,
                     iCanLifecycle = iCanLifecycle,
                     watchLiveEnd = Applic.isWearable && liveTail && final &&
+                        !SensorOwnershipRuntime.hasStoodDown(serial) &&
                         SensorOwnershipRuntime.hasRecentLocalReadingAtWireTime(
                             serial, triples[(index + count - 1) * 3], 2 * PUSH_THROTTLE_MS,
                         ),
@@ -560,10 +589,8 @@ object WearSync2 {
             }
             chunks++
             index += count
-            if (allowTailInterleave && !final && liveTailPending.compareAndSet(true, false) &&
-                !MessageSender.historyPeerUnreachable()
-            ) {
-                serveSince(tailStartSec(), liveTail = true)
+            if (allowTailInterleave && !final && liveTailQueue.takeReady(SystemClock.elapsedRealtime())) {
+                sendLiveTail()
             }
         }
         if (repair == null) {
@@ -1184,6 +1211,7 @@ object WearSync2 {
             // The phone keeps synced data in Room; Wear needs native history.
             val mirrorNative = Applic.isWearable || !isLibre2NativeSensor(serial)
             var written = 0
+            var endDecoded = false
             val stamps = LongArray(count)
             val values = FloatArray(count)
             val raws = FloatArray(count)
@@ -1193,7 +1221,8 @@ object WearSync2 {
                 val t = buf.long
                 val auto10 = buf.int
                 val raw10 = buf.int
-                if (t <= 0L || auto10 <= 0) continue
+                if (t !in 1L..(Long.MAX_VALUE / 1000L) || auto10 <= 0) continue
+                if (i == count - 1) endDecoded = GlucoseValuePlausibility.isPlausibleMgdl(auto10 / 10f)
                 val rawMgdl = if (raw10 > 0) raw10 / 10f else 0f
                 // Native multiplies its glucose argument by 10. Raw is plain mg/dL.
                 nativeSecs[written] = t
@@ -1203,6 +1232,11 @@ object WearSync2 {
                 raws[written] = rawMgdl
                 written++
             }
+            // Capture the phone's own lane before native import can move it. Receiving our
+            // last local sample back is not a new reading even if Room is still catching up.
+            val liveCandidate = !Applic.isWearable && final && !repair && endDecoded &&
+                flags and FLAG_WATCH_LIVE_END != 0 && isFreshWatchEnd(stamps[written - 1]) &&
+                advancesPhoneNativeLane(serial, nativeSecs[written - 1])
             var nativeStored = 0
             if (written > 0 && mirrorNative) {
                 val sourceOrigin = if (Applic.isWearable) peerShellOrigin(trailers.sourceOrigin, nativeSecs[0]) else 0L
@@ -1226,36 +1260,23 @@ object WearSync2 {
             }
             if (written > 0 && !Applic.isWearable) {
                 val newest = written - 1
-                // Only the annotated final wire row is live. In particular,
-                // never animate a preceding row when the end row was rejected.
-                if (final && !repair && flags and FLAG_WATCH_LIVE_END != 0 &&
-                    stamps[newest] / 1000L == buf.getLong(triplesStart + (count - 1) * 16)
-                ) {
-                    watchLiveReceipts.note(serial, stamps[newest], System.currentTimeMillis())
+                val ts = stamps.copyOf(written)
+                val mgdl = values.copyOf(written)
+                val raw = raws.copyOf(written)
+                // 1.3.4 watches mark an exact accepted local end. Unmarked v1 peers,
+                // overlapping history, and recovery have no proof of a new live value.
+                val advanced = if (liveCandidate) {
+                    HistoryRepositoryAccess.storeWatchTailBlocking(serial, ts, mgdl, raw)
+                } else null
+                if (advanced == null) HistorySyncAccess.storeSensorHistoryBatchAsync(serial, ts, mgdl, raw)
+                if (advanced == true && isFreshWatchEnd(ts[newest]) &&
+                    !(readsLocallyOverride ?: SensorOwnershipRuntime.readsLocally(serial))) {
+                    watchLiveReceipts.note(serial, ts[newest], System.currentTimeMillis())
+                    emitExchangeOutputsForSyncedReading(serial, ts[newest], mgdl[newest], raw[newest])
                 }
-                HistorySyncAccess.storeSensorHistoryBatchAsync(
-                    serial,
-                    stamps.copyOf(written),
-                    values.copyOf(written),
-                    raws.copyOf(written),
-                )
-                HistorySyncAccess.storeCurrentReadingAsync(
-                    stamps[newest],
-                    values[newest],
-                    raws[newest],
-                    0f,
-                    serial,
-                )
-                emitExchangeOutputsForSyncedReading(
-                    serial,
-                    stamps[newest],
-                    values[newest],
-                )
-                // Local BLE writers wake the native Nightscout uploader directly;
-                // watch-synced readings bypass them, so wake after writing native points.
-                if (nativeStored > 0) {
-                    NightscoutUploadWake.afterLiveNativeWrite("wear-sync2", stamps[newest])
-                }
+                // Independent of live eligibility and primary selection: native storage
+                // can gain historical samples from any lane even when the end is a replay.
+                if (nativeStored > 0) NightscoutUploadWake.afterHistoryNativeWrite("wear-sync2", ts[newest])
             }
             if (Applic.isWearable && written > 0 && !localOwner && !repair) {
                 // Store actual lifecycle independently of the bounded history shell origin.
@@ -1275,6 +1296,23 @@ object WearSync2 {
             if (doLog) Log.i(LOG_ID, "ingested $written/$count triples for $serial final=$final")
         }.onFailure { Log.stack(LOG_ID, "onChunk", it) }
     }
+
+    private fun advancesPhoneNativeLane(serial: String, endSec: Long): Boolean = runCatching {
+        val previous = Natives.lastglucoseForSensor(serial) ?: return@runCatching true
+        val latestSec = CurrentGlucoseSource.normalizeTimeMillis(previous.time) / 1000L
+        if (latestSec < endSec) return@runCatching true
+        val latestLiveSec = WearLiveTimeWindow.latestAllowedMs(System.currentTimeMillis()) / 1000L
+        if (latestSec <= latestLiveSec) return@runCatching false
+        // Clock correction can leave a retained future tip. Check the actual in-time lane,
+        // including the candidate second (JNI start is exclusive), before accepting a new end.
+        val rows = Natives.getGlucoseHistoryForSensor(serial, endSec - 1L) ?: return@runCatching false
+        if (rows.isEmpty() || rows.size % 3 != 0) return@runCatching false
+        val indices = rows.indices step 3
+        indices.any { rows[it] == latestSec } && indices.none { rows[it] in endSec..latestLiveSec && rows[it + 1] > 0L }
+    }.getOrDefault(false)
+
+    private fun isFreshWatchEnd(timeMs: Long): Boolean =
+        WearLiveTimeWindow.isFresh(timeMs, System.currentTimeMillis(), Notify.glucosetimeout)
 
     private fun peerShellOrigin(sourceOrigin: Long, firstSec: Long): Long {
         // A newly mirrored shell needs room before a tail-first delivery, but
@@ -1355,9 +1393,17 @@ object WearSync2 {
         serial: String,
         timestampMs: Long,
         valueMgdl: Float,
+        rawMgdl: Float,
     ) {
         if (Applic.isWearable || timestampMs <= 0L || !valueMgdl.isFinite() || valueMgdl <= 0f) return
         runCatching {
+            // Match local dispatch: single-value exchange destinations belong to the
+            // phone's selected primary, not whichever sensor's tail arrived last.
+            // Resolve without preferring the incoming serial, so an unselected lane
+            // cannot promote itself. Per-sensor storage and the native Nightscout
+            // uploader are deliberately independent of this gate.
+            val main = SensorIdentity.resolveMainSensor()?.takeIf { it.isNotBlank() } ?: return@runCatching
+            if (!SensorIdentity.matches(serial, main)) return@runCatching
             val isMmol = Applic.unit == 1
             val displayValue =
                 if (isMmol) (valueMgdl / MGDL_PER_MMOL).toFloat() else valueMgdl
@@ -1375,6 +1421,14 @@ object WearSync2 {
                 val ptr = Natives.getdataptr(serial)
                 if (ptr != 0L) Natives.getSensorStartmsec(ptr) else 0L
             }.getOrDefault(0L)
+            val rawDisplay = if (GlucoseValuePlausibility.isPlausibleMgdl(rawMgdl)) {
+                if (isMmol) (rawMgdl / MGDL_PER_MMOL).toFloat() else rawMgdl
+            } else Float.NaN
+            // Preserve this sensor's generation metadata, without borrowing its cached sample.
+            val generation = runCatching { Natives.lastglucoseForSensor(serial)?.sensorgen2 }.getOrNull() ?: 0
+            val accepted = CurrentGlucoseSource.Snapshot.of(
+                LiveReadingLanes.stock(displayValue, rawDisplay), timestampMs, "", rate, serial, generation, 0, "wear",
+            )
             SuperGattCallback.emitExchangeOutputs(
                 serial,
                 displayValue,
@@ -1383,12 +1437,11 @@ object WearSync2 {
                 timestampMs,
                 sensorStartMs,
                 timestampMs / 1000L,
-                // Only a fallback: the payload resolver prefers the live
-                // snapshot's own generation when it has one.
-                0,
+                accepted.sensorGen,
                 primaryText,
-                // Came from the peer; sending it straight back would echo.
+                // The peer's exact committed event, never a cached local current or a new outbound tail.
                 false,
+                accepted,
             )
         }.onFailure { Log.stack(LOG_ID, "emitExchangeOutputsForSyncedReading", it) }
     }

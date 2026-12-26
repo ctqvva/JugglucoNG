@@ -56,6 +56,8 @@ internal class HistoryBatchWriter(
         val rows: List<HistoryReading> = emptyList(),
         /** Refresh after leaving the batch writer's exclusive section. */
         val refreshDisplay: Boolean = false,
+        /** Only populated for an annotated watch packet after Room committed its advancing final row. */
+        val advancedWatchEnd: Boolean = false,
     )
 
     /** One submission, waiting for all of its minutes. */
@@ -191,6 +193,12 @@ internal class HistoryBatchWriter(
     fun waiting(ticket: Long): List<HistoryReading> = synchronized(lock) {
         openJournalLocked()
         queues.values.flatMap { queue -> queue.entries.values.filter { it.ticket <= ticket }.map { it.reading } }
+    }
+
+    /** A history batch already accepted, possibly before restart, is not a new live reading. */
+    fun hasWaitingBetween(serials: List<String>, startMs: Long, endMs: Long): Boolean = synchronized(lock) {
+        openJournalLocked()
+        serials.any { queues[it]?.entries?.values?.any { pending -> pending.reading.timestamp in startMs..endMs } == true }
     }
 
     /** Tries every waiting reading once, now. Not inside [exclusive]. */

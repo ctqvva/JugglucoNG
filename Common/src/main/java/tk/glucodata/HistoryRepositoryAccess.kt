@@ -87,6 +87,11 @@ object HistoryRepositoryAccess {
         }.onFailure { Log.stack(TAG, "storeHistoryBatchAsync failed", it) }
             .getOrDefault(HistoryWriteOutcome.FAILED)
 
+    fun storeWatchTailBlocking(
+        sensorSerial: String, timestamps: LongArray, valuesMgdl: FloatArray, rawValuesMgdl: FloatArray,
+    ): Boolean? = runCatching { bridge?.storeWatchTailBlocking(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl) }
+        .onFailure { Log.stack(TAG, "storeWatchTailBlocking failed", it) }.getOrNull()
+
     @JvmStatic
     @JvmOverloads
     fun storeHistoryBatchBlocking(

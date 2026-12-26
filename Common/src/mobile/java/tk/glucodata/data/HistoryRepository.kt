@@ -27,6 +27,7 @@ import tk.glucodata.HistoryWriteOutcome
 import tk.glucodata.Natives
 import tk.glucodata.SensorIdentity
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.WearLiveTimeWindow
 import tk.glucodata.XdripBackfill
 import tk.glucodata.share.DexcomShareBackfillTrend
 import tk.glucodata.share.DexcomShareSettings
@@ -1083,6 +1084,31 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
     private fun replacedSerials(sensorSerial: String): List<String> =
         (resolveQuerySensorSerials(sensorSerial) + sensorSerial).distinct()
 
+    /** Synchronous on the Wear sync worker, not a BLE callback. A batch-wide "persisted"
+     * cannot authorize a live send: a different row in the packet may have been stored. */
+    internal suspend fun storeWatchTail(
+        serial: String, timestamps: LongArray, values: FloatArray, raws: FloatArray,
+    ): Boolean? {
+        val roomId = SensorIdentity.resolveRoomStorageSensorId(serial) ?: serial
+        if (roomId.isBlank() || timestamps.isEmpty() || timestamps.size != values.size || timestamps.size != raws.size) return null
+        val rows = timestamps.indices.map { i ->
+            HistoryReading(timestamp = timestamps[i], sensorSerial = roomId, value = values[i], rawValue = raws[i], rate = null)
+        }
+        val ticket = batchWriter.ticket()
+        val committed = batchWriter.exclusive {
+            writeBuckets(roomId, rows, SENSOR_MINUTE_BUCKET_MS, watchEnd = rows.last()).also { written ->
+                batchWriter.supersede(roomId, written.rows.map(HistoryReading::timestamp), ticket)
+            }
+        }
+        if (committed.outcome == BucketReplaceOutcome.FAILED) return null
+        if (committed.rows.isNotEmpty()) historyBatchScope.launch {
+            // As with the ordinary batch writer, optional backfill sinks don't delay live delivery.
+            afterBucketsStored(committed.rows)
+            UiRefreshBus.requestDataRefresh()
+        }
+        return committed.advancedWatchEnd
+    }
+
     /** The database half of [replaceSensorBuckets]; the caller holds [HistoryBatchWriter.exclusive]. */
     internal suspend fun writeBuckets(
         sensorSerial: String,
@@ -1094,6 +1120,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
         invalidateRawDisplayRecords: Boolean = false,
         replacedIntervalsMs: List<LongRange> = emptyList(),
         preserveExistingBuckets: Boolean = false,
+        watchEnd: HistoryReading? = null,
     ): HistoryBatchWriter.Stored {
         return withContext(Dispatchers.IO) {
             try {
@@ -1122,7 +1149,21 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                 ) ?: return@withContext HistoryBatchWriter.Stored(BucketReplaceOutcome.NOTHING_TO_STORE)
                 var earliestReleasedMinuteMs = Long.MAX_VALUE
                 var refreshDisplay = false
+                var advancedWatchEnd = false
                 val storedReadings = database.withTransaction {
+                    // Same transaction as the write, across all aliases. Replays, an already
+                    // occupied minute and a filtered/replaced final wire row are history only.
+                    if (watchEnd != null && collapsedReadings.last() == watchEnd) {
+                        val ids = replacedSerials(sensorSerial)
+                        val minuteStart = watchEnd.timestamp / bucketDurationMs * bucketDurationMs
+                        // Beyond the accepted clock skew, a future history bucket is not the
+                        // current live frontier. Still protect the candidate's whole minute.
+                        val minuteEnd = minuteStart + bucketDurationMs
+                        val through = maxOf(WearLiveTimeWindow.latestAllowedMs(System.currentTimeMillis()), minuteEnd - 1L)
+                        advancedWatchEnd = dao.getTimestampsForSensors(ids, minuteStart, through).isEmpty() &&
+                            dao.countDeletedReadings(ids, minuteStart, minuteEnd) == 0 &&
+                            !batchWriter.hasWaitingBetween(ids, minuteStart, through)
+                    }
                     if (preserveExistingBuckets) {
                         val serials = (resolveQuerySensorSerials(sensorSerial) + sensorSerial).distinct()
                         val occupiedBuckets = HashSet<Long>()
@@ -1257,7 +1298,7 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     logEvery = 20L,
                     detail = "serial=$sensorSerial size=${collapsedReadings.size} bucket=${bucketDurationMs}"
                 )
-                HistoryBatchWriter.Stored(BucketReplaceOutcome.STORED, storedReadings, refreshDisplay)
+                HistoryBatchWriter.Stored(BucketReplaceOutcome.STORED, storedReadings, refreshDisplay, advancedWatchEnd)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
