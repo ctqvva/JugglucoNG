@@ -126,7 +126,7 @@ private fun readBleErrorHistory(): LogSnapshot {
     )
 }
 
-private fun bleErrorHistoryText(): String =
+internal fun bleErrorHistoryText(): String =
     readBleErrorHistory().lines
         .takeIf { it.isNotEmpty() }
         ?.joinToString("\n", postfix = "\n")
@@ -165,6 +165,7 @@ fun DebugSettingsScreen(navController: NavController) {
     var loading by remember { mutableStateOf(true) }
     // Shown until the user dismisses it with the X; the title-bar help button brings it back
     // without clearing that choice, so the card never returns uninvited.
+    var showBugReport by remember { mutableStateOf(false) }
     var showHowTo by remember { mutableStateOf(!prefs.getBoolean(PREF_HOWTO_DISMISSED, false)) }
 
     val truncationNotice = stringResource(R.string.debug_truncated)
@@ -428,6 +429,17 @@ fun DebugSettingsScreen(navController: NavController) {
                 modifier = Modifier.weight(1f)
             )
 
+            Button(
+                onClick = { showBugReport = true },
+                modifier = Modifier.fillMaxWidth(),
+                shapes = ButtonDefaults.shapes(),
+                contentPadding = ButtonDefaults.ContentPadding
+            ) {
+                Icon(Symbols.BugReportFilled, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.bug_report_title))
+            }
+
             FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -452,6 +464,10 @@ fun DebugSettingsScreen(navController: NavController) {
                 }
             }
         }
+    }
+
+    if (showBugReport) {
+        BugReportDialog(header = reportHeader(), onDismiss = { showBugReport = false })
     }
 }
 
