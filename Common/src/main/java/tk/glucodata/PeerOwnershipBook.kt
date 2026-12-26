@@ -10,7 +10,8 @@ package tk.glucodata
  * heartbeat contract cannot be interpreted as per-reading proof.
  */
 internal class PeerOwnershipBook {
-    data class Proof(val report: SensorOwnershipPolicy.PeerReport, val capable: Boolean, val remainingMs: Long)
+    data class Proof(val report: SensorOwnershipPolicy.PeerReport, val capable: Boolean, val remainingMs: Long,
+        val checkNode: String? = null, val recordedGeneration: Long? = null)
 
     private data class Bound(val generation: Long, val sample: Long, val elapsed: Long)
     private data class Entry(
@@ -188,8 +189,26 @@ internal class PeerOwnershipBook {
         val age = elapsed - seen
         if (age < 0L || age >= timeout) return@mapNotNull null
         Proof(SensorOwnershipPolicy.PeerReport(true, sample, nowMs - age), advancing,
-            minOf(timeout - age, graceRemaining))
+            minOf(timeout - age, graceRemaining), entry.node.takeIf { advancing && entry.active && negativeSince == null }, entry.confirmedGeneration)
     }.maxWithOrNull(compareBy<Proof> { it.report.lastReadingMs }.thenBy { it.report.receivedAtMs })
+
+    /** Compare and renew within the SAME source-lane transaction. A negative,
+     * retirement, newer sample or binding between parsing and application wins.
+     * This recovered receipt never changes the compatibility status projection
+     * outside the book or binds a new route. */
+    @Synchronized
+    fun noteChecked(serial: String, expected: OwnershipLeaseCheck.Scope, report: SensorOwnershipPolicy.PeerReport,
+                    seen: Long, cadence: Long, clock: () -> Long = android.os.SystemClock::elapsedRealtime): Boolean {
+        val current = latest(expected.node, serial) ?: return false
+        val now = clock()
+        if (!report.owns || !advances(report.lastReadingMs, expected.sample) || !current.available ||
+            !current.active || !current.commonEvidence || current.negativeSince != null ||
+            current.confirmedGeneration != expected.recordedGeneration ||
+            (expected.generation != 0L && expected.generation != current.confirmedGeneration) ||
+            current.highestSample != expected.sample || expected.until - cadence != current.advancedAt ||
+            seen <= current.advancedAt || seen > now || now >= expected.until || now - seen >= cadence) return false
+        return note(expected.node, serial, report, elapsed = seen, strict = true, cadenceMs = cadence, commonStatus = true)
+    }
 
     @Synchronized
     fun fresh(node: String, serial: String, afterElapsed: Long, baseline: Long, timeout: Long,

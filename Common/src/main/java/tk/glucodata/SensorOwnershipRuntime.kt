@@ -886,6 +886,13 @@ object SensorOwnershipRuntime {
     /** The peer told us what it is holding. */
     @JvmStatic @JvmOverloads
     fun onPeerReport(data: ByteArray?, sourceNode: String? = null) {
+        val check = OwnershipLeaseCheck.decode(data)
+        if (check != null) {
+            if (sourceNode != null && SensorIdentity.isUsableSensorId(check.lane)) executor.execute {
+                runCatching { onLeaseCheck(sourceNode, check) }.onFailure { Log.stack(LOG_ID, "ownership check", it) }
+            }
+            return
+        }
         val frame = decodeOwnershipFrame(data) ?: return
         acceptPeerReport(frame.report, sourceNode, null, commonStatus = frame.commonStatus)
     }
@@ -1202,6 +1209,57 @@ object SensorOwnershipRuntime {
         send = { node, payload -> MessageSender.sendOwnershipReportTo(node, payload, PROBE_SEND_TIMEOUT_SECONDS) },
     )
 
+    private val leaseChecks = OwnershipLeaseCheck() // reconciliation executor only
+
+    private fun PeerOwnershipBook.Proof.checkScope(generation: Long, elapsed: Long) =
+        checkNode?.takeIf(WearProtocol::supportsOwnershipLease)?.let {
+            OwnershipLeaseCheck.Scope(it, generation, report.lastReadingMs, elapsed + remainingMs, recordedGeneration)
+        }
+
+    /** Route intent is not freshness. Zero means an unassigned Auto lane, not
+     * an invitation to switch a Direct route or adopt a different watch. */
+    private fun matchesCheckRoute(node: String, lane: String, generation: Long): Boolean {
+        val directNode = if (Applic.isWearable)
+            WearDirectSet.watchNode()?.takeIf { WearDirectSet.watchPrefers(lane) == true }
+        else WearDirectSet.effectiveNodeFor(lane)
+        return if (generation == 0L) directNode == null && autoSwitchEnabled() &&
+            intentFor(lane, true) == SensorOwnershipPolicy.Intent.TAKE
+        else directNode == node && generation == (if (Applic.isWearable) WearDirectSet.watchSnapshot()?.generation
+            else WearDirectSet.phoneIntent(node)?.snapshot?.generation)
+    }
+
+    private fun onLeaseCheck(node: String, frame: OwnershipLeaseCheck.Frame) {
+        if (!MessageSender.outgoingAllowed() || node !in MessageSender.ownershipTargets() ||
+            !WearProtocol.supportsOwnershipLease(node) || !matchesCheckRoute(node, frame.lane, frame.generation)) return
+        val lane = sensors().firstOrNull { SensorIdentity.matches(it, frame.lane) } ?: return
+        val id = key(lane)
+        val now = System.currentTimeMillis()
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        if (frame.answer != 0L) {
+            if (!releaseState.isReleased(lane)) return
+            val proof = if (frame.generation == 0L) autoPeerProof(lane, now, elapsed)
+                else directCurrentProof(node, lane, frame.generation, now, elapsed, 0L)
+            val current = proof?.checkScope(frame.generation, elapsed) ?: return
+            val cadence = ownershipCadenceMs(lane)
+            val seen = leaseChecks.observedAt(id, node, frame, current, elapsed, cadence) ?: return
+            if (peerProofs.noteChecked(lane, current, SensorOwnershipPolicy.PeerReport(true, frame.answer, now), seen, cadence))
+                reconcile()
+            return
+        }
+        // Reply only with a real, newer, fresh local receipt; a stale sample,
+        // mirrored data, GATT contact, or an unanswered query is not a renewal.
+        if (cooperativeAcquisitionBlocked(lane) || !holdsSensor(lane, now)) return
+        val cadence = ownershipCadenceMs(lane)
+        val answer = synchronized(receiptLock) {
+            if (localBluetoothUnavailable || releaseState.isReleasedKey(id)) return
+            val receipt = localReadingSeenAt[id] ?: return
+            val age = android.os.SystemClock.elapsedRealtime() - receipt.arrivalElapsedMs
+            if (age !in 0L until cadence || receipt.sampleTimeMs / 1000L <= frame.baseline / 1000L) return
+            OwnershipLeaseCheck.encode(frame.copy(answer = receipt.sampleTimeMs, ageMs = age))
+        }
+        MessageSender.sendOwnershipCheckTo(node, answer)
+    }
+
     /** A rediscovered peer needs the current snapshot, not a cached successful
      * send from before the gap. This does not alter any Direct route. */
     internal fun onOwnershipPeersChanged(removed: Set<String>, added: Set<String>) {
@@ -1313,6 +1371,7 @@ object SensorOwnershipRuntime {
                 if (candidates.none { SensorIdentity.matches(it, serial) }) candidates.add(serial)
             }
         }
+        leaseChecks.retain(candidates.mapTo(HashSet(), ::key))
         candidates.forEach { serial ->
             val id = key(serial)
             if (!Applic.isWearable) {
@@ -1471,6 +1530,14 @@ object SensorOwnershipRuntime {
                 // was simply not its own sat here doing nothing at all.
                 shouldRead && autoSwitch && !holds -> nudge(serial)
             }
+            val scope = if (!shouldRead && releaseState.isReleased(serial)) {
+                if (globalYield) directProof?.checkScope(globalGeneration!!, decisionElapsed)
+                else automaticProof?.checkScope(0L, autoElapsed)
+            } else null
+            val plan = leaseChecks.plan(id, serial, scope, decisionElapsed)
+            reconcileAt("lease-check:$id", plan.checkAt, decisionElapsed)
+            if (scope != null && plan.send != null && android.os.SystemClock.elapsedRealtime() < scope.until)
+                MessageSender.sendOwnershipCheckTo(scope.node, OwnershipLeaseCheck.encode(plan.send))
         }
         if (Applic.isWearable) WearDirectSet.tryWatchRevocations()
         else WearDirectSet.expirePhoneGrantHolds()
