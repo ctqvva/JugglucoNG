@@ -137,9 +137,9 @@ class MessageReceiver: WearableListenerService() {
                 // here instead of the peers silently disagreeing about message shapes.
                 val knownRouteCapability = WearProtocol.supportsRouteControl(messageEvent.sourceNodeId)
                 val knownSetupCapability = WearProtocol.directSetupCapability(messageEvent.sourceNodeId)
-                val knownOwnershipLease = WearProtocol.supportsOwnershipLease(messageEvent.sourceNodeId)
+                val knownOwnershipLease = WearProtocol.ownershipLeaseCapability(messageEvent.sourceNodeId)
                 WearProtocol.onPeerVersionReport(data, messageEvent.sourceNodeId)
-                if (knownOwnershipLease != WearProtocol.supportsOwnershipLease(messageEvent.sourceNodeId))
+                if (knownOwnershipLease != WearProtocol.ownershipLeaseCapability(messageEvent.sourceNodeId))
                     SensorOwnershipRuntime.onOwnershipCapabilityChanged(messageEvent.sourceNodeId)
                 if (isWearable) {
                     WearSync2.onPhoneProtocol(messageEvent.sourceNodeId, data)

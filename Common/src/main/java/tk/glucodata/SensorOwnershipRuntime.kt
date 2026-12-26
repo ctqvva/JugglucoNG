@@ -772,10 +772,10 @@ object SensorOwnershipRuntime {
 
     internal fun confirmedDirectStandDown(node: String, serial: String, generation: Long): Boolean {
         val auto = autoSwitchEnabled()
-        if (peerGone(auto)) return false
+        if (peerGone(auto) || WearProtocol.ownershipLeaseCapability(node) != false) return false
         val timeout = if (auto) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
-        return peerProofs.confirmedStandDown(node, serial, generation, System.currentTimeMillis(),
-            PEER_STOOD_DOWN_CONFIRM_MS, timeout, strict = WearProtocol.supportsOwnershipLease(node))
+        return peerProofs.confirmedLegacyStandDown(node, serial, generation, System.currentTimeMillis(),
+            PEER_STOOD_DOWN_CONFIRM_MS, timeout)
     }
 
     internal fun peerReadingProofSample(serial: String, node: String? = null): Long =
@@ -815,22 +815,29 @@ object SensorOwnershipRuntime {
     /** The peer told us what it is holding. */
     @JvmStatic @JvmOverloads
     fun onPeerReport(data: ByteArray?, sourceNode: String? = null) {
-        val report = decode(data) ?: return
-        acceptPeerReport(report, sourceNode, null)
+        val frame = decodeOwnershipFrame(data) ?: return
+        acceptPeerReport(frame.report, sourceNode, null, commonStatus = frame.commonStatus)
     }
 
     internal fun onDirectReadingProof(node: String, serial: String, sample: Long, generation: Long, restored: Boolean = false): Boolean =
         acceptPeerReport(Triple(serial, true, sample), node, generation, restored)
 
-    private fun acceptPeerReport(report: Triple<String, Boolean, Long>, sourceNode: String?, generation: Long?, restored: Boolean = false): Boolean {
+    private fun acceptPeerReport(report: Triple<String, Boolean, Long>, sourceNode: String?, generation: Long?,
+                                 restored: Boolean = false, commonStatus: Boolean = false): Boolean {
         if (!Applic.isWearable && !MessageSender.outgoingAllowed()) return false
         val now = System.currentTimeMillis()
         val proof = SensorOwnershipPolicy.PeerReport(owns = report.second, lastReadingMs = report.third, receivedAtMs = now)
         if (!peerProofs.note(sourceNode, report.first, proof, generation = generation,
                 strict = sourceNode?.let(WearProtocol::supportsOwnershipLease) == true, restored = restored,
-                cadenceMs = ownershipCadenceMs(report.first))) return false
+                cadenceMs = ownershipCadenceMs(report.first), commonStatus = commonStatus)) return false
         val id = key(report.first)
         if (report.third > 0L) establishedLanes.add(id)
+        // A historical first-acquisition fact does not replace the ordinary
+        // compatibility projection either (a newer report may have won).
+        if (generation != null && !peerProofs.isCurrentRaw(sourceNode, report.first, proof)) {
+            executor.execute { runCatching { reconcile() }.onFailure { Log.stack(LOG_ID, "reconcile", it) } }
+            return true
+        }
         // Before storing: the previous word may have come under another spelling.
         val previousOwns = peerReportFor(report.first)?.owns
         val falseSince = resolvePeerStandDownStart(
@@ -1022,7 +1029,7 @@ object SensorOwnershipRuntime {
                     } else owns && (!automatic || newest <= 0L ||
                         !WearProtocol.supportsAutoReadingLease(node) || freshReceipt)
                     ownershipOutbox.offer(node, id, nodeOwns to (newest > 0L),
-                        encode(serial, nodeOwns, newest), heartbeat)
+                        encode(serial, nodeOwns, newest, commonStatus = WearProtocol.supportsOwnershipLease(node)), heartbeat)
                 }
             } else if (previous != announced || dueForHeartbeat) {
                 MessageSender.sendSyncMessage(WearMessagePath.SYNC2_OWN, encode(serial, owns, newest))
@@ -1108,8 +1115,13 @@ object SensorOwnershipRuntime {
     /** A rediscovered peer needs the current snapshot, not a cached successful
      * send from before the gap. This does not alter any Direct route. */
     internal fun onOwnershipPeersChanged(removed: Set<String>, added: Set<String>) {
+        val previouslyCommon = added.any(WearProtocol::supportsOwnershipLease)
+        (removed + added).forEach { node ->
+            WearProtocol.invalidateOwnershipLeaseCapability(node)
+            peerProofs.resetStatusSemantics(node)
+        }
         ownershipOutbox.forgetNodes(removed + added)
-        if (added.isNotEmpty() && started && (autoSwitchEnabled() || added.any(WearProtocol::supportsOwnershipLease))) executor.execute {
+        if (added.isNotEmpty() && started && (autoSwitchEnabled() || previouslyCommon)) executor.execute {
             runCatching { announce() }.onFailure { Log.stack(LOG_ID, "ownership rejoin", it) }
         }
     }
@@ -1251,7 +1263,7 @@ object SensorOwnershipRuntime {
                 // Even a retained pre-route peer report cannot pass the initial
                 // deadline. The phone returns the entire assignment atomically.
                 if (WearDirectSet.abortOnPhoneFallback(explicitNode, serial, globalGeneration, true) ||
-                    !WearDirectSet.acquiredGeneration(explicitNode, globalGeneration)) return@forEach
+                    !WearDirectSet.acquiredLaneGeneration(explicitNode, serial, globalGeneration)) return@forEach
                 // An acquired route's expired cold refresh permits local recovery,
                 // but an unconfirmed cached claim cannot delay it any further.
             }
@@ -1307,7 +1319,7 @@ object SensorOwnershipRuntime {
             if (!Applic.isWearable && intent == SensorOwnershipPolicy.Intent.YIELD && explicitNode != null &&
                 globalGeneration != null && shouldRead) {
                 if (WearDirectSet.abortOnPhoneFallback(explicitNode, serial, globalGeneration, true) ||
-                    !WearDirectSet.acquiredGeneration(explicitNode, globalGeneration)) return@forEach
+                    !WearDirectSet.acquiredLaneGeneration(explicitNode, serial, globalGeneration)) return@forEach
                 // The watch can keep collecting while the phone is away. Resume
                 // locally without revoking Direct, then yield on selected-peer proof.
                 // Re-read after the route decision in case a reunion raced fallback.
@@ -1607,19 +1619,29 @@ object SensorOwnershipRuntime {
 
     private const val VERSION = 1
 
-    private fun encode(serial: String, owns: Boolean, lastReadingMs: Long): ByteArray {
+    // The existing v1 decoder permits trailing bytes. Send this optional
+    // availability-only marker solely to negotiated common peers. It prevents
+    // asymmetric capability negotiation from misreading a modern negative as
+    // an explicit legacy stand-down.
+    private const val COMMON_STATUS_MARKER: Byte = 0x43
+    private data class OwnershipFrame(val report: Triple<String, Boolean, Long>, val commonStatus: Boolean)
+
+    private fun encode(serial: String, owns: Boolean, lastReadingMs: Long, commonStatus: Boolean = false): ByteArray {
         val serialBytes = serial.toByteArray(StandardCharsets.UTF_8)
-        return ByteBuffer.allocate(1 + 1 + 1 + serialBytes.size + 8)
+        return ByteBuffer.allocate(1 + 1 + 1 + serialBytes.size + 8 + if (commonStatus) 1 else 0)
             .put(VERSION.toByte())
             .put(if (owns) 1 else 0)
             .put(serialBytes.size.toByte())
             .put(serialBytes)
             .putLong(lastReadingMs)
+            .apply { if (commonStatus) put(COMMON_STATUS_MARKER) }
             .array()
     }
 
     /** [serial, owns, lastReadingMs], or null when malformed. */
-    internal fun decode(data: ByteArray?): Triple<String, Boolean, Long>? {
+    internal fun decode(data: ByteArray?): Triple<String, Boolean, Long>? = decodeOwnershipFrame(data)?.report
+
+    private fun decodeOwnershipFrame(data: ByteArray?): OwnershipFrame? {
         val bytes = data ?: return null
         if (bytes.size < 11) return null
         val buffer = ByteBuffer.wrap(bytes)
@@ -1631,6 +1653,8 @@ object SensorOwnershipRuntime {
         buffer.get(serialBytes)
         val serial = String(serialBytes, StandardCharsets.UTF_8)
         if (!SensorIdentity.isUsableSensorId(serial)) return null
-        return Triple(serial, owns, buffer.long)
+        val sample = buffer.long
+        // Unknown v1 extensions must not be interpreted as legacy Return.
+        return OwnershipFrame(Triple(serial, owns, sample), buffer.hasRemaining())
     }
 }

@@ -663,6 +663,9 @@ class WearDirectSetTests {
         if (Applic.isWearable) return
         withOwnershipParked {
             val node = "cadence-watch"
+            // Legacy ordinary-negative revocation is valid only after the
+            // peer has actually negotiated the old status contract.
+            WearProtocol.onPeerVersionReport("v:1\n${WearDirectSet.CAPABILITY}".toByteArray(), node)
             MessageSender.onCompanionEnabledChanged(true)
             val route = cadenceRoute()
             assertTrue(WearDirectSet.acknowledge(node, route))

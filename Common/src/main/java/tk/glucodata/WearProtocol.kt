@@ -44,7 +44,9 @@ object WearProtocol {
     private const val OWNERSHIP_LEASE_CAPABILITY = "ownership-lease-1"
     private val autoReadingLease = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     private val ownershipLease = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-    internal fun supportsOwnershipLease(nodeId: String): Boolean = ownershipLease[nodeId] == true
+    internal fun ownershipLeaseCapability(nodeId: String): Boolean? = ownershipLease[nodeId]
+    internal fun supportsOwnershipLease(nodeId: String): Boolean = ownershipLeaseCapability(nodeId) == true
+    internal fun invalidateOwnershipLeaseCapability(nodeId: String) { ownershipLease.remove(nodeId) }
     internal fun supportsAutoReadingLease(nodeId: String): Boolean =
         supportsOwnershipLease(nodeId) || autoReadingLease[nodeId] == true
 
@@ -137,8 +139,8 @@ object WearProtocol {
             directSet[nodeId] = text.lineSequence().any { it == WearDirectSet.CAPABILITY }
             autoReadingLease[nodeId] = version == VERSION &&
                 text.lineSequence().any { it == AUTO_READING_LEASE_CAPABILITY }
-            ownershipLease[nodeId] = version == VERSION &&
-                text.lineSequence().any { it == OWNERSHIP_LEASE_CAPABILITY }
+            if (version == VERSION) ownershipLease[nodeId] = text.lineSequence().any { it == OWNERSHIP_LEASE_CAPABILITY }
+            else ownershipLease.remove(nodeId)
         }
         peerVersion = version
         if (version != VERSION) {

@@ -312,22 +312,27 @@ internal object WearDirectSet {
         return true
     }
 
-    /** Initial acquisition is all-or-none. After completion, ordinary silence
-     * or discovery loss permits a temporary phone fallback, not an OFF route.
-     * Only the selected watch's confirmed stand-down ends an acquired request. */
+    /** Initial setup and first-acquisition budget remain all-or-none. A lane
+     * that has already proved acquisition may fall back temporarily while a
+     * slower sibling is still acquiring. Only explicit Return/OFF (or the
+     * known legacy status contract) ends an already acquired request. */
     internal fun abortOnPhoneFallback(node: String, serial: String, generation: Long, phoneShouldRead: Boolean): Boolean {
         val state = phoneIntent(node) ?: return false
         if (!phoneShouldRead) return false
         return abortGlobal(node, state.epoch) { current ->
             current.snapshot.generation == generation &&
                 effectiveAssigned(node)?.any { SensorIdentity.matches(it, serial) } == true &&
-                (!acquisitionCompleted(node, current.snapshot) ||
+                (!acquiredLane(node, current, serial) ||
                     SensorOwnershipRuntime.confirmedDirectStandDown(node, serial, generation))
         }
     }
 
-    internal fun acquiredGeneration(node: String, generation: Long): Boolean =
-        phoneIntent(node)?.snapshot?.let { it.generation == generation && acquisitionCompleted(node, it) } == true
+    private fun acquiredLane(node: String, state: Intent, serial: String): Boolean =
+        acquisitionCompleted(node, state.snapshot) || state.provedSamples.keys.any { SensorIdentity.matches(it, serial) }
+
+    internal fun acquiredLaneGeneration(node: String, serial: String, generation: Long): Boolean =
+        phoneIntent(node)?.let { it.snapshot.generation == generation &&
+            effectiveAssigned(node)?.any { id -> SensorIdentity.matches(id, serial) } == true && acquiredLane(node, it, serial) } == true
 
     internal fun globalAcquired(snapshot: Snapshot, acknowledged: Set<String>, proof: (String) -> Boolean): Boolean =
         snapshot.enabled && snapshot.lanes.isNotEmpty() && acknowledged == snapshot.lanes.keys && snapshot.lanes.keys.all(proof)
@@ -519,8 +524,9 @@ internal object WearDirectSet {
         val timely = if (state.ackElapsed < 0L) DirectAcquisitionBudget.validElapsed(state.startedElapsed, now, DirectAcquisitionBudget.ACK_MS)
             else remaining(state, id, now) > 0L
         if (!timely) return false
-        // Update current ownership before exposing the durable first-proof bit;
-        // otherwise reconciliation could briefly return an actually acquired lane.
+        // Bind acquisition before exposing its durable first-proof bit. A newer
+        // current receipt or a negative may already be present, in which case
+        // the historical first proof must not change current availability.
         if (!SensorOwnershipRuntime.onDirectReadingProof(node, id, sample, generation) &&
             WearProtocol.supportsOwnershipLease(node)) return false
         // A proved lane stays proved; remember its greatest accepted sample so

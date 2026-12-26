@@ -28,6 +28,8 @@ internal class PeerOwnershipBook {
         val bound: Bound? = null,
         val confirmedGeneration: Long? = null,
         val available: Boolean = true,
+        val commonStatusSeen: Boolean = false,
+        val legacyStatusCurrent: Boolean = true,
     )
 
     private val entries = mutableListOf<Entry>()
@@ -49,7 +51,8 @@ internal class PeerOwnershipBook {
     @Synchronized
     fun note(node: String?, serial: String, report: SensorOwnershipPolicy.PeerReport,
              elapsed: Long = android.os.SystemClock.elapsedRealtime(), generation: Long? = null,
-             strict: Boolean = false, restored: Boolean = false, cadenceMs: Long = Long.MAX_VALUE): Boolean {
+             strict: Boolean = false, restored: Boolean = false, cadenceMs: Long = Long.MAX_VALUE,
+             commonStatus: Boolean = false): Boolean {
         val index = find(node, serial)
         val current = entries.getOrNull(index) ?: Entry(node, serial)
         val sample = report.lastReadingMs.coerceAtLeast(0L)
@@ -58,18 +61,30 @@ internal class PeerOwnershipBook {
         val olderNegative = !report.owns && sample > 0L &&
             sample / 1000L < current.highestSample / 1000L
 
-        // The generation frame may follow the same genuine receipt in an
-        // ordinary live tail. Bind that existing proof, but do not renew it.
-        // A nonce-validated restore may re-confirm a still-fresh retired
-        // sample; it cannot reanimate an expired proof or a stand-down.
+        // The route has already validated the first-acquisition frame's
+        // generation, baseline and deadline. It may arrive after an ordinary
+        // negative for the same sample or a newer live tail. Keep that durable
+        // fact without reviving unavailable evidence, renewing a lease, or
+        // replacing the current report. Restore challenges are different:
+        // they must still prove a currently fresh receipt.
         val existingFresh = same && current.negativeSince == null &&
             elapsed - current.advancedAt in 0L until cadenceMs
-        if (strict && generation != null && !advancing &&
-            !(report.hasReadingProof && existingFresh && (current.active && current.available || restored))) return false
+        if (strict && generation != null && !advancing) {
+            if (!report.hasReadingProof) return false
+            if (!restored) {
+                val provedAt = if (existingFresh && current.active && current.available) current.advancedAt else elapsed
+                put(index, current.copy(bound = Bound(generation, sample, provedAt), confirmedGeneration = generation))
+                return true
+            }
+            if (!existingFresh) return false
+        }
 
         val rawSince = resolvePeerStandDownStart(current.raw?.owns, report.owns, current.rawNegativeSince, elapsed)
         val rawWall = resolvePeerStandDownStart(current.raw?.owns, report.owns, current.rawNegativeWall, report.receivedAtMs)
-        var next = current.copy(raw = report, rawElapsed = elapsed, rawNegativeSince = rawSince, rawNegativeWall = rawWall)
+        val commonSeen = current.commonStatusSeen || (generation == null && commonStatus)
+        var next = current.copy(raw = report, rawElapsed = elapsed, rawNegativeSince = rawSince, rawNegativeWall = rawWall,
+            commonStatusSeen = commonSeen,
+            legacyStatusCurrent = if (generation == null) !commonSeen else current.legacyStatusCurrent)
         next = when {
             olderNegative -> next
             !report.owns -> next.copy(
@@ -185,15 +200,26 @@ internal class PeerOwnershipBook {
         return true
     }
 
+    /** Only an established legacy wire peer could use ordinary status to end
+     * Direct. Modern availability negatives never express user intent. */
     @Synchronized
-    fun confirmedStandDown(node: String, serial: String, generation: Long, now: Long, graceMs: Long, timeout: Long,
-                           strict: Boolean = false, elapsed: Long = android.os.SystemClock.elapsedRealtime()): Boolean =
+    fun confirmedLegacyStandDown(node: String, serial: String, generation: Long, now: Long, graceMs: Long, timeout: Long): Boolean =
         latest(node, serial)?.let {
-            if (!it.available || it.confirmedGeneration != generation) false
-            else if (strict) it.negativeSince?.let { since -> elapsed - since in graceMs..timeout } == true
-            else it.raw?.let { raw -> !raw.owns && it.rawNegativeWall != null &&
-                now - raw.receivedAtMs in 0L..timeout && resolvePeerStandDownConfirmed(it.rawNegativeWall, now, graceMs) } == true
+            it.available && it.confirmedGeneration == generation && it.legacyStatusCurrent && !it.commonStatusSeen &&
+                it.raw?.let { raw -> !raw.owns && it.rawNegativeWall != null &&
+                    now - raw.receivedAtMs in 0L..timeout && resolvePeerStandDownConfirmed(it.rawNegativeWall, now, graceMs) } == true
         } == true
+
+    @Synchronized
+    fun isCurrentRaw(node: String?, serial: String, report: SensorOwnershipPolicy.PeerReport): Boolean =
+        latest(node, serial)?.raw === report
+
+    /** Require a post-reconnect legacy status before using the old contract;
+     * neither capability renegotiation nor discovery retires the receipt. */
+    @Synchronized
+    fun resetStatusSemantics(node: String) {
+        entries.replaceAll { if (it.node == node) it.copy(commonStatusSeen = false, legacyStatusCurrent = false) else it }
+    }
 
     /** Legacy route projection only. */
     @Synchronized

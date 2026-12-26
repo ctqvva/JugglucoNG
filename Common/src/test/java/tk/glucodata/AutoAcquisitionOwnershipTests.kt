@@ -139,14 +139,20 @@ class AutoAcquisitionOwnershipTests {
         WearProtocol.onPeerVersionReport("v:1\nauto-reading-lease-1\nownership-lease-1".toByteArray(), node)
     }
 
-    private fun directRoute(serial: String, baseline: Long): WearDirectSet.Snapshot {
+    private fun directRoute(serial: String, baseline: Long): WearDirectSet.Snapshot =
+        directRoute(setOf(serial), baseline)
+
+    private fun directRoute(serials: Set<String>, baseline: Long): WearDirectSet.Snapshot {
         val intent = WearDirectSet.begin(source, true)!!
-        val prepared = WearDirectSetup.begin(source, serial, intent.epoch)!!
-        assertTrue(WearDirectSetup.acceptReceipt(source, WearDirectSetup.Receipt(prepared.ticket, true)))
-        WearDirectSetup.finish(prepared)
-        val canonical = prepared.ticket.sensor
-        val route = WearDirectSet.commitPreparedAll(source, intent.epoch, listOf(prepared),
-            mapOf(canonical to baseline)) { setOf(canonical) }!!
+        val prepared = serials.map { serial ->
+            WearDirectSetup.begin(source, serial, intent.epoch)!!.also {
+                assertTrue(WearDirectSetup.acceptReceipt(source, WearDirectSetup.Receipt(it.ticket, true)))
+                WearDirectSetup.finish(it)
+            }
+        }
+        val lanes = prepared.mapTo(HashSet()) { it.ticket.sensor }
+        val route = WearDirectSet.commitPreparedAll(source, intent.epoch, prepared,
+            lanes.associateWith { baseline }) { lanes }!!
         assertTrue(WearDirectSet.acknowledge(source, route))
         return route
     }
@@ -242,7 +248,7 @@ class AutoAcquisitionOwnershipTests {
         }
     }
 
-    @Test fun duplicatePositiveCannotCancelConfirmedDirectStandDown() {
+    @Test fun duplicatePositiveCannotRenewAStaleDirectLeaseOrRevokePreference() {
         if (Applic.isWearable) return
         park {
             commonCapable()
@@ -257,11 +263,150 @@ class AutoAcquisitionOwnershipTests {
             report(lane, false, sample)
             advance(16)
             report(lane, true, sample)
-            // Preserve explicit Direct stand-down policy, but its source
-            // evidence must not be rewritten by a delayed duplicate.
-            assertTrue(SensorOwnershipRuntime.confirmedDirectStandDown(source, lane, route.generation))
+            // An ordinary common-capability negative means current receipt
+            // unavailable, not a generation-scoped Return of the assignment.
+            assertFalse(SensorOwnershipRuntime.confirmedDirectStandDown(source, lane, route.generation))
             reconcile()
-            assertFalse(WearDirectSet.phoneIntent(source)!!.snapshot.enabled)
+            assertFalse(cb.pauseRequested())
+            assertEquals(route, WearDirectSet.phoneIntent(source)!!.snapshot)
+            assertTrue(WearDirectSet.acquisitionCompleted(source, route))
+        }
+    }
+
+    @Test fun authenticatedFirstProofSurvivesEarlierNegativeWithoutRevivingCurrentLease() {
+        if (Applic.isWearable) return
+        park {
+            commonCapable()
+            AutoSensorSwitch.setEnabled(false)
+            val cb = add(lane, 1)
+            val sample = System.currentTimeMillis() / 1000L * 1000L - 60_000L
+            val route = directRoute(lane, sample - 60_000L)
+            // The independently transported status reports that the exact
+            // accepted sample's source is currently unavailable. The tagged
+            // accepted proof is still a valid acquisition fact for this route.
+            report(lane, false, sample)
+            assertFalse(SensorOwnershipRuntime.hasFreshPeerReadingProof(lane, source))
+            val canonical = route.lanes.keys.single()
+            assertTrue("tagged timely acceptance cannot be vetoed by the raw negative watermark",
+                WearDirectSet.acceptActivationProof(source, canonical, route.generation, sample))
+            assertEquals(sample, WearDirectSet.phoneIntent(source)!!.provedSamples[canonical])
+            assertTrue(SensorOwnershipRuntime.confirmedDirectGeneration(source, lane, route.generation))
+            assertFalse("historical acquisition cannot manufacture current ownership", SensorOwnershipRuntime.hasFreshPeerReadingProof(lane, source))
+            assertTrue(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            reconcile()
+            assertFalse(cb.pauseRequested())
+            assertEquals(route, WearDirectSet.phoneIntent(source)!!.snapshot)
+            markedTail(lane, sample + 60_000L)
+            reconcile()
+            assertTrue("a genuinely advancing receipt restores ownership", cb.pauseRequested())
+        }
+    }
+
+    @Test fun authenticatedFirstProofOlderThanNewerMarkedTailDoesNotRegressLease() {
+        if (Applic.isWearable) return
+        park {
+            commonCapable()
+            AutoSensorSwitch.setEnabled(false)
+            val cb = add(lane, 1)
+            val sample = System.currentTimeMillis() / 1000L * 1000L - 60_000L
+            val newest = sample + 60_000L
+            val route = directRoute(lane, sample - 60_000L)
+            markedTail(lane, newest)
+            assertFalse(SensorOwnershipRuntime.confirmedDirectGeneration(source, lane, route.generation))
+            advance(30)
+            val canonical = route.lanes.keys.single()
+            assertTrue("older authenticated first proof must bind without replacing newer evidence",
+                WearDirectSet.acceptActivationProof(source, canonical, route.generation, sample))
+            assertEquals(sample, WearDirectSet.phoneIntent(source)!!.provedSamples[canonical])
+            assertEquals(newest, SensorOwnershipRuntime.peerReadingProofSample(lane, source))
+            assertTrue(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            reconcile()
+            assertTrue(cb.pauseRequested())
+            advance(91)
+            reconcile()
+            assertFalse("binding historical fact cannot renew newer live evidence", cb.pauseRequested())
+            assertEquals(route, WearDirectSet.phoneIntent(source)!!.snapshot)
+        }
+    }
+
+    @Test fun provedLaneMayFallbackWhileSiblingStillAcquiringWithoutRestartingInitialBudget() {
+        if (Applic.isWearable) return
+        park {
+            commonCapable()
+            AutoSensorSwitch.setEnabled(false)
+            val fast = add(lane, 1)
+            val slow = add(sibling, 5)
+            val sample = System.currentTimeMillis() / 1000L * 1000L - 60_000L
+            val route = directRoute(setOf(lane, sibling), sample - 60_000L)
+            val fastId = route.lanes.keys.single { SensorIdentity.matches(it, lane) }
+            val slowId = route.lanes.keys.single { SensorIdentity.matches(it, sibling) }
+            assertTrue(WearDirectSet.acceptActivationProof(source, fastId, route.generation, sample))
+            assertFalse(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            val initialAck = WearDirectSet.phoneIntent(source)!!.ackElapsed
+            val initialRemaining = WearDirectSet.pendingLaneRemaining(source, sibling, route.generation)!!
+            reconcile()
+            assertTrue(fast.pauseRequested()); assertTrue(slow.pauseRequested())
+            report(lane, false, sample)
+            advance(16)
+            reconcile()
+            assertEquals("a proved lane's temporary fallback cannot revoke the acquiring sibling", route, WearDirectSet.phoneIntent(source)!!.snapshot)
+            assertFalse(fast.pauseRequested())
+            assertTrue(slow.pauseRequested())
+            assertEquals(initialAck, WearDirectSet.phoneIntent(source)!!.ackElapsed)
+            assertEquals(initialRemaining - 16_000L, WearDirectSet.pendingLaneRemaining(source, sibling, route.generation))
+            assertEquals(sample, WearDirectSet.phoneIntent(source)!!.provedSamples[fastId])
+            markedTail(lane, sample + 60_000L)
+            reconcile()
+            assertTrue(fast.pauseRequested())
+            assertTrue(WearDirectSet.acceptActivationProof(source, slowId, route.generation, sample + 60_000L))
+            assertTrue(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+        }
+    }
+
+    @Test fun unresolvedOwnershipCapabilityCannotRevokeButKnownLegacyKeepsItsOldSemantics() {
+        if (Applic.isWearable) return
+        park {
+            AutoSensorSwitch.setEnabled(false)
+            add(lane, 1)
+            val sample = System.currentTimeMillis()
+            val route = directRoute(lane, sample - 60_000L)
+            val id = route.lanes.keys.single()
+            assertTrue(WearDirectSet.acceptActivationProof(source, id, route.generation, sample))
+            assertTrue(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            val book = SensorOwnershipRuntime::class.java.getDeclaredField("peerProofs")
+                .apply { isAccessible = true }.get(SensorOwnershipRuntime) as PeerOwnershipBook
+            // The JVM wall clock cannot be advanced by ShadowSystemClock.
+            // Simulate the recorded local arrival times of actual legacy status
+            // after the 15-second confirmation grace.
+            val now = System.currentTimeMillis()
+            book.note(source, lane, SensorOwnershipPolicy.PeerReport(true, sample, now - 20_000L),
+                generation = route.generation)
+            book.note(source, lane, SensorOwnershipPolicy.PeerReport(false, sample, now - 16_000L))
+            assertFalse("unknown capability must not infer a legacy explicit stand-down",
+                SensorOwnershipRuntime.confirmedDirectStandDown(source, lane, route.generation))
+            val olderHandshake = "v:1\n${WearDirectSet.CAPABILITY}".toByteArray()
+            WearProtocol.onPeerVersionReport(olderHandshake, source)
+            assertTrue("explicitly known old global peer retains old negative semantics",
+                SensorOwnershipRuntime.confirmedDirectStandDown(source, lane, route.generation))
+            // A modern sender can know our capability before our own cache
+            // has refreshed. Its v1 ownership extension is availability only,
+            // even while our cache explicitly says the previous peer was old.
+            val bytes = lane.toByteArray()
+            val marked = ByteBuffer.allocate(12 + bytes.size).put(1).put(0)
+                .put(bytes.size.toByte()).put(bytes).putLong(sample).put(0x43.toByte()).array()
+            assertEquals(Triple(lane, false, sample), SensorOwnershipRuntime.decode(marked))
+            SensorOwnershipRuntime.onPeerReport(marked, source)
+            assertFalse("a marked current availability word is not a legacy Return",
+                SensorOwnershipRuntime.confirmedDirectStandDown(source, lane, route.generation))
+            SensorOwnershipRuntime.onOwnershipPeersChanged(setOf(source), emptySet())
+            assertFalse("rediscovery must re-negotiate before legacy revocation", SensorOwnershipRuntime.confirmedDirectStandDown(source, lane, route.generation))
+            WearProtocol.onPeerVersionReport(olderHandshake, source)
+            assertFalse("pre-rediscovery stale negative cannot revoke after a downgrade handshake",
+                SensorOwnershipRuntime.confirmedDirectStandDown(source, lane, route.generation))
+            book.note(source, lane, SensorOwnershipPolicy.PeerReport(false, sample, now - 16_000L))
+            assertTrue("a newly acknowledged old peer's ordinary status keeps the legacy contract",
+                SensorOwnershipRuntime.confirmedDirectStandDown(source, lane, route.generation))
+            assertTrue(WearDirectSet.abortOnPhoneFallback(source, lane, route.generation, true))
         }
     }
 

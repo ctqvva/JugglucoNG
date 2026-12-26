@@ -35,6 +35,7 @@ class AutoOwnershipTransportTests {
         companion object {
             val attempts = ConcurrentHashMap<Pair<String, String>, Int>()
             val reports = ConcurrentHashMap<Pair<String, String>, Triple<String, Boolean, Long>>()
+            val payloads = ConcurrentHashMap<Pair<String, String>, ByteArray>()
             val chunks = java.util.Collections.synchronizedList(mutableListOf<ByteArray>())
             @Volatile var ready = CountDownLatch(4)
             @Volatile var peers = setOf("test-watch")
@@ -42,6 +43,7 @@ class AutoOwnershipTransportTests {
             fun capture(node: String, data: ByteArray): Boolean {
                 val report = SensorOwnershipRuntime.decode(data) ?: return false
                 reports[node to report.first] = report
+                payloads[node to report.first] = data.copyOf()
                 val count = attempts.merge(node to report.first, 1, Int::plus)!!
                 ready.countDown()
                 return !failures || count > 1
@@ -72,6 +74,7 @@ class AutoOwnershipTransportTests {
         SensorIdentity.invalidateCaches()
         Transport.attempts.clear()
         Transport.reports.clear()
+        Transport.payloads.clear()
         WearProtocol.resetForTest()
         Transport.ready = CountDownLatch(4)
         Transport.peers = setOf("test-watch")
@@ -173,6 +176,8 @@ class AutoOwnershipTransportTests {
         assertTrue("new-capability peer must receive a negative transition", Transport.ready.await(4, TimeUnit.SECONDS))
         assertEquals(false, Transport.reports[capable to serial]?.second)
         assertEquals(sample, Transport.reports[capable to serial]?.third)
+        assertEquals("older Auto-only wire is unchanged", 11 + serial.toByteArray().size,
+            Transport.payloads[capable to serial]!!.size)
         assertEquals("older peer retains its ordinary status contract", true, Transport.reports[legacy to serial]?.second)
         assertEquals(1, Transport.attempts[legacy to serial])
         Transport.ready = CountDownLatch(1)
@@ -222,6 +227,93 @@ class AutoOwnershipTransportTests {
         assertTrue("generic peer must receive a receipt expiry with Auto off", Transport.ready.await(4, TimeUnit.SECONDS))
         assertEquals(false, Transport.reports[node to serial]?.second)
         assertEquals(sample, Transport.reports[node to serial]?.third)
+    }
+
+    @Test fun staleGeneratedStatusFallsBackOneAcquiredDirectLaneWithoutRevokingSibling() {
+        if (Applic.isWearable) return
+        val one = "SIBI:AXPORTEXPIRES"
+        val three = "ICAN:AXPORTHEALTHY"
+        val node = "test-watch"
+        AutoSensorSwitch.setEnabled(false)
+        executor.submit {}.get(5, TimeUnit.SECONDS)
+        Transport.attempts.clear()
+        Transport.reports.clear()
+        Transport.payloads.clear()
+        Transport.peers = setOf(node)
+        Transport.failures = false
+        Transport.ready = CountDownLatch(2)
+        WearProtocol.onPeerVersionReport(WearProtocol.handshake(), node)
+        class Driver(serial: String, private val cadence: Int) : SuperGattCallback(serial, 0L, 0) {
+            override fun getReadingIntervalMinutes() = cadence
+            override fun connectDevice(delay: Long): Boolean = true
+            override fun reconnect(now: Long): Boolean = true
+            override fun disconnect() {
+                val gatt = mBluetoothGatt
+                if (gatt != null) onConnectionStateChange(gatt, 0, android.bluetooth.BluetoothProfile.STATE_DISCONNECTED)
+                mBluetoothGatt = null
+            }
+            fun connectForTest() {
+                val gatt = org.robolectric.shadow.api.Shadow.newInstanceOf(android.bluetooth.BluetoothGatt::class.java)
+                mBluetoothGatt = gatt
+                onConnectionStateChange(gatt, 0, android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+            }
+            fun accept(sample: Long) = markLocalReadingAccepted(sample)
+        }
+        val fast = Driver(one, 1)
+        val healthy = Driver(three, 3)
+        SensorBluetooth.gattcallbacks.add(fast)
+        SensorBluetooth.gattcallbacks.add(healthy)
+        val sample = System.currentTimeMillis() / 1000L * 1000L
+        executor.submit {
+            fast.connectForTest(); healthy.connectForTest()
+            fast.accept(sample); healthy.accept(sample)
+            announce()
+        }.get(5, TimeUnit.SECONDS)
+        assertTrue(Transport.ready.await(4, TimeUnit.SECONDS))
+        val oldPositive = Transport.payloads[node to one]!!.copyOf()
+        // Produce the actual sender's stale negative without changing its
+        // physical contact. Feed that exact packet through the receiver below.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(121))
+        Transport.ready = CountDownLatch(1)
+        executor.submit { announce() }.get(5, TimeUnit.SECONDS)
+        assertTrue(Transport.ready.await(4, TimeUnit.SECONDS))
+        assertEquals(false, Transport.reports[node to one]?.second)
+        assertEquals(sample, Transport.reports[node to one]?.third)
+        assertEquals(true, Transport.reports[node to three]?.second)
+        val stale = Transport.payloads[node to one]!!.copyOf()
+        val reconcile = SensorOwnershipRuntime::class.java.getDeclaredMethod("reconcile").apply { isAccessible = true }
+        executor.submit {
+            val intent = WearDirectSet.begin(node, true)!!
+            val ready = listOf(one, three).map { serial ->
+                WearDirectSetup.begin(node, serial, intent.epoch)!!.also {
+                    assertTrue(WearDirectSetup.acceptReceipt(node, WearDirectSetup.Receipt(it.ticket, true)))
+                    WearDirectSetup.finish(it)
+                }
+            }
+            val lanes = ready.mapTo(HashSet()) { it.ticket.sensor }
+            val route = WearDirectSet.commitPreparedAll(node, intent.epoch, ready,
+                lanes.associateWith { sample - 60_000L }) { lanes }!!
+            assertTrue(WearDirectSet.acknowledge(node, route))
+            route.lanes.keys.forEach { assertTrue(WearDirectSet.acceptActivationProof(node, it, route.generation, sample)) }
+            assertTrue(WearDirectSet.recordActivationProof(node, WearDirectSet.phoneIntent(node)!!))
+            reconcile.invoke(SensorOwnershipRuntime)
+            assertTrue(fast.pauseRequested()); assertTrue(healthy.pauseRequested())
+            SensorOwnershipRuntime.onPeerReport(stale, node)
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(16))
+            SensorOwnershipRuntime.onPeerReport(oldPositive, node)
+            reconcile.invoke(SensorOwnershipRuntime)
+            assertEquals("ordinary generated stale status cannot revoke the requested Direct route", route, WearDirectSet.phoneIntent(node)!!.snapshot)
+            assertEquals(12 + one.toByteArray().size, stale.size)
+            assertEquals(0x43.toByte(), stale.last())
+            assertEquals(Triple(one, false, sample), SensorOwnershipRuntime.decode(stale))
+            assertFalse("stale lane falls back", fast.pauseRequested())
+            assertTrue("healthy sibling must remain on the selected watch", healthy.pauseRequested())
+            assertTrue(WearDirectSet.acquisitionCompleted(node, route))
+            // Explicit token-bound Return still revokes the whole desired route,
+            // as required by the existing Direct user policy.
+            assertTrue(WearDirectSet.returnGlobalForSensor(node, one, route.generation))
+            assertFalse(WearDirectSet.phoneIntent(node)!!.snapshot.enabled)
+        }.get(5, TimeUnit.SECONDS)
     }
 
 }
