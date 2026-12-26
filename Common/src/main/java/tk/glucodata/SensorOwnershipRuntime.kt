@@ -1555,7 +1555,7 @@ object SensorOwnershipRuntime {
 
     private fun forgetPeerReport(serial: String) {
         directPeerProofs.forget(serial)
-        autoPeerLeases.forget(serial)
+        autoPeerLeases.retireLane(serial)
         val matchingKeys = peerSerials.entries
             .filter { (id, spelling) -> id == key(serial) || SensorIdentity.matches(spelling, serial) }
             .map { it.key }

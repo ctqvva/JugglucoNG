@@ -226,6 +226,49 @@ class AutoAcquisitionOwnershipTests {
         }
     }
 
+    @Test fun manualReturnCannotForgetHighWaterAndTrustDelayedSameWatchSample() {
+        if (Applic.isWearable) return
+        lateinit var cb: Driver
+        val sample = System.currentTimeMillis() / 1000L * 1000L
+        park {
+            capable()
+            cb = add(lane)
+            report(lane, true, sample)
+            reconcile()
+            assertTrue(cb.pauseRequested())
+        }
+        // Real phone-side Return entrypoint: explicitly reclaim the lane, with
+        // Auto still armed for when the bounded preference has elapsed.
+        SensorOwnershipRuntime.requestPhoneOwnership(lane, preferTemporarily = true)
+        idle()
+        assertFalse(cb.pauseRequested())
+        park {
+            report(lane, false, 0)
+            report(lane, true, sample)
+            reconcile()
+            assertFalse("manual phone preference is still active", cb.pauseRequested())
+            @Suppress("UNCHECKED_CAST")
+            val windows = SensorOwnershipRuntime::class.java.getDeclaredField("phoneReturnUntil")
+                .apply { isAccessible = true }.get(SensorOwnershipRuntime) as MutableMap<String, Long>
+            val id = lane.lowercase()
+            assertTrue(requireNotNull(windows[id]) > System.currentTimeMillis())
+            // The JVM wall clock is not controlled by ShadowSystemClock.
+            // Expire the actual created window rather than skipping Return.
+            windows[id] = System.currentTimeMillis() - 1L
+            reconcile()
+            assertFalse("pre-Return sample cannot establish a second lease", cb.pauseRequested())
+            // The same peer can resume Auto with a genuinely advancing sample
+            // after its restart/reacquisition; a different lane is independent.
+            report(lane, true, sample + 1000L)
+            reconcile()
+            assertTrue(cb.pauseRequested())
+            val other = add(sibling)
+            report(sibling, true, sample - 1000L)
+            reconcile()
+            assertTrue(other.pauseRequested())
+        }
+    }
+
     @Test fun previouslyProvenLaneCanRecoverWhenPeerOnlyClaimsGattContact() {
         park {
             val cb = add(lane)

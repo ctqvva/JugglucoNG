@@ -104,15 +104,19 @@ internal class AutoPeerLeaseBook {
 
     /** A confirmed transport loss cannot later restore a paused lane from the
      * cached pre-gap claim. Keep the high-water mark to reject stale repeats. */
-    @Synchronized
-    fun retireClaims() {
-        entries.replaceAll { it.copy(raw = null, rawNegativeSince = null, active = false,
-            provisional = false, negativeSince = null) }
-    }
+    private fun Entry.retired() = copy(raw = null, rawNegativeSince = null, active = false,
+        provisional = false, negativeSince = null)
 
     @Synchronized
-    fun forget(serial: String) {
-        entries.removeAll { SensorIdentity.matches(it.serial, serial) }
+    fun retireClaims() {
+        entries.replaceAll { it.retired() }
+    }
+
+    /** Manual Return forgets availability, not the sample watermark. A
+     * genuinely newer reading or a different sensor is still eligible. */
+    @Synchronized
+    fun retireLane(serial: String) {
+        entries.replaceAll { if (SensorIdentity.matches(it.serial, serial)) it.retired() else it }
     }
 
     @Synchronized
