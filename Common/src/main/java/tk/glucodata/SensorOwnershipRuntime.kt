@@ -539,12 +539,16 @@ object SensorOwnershipRuntime {
         // First reading since a release, or after the proof had gone stale,
         // changes what we would announce, so say so now rather than at the tick.
         val autoUnassigned = autoSwitchEnabled() && intentFor(target, true) == SensorOwnershipPolicy.Intent.TAKE
+        val peers = MessageSender.ownershipTargets()
+        val leasePeer = peers.any(WearProtocol::supportsOwnershipLease) ||
+            (autoUnassigned && peers.any(WearProtocol::supportsAutoReadingLease))
         val wasStale = previous == null || now - previous.arrivalTimeMs > PER_READING_OWNERSHIP_FRESH_MS ||
-            ((autoUnassigned || MessageSender.ownershipTargets().any(WearProtocol::supportsOwnershipLease)) &&
+            ((autoUnassigned || leasePeer) &&
                 elapsed - previous.arrivalElapsedMs !in 0L until ownershipCadenceMs(target))
         if (Applic.isWearable && canRetryLocalReadingProof(target, timestampMs))
             WearDirectSet.readingProof(target, previous?.sampleTimeMs ?: 0L, timestampMs)?.let(WearDirectSet::sendProof)
         if (wasStale) executor.execute { runCatching { announceAndReconcile() } }
+        else if (leasePeer) executor.execute { runCatching { announceOwnership(target) } }
         return true
     }
 
@@ -882,6 +886,13 @@ object SensorOwnershipRuntime {
     /** The peer told us what it is holding. */
     @JvmStatic @JvmOverloads
     fun onPeerReport(data: ByteArray?, sourceNode: String? = null) {
+        val check = OwnershipLeaseCheck.decode(data)
+        if (check != null) {
+            if (sourceNode != null && SensorIdentity.isUsableSensorId(check.lane)) executor.execute {
+                runCatching { onLeaseCheck(sourceNode, check) }.onFailure { Log.stack(LOG_ID, "ownership check", it) }
+            }
+            return
+        }
         val frame = decodeOwnershipFrame(data) ?: return
         acceptPeerReport(frame.report, sourceNode, null, commonStatus = frame.commonStatus)
     }
@@ -1044,39 +1055,37 @@ object SensorOwnershipRuntime {
         WearDirectSet.tickPhone()
     }
 
-    /**
-     * Announces ownership — but only when it has something new to say.
-     *
-     * This used to send a message per sensor every minute, from both devices,
-     * for as long as either was running. Each one wakes the peer's
-     * WearableListenerService, so a paired phone was pulled out of doze around
-     * the clock whether or not anything had changed. Nothing in the protocol
-     * needed that: the arbitration reacts to changes, and the peer-silence
-     * timeout only needs a heartbeat slow enough not to matter.
-     *
-     * A change is sent immediately; an unchanged state is repeated at
-     * [ANNOUNCE_HEARTBEAT_MS] so a peer that missed one still converges.
-     */
-    private fun announce() {
+    /** Legacy status is change/heartbeat driven. Negotiated ownership leases
+     * need each advancing accepted sample while this lane is in Direct or Auto;
+     * a steady true/true status cannot renew a remote cadence-based deadline. */
+    private fun announce() = announceOwnership(null)
+
+    private fun announceOwnership(acceptedLane: String?) {
         if (!MessageSender.outgoingAllowed()) return
         val now = System.currentTimeMillis()
         val autoSwitch = autoSwitchEnabled()
         val heartbeat = if (autoSwitch) AUTO_SWITCH_HEARTBEAT_MS else ANNOUNCE_HEARTBEAT_MS
         // The ownership outbox retries per discovered peer and lane; its serial
         // worker may wait on transport without delaying arbitration.
-        val serials = sensors()
+        val serials = if (acceptedLane == null) sensors() else listOf(acceptedLane)
         val nodes = MessageSender.ownershipTargets()
         val targeted = autoSwitch || nodes.any(WearProtocol::supportsOwnershipLease)
-        if (targeted) ownershipOutbox.retain(nodes, serials.mapTo(HashSet(), ::key))
-        else ownershipOutbox.clear()
+        if (acceptedLane == null) {
+            if (targeted) ownershipOutbox.retain(nodes, serials.mapTo(HashSet(), ::key))
+            else ownershipOutbox.clear()
+        }
         serials.forEach { serial ->
             val id = key(serial)
+            val automatic = autoSwitch && intentFor(serial, companionEnabled = true) == SensorOwnershipPolicy.Intent.TAKE
+            val directNode = if (!targeted) null else if (Applic.isWearable)
+                WearDirectSet.watchNode()?.takeIf { WearDirectSet.watchPrefers(serial) == true }
+            else WearDirectSet.effectiveNodeFor(serial)
+            if (acceptedLane != null && !automatic && directNode == null) return@forEach
             val contact = holdsSensor(serial, now)
             // All driver/identity lookups precede the final receipt snapshot.
             // The lane may have released, lost its radio, or resumed while
             // those lookups ran; neither GATT contact nor an old captured
             // receipt can make that new acquisition proven.
-            val automatic = autoSwitch && intentFor(serial, companionEnabled = true) == SensorOwnershipPolicy.Intent.TAKE
             val established = targeted && hasEstablishedLane(serial)
             val freshness = if (targeted) ownershipCadenceMs(serial) else 0L
             fun currentWord(common: Boolean, autoCapable: Boolean): LocalOwnershipWord = synchronized(receiptLock) {
@@ -1104,17 +1113,25 @@ object SensorOwnershipRuntime {
                 // receipt for a negotiated common peer. Known old peers keep
                 // their earlier contract, and each target gets a fresh snapshot.
                 nodes.forEach { node ->
-                    word = currentWord(WearProtocol.supportsOwnershipLease(node), WearProtocol.supportsAutoReadingLease(node))
-                    ownershipOutbox.offer(node, id, word.wireOwns to (word.sample > 0L), word.payload, heartbeat)
+                    val common = WearProtocol.supportsOwnershipLease(node)
+                    val autoCapable = WearProtocol.supportsAutoReadingLease(node)
+                    val renewsLease = (common && node == directNode) || (automatic && autoCapable)
+                    if (acceptedLane == null || renewsLease) {
+                        word = currentWord(common, autoCapable)
+                        val renewalSample = if (renewsLease && word.wireOwns) word.sample else 0L
+                        ownershipOutbox.offer(node, id, word.wireOwns to (word.sample > 0L), word.payload, heartbeat, renewalSample)
+                    }
                 }
-            } else if (previous != (word.owns to (word.sample > 0L)) || dueForHeartbeat) {
+            } else if (acceptedLane == null && (previous != (word.owns to (word.sample > 0L)) || dueForHeartbeat)) {
                 word = currentWord(common = false, autoCapable = false)
                 MessageSender.sendSyncMessage(WearMessagePath.SYNC2_OWN, word.payload)
             } else return@forEach
             // Observed local state (also the legacy send cache); actual
             // per-node successful-send heartbeat lives solely in its outbox.
-            lastAnnounced[id] = word.owns to (word.sample > 0L)
-            lastAnnouncedAt[id] = now
+            if (acceptedLane == null) {
+                lastAnnounced[id] = word.owns to (word.sample > 0L)
+                lastAnnouncedAt[id] = now
+            }
         }
     }
 
@@ -1191,6 +1208,57 @@ object SensorOwnershipRuntime {
         schedule = { delay, task -> ownershipSendWorker.schedule({ task() }, delay, TimeUnit.MILLISECONDS) },
         send = { node, payload -> MessageSender.sendOwnershipReportTo(node, payload, PROBE_SEND_TIMEOUT_SECONDS) },
     )
+
+    private val leaseChecks = OwnershipLeaseCheck() // reconciliation executor only
+
+    private fun PeerOwnershipBook.Proof.checkScope(generation: Long, elapsed: Long) =
+        checkNode?.takeIf(WearProtocol::supportsOwnershipLease)?.let {
+            OwnershipLeaseCheck.Scope(it, generation, report.lastReadingMs, elapsed + remainingMs, recordedGeneration)
+        }
+
+    /** Route intent is not freshness. Zero means an unassigned Auto lane, not
+     * an invitation to switch a Direct route or adopt a different watch. */
+    private fun matchesCheckRoute(node: String, lane: String, generation: Long): Boolean {
+        val directNode = if (Applic.isWearable)
+            WearDirectSet.watchNode()?.takeIf { WearDirectSet.watchPrefers(lane) == true }
+        else WearDirectSet.effectiveNodeFor(lane)
+        return if (generation == 0L) directNode == null && autoSwitchEnabled() &&
+            intentFor(lane, true) == SensorOwnershipPolicy.Intent.TAKE
+        else directNode == node && generation == (if (Applic.isWearable) WearDirectSet.watchSnapshot()?.generation
+            else WearDirectSet.phoneIntent(node)?.snapshot?.generation)
+    }
+
+    private fun onLeaseCheck(node: String, frame: OwnershipLeaseCheck.Frame) {
+        if (!MessageSender.outgoingAllowed() || node !in MessageSender.ownershipTargets() ||
+            !WearProtocol.supportsOwnershipLease(node) || !matchesCheckRoute(node, frame.lane, frame.generation)) return
+        val lane = sensors().firstOrNull { SensorIdentity.matches(it, frame.lane) } ?: return
+        val id = key(lane)
+        val now = System.currentTimeMillis()
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        if (frame.answer != 0L) {
+            if (!releaseState.isReleased(lane)) return
+            val proof = if (frame.generation == 0L) autoPeerProof(lane, now, elapsed)
+                else directCurrentProof(node, lane, frame.generation, now, elapsed, 0L)
+            val current = proof?.checkScope(frame.generation, elapsed) ?: return
+            val cadence = ownershipCadenceMs(lane)
+            val seen = leaseChecks.observedAt(id, node, frame, current, elapsed, cadence) ?: return
+            if (peerProofs.noteChecked(lane, current, SensorOwnershipPolicy.PeerReport(true, frame.answer, now), seen, cadence))
+                reconcile()
+            return
+        }
+        // Reply only with a real, newer, fresh local receipt; a stale sample,
+        // mirrored data, GATT contact, or an unanswered query is not a renewal.
+        if (cooperativeAcquisitionBlocked(lane) || !holdsSensor(lane, now)) return
+        val cadence = ownershipCadenceMs(lane)
+        val answer = synchronized(receiptLock) {
+            if (localBluetoothUnavailable || releaseState.isReleasedKey(id)) return
+            val receipt = localReadingSeenAt[id] ?: return
+            val age = android.os.SystemClock.elapsedRealtime() - receipt.arrivalElapsedMs
+            if (age !in 0L until cadence || receipt.sampleTimeMs / 1000L <= frame.baseline / 1000L) return
+            OwnershipLeaseCheck.encode(frame.copy(answer = receipt.sampleTimeMs, ageMs = age))
+        }
+        MessageSender.sendOwnershipCheckTo(node, answer)
+    }
 
     /** A rediscovered peer needs the current snapshot, not a cached successful
      * send from before the gap. This does not alter any Direct route. */
@@ -1303,6 +1371,7 @@ object SensorOwnershipRuntime {
                 if (candidates.none { SensorIdentity.matches(it, serial) }) candidates.add(serial)
             }
         }
+        leaseChecks.retain(candidates.mapTo(HashSet(), ::key))
         candidates.forEach { serial ->
             val id = key(serial)
             if (!Applic.isWearable) {
@@ -1461,6 +1530,14 @@ object SensorOwnershipRuntime {
                 // was simply not its own sat here doing nothing at all.
                 shouldRead && autoSwitch && !holds -> nudge(serial)
             }
+            val scope = if (!shouldRead && releaseState.isReleased(serial)) {
+                if (globalYield) directProof?.checkScope(globalGeneration!!, decisionElapsed)
+                else automaticProof?.checkScope(0L, autoElapsed)
+            } else null
+            val plan = leaseChecks.plan(id, serial, scope, decisionElapsed)
+            reconcileAt("lease-check:$id", plan.checkAt, decisionElapsed)
+            if (scope != null && plan.send != null && android.os.SystemClock.elapsedRealtime() < scope.until)
+                MessageSender.sendOwnershipCheckTo(scope.node, OwnershipLeaseCheck.encode(plan.send))
         }
         if (Applic.isWearable) WearDirectSet.tryWatchRevocations()
         else WearDirectSet.expirePhoneGrantHolds()

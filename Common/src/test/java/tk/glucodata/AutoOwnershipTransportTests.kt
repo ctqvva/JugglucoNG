@@ -36,6 +36,7 @@ class AutoOwnershipTransportTests {
             val attempts = ConcurrentHashMap<Pair<String, String>, Int>()
             val reports = ConcurrentHashMap<Pair<String, String>, Triple<String, Boolean, Long>>()
             val payloads = ConcurrentHashMap<Pair<String, String>, ByteArray>()
+            internal val checks = java.util.concurrent.LinkedBlockingQueue<Pair<String, OwnershipLeaseCheck.Frame>>()
             val chunks = java.util.Collections.synchronizedList(mutableListOf<ByteArray>())
             @Volatile var ready = CountDownLatch(4)
             @Volatile var peers = setOf("test-watch")
@@ -59,6 +60,9 @@ class AutoOwnershipTransportTests {
             if (path == WearMessagePath.SYNC2_OWN) capture("test-watch", data) else true
         // The isolated per-node transport endpoints introduced by the fix.
         @Implementation fun ownershipTargets(): Set<String> = peers
+        @Implementation fun sendOwnershipCheckTo(node: String, data: ByteArray) {
+            checks.offer(node to requireNotNull(OwnershipLeaseCheck.decode(data)))
+        }
         @Implementation fun sendOwnershipReportTo(node: String, data: ByteArray, timeoutSeconds: Long): Boolean = capture(node, data)
     }
 
@@ -75,6 +79,7 @@ class AutoOwnershipTransportTests {
         Transport.attempts.clear()
         Transport.reports.clear()
         Transport.payloads.clear()
+        Transport.checks.clear()
         WearProtocol.resetForTest()
         Transport.ready = CountDownLatch(4)
         Transport.peers = setOf("test-watch")
@@ -92,6 +97,17 @@ class AutoOwnershipTransportTests {
         executor.submit {}.get(5, TimeUnit.SECONDS)
     }
     @After fun finish() {
+        // The arbitration executor outlives a Robolectric test method. Drop
+        // just this fixture's peer reports / releases so an extra test lane
+        // cannot become a real announce() candidate in the next method.
+        val used = SensorBluetooth.gattcallbacks.map { it.SerialNumber }
+        executor.submit {
+            val forget = SensorOwnershipRuntime::class.java.getDeclaredMethod("forgetPeerReport", String::class.java)
+                .apply { isAccessible = true }
+            val releases = SensorOwnershipRuntime::class.java.getDeclaredField("releaseState")
+                .apply { isAccessible = true }.get(SensorOwnershipRuntime) as SensorOwnershipReleaseState
+            for (id in used) { forget.invoke(SensorOwnershipRuntime, id); releases.resume(id) }
+        }.get(5, TimeUnit.SECONDS)
         SensorBluetooth.gattcallbacks.clear()
         SensorBluetooth.blueone = oldHolder
         SensorIdentity.invalidateCaches()
@@ -187,6 +203,77 @@ class AutoOwnershipTransportTests {
         assertEquals(sample + 1000L, Transport.reports[capable to serial]?.third)
     }
 
+    @Test fun advancingAcceptedReadingRenewsNegotiatedLeaseWithAutoOff() = verifyAdvancingReceiptRenews(false)
+    @Test fun advancingAcceptedReadingRenewsNegotiatedLeaseWithAutoOn() = verifyAdvancingReceiptRenews(true)
+
+    private fun verifyAdvancingReceiptRenews(auto: Boolean) {
+        org.junit.Assume.assumeTrue("run Direct on its acquiring watch; Auto on both roles", auto || Applic.isWearable)
+        val serial = if (auto) "SIBI:AXLEASERENEWA" else "SIBI:AXLEASERENEWD"
+        val node = "test-watch"
+        val legacy = "old-peer"
+        // This is an already-armed local collector. Applying the real setting
+        // toggle here would tear down this fixture's fake Wear Bluetooth stack
+        // before any sample (the unrelated toggle path has its own tests).
+        Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE).edit()
+            .putBoolean(AutoSensorSwitch.PREF_KEY, auto).commit()
+        SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
+        executor.submit {}.get(5, TimeUnit.SECONDS)
+        Transport.peers = setOf(node, legacy)
+        Transport.failures = false
+        if (!auto) {
+            val route = WearDirectSet.Snapshot(19, true, mapOf(serial to 19L))
+            val payload = WearDirectSet.encode(route)
+            Applic.app.getSharedPreferences("wear_direct_set", Context.MODE_PRIVATE).edit()
+                .putString("watch.node", node)
+                .putString("watch.snapshot", payload.copyOfRange(1, payload.size).toString(Charsets.UTF_8)).commit()
+            assertTrue(WearDirectSet.activateWatch(node, route))
+        }
+        WearProtocol.onPeerVersionReport("v:1\nownership-lease-1".toByteArray(), node)
+        class Driver : SuperGattCallback(serial, 0L, 0) {
+            override fun getReadingIntervalMinutes() = 3
+            fun connectForTest() {
+                val gatt = org.robolectric.shadow.api.Shadow.newInstanceOf(android.bluetooth.BluetoothGatt::class.java)
+                mBluetoothGatt = gatt
+                onConnectionStateChange(gatt, 0, android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+            }
+            fun accept(sample: Long) = markLocalReadingAccepted(sample)
+        }
+        val driver = Driver()
+        SensorBluetooth.gattcallbacks.add(driver)
+        val first = System.currentTimeMillis() - 180_000L
+        executor.submit { driver.connectForTest(); driver.accept(first); announce() }.get(5, TimeUnit.SECONDS)
+        fun waitUntil(check: () -> Boolean): Boolean {
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (!check() && System.nanoTime() < end) Thread.sleep(10)
+            return check()
+        }
+        val initial = waitUntil { listOf(node, legacy).all { Transport.reports[it to serial]?.third == first } }
+        assertTrue("initial real receipt missing: reports=${Transport.reports} expected=$first", initial)
+        // A real callback, no manual tick, tail/chunk delivery, reconnect or heartbeat.
+        val next = first + 180_000L
+        executor.submit { driver.accept(next) }.get(5, TimeUnit.SECONDS)
+        assertTrue("new accepted sample must renew the negotiated owner's lease before expiry",
+            waitUntil { Transport.reports[node to serial]?.third == next })
+        assertEquals(true, Transport.reports[node to serial]?.second)
+        assertEquals("ordinary status peer must not get per-reading traffic", first, Transport.reports[legacy to serial]?.third)
+        val count = Transport.attempts[node to serial]
+        executor.submit { driver.accept(next); announce() }.get(5, TimeUnit.SECONDS)
+        assertEquals("an identical sample is not a renewal", count, Transport.attempts[node to serial])
+        // The inverse path: a peer missed this advancing status entirely. Its
+        // read-only check can recover this very acceptance, never the older one.
+        val query = OwnershipLeaseCheck.Frame(serial, if (auto) 0L else 19L, first, 17L)
+        SensorOwnershipRuntime.onPeerReport(OwnershipLeaseCheck.encode(query), node)
+        val (to, response) = requireNotNull(Transport.checks.poll(4, TimeUnit.SECONDS))
+        assertEquals(node, to); assertEquals(query.copy(answer = next, ageMs = response.ageMs), response)
+        SensorOwnershipRuntime.onPeerReport(OwnershipLeaseCheck.encode(query.copy(baseline = next)), node)
+        executor.submit {}.get(5, TimeUnit.SECONDS)
+        val worker = SensorOwnershipRuntime::class.java.getDeclaredField("ownershipSendWorker")
+            .apply { isAccessible = true }.get(SensorOwnershipRuntime) as ScheduledExecutorService
+        worker.submit {}.get(5, TimeUnit.SECONDS)
+        assertTrue("a repeated sample cannot satisfy the query", Transport.checks.isEmpty())
+
+    }
+
     @Test fun commonPeerGetsReceiptExpiryEvenWhenAutoIsOff() {
         if (Applic.isWearable) return
         val serial = "SIBI:AXPORTCOMMON"
@@ -227,6 +314,89 @@ class AutoOwnershipTransportTests {
         assertTrue("generic peer must receive a receipt expiry with Auto off", Transport.ready.await(4, TimeUnit.SECONDS))
         assertEquals(false, Transport.reports[node to serial]?.second)
         assertEquals(sample, Transport.reports[node to serial]?.third)
+    }
+
+    @Test fun automaticFallbackChecksTheCurrentOwnerBeforeCompetingForBle() = verifyBoundedCheck(true)
+    @Test fun acquiredDirectChecksTheCurrentOwnerBeforeCompetingForBle() = verifyBoundedCheck(false)
+
+    private fun verifyBoundedCheck(auto: Boolean) {
+        org.junit.Assume.assumeFalse("exercises the phone arbitration and physical pause gate", Applic.isWearable)
+        val node = "test-watch"
+        val suffix = if (auto) "A" else "D"
+        val lanes = listOf("SIBI:AXCHECKOWNER$suffix", "ICAN:AXCHECKLOST$suffix")
+        AutoSensorSwitch.setEnabled(auto)
+        executor.submit {}.get(5, TimeUnit.SECONDS)
+        Transport.failures = false
+        WearProtocol.onPeerVersionReport(WearProtocol.handshake().toString(Charsets.UTF_8).lineSequence()
+            .filterNot { it == "cooperative-release-1" }.joinToString("\n").toByteArray(), node)
+        val drivers = lanes.map { id -> object : SuperGattCallback(id, 0L, 0) {
+            override fun getReadingIntervalMinutes() = 1
+            override fun connectDevice(delay: Long) = true
+            override fun reconnect(now: Long) = true
+        } }
+        SensorBluetooth.gattcallbacks.addAll(drivers)
+        val sample = System.currentTimeMillis() / 1000L * 1000L
+        val reconcile = SensorOwnershipRuntime::class.java.getDeclaredMethod("reconcile").apply { isAccessible = true }
+        val generation = executor.submit<Long> {
+            val gen = if (auto) {
+                val status = SensorOwnershipRuntime::class.java.getDeclaredMethod("encode", String::class.java,
+                    Boolean::class.javaPrimitiveType, Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                    .apply { isAccessible = true }
+                lanes.forEach {
+                    SensorOwnershipRuntime.onPeerReport(status.invoke(SensorOwnershipRuntime, it, true, sample, true) as ByteArray, node)
+                }
+                0L
+            } else {
+                val intent = WearDirectSet.begin(node, true)!!
+                val ready = lanes.map {
+                    WearDirectSetup.begin(node, it, intent.epoch)!!.also { request ->
+                        assertTrue(WearDirectSetup.acceptReceipt(node, WearDirectSetup.Receipt(request.ticket, true)))
+                        WearDirectSetup.finish(request)
+                    }
+                }
+                val set = ready.mapTo(HashSet()) { it.ticket.sensor }
+                val route = WearDirectSet.commitPreparedAll(node, intent.epoch, ready, set.associateWith { sample - 60_000L }) { set }!!
+                assertTrue(WearDirectSet.acknowledge(node, route))
+                set.forEach { assertTrue(WearDirectSet.acceptActivationProof(node, it, route.generation, sample)) }
+                assertTrue(WearDirectSet.recordActivationProof(node, WearDirectSet.phoneIntent(node)!!))
+                route.generation
+            }
+            reconcile.invoke(SensorOwnershipRuntime)
+            assertTrue("initial $gen paused=${drivers.map { it.pauseRequested() }}",
+                drivers.all { it.pauseRequested() })
+            gen
+        }.get(5, TimeUnit.SECONDS)
+        fun advance(seconds: Long) {
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(seconds))
+            executor.submit { reconcile.invoke(SensorOwnershipRuntime) }.get(5, TimeUnit.SECONDS)
+        }
+        // Stall the normal retry transport: neither lane's pre-expiry query may
+        // queue behind that unrelated blocking send.
+        val blocked = CountDownLatch(1)
+        val busy = CountDownLatch(1)
+        val worker = SensorOwnershipRuntime::class.java.getDeclaredField("ownershipSendWorker")
+            .apply { isAccessible = true }.get(SensorOwnershipRuntime) as ScheduledExecutorService
+        worker.execute { busy.countDown(); blocked.await(20, TimeUnit.SECONDS) }
+        assertTrue(busy.await(3, TimeUnit.SECONDS))
+        val queries = try {
+            advance(110)
+            (1..2).map {
+                val (peer, query) = requireNotNull(Transport.checks.poll(4, TimeUnit.SECONDS))
+                assertEquals(node, peer); assertEquals(generation, query.generation); assertEquals(sample, query.baseline)
+                query
+            }.associateBy { it.lane }
+        } finally { blocked.countDown() }
+        fun reply(id: String) {
+            val data = OwnershipLeaseCheck.encode(queries.getValue(id).copy(answer = sample + 60_000, ageMs = 50_000))
+            SensorOwnershipRuntime.onPeerReport(data, node)
+            executor.submit {}.get(5, TimeUnit.SECONDS)
+        }
+        reply(lanes.first())
+        advance(11)
+        assertTrue("lost initial telemetry was recovered; no competing GATT", drivers.first().pauseRequested())
+        assertFalse("a lost query or unreachable owner cannot delay fallback", drivers.last().pauseRequested())
+        reply(lanes.last()); advance(1)
+        assertFalse("late reply cannot stand down the new collector", drivers.last().pauseRequested())
     }
 
     @Test fun staleGeneratedStatusFallsBackOneAcquiredDirectLaneWithoutRevokingSibling() {
