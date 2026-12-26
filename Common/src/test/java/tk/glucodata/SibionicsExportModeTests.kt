@@ -238,13 +238,16 @@ class SibionicsExportModeTests {
             return org.json.JSONObject().put("version", 1).put("takeover", true).put("refresh", true)
                 .put("managedSensorId", sensor).put("entries", entries).toString().toByteArray()
         }
-        fun apply(bytes: ByteArray) = ManagedSensorHandoff.applyIncomingChecked(context, bytes, true)
+        fun apply(bytes: ByteArray) = ManagedSensorHandoff.applyIncomingForDirect(context, bytes, sensor)
         fun ready(bytes: ByteArray) = ManagedSensorHandoff.sibionicsCheckpointReady(context, sensor,
             org.json.JSONObject(bytes.toString(Charsets.UTF_8)).getJSONArray("entries"))
         fun restored(): SibionicsBleManager = (registry.createRestoredCallback(context, sensor, 0L) as SibionicsBleManager)
             .also { drivers += it; SensorBluetooth.gattcallbacks.add(it) }
         fun field(name: String) = SibionicsBleManager::class.java.getDeclaredField(name).apply { isAccessible = true }
-        assertTrue(apply(payload(0L, 0)))
+        // The normal standby provisioning frame materializes the warm-up callback
+        // before any later acknowledged Direct route attempts to acquire it.
+        val standby = org.json.JSONObject(payload(0L, 0).toString(Charsets.UTF_8)).put("version", 2)
+        assertTrue(ManagedSensorHandoff.applyIncoming(context, standby.toString().toByteArray()))
         val callback = restored()
         assertEquals(0L, field("startTimeMs").getLong(callback))
         assertEquals(0, field("lastIndex").getInt(callback))
@@ -274,9 +277,29 @@ class SibionicsExportModeTests {
         assertEquals(false, apply(continuation))
         registry.clearStartTimeMs(context, sensor)
         assertEquals(null, registry.loadPendingHandoffCheckpoint(context, sensor))
-        // Initially a fresh peer should be accepted only as a durable stage.
-        assertTrue(apply(continuation))
+        // Use the acknowledged setup receiver itself: successful transport is
+        // not an ACK unless the exact continuation was durably staged.
+        val ticket = WearDirectSetup.Ticket(1L, sensor)
+        val wire = WearDirectSetup.requestPayload(continuation, ticket)
+        var applications = 0
+        fun receive() = WearDirectSetup.applyReceived(context, "phone-gs1-warmup", wire, ticket,
+            ready = { ManagedSensorHandoff.directReceiptReady(context, wire, sensor) }) {
+            applications++
+            apply(wire)
+        }
+        assertEquals(true, receive()?.applied)
+        assertEquals(1, applications)
         assertTrue(ready(continuation))
+        assertEquals(true, receive()?.applied)
+        assertEquals(1, applications)
+        // A contradictory local session invalidates duplicate readiness; the
+        // durable receipt is not a permanent substitute for validation.
+        registry.saveStartTimeMs(context, sensor, start + 60_000L)
+        assertEquals(false, receive()?.applied)
+        assertEquals(1, applications)
+        registry.clearStartTimeMs(context, sensor)
+        assertEquals(true, receive()?.applied)
+        assertEquals(1, applications)
         assertEquals(0L, registry.loadStartTimeMs(context, sensor))
         assertEquals(0, registry.loadLastIndex(context, sensor))
         assertEquals(0L, field("startTimeMs").getLong(callback))
@@ -297,6 +320,8 @@ class SibionicsExportModeTests {
         val watch = restored()
         assertEquals(0L, field("startTimeMs").getLong(watch))
         assertTrue(ready(continuation))
+        assertEquals(true, receive()?.applied)
+        assertEquals(1, applications)
         watch.connectDevice(0)
         assertEquals(start, field("startTimeMs").getLong(watch))
         assertEquals(15, field("lastIndex").getInt(watch))
@@ -305,6 +330,8 @@ class SibionicsExportModeTests {
         assertTrue(state.contentEquals(registry.loadAlgorithmState(context, sensor)!!))
         assertEquals(null, registry.loadPendingHandoffCheckpoint(context, sensor))
         assertTrue(ready(continuation))
+        assertEquals(true, receive()?.applied)
+        assertEquals(1, applications)
         assertEquals(null, SensorOwnershipRuntime.localReadingArrivalMs(sensor, start + 14 * 60_000L))
         val algorithm = field("algorithm").get(watch) as tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext
         assertTrue(algorithm.hasExactContinuation(15))
