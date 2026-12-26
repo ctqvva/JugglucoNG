@@ -2,6 +2,7 @@ package tk.glucodata
 
 import android.content.Context
 import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 import tk.glucodata.drivers.ManagedSensorIdentityRegistry
 
 /**
@@ -57,12 +58,26 @@ object AutoSensorSwitch {
      */
     @JvmStatic
     fun setEnabled(enabled: Boolean) {
+        val changed = isEnabled() != enabled
         runCatching {
             Applic.app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 ?.edit()
                 ?.putBoolean(PREF_KEY, enabled)
                 ?.apply()
         }.onFailure { Log.stack(LOG_ID, "persist($enabled)", it) }
+        if (!Applic.isWearable && changed) {
+            // Cancel our own standby transaction, never an explicit Direct one.
+            synchronized(WearRoutingRequest) {
+                WearDirectSetup.cancelStandby()
+                scheduledNodes.clear()
+                failedAt.clear()
+                if (enabled) {
+                    // Fresh explicit enable re-prepares every eligible lane, even
+                    // if Auto was switched off less than an hour ago.
+                    Applic.app?.getSharedPreferences(PROVISION_PREFS, Context.MODE_PRIVATE)?.edit()?.clear()?.apply()
+                }
+            }
+        }
         Log.i(LOG_ID, "automatic sensor switching $enabled")
         applyRadioState(enabled)
         SensorOwnershipRuntime.onAutoSwitchChanged()
@@ -113,99 +128,186 @@ object AutoSensorSwitch {
     }
 
     private const val PROVISION_PREFS = "wear_auto_switch_provisioned"
-    private const val PROVISIONED_AT_SUFFIX = ".at"
-
-    /**
-     * How often the setup is sent again while this phone is the one reading the
-     * sensor. A successful send only means the Data Layer took the message, not
-     * that the watch applied it, so a lost one has to be repeated; and while the
-     * phone reads the sensor its copy is the newest there is.
-     */
+    /** Time between successful refreshes. Missing/negative application
+     * receipts are not refresh successes; retry promptly on the next sync. */
     private const val PROVISION_REFRESH_MS = 60L * 60L * 1000L
-    private val provisionExecutor = Executors.newSingleThreadExecutor { runnable ->
+    private const val FAILURE_RETRY_MS = 30_000L
+    private val scheduledNodes = ConcurrentHashMap<String, Any>()
+    private val failedAt = ConcurrentHashMap<String, Long>()
+    private val provisionExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "AutoSensorSwitchSetup").apply { isDaemon = true }
     }
 
-    /** Phone: the watch [nodeId] has been sent [sensorId]'s setup. */
-    @JvmStatic
-    fun recordProvisioned(nodeId: String, sensorId: String?) {
-        if (sensorId.isNullOrBlank()) return
-        runCatching {
-            Applic.app?.getSharedPreferences(PROVISION_PREFS, Context.MODE_PRIVATE)
-                ?.edit()
-                ?.putString(nodeId, sensorId)
-                ?.putLong(nodeId + PROVISIONED_AT_SUFFIX, System.currentTimeMillis())
-                ?.apply()
+    /** Revalidate a known watch's setup once at actual discovery/reunion, not
+     * on every protocol or sync handshake. The watch may have been reset or
+     * replaced while unreachable. Wait for the new capability response. */
+    internal fun onPeerReachable(nodeId: String) {
+        if (Applic.isWearable || !isEnabled()) return
+        synchronized(WearRoutingRequest) {
+            WearDirectSetup.cancelStandby(nodeId)
+            scheduledNodes.remove(nodeId)
+            val prefixes = listOf(cachePrefix(nodeId, true), cachePrefix(nodeId, false))
+            val prefs = Applic.app?.getSharedPreferences(PROVISION_PREFS, Context.MODE_PRIVATE)
+            if (prefs != null) prefs.edit().apply {
+                prefs.all.keys.filter { key -> prefixes.any { key.startsWith(it) } }.forEach { remove(it) }
+            }.apply()
+            failedAt.keys.removeAll { key -> prefixes.any { key.startsWith(it) } }
+            failedAt.remove("capability.$nodeId")
         }
     }
 
-    /**
-     * Phone, at a watch's sync handshake: send it the current sensor's setup if
-     * it has not had it.
-     *
-     * The setup used to travel once, when the switch was turned on. A send that
-     * did not land was never repeated, although the settings screen said it
-     * would be, and the next sensor never travelled at all: after the first
-     * sensor change the watch was armed for a sensor that had ended and had no
-     * record of the one being worn.
-     */
     @JvmStatic
     fun provisionIfNeeded(nodeId: String?) {
         if (Applic.isWearable || nodeId.isNullOrBlank() || !isEnabled()) return
-        provisionExecutor.execute {
-            runCatching { provisionNow(nodeId) }
-                .onFailure { Log.stack(LOG_ID, "provision $nodeId", it) }
+        enqueueProvision(nodeId, mayRun = { retry ->
+            isEnabled() && MessageSender.outgoingAllowed() && !WearRoutingRequest.directRequested(nodeId) &&
+                (!retry || MessageSender.getMessageSender()?.nodes.orEmpty().any { it.id == nodeId })
+        }, run = {
+            runCatching { provisionNow(nodeId) }.onFailure { Log.stack(LOG_ID, "provision $nodeId", it) }.getOrDefault(false)
+        }, schedule = { job, delayMs ->
+            provisionExecutor.schedule(job, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        })
+    }
+
+    /** At most two failure-only, coalesced attempts after a normal sync. No
+     * additional wake when setup is ready, Direct takes precedence or the peer
+     * leaves; ordinary sync/reconnect remains the long-term retry trigger. */
+    internal fun enqueueProvision(nodeId: String, mayRun: (Boolean) -> Boolean,
+                                  run: () -> Boolean, schedule: (Runnable, Long) -> Unit,
+                                  attempt: Int = 0) {
+        val ticket = Any()
+        if (scheduledNodes.putIfAbsent(nodeId, ticket) != null) return
+        try {
+            schedule(Runnable {
+                val retry: Boolean
+                val stillCurrent: Boolean
+                try {
+                    retry = scheduledNodes[nodeId] === ticket && mayRun(attempt > 0) && run()
+                } finally { stillCurrent = scheduledNodes.remove(nodeId, ticket) }
+                if (stillCurrent && retry && attempt < 2 && mayRun(true))
+                    enqueueProvision(nodeId, mayRun, run, schedule, attempt + 1)
+            }, if (attempt == 0) 0L else FAILURE_RETRY_MS)
+        } catch (th: Throwable) {
+            scheduledNodes.remove(nodeId, ticket)
+            throw th
         }
     }
 
-    private fun provisionNow(nodeId: String) {
-        val context = Applic.app ?: return
-        val main = SensorIdentity.resolveMainSensor()
-        val canTravel = main != null && (
-            ManagedSensorIdentityRegistry.persistedSensorIds(context).any { SensorIdentity.matches(it, main) } ||
-                DexcomWatchSetup.canSendToWatch(main)
-            )
-        val prefs = context.getSharedPreferences(PROVISION_PREFS, Context.MODE_PRIVATE)
-        // The primary can be native-only or already provisioned while a second
-        // live managed BLE lane needs its first setup. Do not copy archived or
-        // user-paused sensors, or refresh from a follower's stale state.
-        val sender = MessageSender.getMessageSender() ?: return
-        SensorBluetooth.mygatts()?.filterIsInstance<tk.glucodata.drivers.ManagedBluetoothSensorDriver>()
-            ?.mapNotNull { (it as? SuperGattCallback)?.SerialNumber }?.distinct()?.forEach { serial ->
-                if (!isEnabled() || !SensorIdentity.isUsableSensorId(serial) ||
-                    (main != null && SensorIdentity.matches(serial, main)) ||
-                    !SensorOwnershipRuntime.readsLocally(serial) || SensorOwnershipRuntime.peerReportsOwning(serial)
-                ) return@forEach
-                val key = "standby.$nodeId." + (SensorIdentity.canonicalSensorId(serial) ?: serial)
-                val now = System.currentTimeMillis()
-                val sentAt = prefs.getLong(key, 0)
-                if (sentAt > 0 && now - sentAt in 0 until PROVISION_REFRESH_MS) return@forEach
-                if (sender.sendSensorHandoff(nodeId, ManagedSensorHandoff.createStandbyPayload(context, serial))) {
-                    prefs.edit().putLong(key, now).apply()
-                }
-            }
-        val send = shouldProvisionWatch(
-            enabled = isEnabled(),
-            mainSensor = main,
-            mainCanTravel = canTravel,
-            lastProvisioned = prefs.getString(nodeId, null),
-            lastProvisionedAtMs = prefs.getLong(nodeId + PROVISIONED_AT_SUFFIX, 0L),
-            peerReadsMain = SensorOwnershipRuntime.peerReportsOwning(main),
-            phoneReadsMain = SensorOwnershipRuntime.readsLocally(main),
-            nowMs = System.currentTimeMillis(),
-            refreshMs = PROVISION_REFRESH_MS,
-            sameSensor = SensorIdentity::matches,
-        )
-        if (!send || main == null) return
-        val refresh = prefs.getString(nodeId, null)?.let { SensorIdentity.matches(it, main) } == true
-        val payload = ManagedSensorHandoff.forSelectedSensor(context, main, refresh)
-        if (sender.sendSensorHandoff(nodeId, payload)) {
-            recordProvisioned(nodeId, main)
-            Log.i(LOG_ID, "sent $main setup to $nodeId for automatic switching")
-        } else {
-            Log.w(LOG_ID, "could not send $main setup to $nodeId; retrying at the next handshake")
-        }
+    internal data class ProvisionLane(val sensor: String, val managed: Boolean, val dexcom: Boolean,
+                                      val phoneReads: Boolean, val peerReads: Boolean, val stoodDown: Boolean = false)
+
+    /** Testable boundary at the real Data Layer setup transaction, not at a
+     * synthetic ownership report. */
+    internal interface ProvisionTransport {
+        fun capability(): Boolean?
+        fun requestCapability() {}
+        fun send(payload: ByteArray): Boolean
+        fun prepare(request: WearDirectSetup.Pending, payload: ByteArray): Boolean
     }
+
+    internal fun eligibleProvisionLanes(context: Context): List<ProvisionLane> {
+        // Same physical acquisition roster used by Direct: the selected
+        // display sensor is not the eligibility criterion for a BLE lane.
+        val ids = WearDirectSet.eligibleLanes()
+        val persisted = ManagedSensorIdentityRegistry.persistedSensorIds(context)
+        return ids.map { id -> ProvisionLane(id,
+            persisted.any { SensorIdentity.matches(it, id) }, DexcomWatchSetup.canSendToWatch(id),
+            SensorOwnershipRuntime.readsLocally(id), SensorOwnershipRuntime.peerReportsOwning(id),
+            SensorOwnershipRuntime.hasStoodDown(id)) }
+    }
+
+    private fun provisionNow(nodeId: String): Boolean {
+        val context = Applic.app ?: return false
+        val main = SensorIdentity.resolveMainSensor()
+        fun lanes() = eligibleProvisionLanes(context)
+        val sender = MessageSender.getMessageSender() ?: return false
+        return provisionNow(context, nodeId, main, ::lanes, object : ProvisionTransport {
+            override fun capability() = WearProtocol.directSetupCapability(nodeId)
+            override fun requestCapability() = MessageSender.requestProtocol(nodeId)
+            override fun send(payload: ByteArray) = sender.sendSensorHandoff(nodeId, payload, timeoutSeconds = 5L)
+            override fun prepare(request: WearDirectSetup.Pending, payload: ByteArray) =
+                WearDirectSetup.awaitApplication(sender, request, payload, allowNativeLegacy = false,
+                    canContinue = { isEnabled() && !WearRoutingRequest.directRequested(nodeId) &&
+                        lanes().any { SensorIdentity.matches(it.sensor, request.ticket.sensor) && canSource(it) } })
+        })
+    }
+
+    internal fun provisionNow(context: Context, nodeId: String, main: String?,
+                              lanes: () -> List<ProvisionLane>, transport: ProvisionTransport,
+                              nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!isEnabled() || WearRoutingRequest.directRequested(nodeId) || lanes().none(::canSource)) return false
+        val capability = transport.capability()
+        if (capability == null) {
+            // Silence cannot distinguish an old peer from a current one.
+            // Let the handshake discover support before choosing the wire.
+            if (retryDue("capability.$nodeId", nowMs)) {
+                failedAt["capability.$nodeId"] = nowMs
+                transport.requestCapability()
+            }
+            return true
+        }
+        failedAt.remove("capability.$nodeId")
+        failedAt.entries.removeAll { nowMs - it.value !in 0L..PROVISION_REFRESH_MS }
+        val prefs = context.getSharedPreferences(PROVISION_PREFS, Context.MODE_PRIVATE)
+        fun stillEligible(sensor: String): Boolean = isEnabled() && !WearRoutingRequest.directRequested(nodeId) &&
+            transport.capability() == capability && lanes().any { SensorIdentity.matches(it.sensor, sensor) && canSource(it) }
+        var needsRetry = false
+        for (candidate in lanes()) {
+            if (!canSource(candidate) || !stillEligible(candidate.sensor)) continue
+            val sensor = SensorIdentity.canonicalSensorId(candidate.sensor) ?: continue
+            val isMain = main != null && SensorIdentity.matches(sensor, main)
+            // Old watches have no scoped-application receipt. Preserve their
+            // historical setup format: v1 primary (including Dexcom), managed
+            // v2 standby for other lanes. No unscoped secondary Dexcom import.
+            if (!capability && !isMain && !candidate.managed) continue
+            val key = cachePrefix(nodeId, capability) + sensor
+            val lastAt = prefs.getLong(key, 0L)
+            if (lastAt > 0L && (!candidate.phoneReads || nowMs - lastAt in 0 until PROVISION_REFRESH_MS)) continue
+            if (!retryDue(key, nowMs)) {
+                needsRetry = true
+                continue
+            }
+            // Existing strict transaction is only setup. The actual Direct
+            // route has its own intent, exact lane set, epoch and activation.
+            // Auto neither writes that intent nor cancels somebody else's work.
+            val request = WearDirectSetup.tryBeginStandby(nodeId, sensor) ?: continue
+            try {
+                if (!stillEligible(sensor)) continue
+                val success = runCatching {
+                    val payload = if (capability || isMain)
+                        ManagedSensorHandoff.forSelectedSensor(context, sensor, refresh = lastAt > 0L)
+                    else ManagedSensorHandoff.createStandbyPayload(context, sensor)
+                    if (capability) transport.prepare(request, payload) else transport.send(payload)
+                }.onFailure { Log.stack(LOG_ID, "standby setup", it) }.getOrDefault(false)
+                // After a receipt, recheck cancellation and current roster.
+                // A late response cannot mark a disabled/superseded setup ready.
+                synchronized(WearRoutingRequest) {
+                    if (!WearDirectSetup.current(request) || !stillEligible(sensor)) return@synchronized
+                    if (success) {
+                        prefs.edit().putLong(key, nowMs).apply()
+                        failedAt.remove(key)
+                    } else {
+                        failedAt[key] = nowMs
+                        needsRetry = true
+                    }
+                }
+            } finally { WearDirectSetup.finish(request) }
+        }
+        return needsRetry
+    }
+
+    /** Source an initial setup from the phone's eligible lane, including
+     * warm-up; never overwrite a sensor this phone released to its peer. */
+    private fun canSource(lane: ProvisionLane): Boolean = SensorIdentity.isUsableSensorId(lane.sensor) &&
+        (lane.managed || lane.dexcom) && !lane.peerReads && !lane.stoodDown
+
+    /** Length-prefix the opaque node ID: invalidating a reconnect must not
+     * erase another node merely because its ID shares a textual prefix. */
+    private fun cachePrefix(nodeId: String, verified: Boolean): String =
+        "${if (verified) "applied" else "legacySent"}.${nodeId.length}:$nodeId."
+
+    private fun retryDue(key: String, nowMs: Long): Boolean =
+        failedAt[key]?.let { nowMs - it !in 0 until FAILURE_RETRY_MS } ?: true
 
     /**
      * Arming is watch-only. The phone's Bluetooth is driven by its own sensors
@@ -222,36 +324,4 @@ object AutoSensorSwitch {
         runCatching { Applic.setbluetooth(context, enabled) }
             .onFailure { Log.stack(LOG_ID, "setbluetooth($enabled)", it) }
     }
-}
-
-/**
- * Whether the phone should send the watch the current sensor's setup.
- *
- * Only managed sensors and Dexcom G7/ONE+ have setup that can travel (see
- * [DexcomWatchSetup]); Libre records live in native storage, which no longer
- * reaches the watch. Never while the
- * watch says it is reading the sensor itself: its driver state is then newer
- * than the phone's copy, and overwriting it rewinds the sensor's cursors.
- *
- * A sensor the watch has not been sent goes at once. One it has been sent goes
- * again every [refreshMs], but only while this phone is the one reading it: a
- * successful send is not proof the watch applied it, and only then is the
- * phone's copy certainly the newest.
- */
-internal fun shouldProvisionWatch(
-    enabled: Boolean,
-    mainSensor: String?,
-    mainCanTravel: Boolean,
-    lastProvisioned: String?,
-    lastProvisionedAtMs: Long,
-    peerReadsMain: Boolean,
-    phoneReadsMain: Boolean,
-    nowMs: Long,
-    refreshMs: Long,
-    sameSensor: (String?, String?) -> Boolean,
-): Boolean {
-    if (!enabled || mainSensor.isNullOrBlank() || !mainCanTravel) return false
-    if (peerReadsMain) return false
-    if (lastProvisioned.isNullOrBlank() || !sameSensor(lastProvisioned, mainSensor)) return true
-    return phoneReadsMain && nowMs - lastProvisionedAtMs >= refreshMs
 }

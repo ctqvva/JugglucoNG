@@ -147,6 +147,10 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
             // Negotiate along with discovery traffic, including when the phone
             // re-enables sync and a watch reading locally has no history request.
             for (id in reachableIds - previousIds) {
+                if (!isWearable) {
+                    WearProtocol.invalidateDirectSetupCapability(id)
+                    AutoSensorSwitch.onPeerReachable(id)
+                }
                 nameSendMessage(id, WearMessagePath.PROTOCOL, WearProtocol.handshake(requestReply = true))
                 if (isWearable) WearSensorClaim.onRoutePeerAvailable(id)
                 else WearRoutingRequest.onPeerAvailable(id, reconnected = true)

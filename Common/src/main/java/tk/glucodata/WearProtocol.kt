@@ -36,6 +36,7 @@ object WearProtocol {
     internal fun supportsAutoReturn(nodeId: String): Boolean = autoReturnCapability(nodeId) == true
     private val directSetupAck = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     internal fun directSetupCapability(nodeId: String): Boolean? = directSetupAck[nodeId]
+    internal fun invalidateDirectSetupCapability(nodeId: String) { directSetupAck.remove(nodeId) }
     private val directSet = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     internal fun directSetCapability(nodeId: String): Boolean? = directSet[nodeId]
 

@@ -9,9 +9,9 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** Direct-only setup application receipt. Transport success is not application
- * success; an old receipt cannot authorize a newer route. No new message path
- * or change to the legacy handoff framing. */
+/** Scoped lane setup application receipt, shared by explicit Direct and Auto
+ * standby. Transport success is not application success, and setup alone
+ * never authorizes a route. No new message path or legacy framing change. */
 internal object WearDirectSetup {
     const val CAPABILITY = "direct-setup-ack:1"
     private const val REQUEST = "directSetupRequest"
@@ -24,7 +24,8 @@ internal object WearDirectSetup {
 
     internal data class Ticket(val generation: Long, val sensor: String)
     internal data class Receipt(val ticket: Ticket, val applied: Boolean)
-    internal class Pending(val nodeId: String, val ticket: Ticket, val routeEpoch: Long? = null) {
+    internal class Pending(val nodeId: String, val ticket: Ticket, val routeEpoch: Long? = null,
+                           val standby: Boolean = false) {
         val result = AtomicReference<Boolean>()
         val signal = CountDownLatch(1)
     }
@@ -33,13 +34,26 @@ internal object WearDirectSetup {
 
     /** Called under the route monitor, before starting any transfer. */
     @Synchronized
-    fun begin(nodeId: String, serial: String, routeEpoch: Long? = null): Pending? {
+    fun begin(nodeId: String, serial: String, routeEpoch: Long? = null): Pending? =
+        beginLocked(nodeId, serial, routeEpoch, standby = false)
+
+    /** A standby refresh may not supersede a user-requested Direct setup. It
+     * uses the same generation sequence so an old in-flight frame cannot
+     * subsequently overwrite newer setup on the receiver. */
+    internal fun tryBeginStandby(nodeId: String, serial: String): Pending? = synchronized(WearRoutingRequest) {
+        synchronized(this) {
+            if (pending.containsKey(nodeId) || WearRoutingRequest.directRequested(nodeId)) null
+            else beginLocked(nodeId, serial, null, standby = true)
+        }
+    }
+
+    private fun beginLocked(nodeId: String, serial: String, routeEpoch: Long?, standby: Boolean): Pending? {
         val sensor = SensorIdentity.canonicalSensorId(serial)?.takeIf(SensorIdentity::isUsableSensorId) ?: return null
         val shared = prefs() ?: return null
         val key = "generation.$nodeId"
         val generation = WearRouteProtocol.nextGeneration(shared.getLong(key, 0), System.currentTimeMillis())
         if (!shared.edit().putLong(key, generation).commit()) return null
-        val next = Pending(nodeId, Ticket(generation, sensor), routeEpoch)
+        val next = Pending(nodeId, Ticket(generation, sensor), routeEpoch, standby)
         pending.put(nodeId, next)?.signal?.countDown()
         return next
     }
@@ -51,6 +65,9 @@ internal object WearDirectSetup {
         pending.values.filter { SensorIdentity.matches(it.ticket.sensor, serial) }.forEach(::finish)
     }
     fun cancelAll() { pending.values.toList().forEach(::finish) }
+    fun cancelStandby(nodeId: String? = null) {
+        pending.values.filter { it.standby && (nodeId == null || it.nodeId == nodeId) }.forEach(::finish)
+    }
 
     private fun encodeTicket(ticket: Ticket) = JSONObject().put("generation", ticket.generation).put("sensor", ticket.sensor)
     private fun parseTicket(value: JSONObject?): Ticket? {
@@ -83,20 +100,21 @@ internal object WearDirectSetup {
     /** Called on a background route worker. A known old peer retains the
      * transport-only setup path. Unknown capability must not be mistaken for
      * old: negotiate briefly then fail closed, leaving the phone reading. */
-    fun awaitApplication(sender: MessageSender, request: Pending, payload: ByteArray, allowNativeLegacy: Boolean = true): Boolean {
+    fun awaitApplication(sender: MessageSender, request: Pending, payload: ByteArray, allowNativeLegacy: Boolean = true,
+                         canContinue: () -> Boolean = { true }): Boolean {
         val node = request.nodeId
-        if (!current(request)) return false
+        if (!current(request) || !canContinue()) return false
         var capable = WearProtocol.directSetupCapability(node)
         if (capable == null) {
             MessageSender.requestProtocol(node)
             val until = SystemClock.elapsedRealtime() + NEGOTIATE_MS
-            while (current(request) && capable == null && SystemClock.elapsedRealtime() < until) {
+            while (current(request) && canContinue() && capable == null && SystemClock.elapsedRealtime() < until) {
                 Thread.sleep(100)
                 capable = WearProtocol.directSetupCapability(node)
             }
         }
         return awaitKnownCapability(request, payload, capable,
-            allowed = { MessageSender.outgoingAllowed() },
+            allowed = { MessageSender.outgoingAllowed() && canContinue() },
             send = { sender.sendSensorHandoff(node, it, SEND_TIMEOUT_SECONDS) },
             wait = { request.signal.await(ACK_WAIT_MS, TimeUnit.MILLISECONDS) }, allowNativeLegacy = allowNativeLegacy)
     }
@@ -149,7 +167,7 @@ internal object WearDirectSetup {
         }
     }
 
-    /** True means the payload was an acknowledged Direct setup request, even
+    /** True means the payload was an acknowledged scoped setup request, even
      * a malformed one. It must not fall through to the permissive legacy path. */
     fun onWatchRequest(context: Context, nodeId: String, data: ByteArray?): Boolean {
         val root = runCatching { JSONObject(data?.toString(Charsets.UTF_8) ?: return false) }.getOrNull() ?: return false

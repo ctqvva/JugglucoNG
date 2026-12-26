@@ -249,28 +249,15 @@ object WatchInterop {
      * needs to act on it.
      *
      * The watch can only take a sensor it knows about, so enabling this sends
-     * the same managed-sensor payload a direct handover sends — the record, its
-     * auth material and its view mode. Unlike a handover it assigns nothing: the
-     * phone keeps reading, and [SensorOwnershipRuntime] decides who reads next.
+     * acknowledged setup for every eligible sensor — the record, auth material
+     * and view mode. Unlike a handover it assigns nothing: [SensorOwnershipRuntime]
+     * decides who reads next.
      */
     @JvmStatic
     fun setAutoSensorSwitch(nodeId: String, enabled: Boolean): Boolean {
         AutoSensorSwitch.setEnabled(enabled)
-        val sender = getWearMessageSender() ?: return false
-        if (enabled) {
-            val context = Applic.app ?: MainActivity.thisone ?: return false
-            val selected = SensorIdentity.resolveMainSensor()
-            if (selected != null) {
-                val payload = ManagedSensorHandoff.forSelectedSensor(context, selected)
-                if (!sender.sendSensorHandoff(nodeId, payload)) {
-                    // Retry at the next handshake; still mirror the setting.
-                    WearToggleSync.push()
-                    return false
-                }
-                AutoSensorSwitch.recordProvisioned(nodeId, selected)
-            }
-            AutoSensorSwitch.provisionIfNeeded(nodeId)
-        }
+        getWearMessageSender() ?: return false
+        if (enabled) AutoSensorSwitch.provisionIfNeeded(nodeId)
         WearToggleSync.push()
         return true
     }
