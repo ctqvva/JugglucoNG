@@ -112,10 +112,16 @@ class WearProtocolTests {
         assertTrue(WearProtocol.supportsAutoReturn("A"))
         assertFalse(WearProtocol.supportsAutoReturn("B"))
         assertTrue(WearProtocol.supportsAutoReadingLease("A"))
+        assertTrue(WearProtocol.supportsOwnershipLease("A"))
+        assertFalse(WearProtocol.supportsOwnershipLease("B"))
         assertFalse(WearProtocol.supportsAutoReadingLease("B"))
         assertFalse(WearProtocol.supportsAutoReadingLease("unknown"))
         WearProtocol.onPeerVersionReport("v:2\nauto-reading-lease-1".toByteArray(), "future")
         assertFalse(WearProtocol.supportsAutoReadingLease("future"))
+        assertFalse(WearProtocol.supportsOwnershipLease("future"))
+        WearProtocol.onPeerVersionReport("v:1\nauto-reading-lease-1".toByteArray(), "old-auto")
+        assertTrue(WearProtocol.supportsAutoReadingLease("old-auto"))
+        assertFalse(WearProtocol.supportsOwnershipLease("old-auto"))
         assertNull(WearProtocol.peerReports.value["C"])
 
         // A legacy handshake after a downgrade must clear the old release.
@@ -124,6 +130,7 @@ class WearProtocolTests {
         assertEquals(false, WearProtocol.supportsRouteControl("A"))
         assertFalse(WearProtocol.supportsAutoReturn("A"))
         assertFalse(WearProtocol.supportsAutoReadingLease("A"))
+        assertFalse(WearProtocol.supportsOwnershipLease("A"))
         WearProtocol.onPeerVersionReport("v:1\napp:bad value".toByteArray(), "B")
         assertNull(WearProtocol.peerReports.value.getValue("B").release)
     }

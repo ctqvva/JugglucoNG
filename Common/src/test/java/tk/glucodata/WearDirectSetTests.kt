@@ -162,7 +162,7 @@ class WearDirectSetTests {
     }
 
     @Test fun peerProofRemainsSourceBound() {
-        val book = DirectPeerProofBook()
+        val book = PeerOwnershipBook()
         book.note("other-watch", first, SensorOwnershipPolicy.PeerReport(true, 100, 100))
         assertNull(book.get("target-watch", first, 101))
         book.note("target-watch", first, SensorOwnershipPolicy.PeerReport(false, 0, 101))
@@ -323,7 +323,7 @@ class WearDirectSetTests {
         assertTrue(route.generation > future)
         assertTrue(boundary in 0 until future)
         assertTrue(WearDirectSet.acknowledge("watch", route))
-        val book = DirectPeerProofBook()
+        val book = PeerOwnershipBook()
         fun proof() = WearDirectSet.recordAcquired("watch", route) {
             book.fresh("watch", it, boundary, baseline, 1000L, boundary + 20)
         }
@@ -611,9 +611,9 @@ class WearDirectSetTests {
         try { action() } finally { unpark.countDown() }
     }
 
-    private fun peerBook(): DirectPeerProofBook =
-        SensorOwnershipRuntime::class.java.getDeclaredField("directPeerProofs").apply { isAccessible = true }
-            .get(SensorOwnershipRuntime) as DirectPeerProofBook
+    private fun peerBook(): PeerOwnershipBook =
+        SensorOwnershipRuntime::class.java.getDeclaredField("peerProofs").apply { isAccessible = true }
+            .get(SensorOwnershipRuntime) as PeerOwnershipBook
 
     private fun reconcileOwnership() =
         SensorOwnershipRuntime::class.java.getDeclaredMethod("reconcile").apply { isAccessible = true }.invoke(SensorOwnershipRuntime)
@@ -761,8 +761,8 @@ class WearDirectSetTests {
             pair.forEach { assertTrue(WearDirectSet.acceptActivationProof(node, it, route.generation, 101)) }
             assertTrue(WearDirectSet.recordActivationProof(node, WearDirectSet.phoneIntent(node)!!))
             // Simulate process death: disk route/ACK/proof remain, peer cache evaporates.
-            val book = SensorOwnershipRuntime::class.java.getDeclaredField("directPeerProofs").apply { isAccessible = true }
-                .get(SensorOwnershipRuntime) as DirectPeerProofBook
+            val book = SensorOwnershipRuntime::class.java.getDeclaredField("peerProofs").apply { isAccessible = true }
+                .get(SensorOwnershipRuntime) as PeerOwnershipBook
             book.clear()
             // Capability discovery also precedes Bluetooth startup. Resume the
             // real saved route while the process's callback roster is still empty.
@@ -849,8 +849,8 @@ class WearDirectSetTests {
             assertTrue(WearDirectSet.acknowledge(node, route))
             pair.forEach { assertTrue(WearDirectSet.acceptActivationProof(node, it, route.generation, 101)) }
             assertTrue(WearDirectSet.recordActivationProof(node, WearDirectSet.phoneIntent(node)!!))
-            val book = SensorOwnershipRuntime::class.java.getDeclaredField("directPeerProofs").apply { isAccessible = true }
-                .get(SensorOwnershipRuntime) as DirectPeerProofBook
+            val book = SensorOwnershipRuntime::class.java.getDeclaredField("peerProofs").apply { isAccessible = true }
+                .get(SensorOwnershipRuntime) as PeerOwnershipBook
             book.clear()
             val reconcile = SensorOwnershipRuntime::class.java.getDeclaredMethod("reconcile").apply { isAccessible = true }
             reconcile.invoke(SensorOwnershipRuntime)

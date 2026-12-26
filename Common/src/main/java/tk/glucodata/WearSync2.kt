@@ -1203,7 +1203,7 @@ object WearSync2 {
                 val endSec = buf.getLong(end)
                 if (endSec in 1..Long.MAX_VALUE / 1000L &&
                     GlucoseValuePlausibility.isPlausibleMgdl(buf.getInt(end + 8) / 10f)) {
-                    SensorOwnershipRuntime.noteAutoPeerLiveEnd(nodeId, serial, endSec * 1000L)
+                    SensorOwnershipRuntime.notePeerLiveEnd(nodeId, serial, endSec * 1000L)
                 }
             }
             // Tail pushes also drive recovery if the normal loss alarm is not

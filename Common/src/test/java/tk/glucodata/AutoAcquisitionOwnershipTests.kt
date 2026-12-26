@@ -135,6 +135,156 @@ class AutoAcquisitionOwnershipTests {
 
     private fun advance(seconds: Long) = ShadowSystemClock.advanceBy(Duration.ofSeconds(seconds))
 
+    private fun commonCapable(node: String = source) {
+        WearProtocol.onPeerVersionReport("v:1\nauto-reading-lease-1\nownership-lease-1".toByteArray(), node)
+    }
+
+    private fun directRoute(serial: String, baseline: Long): WearDirectSet.Snapshot {
+        val intent = WearDirectSet.begin(source, true)!!
+        val prepared = WearDirectSetup.begin(source, serial, intent.epoch)!!
+        assertTrue(WearDirectSetup.acceptReceipt(source, WearDirectSetup.Receipt(prepared.ticket, true)))
+        WearDirectSetup.finish(prepared)
+        val canonical = prepared.ticket.sensor
+        val route = WearDirectSet.commitPreparedAll(source, intent.epoch, listOf(prepared),
+            mapOf(canonical to baseline)) { setOf(canonical) }!!
+        assertTrue(WearDirectSet.acknowledge(source, route))
+        return route
+    }
+
+    private fun markedTail(serial: String, sampleMs: Long, node: String = source) {
+        val frame = WearSync2.encodeChunk(
+            serial, longArrayOf(sampleMs / 1000L, 1000L, 0L), 0, 1, true,
+            0L, false, false, null, null, watchLiveEnd = true,
+        )
+        WearSync2.handleChunkNow(frame, readsLocallyOverride = true, nodeId = node)
+    }
+
+    @Test fun acquiredDirectUsesSameAdvancingCadenceLeaseWithoutRevokingRequest() {
+        if (Applic.isWearable) return
+        park {
+            commonCapable()
+            AutoSensorSwitch.setEnabled(false)
+            val cb = add(lane, 1)
+            val sample = System.currentTimeMillis() / 1000L * 1000L - 60_000L
+            val route = directRoute(lane, sample - 60_000L)
+            val id = route.lanes.keys.single()
+            assertTrue(WearDirectSet.acceptActivationProof(source, id, route.generation, sample))
+            assertTrue(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            reconcile()
+            assertTrue(cb.pauseRequested())
+            advance(121)
+            report(lane, true, sample)
+            reconcile()
+            assertFalse("an acquired Direct lane must expire on the same cadence as Auto", cb.pauseRequested())
+            assertEquals("fallback must not revoke the acknowledged Direct preference", route, WearDirectSet.phoneIntent(source)!!.snapshot)
+            assertTrue(WearDirectSet.acquisitionCompleted(source, route))
+            report(lane, true, sample)
+            reconcile()
+            assertFalse("old same-sample positive cannot re-stand-down an acquired fallback", cb.pauseRequested())
+            markedTail(lane, sample + 60_000L)
+            reconcile()
+            assertTrue("new accepted source proof can restore this acquired route", cb.pauseRequested())
+            assertEquals(route, WearDirectSet.phoneIntent(source)!!.snapshot)
+        }
+    }
+
+    @Test fun sameRealMarkedTailRenewsAnAcquiredDirectLease() {
+        if (Applic.isWearable) return
+        park {
+            commonCapable()
+            AutoSensorSwitch.setEnabled(false)
+            val cb = add(lane, 1)
+            val sample = System.currentTimeMillis() / 1000L * 1000L - 120_000L
+            val route = directRoute(lane, sample - 60_000L)
+            assertTrue(WearDirectSet.acceptActivationProof(source, route.lanes.keys.single(), route.generation, sample))
+            assertTrue(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            reconcile()
+            assertTrue(cb.pauseRequested())
+            advance(60)
+            markedTail(lane, sample + 60_000L)
+            assertEquals("the Direct owner uses the same accepted marked proof", sample + 60_000L,
+                SensorOwnershipRuntime.peerReadingProofSample(lane, source))
+            advance(61)
+            reconcile()
+            assertTrue(cb.pauseRequested())
+            markedTail(lane, sample + 60_000L)
+            advance(61)
+            reconcile()
+            assertFalse("duplicate final tail must not keep an acquired Direct lane paused", cb.pauseRequested())
+            assertEquals(route, WearDirectSet.phoneIntent(source)!!.snapshot)
+        }
+    }
+
+    @Test fun markedReceiptCannotAuthorizeAnExplicitDirectGenerationAndSameProofCanBind() {
+        if (Applic.isWearable) return
+        park {
+            commonCapable(); commonCapable("another-peer")
+            AutoSensorSwitch.setEnabled(false)
+            val cb = add(lane, 1)
+            val sample = System.currentTimeMillis() / 1000L * 1000L
+            val route = directRoute(lane, sample - 60_000L)
+            markedTail(lane, sample, "another-peer")
+            markedTail(lane, sample)
+            assertFalse(SensorOwnershipRuntime.confirmedDirectGeneration(source, lane, route.generation))
+            assertFalse(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            // The very same accepted sample can arrive first via the data lane
+            // and then via its exact generation proof, without a second lease.
+            advance(60)
+            assertTrue(WearDirectSet.acceptActivationProof(source, route.lanes.keys.single(), route.generation, sample))
+            assertTrue(SensorOwnershipRuntime.confirmedDirectGeneration(source, lane, route.generation))
+            assertTrue(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            reconcile()
+            assertTrue(cb.pauseRequested())
+            advance(61)
+            reconcile()
+            assertFalse("binding an already observed generation receipt cannot renew its lease", cb.pauseRequested())
+            assertEquals(route, WearDirectSet.phoneIntent(source)!!.snapshot)
+        }
+    }
+
+    @Test fun duplicatePositiveCannotCancelConfirmedDirectStandDown() {
+        if (Applic.isWearable) return
+        park {
+            commonCapable()
+            AutoSensorSwitch.setEnabled(false)
+            val cb = add(lane, 1)
+            val sample = System.currentTimeMillis()
+            val route = directRoute(lane, sample - 60_000L)
+            assertTrue(WearDirectSet.acceptActivationProof(source, route.lanes.keys.single(), route.generation, sample))
+            assertTrue(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            reconcile()
+            assertTrue(cb.pauseRequested())
+            report(lane, false, sample)
+            advance(16)
+            report(lane, true, sample)
+            // Preserve explicit Direct stand-down policy, but its source
+            // evidence must not be rewritten by a delayed duplicate.
+            assertTrue(SensorOwnershipRuntime.confirmedDirectStandDown(source, lane, route.generation))
+            reconcile()
+            assertFalse(WearDirectSet.phoneIntent(source)!!.snapshot.enabled)
+        }
+    }
+
+    @Test fun olderPeerStillHasLegacyDirectOwnershipHeartbeat() {
+        if (Applic.isWearable) return
+        park {
+            capable() // previous capability only: no common ownership lease
+            AutoSensorSwitch.setEnabled(false)
+            val cb = add(lane)
+            val sample = System.currentTimeMillis()
+            val route = directRoute(lane, sample - 60_000L)
+            assertTrue(WearDirectSet.acceptActivationProof(source, route.lanes.keys.single(), route.generation, sample))
+            assertTrue(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            reconcile()
+            assertTrue(cb.pauseRequested())
+            advance(121)
+            report(lane, true, sample)
+            reconcile()
+            assertTrue("old peer has no common cadence-proof wire contract", cb.pauseRequested())
+            assertEquals(route, WearDirectSet.phoneIntent(source)!!.snapshot)
+        }
+    }
+
     @Test fun noAdvancingReportExpiresOnlyEachDeclaredCadenceWhilePeerRemainsReachable() {
         park {
             capable()
@@ -147,7 +297,7 @@ class AutoAcquisitionOwnershipTests {
             @Suppress("UNCHECKED_CAST")
             val deadlines = SensorOwnershipRuntime::class.java.getDeclaredField("scheduledReconcileDeadlines")
                 .apply { isAccessible = true }.get(SensorOwnershipRuntime) as Map<String, Long>
-            val threeKey = "auto:" + sibling.lowercase()
+            val threeKey = "lease:" + sibling.lowercase()
             val threeDeadline = deadlines[threeKey]
             assertEquals(android.os.SystemClock.elapsedRealtime() + 240_000L, threeDeadline)
             // Advertised peer still reachable but no actual later reading. A

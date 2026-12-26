@@ -1,0 +1,227 @@
+package tk.glucodata
+
+/**
+ * One source-scoped ownership receipt and lease for every lane. The explicit
+ * route's acknowledged generation is authorization, not freshness: only a
+ * generation proof or validated restore challenge binds it. Both requested
+ * and opportunistic owners then use the same advancing-reading lease.
+ *
+ * The raw report remains a projection for known older wire peers. Their old
+ * heartbeat contract cannot be interpreted as per-reading proof.
+ */
+internal class PeerOwnershipBook {
+    data class Proof(val report: SensorOwnershipPolicy.PeerReport, val capable: Boolean, val remainingMs: Long)
+
+    private data class Bound(val generation: Long, val sample: Long, val elapsed: Long)
+    private data class Entry(
+        val node: String?,
+        val serial: String,
+        val raw: SensorOwnershipPolicy.PeerReport? = null,
+        val rawElapsed: Long = 0L,
+        val rawNegativeSince: Long? = null,
+        val rawNegativeWall: Long? = null,
+        val highestSample: Long = 0L,
+        val advancedAt: Long = 0L,
+        val active: Boolean = false,
+        val provisional: Boolean = false,
+        val negativeSince: Long? = null,
+        val bound: Bound? = null,
+        val confirmedGeneration: Long? = null,
+        val available: Boolean = true,
+    )
+
+    private val entries = mutableListOf<Entry>()
+    private fun find(node: String?, serial: String) = entries.indexOfFirst {
+        it.node == node && SensorIdentity.matches(it.serial, serial)
+    }
+    private fun latest(node: String?, serial: String) = entries.getOrNull(find(node, serial))
+    private fun put(index: Int, entry: Entry) {
+        if (index >= 0) entries[index] = entry else entries.add(entry)
+    }
+
+    // Ordinary ownership carries milliseconds, while the history wire carries
+    // whole seconds. A change in that representation alone is not progress.
+    private fun advances(sample: Long, highest: Long) =
+        sample > 0L && (highest <= 0L || sample / 1000L > highest / 1000L)
+    private fun sameSample(sample: Long, highest: Long) =
+        sample > 0L && highest > 0L && sample / 1000L == highest / 1000L
+
+    @Synchronized
+    fun note(node: String?, serial: String, report: SensorOwnershipPolicy.PeerReport,
+             elapsed: Long = android.os.SystemClock.elapsedRealtime(), generation: Long? = null,
+             strict: Boolean = false, restored: Boolean = false, cadenceMs: Long = Long.MAX_VALUE): Boolean {
+        val index = find(node, serial)
+        val current = entries.getOrNull(index) ?: Entry(node, serial)
+        val sample = report.lastReadingMs.coerceAtLeast(0L)
+        val advancing = report.owns && advances(sample, current.highestSample)
+        val same = sameSample(sample, current.highestSample)
+        val olderNegative = !report.owns && sample > 0L &&
+            sample / 1000L < current.highestSample / 1000L
+
+        // The generation frame may follow the same genuine receipt in an
+        // ordinary live tail. Bind that existing proof, but do not renew it.
+        // A nonce-validated restore may re-confirm a still-fresh retired
+        // sample; it cannot reanimate an expired proof or a stand-down.
+        val existingFresh = same && current.negativeSince == null &&
+            elapsed - current.advancedAt in 0L until cadenceMs
+        if (strict && generation != null && !advancing &&
+            !(report.hasReadingProof && existingFresh && (current.active && current.available || restored))) return false
+
+        val rawSince = resolvePeerStandDownStart(current.raw?.owns, report.owns, current.rawNegativeSince, elapsed)
+        val rawWall = resolvePeerStandDownStart(current.raw?.owns, report.owns, current.rawNegativeWall, report.receivedAtMs)
+        var next = current.copy(raw = report, rawElapsed = elapsed, rawNegativeSince = rawSince, rawNegativeWall = rawWall)
+        next = when {
+            olderNegative -> next
+            !report.owns -> next.copy(
+                highestSample = maxOf(next.highestSample, sample),
+                negativeSince = if (next.active || next.provisional || next.confirmedGeneration != null)
+                    next.negativeSince ?: elapsed else next.negativeSince,
+            )
+            advancing -> next.copy(highestSample = sample, advancedAt = elapsed, active = true,
+                provisional = false, negativeSince = null)
+            strict && generation != null && restored && existingFresh ->
+                next.copy(active = true, provisional = false)
+            sample == 0L && next.highestSample == 0L && next.negativeSince == null ->
+                next.copy(active = false, provisional = true, advancedAt = elapsed)
+            // Preserve a more precise spelling of the same accepted timestamp
+            // for activation baselines without changing its lease or availability.
+            report.owns && same && sample > next.highestSample -> next.copy(highestSample = sample)
+            else -> next
+        }
+        val bound = when {
+            strict && olderNegative -> current.bound
+            !report.hasReadingProof -> null
+            generation != null -> Bound(generation, sample, if (strict) next.advancedAt else elapsed)
+            else -> current.bound
+        }
+        put(index, next.copy(
+            bound = bound, confirmedGeneration = generation ?: current.confirmedGeneration,
+            available = current.available || !strict || advancing || generation != null ||
+                (!report.owns && !olderNegative) || next.provisional,
+        ))
+        return true
+    }
+
+    @Synchronized
+    fun noteLiveEnd(node: String, serial: String, sampleMs: Long, elapsed: Long): Boolean {
+        val index = find(node, serial)
+        val current = entries.getOrNull(index) ?: Entry(node, serial)
+        if (!advances(sampleMs, current.highestSample)) return false
+        put(index, current.copy(highestSample = sampleMs, advancedAt = elapsed, active = true,
+            provisional = false, negativeSince = null, available = true))
+        return true
+    }
+
+    @Synchronized
+    fun proof(
+        serial: String, nowMs: Long, elapsed: Long, cadenceMs: Long, legacyTimeout: Long,
+        standDownGrace: Long, established: Boolean, capable: (String) -> Boolean,
+        source: String? = null, generation: Long? = null,
+    ): Proof? = entries.asSequence().filter {
+        it.available && SensorIdentity.matches(it.serial, serial) &&
+            (source == null || it.node == source) &&
+            (generation == null || it.confirmedGeneration == generation)
+    }.mapNotNull { entry ->
+        val advancing = entry.node?.let(capable) == true
+        val negativeSince = if (advancing) entry.negativeSince else entry.rawNegativeSince
+        val graceRemaining = negativeSince?.let { standDownGrace - (elapsed - it) } ?: Long.MAX_VALUE
+        if (graceRemaining <= 0L) return@mapNotNull null
+        val (sample, seen, timeout) = if (advancing) {
+            if (!entry.active && (!entry.provisional || established)) return@mapNotNull null
+            Triple(if (entry.active) entry.highestSample else 0L, entry.advancedAt,
+                if (entry.active) cadenceMs else legacyTimeout)
+        } else {
+            val report = entry.raw ?: return@mapNotNull null
+            if (!report.owns && negativeSince == null) return@mapNotNull null
+            if (report.owns && !report.hasReadingProof && established) return@mapNotNull null
+            Triple(report.lastReadingMs, entry.rawElapsed, legacyTimeout)
+        }
+        val age = elapsed - seen
+        if (age < 0L || age >= timeout) return@mapNotNull null
+        Proof(SensorOwnershipPolicy.PeerReport(true, sample, nowMs - age), advancing,
+            minOf(timeout - age, graceRemaining))
+    }.maxWithOrNull(compareBy<Proof> { it.report.lastReadingMs }.thenBy { it.report.receivedAtMs })
+
+    @Synchronized
+    fun fresh(node: String, serial: String, afterElapsed: Long, baseline: Long, timeout: Long,
+              nowElapsed: Long, generation: Long? = null, strict: Boolean = false,
+              cadenceMs: Long = timeout): Boolean {
+        val entry = latest(node, serial)?.takeIf { it.available } ?: return false
+        fun valid(sample: Long, elapsed: Long, budget: Long) =
+            sample > baseline && elapsed >= afterElapsed && nowElapsed - elapsed in 0L..budget
+        if (strict) {
+            if (!entry.active || entry.negativeSince != null || entry.highestSample <= baseline ||
+                entry.advancedAt < afterElapsed || nowElapsed - entry.advancedAt !in 0L until cadenceMs) return false
+            return generation == null || entry.bound?.let { it.generation == generation &&
+                it.sample > baseline && it.elapsed >= afterElapsed } == true
+        }
+        val report = entry.raw?.takeIf { it.hasReadingProof } ?: return false
+        if (generation == null) return valid(report.lastReadingMs, entry.rawElapsed, timeout)
+        return entry.bound?.let { it.generation == generation && valid(it.sample, it.elapsed, timeout) } == true
+    }
+
+    @Synchronized
+    fun confirmed(node: String, serial: String, generation: Long): Boolean =
+        latest(node, serial)?.confirmedGeneration == generation
+
+    @Synchronized
+    fun current(node: String, serial: String, generation: Long): Boolean =
+        latest(node, serial)?.let { it.confirmedGeneration == generation && it.available } == true
+
+    /** A fallback retires current availability but preserves generation
+     * authorization and the sample watermark. */
+    @Synchronized
+    fun awaitNextReport(node: String, serial: String, generation: Long, peerGone: Boolean,
+                        now: Long, timeout: Long, strict: Boolean = false,
+                        elapsed: Long = android.os.SystemClock.elapsedRealtime(), cadenceMs: Long = timeout): Boolean {
+        val index = find(node, serial)
+        val entry = entries.getOrNull(index)?.takeIf { it.confirmedGeneration == generation } ?: return true
+        val keep = if (strict) {
+            entry.negativeSince?.let { elapsed - it in 0L..timeout } == true ||
+                (entry.active && elapsed - entry.advancedAt in 0L until cadenceMs)
+        } else entry.raw?.let { now - it.receivedAtMs in 0L..timeout && (!it.owns || it.hasReadingProof) } == true
+        if (entry.available && !peerGone && keep) return false
+        put(index, entry.retired())
+        return true
+    }
+
+    @Synchronized
+    fun confirmedStandDown(node: String, serial: String, generation: Long, now: Long, graceMs: Long, timeout: Long,
+                           strict: Boolean = false, elapsed: Long = android.os.SystemClock.elapsedRealtime()): Boolean =
+        latest(node, serial)?.let {
+            if (!it.available || it.confirmedGeneration != generation) false
+            else if (strict) it.negativeSince?.let { since -> elapsed - since in graceMs..timeout } == true
+            else it.raw?.let { raw -> !raw.owns && it.rawNegativeWall != null &&
+                now - raw.receivedAtMs in 0L..timeout && resolvePeerStandDownConfirmed(it.rawNegativeWall, now, graceMs) } == true
+        } == true
+
+    /** Legacy route projection only. */
+    @Synchronized
+    fun get(node: String, serial: String, now: Long, graceMs: Long = 0L): SensorOwnershipPolicy.PeerReport? {
+        val entry = latest(node, serial)?.takeIf { it.available } ?: return null
+        val raw = entry.raw ?: return null
+        return if (!raw.owns && graceMs > 0 && !resolvePeerStandDownConfirmed(entry.rawNegativeWall, now, graceMs))
+            raw.copy(owns = true) else raw
+    }
+
+    @Synchronized fun watermark(node: String, serial: String): Long = latest(node, serial)?.highestSample ?: 0L
+
+    private fun Entry.retired() = copy(available = false, active = false, provisional = false, negativeSince = null)
+
+    @Synchronized fun retireClaims() { entries.replaceAll { it.retired() } }
+
+    /** Manual Return forgets availability/binding, never a prior acceptance. */
+    @Synchronized fun forget(serial: String) {
+        entries.replaceAll {
+            if (SensorIdentity.matches(it.serial, serial)) it.retired().copy(raw = null, rawNegativeSince = null,
+                rawNegativeWall = null, bound = null, confirmedGeneration = null) else it
+        }
+    }
+
+    @Synchronized fun clear() { entries.clear() }
+
+    companion object {
+        fun durationMs(minutes: Int) =
+            (minutes.takeIf { it in 1..5 } ?: DirectAcquisitionBudget.UNKNOWN_MINUTES) * 60_000L + 60_000L
+    }
+}

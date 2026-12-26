@@ -1,11 +1,11 @@
 package tk.glucodata
 
-/** An Auto ownership word is a latest-state message, not a queued history item.
+/** An ownership report is a latest-state message, not a queued history item.
  * Retain a separate delivery result for each discovered node/lane. Only a
  * changed word or an overdue heartbeat starts a bounded retry series; a failed
  * attempt must not consume the successful-send heartbeat. Transport success is
  * not peer acquisition evidence. The supplied worker is never the arbiter. */
-internal class AutoOwnershipOutbox(
+internal class OwnershipReportOutbox(
     private val now: () -> Long,
     private val schedule: (delayMs: Long, work: () -> Unit) -> Unit,
     private val send: (node: String, data: ByteArray) -> Boolean,

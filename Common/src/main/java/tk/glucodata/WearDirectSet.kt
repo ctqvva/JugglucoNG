@@ -474,7 +474,8 @@ internal object WearDirectSet {
             if (SensorOwnershipRuntime.hasCurrentDirectReport(node, id, snapshot.generation)) continue
             val sample = samples.optLong(id)
             if (sample <= 0L || sample < (state.provedSamples[id] ?: 0L)) continue
-            SensorOwnershipRuntime.onDirectReadingProof(node, id, sample, snapshot.generation)
+            if (!SensorOwnershipRuntime.onDirectReadingProof(node, id, sample, snapshot.generation, restored = true) &&
+                WearProtocol.supportsOwnershipLease(node)) continue
             restored = restored.copy(provedSamples = restored.provedSamples + (id to sample))
         }
         clearRestoreIfConfirmed(node, restored)
@@ -520,7 +521,8 @@ internal object WearDirectSet {
         if (!timely) return false
         // Update current ownership before exposing the durable first-proof bit;
         // otherwise reconciliation could briefly return an actually acquired lane.
-        SensorOwnershipRuntime.onDirectReadingProof(node, id, sample, generation)
+        if (!SensorOwnershipRuntime.onDirectReadingProof(node, id, sample, generation) &&
+            WearProtocol.supportsOwnershipLease(node)) return false
         // A proved lane stays proved; remember its greatest accepted sample so
         // a duplicate or reordered older proof cannot refresh current ownership.
         val next = state.copy(provedSamples = state.provedSamples + (id to sample))
@@ -837,7 +839,7 @@ internal object WearDirectSet {
     internal fun watchAckFrame(node: String, incoming: Snapshot, refresh: String?): ByteArray? {
         if (watchNode() != node || watchSnapshot() != incoming) return null
         val samples = if (refresh != null && watchActivated(incoming)) incoming.lanes.keys.mapNotNull { id ->
-            SensorOwnershipRuntime.freshLocalReadingSample(id)?.let { id to it }
+            SensorOwnershipRuntime.freshLocalReadingSample(id, strict = WearProtocol.supportsOwnershipLease(node))?.let { id to it }
         }.toMap() else emptyMap()
         return ack(incoming, refresh, samples)
     }

@@ -182,4 +182,46 @@ class AutoOwnershipTransportTests {
         assertEquals(sample + 1000L, Transport.reports[capable to serial]?.third)
     }
 
+    @Test fun commonPeerGetsReceiptExpiryEvenWhenAutoIsOff() {
+        if (Applic.isWearable) return
+        val serial = "SIBI:AXPORTCOMMON"
+        val node = "test-watch"
+        AutoSensorSwitch.setEnabled(false)
+        executor.submit {}.get(5, TimeUnit.SECONDS)
+        Transport.attempts.clear()
+        Transport.reports.clear()
+        Transport.peers = setOf(node)
+        Transport.failures = false
+        Transport.ready = CountDownLatch(1)
+        WearProtocol.onPeerVersionReport("v:1\nauto-reading-lease-1\nownership-lease-1".toByteArray(), node)
+        class Driver : SuperGattCallback(serial, 0L, 0) {
+            override fun getReadingIntervalMinutes() = 1
+            fun connectForTest() {
+                val gatt = org.robolectric.shadow.api.Shadow.newInstanceOf(android.bluetooth.BluetoothGatt::class.java)
+                mBluetoothGatt = gatt
+                onConnectionStateChange(gatt, 0, android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+            }
+            fun accept(sample: Long) = markLocalReadingAccepted(sample)
+        }
+        val driver = Driver()
+        SensorBluetooth.gattcallbacks.add(driver)
+        val sample = System.currentTimeMillis()
+        executor.submit {
+            driver.connectForTest()
+            driver.accept(sample)
+            announce()
+        }.get(5, TimeUnit.SECONDS)
+        assertTrue(Transport.ready.await(4, TimeUnit.SECONDS))
+        assertEquals(true, Transport.reports[node to serial]?.second)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(121))
+        Transport.ready = CountDownLatch(1)
+        executor.submit {
+            assertTrue(MessageSender.outgoingAllowed())
+            announce()
+        }.get(5, TimeUnit.SECONDS)
+        assertTrue("generic peer must receive a receipt expiry with Auto off", Transport.ready.await(4, TimeUnit.SECONDS))
+        assertEquals(false, Transport.reports[node to serial]?.second)
+        assertEquals(sample, Transport.reports[node to serial]?.third)
+    }
+
 }
