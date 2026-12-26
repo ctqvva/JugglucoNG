@@ -39,6 +39,11 @@ object WearProtocol {
     internal fun invalidateDirectSetupCapability(nodeId: String) { directSetupAck.remove(nodeId) }
     private val directSet = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     internal fun directSetCapability(nodeId: String): Boolean? = directSet[nodeId]
+    private const val COOPERATIVE_RELEASE_CAPABILITY = "cooperative-release-1"
+    private val cooperativeRelease = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    internal fun cooperativeReleaseCapability(nodeId: String): Boolean? = cooperativeRelease[nodeId]
+    internal fun supportsCooperativeRelease(nodeId: String): Boolean = cooperativeReleaseCapability(nodeId) == true
+    internal fun invalidateCooperativeReleaseCapability(nodeId: String) { cooperativeRelease.remove(nodeId) }
 
     private const val AUTO_READING_LEASE_CAPABILITY = "auto-reading-lease-1"
     private const val OWNERSHIP_LEASE_CAPABILITY = "ownership-lease-1"
@@ -56,7 +61,7 @@ object WearProtocol {
     private const val REQUEST_CAPABILITIES = "request:capabilities"
 
     fun handshake(requestReply: Boolean = false): ByteArray =
-        ("${versionLine()}\n${tk.glucodata.wear.WearHistoryRepair.CAPABILITY}\napp:${BuildConfig.BASE_VERSION_NAME}\n${WearRouteProtocol.CAPABILITY}\n${WearRouteProtocol.AUTO_RETURN_CAPABILITY}\n${WearDirectSetup.CAPABILITY}\n${WearDirectSet.CAPABILITY}\n$AUTO_READING_LEASE_CAPABILITY\n$OWNERSHIP_LEASE_CAPABILITY" +
+        ("${versionLine()}\n${tk.glucodata.wear.WearHistoryRepair.CAPABILITY}\napp:${BuildConfig.BASE_VERSION_NAME}\n${WearRouteProtocol.CAPABILITY}\n${WearRouteProtocol.AUTO_RETURN_CAPABILITY}\n${WearDirectSetup.CAPABILITY}\n${WearDirectSet.CAPABILITY}\n$AUTO_READING_LEASE_CAPABILITY\n$OWNERSHIP_LEASE_CAPABILITY\n$COOPERATIVE_RELEASE_CAPABILITY" +
             if (requestReply) "\n$REQUEST_CAPABILITIES" else "").toByteArray(Charsets.UTF_8)
 
     /** Old parsers ignore extra lines. Only requests carry the marker; a reply
@@ -137,6 +142,7 @@ object WearProtocol {
             autoReturn[nodeId] = text.lineSequence().any { it == WearRouteProtocol.AUTO_RETURN_CAPABILITY }
             directSetupAck[nodeId] = text.lineSequence().any { it == WearDirectSetup.CAPABILITY }
             directSet[nodeId] = text.lineSequence().any { it == WearDirectSet.CAPABILITY }
+            cooperativeRelease[nodeId] = version == VERSION && text.lineSequence().any { it == COOPERATIVE_RELEASE_CAPABILITY }
             autoReadingLease[nodeId] = version == VERSION &&
                 text.lineSequence().any { it == AUTO_READING_LEASE_CAPABILITY }
             if (version == VERSION) ownershipLease[nodeId] = text.lineSequence().any { it == OWNERSHIP_LEASE_CAPABILITY }
@@ -156,6 +162,7 @@ object WearProtocol {
         autoReturn.clear()
         directSetupAck.clear()
         directSet.clear()
+        cooperativeRelease.clear()
         autoReadingLease.clear()
         ownershipLease.clear()
         peerVersion = null

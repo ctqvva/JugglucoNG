@@ -513,7 +513,7 @@ object SensorOwnershipRuntime {
         val now = System.currentTimeMillis()
         // Use the existing ownership freshness envelope, not the dashboard's
         // shorter display timeout. Never turn a missing timestamp into "now".
-        if (!WearLiveTimeWindow.isFresh(timestampMs, now, CONNECTED_OWNERSHIP_STALE_MS)) return false
+        if (!WearLiveTimeWindow.isFresh(timestampMs, now, CONNECTED_OWNERSHIP_STALE_MS) || cooperativeAcquisitionBlocked(target)) return false
         val id = key(target)
         val elapsed = android.os.SystemClock.elapsedRealtime()
         val previous = synchronized(receiptLock) {
@@ -634,11 +634,18 @@ object SensorOwnershipRuntime {
         return releaseState.isReleased(target)
     }
 
+    /** A reachable, explicitly coordinated target may not acquire while its
+     * READY/grant is pending or expired. Auto's existing autonomous lease
+     * remains available when the peer is actually gone; no new Auto wire. */
+    private fun cooperativeAcquisitionBlocked(serial: String): Boolean = if (Applic.isWearable) {
+        WearDirectSet.watchBlocksAcquisition(serial) && !(autoSwitchEnabled() && peerGone(true))
+    } else WearDirectSet.phoneGrantHoldUntil(serial) > 0L
+
     /** Hard gate consulted at every route to connectGatt while the peer owns it. */
     @JvmStatic
     fun blocksLocalConnection(serial: String?): Boolean {
         val target = serial?.trim()?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return false
-        return releaseState.isReleased(target)
+        return releaseState.isReleased(target) || cooperativeAcquisitionBlocked(target)
     }
 
     /** Phone-side status only: the requested watch lane is back on the phone.
@@ -801,6 +808,7 @@ object SensorOwnershipRuntime {
                     if (WearDirectSet.effectiveNodeFor(id) != null) phoneReturnUntil.remove(key(id))
                 }
                 reconcile(); announce()
+                if (!Applic.isWearable) WearDirectSet.phoneNodes().forEach { WearDirectSet.tryReleaseGrant(it) }
             }.onFailure { Log.stack(LOG_ID, "direct set change", it) }
         }
     }
@@ -1185,6 +1193,7 @@ object SensorOwnershipRuntime {
         (removed + added).forEach { node ->
             if (WearProtocol.supportsOwnershipLease(node)) peerProofs.establishCommon(node)
             WearProtocol.invalidateOwnershipLeaseCapability(node)
+            WearProtocol.invalidateCooperativeReleaseCapability(node)
             peerProofs.resetStatusSemantics(node)
         }
         ownershipOutbox.forgetNodes(removed + added)
@@ -1283,6 +1292,14 @@ object SensorOwnershipRuntime {
         }
         candidates.forEach { serial ->
             val id = key(serial)
+            if (!Applic.isWearable) {
+                val holdUntil = WearDirectSet.phoneGrantHoldUntil(serial)
+                if (holdUntil > 0L) {
+                    if (!releaseState.isReleased(serial)) release(serial)
+                    reconcileAt("grant-hold:$id", holdUntil, android.os.SystemClock.elapsedRealtime())
+                    return@forEach
+                }
+            }
             val returning = returningToPhone[id] ?: returningToPhone.values.firstOrNull { SensorIdentity.matches(serial, it.sensor) }
             val returnPhase = returning?.let { phases[key(it.sensor)] }
             // After a failed handback, allow reacquisition of this sensor even
@@ -1307,8 +1324,10 @@ object SensorOwnershipRuntime {
             }
             val directSet = if (Applic.isWearable) WearDirectSet.watchSnapshot() else null
             val holds = holdsSensor(serial, now)
-            val intent = if (returnUntil != null) SensorOwnershipPolicy.Intent.YIELD
+            val intent = if (Applic.isWearable && cooperativeAcquisitionBlocked(serial)) SensorOwnershipPolicy.Intent.NEVER
+                         else if (returnUntil != null) SensorOwnershipPolicy.Intent.YIELD
                          else if (!Applic.isWearable) phoneReturnIntent(ordinaryIntent, phoneReturnUntil[id], now)
+                         else if (WearDirectSet.watchPendingLocalOwner(serial)) SensorOwnershipPolicy.Intent.PREFER
                          else if (directSet != null) globalSetWatchIntent(ordinaryIntent, autoSwitch)
                          else if (ordinaryIntent == SensorOwnershipPolicy.Intent.PREFER) {
                              // Retain the legacy single-lane lease only for older peers. An available phone gets
@@ -1408,6 +1427,10 @@ object SensorOwnershipRuntime {
                             System.currentTimeMillis() - current.receivedAtMs in 0L..peerSilentAfterMs) shouldRead = false
                     }
                 }
+            }
+            if (Applic.isWearable) WearDirectSet.watchAcquisitionDeadline(serial)?.let { deadline ->
+                reconcileAt("watch-grant:$id", deadline, android.os.SystemClock.elapsedRealtime())
+                if (findGatt(serial)?.hasLocallyConnectedGatt() == true) WearDirectSet.reportWatchAcquisitionProgress(serial)
             }
             val released = releaseState.isReleased(serial)
             when {
@@ -1545,6 +1568,13 @@ object SensorOwnershipRuntime {
 
     private fun resume(serial: String, reason: String = "the other device is no longer reading it") {
         val id = key(serial)
+        if (!Applic.isWearable) {
+            val until = WearDirectSet.phoneGrantHoldUntil(serial)
+            if (until > 0L) {
+                reconcileAt("grant-hold:$id", until, android.os.SystemClock.elapsedRealtime())
+                return
+            }
+        }
         synchronized(receiptLock) { releaseState.resumeKey(id) }
         if (!Applic.isWearable && autoSwitchEnabled() && assignedToWatch(serial) &&
             !runCatching { Natives.getusebluetooth() }.getOrDefault(true)
