@@ -300,6 +300,26 @@ class CooperativeReleaseGrantTests {
         assertFalse("success at transport layer without source commit cannot extend authority", WearDirectSet.watchPrefers(serial) == true)
         assertTrue(WearDirectSet.watchApply(source, grantFrame(token, committed = mapOf(serial to now))))
         assertFalse("late commit echo cannot reauthorize an expired acquisition", WearDirectSet.watchPrefers(serial) == true)
+        // A source that already committed this reading no longer monitors
+        // initial acquisition. Persist the exact failed route even if discovery
+        // no longer sees the phone when the delayed frame reaches this process.
+        val pending = Applic.app.getSharedPreferences("wear_direct_set", Context.MODE_PRIVATE)
+        assertTrue(pending.getStringSet("returns.$source", emptySet()).orEmpty().contains("$serial|$generation"))
+        // Let the offline send loop retire before reconnecting.
+        val retries = WearDirectSet::class.java.getDeclaredField("returnRetries").apply { isAccessible = true }
+            .get(WearDirectSet) as Set<*>
+        val limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        while (source in retries && System.nanoTime() < limit) Thread.sleep(10)
+        assertFalse(source in retries)
+        MessageSender.getMessageSender()!!.nodes = setOf(object : com.google.android.gms.wearable.Node {
+            override fun getId() = source
+            override fun getDisplayName() = "synthetic peer"
+            override fun isNearby() = true
+        })
+        WearDirectSet.onPeerAvailable(source)
+        val expired = waitForFrame(WearMessagePath.SENSOR_CLAIM_STATUS) { it.optString("kind") == "return" }
+        assertEquals(generation, expired.getLong("token"))
+        assertEquals(serial, expired.getString("sensor"))
         android.provider.Settings.Global.putInt(settings, android.provider.Settings.Global.BOOT_COUNT, 12)
         assertFalse(WearDirectSet.watchPrefers(serial) == true)
         assertTrue(SensorOwnershipRuntime.blocksLocalConnection(serial))

@@ -1539,8 +1539,10 @@ object SensorOwnershipRuntime {
             if (scope != null && plan.send != null && android.os.SystemClock.elapsedRealtime() < scope.until)
                 MessageSender.sendOwnershipCheckTo(scope.node, OwnershipLeaseCheck.encode(plan.send))
         }
-        if (Applic.isWearable) WearDirectSet.tryWatchRevocations()
-        else WearDirectSet.expirePhoneGrantHolds()
+        if (Applic.isWearable) {
+            WearDirectSet.retryExpiredWatchAcquisition()
+            WearDirectSet.tryWatchRevocations()
+        } else WearDirectSet.expirePhoneGrantHolds()
     }
 
     /**

@@ -958,6 +958,7 @@ internal object WearDirectSet {
                     if (watchActivated(route)) refreshWatchProofClock(node, route)
                     else sendWatchAck(node, route)
                 }
+                retryExpiredWatchAcquisition()
                 retryReturns(node)
             }
         } else if (WearProtocol.directSetCapability(node) == true) {
@@ -1375,6 +1376,7 @@ internal object WearDirectSet {
         }
         val refresh = root.optString("refresh").takeIf { it.length in 1..64 }
         sendWatchAck(node, incoming, removed, refresh)
+        retryExpiredWatchAcquisition()
         retryReturns(node)
         return true
     }
@@ -1406,14 +1408,40 @@ internal object WearDirectSet {
             }
         }
     }
-    fun returnWatch(serial: String): Boolean {
-        val node = watchNode() ?: return false
-        val snapshot = watchSnapshot() ?: return false
-        val id = snapshot.lanes.keys.firstOrNull { SensorIdentity.matches(it, serial) } ?: return false
-        val token = snapshot.lanes.getValue(id)
+    /** A transport success on the initial proof is not the final source commit.
+     * If that echo misses the hard grant deadline, the watch must NOT reopen
+     * it. Persist the existing generation-bound global Return instead. This
+     * also terminates a source that already believes its acquisition complete.
+     * Revisiting the same route on reconnect cannot strand an enabled request.
+     */
+    internal fun retryExpiredWatchAcquisition() {
+        val node = synchronized(this) {
+            val currentNode = watchNode() ?: return
+            val route = watchSnapshot()?.takeIf { it.releaseRequired && watchActivated(it) } ?: return
+            if (watchStoredGrant(route) == null) return
+            val expired = route.lanes.keys.firstOrNull { !watchLaneAuthorized(route, it) } ?: return
+            if (!queueWatchReturn(currentNode, route, expired)) return
+            currentNode
+        }
+        retryReturns(node)
+    }
+
+    private fun queueWatchReturn(node: String, snapshot: Snapshot, id: String): Boolean {
+        val token = snapshot.lanes[id] ?: return false
         val shared = prefs() ?: return false
-        val pending = shared.getStringSet(pendingKey(node), emptySet()).orEmpty() + "$id|$token"
-        if (!shared.edit().putStringSet(pendingKey(node), pending).commit()) return false
+        val pending = shared.getStringSet(pendingKey(node), emptySet()).orEmpty()
+        val entry = "$id|$token"
+        return entry in pending || shared.edit().putStringSet(pendingKey(node), pending + entry).commit()
+    }
+
+    fun returnWatch(serial: String): Boolean {
+        val node = synchronized(this) {
+            val target = watchNode() ?: return false
+            val snapshot = watchSnapshot() ?: return false
+            val id = snapshot.lanes.keys.firstOrNull { SensorIdentity.matches(it, serial) } ?: return false
+            if (!queueWatchReturn(target, snapshot, id)) return false
+            target
+        }
         retryReturns(node)
         return true
     }
