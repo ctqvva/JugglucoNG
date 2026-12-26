@@ -165,6 +165,29 @@ class WearDirectSetTests {
             SensorOwnershipPolicy.PeerReport(true, 100, 999), 1_000, 3_000))
     }
 
+    @Test fun recoveredLeaseCannotOverwriteWithdrawalRetirementOrRebindingDuringVerification() {
+        val node = "watch"
+        val cadence = 120_000L
+        fun report(owns: Boolean, sample: Long) = SensorOwnershipPolicy.PeerReport(owns, sample, 100_000L)
+        for (interleaving in listOf("unchanged", "negative", "retired", "new sample", "rebound")) {
+            val book = PeerOwnershipBook()
+            assertTrue(book.note(node, first, report(true, 3_000), elapsed = 11_000L, generation = 9L, strict = true))
+            val old = book.proof(first, 100_000L, 119_000L, cadence, cadence, 0L, true, { true }, node, 9L)!!
+            val validated = OwnershipLeaseCheck.Scope(node, 9L, old.report.lastReadingMs,
+                119_000L + old.remainingMs, old.recordedGeneration)
+            when (interleaving) {
+                "negative" -> book.note(node, first, report(false, 3_000), elapsed = 120_000L, strict = true)
+                "retired" -> book.retireClaims()
+                "new sample" -> book.note(node, first, report(true, 8_000), elapsed = 120_000L, strict = true)
+                "rebound" -> book.note(node, first, report(true, 8_000), elapsed = 120_000L, strict = true, generation = 10L)
+            }
+            assertEquals(interleaving, interleaving == "unchanged",
+                book.noteChecked(first, validated, report(true, 9_000), 75_000L, cadence) { 121_000L })
+            if (interleaving == "negative" || interleaving == "retired")
+                assertNull(book.proof(first, 121_000L, 121_000L, cadence, cadence, 0L, true, { true }))
+        }
+    }
+
     @Test fun peerProofRemainsSourceBound() {
         val book = PeerOwnershipBook()
         book.note("other-watch", first, SensorOwnershipPolicy.PeerReport(true, 100, 100))

@@ -740,6 +740,16 @@ companion object {
     @JvmStatic fun ownershipTargets(): Set<String> =
         messagesender?.nodes.orEmpty().mapTo(HashSet()) { it.id }
 
+    /** Best-effort, one-shot verification before an existing deadline. Do not
+     * await Tasks (one unreachable node must not block other sensors' checks).
+     * Submission or transport success is never evidence of ownership. */
+    @JvmStatic fun sendOwnershipCheckTo(node: String, data: ByteArray) {
+        val sender = messagesender ?: return
+        if (!outgoingAllowed() || sender.nodes?.any { it.id == node } != true) return
+        runCatching { sender.messageClient.sendMessage(node, WearMessagePath.SYNC2_OWN.wire, data) }
+            .onFailure { Log.stack(LOG_ID, "ownership check", it) }
+    }
+
     /** Unlike the broadcast helper, report the actual targeted transport result. */
     @JvmStatic fun sendOwnershipReportTo(node: String, data: ByteArray, timeoutSeconds: Long): Boolean {
         val sender = messagesender ?: return false
