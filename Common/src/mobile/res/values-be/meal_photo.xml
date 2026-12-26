@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Праверце ежу</string>
     <string name="meal_local">На прыладзе</string>
     <string name="meal_analyze">Распазнаць ежу</string>
-    <string name="meal_reauth">Пасля перазапуску праграмы або заканчэння сеанса ўвайдзіце зноў.</string>
+    <string name="meal_revoke_failed">Выхад на гэтай прыладзе выкананы. Праверце доступ у наладах ChatGPT.</string>
+    <string name="meal_gpu_timeout">Час чакання Gemma скончыўся. Паспрабуйце іншую мадэль.</string>
     <string name="meal_ingredients">Інгрэдыенты</string>
 </resources>

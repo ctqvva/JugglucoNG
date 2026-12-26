@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Vérifier le repas</string>
     <string name="meal_local">Sur cet appareil</string>
     <string name="meal_analyze">Analyser la photo</string>
-    <string name="meal_reauth">Reconnectez-vous au redémarrage de l’appli ou à l’expiration de la session.</string>
+    <string name="meal_revoke_failed">Déconnexion locale. Vérifiez les accès dans les paramètres de ChatGPT.</string>
+    <string name="meal_gpu_timeout">Gemma a mis trop de temps. Essayez un autre modèle.</string>
     <string name="meal_ingredients">Ingrédients</string>
 </resources>

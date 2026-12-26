@@ -34,7 +34,8 @@ import kotlinx.coroutines.launch
 import tk.glucodata.R
 import tk.glucodata.ui.symbols.Symbols
 import tk.glucodata.ui.StatusPalette
-import tk.glucodata.ui.components.scrollsUnderTopBar
+import tk.glucodata.ui.components.AdaptiveButtonRow
+import tk.glucodata.ui.components.SettingsItem
 
 private fun grams(value: Double) = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(value)
 
@@ -141,27 +142,24 @@ private fun ReviewSummary(bitmap: Bitmap, result: MealResult) {
 }
 
 @Composable
-private fun IngredientRow(line: MealLine, original: EstimatedFood?, expanded: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun IngredientRow(index: Int, count: Int, line: MealLine, original: EstimatedFood?, expanded: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val choice = line.selected
     val label = line.item.name.ifBlank { stringResource(R.string.journal_type_food) }
     val portion = if (line.item.grams > 0) " · " + stringResource(R.string.unit_carbs_value, line.item.grams.toString()) else ""
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label.replaceFirstChar { it.titlecase() } + portion, style = MaterialTheme.typography.titleMedium)
-            if (original != null) Text(stringResource(R.string.meal_photo_range, original.low, original.high),
-                style = MaterialTheme.typography.bodyMedium)
-            else if (choice != null && line.item.grams > 0) {
-                Text(stringResource(R.string.food_carbs_value, grams(choice.per100.portion(line.item.grams).carbs)),
-                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
-            }
-            if (choice == null) Text(stringResource(R.string.journal_food_search), color = StatusPalette.warning())
-            else if (expanded) Text(choice.name + " · " + choice.details(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Icon(if (expanded) Symbols.ExpandLessFilled else Symbols.EditFilled, contentDescription = stringResource(R.string.edit))
+    val detail = when {
+        original != null -> stringResource(R.string.meal_photo_range, original.low, original.high)
+        choice == null || line.item.grams <= 0 -> stringResource(R.string.meal_check_items)
+        else -> stringResource(R.string.food_carbs_value, grams(choice.per100.portion(line.item.grams).carbs))
     }
+    SettingsItem(
+        title = label.replaceFirstChar { it.titlecase() } + portion,
+        subtitle = if (original != null && choice == null) "$detail · " + stringResource(R.string.meal_check_items) else detail,
+        position = foodCardPosition(index, count),
+        onClick = if (enabled) onClick else null,
+        trailingContent = {
+            Icon(if (expanded) Symbols.ExpandLessFilled else Symbols.EditFilled, stringResource(R.string.edit))
+        }
+    )
 }
 
 @Composable
@@ -179,36 +177,38 @@ private fun IngredientEditor(line: MealLine, onChange: (MealLine?) -> Unit) {
             try { MealCatalog.get(context).search(query) } catch (_: Exception) { ensureActive(); emptyList() }
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (delta in listOf(-25, 25)) {
-            if (delta > 0) OutlinedTextField(
-                value = line.item.grams.takeIf { it > 0 }?.toString().orEmpty(),
-                onValueChange = { input ->
-                    if (input.isEmpty()) onChange(line.weight(0))
-                    else input.toIntOrNull()?.takeIf { it in 1..5000 }?.let { onChange(line.weight(it)) }
-                },
-                modifier = Modifier.weight(1f), label = { Text(stringResource(R.string.food_weight) + " (g)") },
-                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-            FilledTonalButton(onClick = { onChange(line.weight((line.item.grams + delta).coerceIn(1, 5000))) },
-                shapes = ButtonDefaults.shapes()) { Text(if (delta > 0) "+25" else "−25") }
+    JournalStepperField(
+        value = line.item.grams.takeIf { it > 0 }?.toString().orEmpty(),
+        onValueChange = { input ->
+            if (input.isEmpty()) onChange(line.weight(0))
+            else input.toIntOrNull()?.takeIf { it in 1..5000 }?.let { onChange(line.weight(it)) }
+        },
+        onStep = { onChange(line.weight((line.item.grams + it * 25).coerceIn(1, 5000))) },
+        label = stringResource(R.string.food_weight), suffix = stringResource(R.string.unit_carbs_value, "").trim(),
+        keyboardType = KeyboardType.Number
+    )
+    FoodSearchField(query = query, onQueryChange = { query = it.take(80) }, active = false,
+        onActivate = {}, onClose = null, onScan = null)
+    line.selected?.let {
+        Text(it.name + " · " + it.details(), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    val alternatives = choices.filterNot { it == line.selected }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        alternatives.forEachIndexed { index, option ->
+            SettingsItem(title = option.name, subtitle = option.details(), position = foodCardPosition(index, alternatives.size),
+                onClick = {
+                    onChange(line.copy(item = MealIngredient(option.name.take(64), "unknown", line.item.grams),
+                        selected = option, edited = true))
+                    query = ""
+                })
         }
     }
-    OutlinedTextField(value = query, onValueChange = { query = it.take(80) }, modifier = Modifier.fillMaxWidth(),
-        singleLine = true, label = { Text(stringResource(R.string.journal_food_search)) })
-    choices.filterNot { it == line.selected }.forEach { option ->
-        TextButton(onClick = {
-            onChange(line.copy(item = MealIngredient(option.name.take(64), "unknown", line.item.grams),
-                selected = option, edited = true))
-        }, shapes = ButtonDefaults.shapes()) {
-            Column(Modifier.fillMaxWidth()) {
-                Text(option.name)
-                Text(option.details(),
-                    style = MaterialTheme.typography.bodySmall)
-            }
-        }
+    OutlinedButton(onClick = { onChange(null) }, modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes()) {
+        Icon(Symbols.DeleteFilled, null)
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.remove))
     }
-    TextButton(onClick = { onChange(null) }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.remove)) }
 }
 
 @Composable
@@ -230,27 +230,31 @@ internal fun MealPhotoReview(bitmap: Bitmap, initial: MealResult, dismiss: () ->
         total = ""
         result = next
     }
-    MealScreen(R.string.meal_review_heading, ::close) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState().scrollsUnderTopBar()).padding(16.dp),
+    MealScreen(R.string.meal_review_heading, ::close,
+        dirty = total.isNotBlank() || result != initial || hint.isNotBlank(),
+        action = {
+            IconButton(onClick = { sources = true }, shapes = IconButtonDefaults.shapes()) {
+                Icon(Symbols.InfoFilled, stringResource(R.string.food_sources))
+            }
+        }
+    ) {
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ReviewSummary(bitmap, result)
             Text(stringResource(R.string.meal_ingredients), style = MaterialTheme.typography.titleMedium)
-            Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
-                Column {
-                    result.lines.forEachIndexed { index, line ->
-                        key(index) {
-                            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                            IngredientRow(line, result.cloud.getOrNull(index), expanded == index, !busy) {
-                                expanded = if (expanded == index) -1 else index
-                            }
-                            if (expanded == index && !busy) {
-                                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    IngredientEditor(line) { replacement ->
-                                        val rows = result.lines.toMutableList()
-                                        if (replacement == null) { rows.removeAt(index); expanded = -1 }
-                                        else rows[index] = replacement
-                                        update(result.revised(rows))
-                                    }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                result.lines.forEachIndexed { index, line ->
+                    key(index) {
+                        IngredientRow(index, result.lines.size, line, result.cloud.getOrNull(index), expanded == index, !busy) {
+                            expanded = if (expanded == index) -1 else index
+                        }
+                        if (expanded == index && !busy) {
+                            Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                IngredientEditor(line) { replacement ->
+                                    val rows = result.lines.toMutableList()
+                                    if (replacement == null) { rows.removeAt(index); expanded = -1 }
+                                    else rows[index] = replacement
+                                    update(result.revised(rows))
                                 }
                             }
                         }
@@ -258,19 +262,19 @@ internal fun MealPhotoReview(bitmap: Bitmap, initial: MealResult, dismiss: () ->
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (result.lines.size < 12) TextButton(onClick = {
+                AdaptiveButtonRow(Modifier.fillMaxWidth()) {
+                    if (result.lines.size < 12) FilledTonalButton(onClick = {
                         expanded = result.lines.size
                         update(result.revised(result.lines + MealLine(MealIngredient("", "unknown", 100), emptyList(), null, true)))
                     }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.additem)) }
-                    TextButton(onClick = { showHint = !showHint }, shapes = ButtonDefaults.shapes()) {
+                    FilledTonalButton(onClick = { showHint = !showHint }, shapes = ButtonDefaults.shapes()) {
                         Text(stringResource(R.string.meal_hint))
                     }
                 }
                 if (showHint) {
-                    OutlinedTextField(value = hint, onValueChange = { hint = it.take(240) }, modifier = Modifier.fillMaxWidth(),
-                        label = { Text(stringResource(R.string.meal_hint)) }, placeholder = { Text(stringResource(R.string.meal_hint_example)) })
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    JournalTextField(value = hint, onValueChange = { hint = it.take(240) },
+                        label = stringResource(R.string.meal_hint_example))
+                    AdaptiveButtonRow(Modifier.fillMaxWidth()) {
                         MealDictation { hint = it.take(240) }
                         FilledTonalButton(enabled = hint.isNotBlank(), onClick = {
                             busy = true
@@ -291,17 +295,6 @@ internal fun MealPhotoReview(bitmap: Bitmap, initial: MealResult, dismiss: () ->
                 }
                 if (failed) Text(stringResource(R.string.meal_hint_failed), color = MaterialTheme.colorScheme.error)
             }
-            TextButton(onClick = { sources = !sources }, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.food_sources))
-            }
-            if (sources) {
-                val credits by produceState("", context) {
-                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        context.assets.open("foods/meal-sources.txt").bufferedReader().use { it.readText() }
-                    }
-                }
-                Text(credits, style = MaterialTheme.typography.bodySmall)
-            }
         }
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -310,7 +303,7 @@ internal fun MealPhotoReview(bitmap: Bitmap, initial: MealResult, dismiss: () ->
                     color = MaterialTheme.colorScheme.onSurface)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(value = total, onValueChange = { total = it }, singleLine = true,
-                        label = { Text(stringResource(R.string.meal_photo_total)) }, modifier = Modifier.weight(1f),
+                        label = { Text(stringResource(R.string.meal_photo_total)) }, modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large,
                         isError = total.isNotEmpty() && confirmed == null, enabled = !busy,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     Button(enabled = confirmed != null && !busy, onClick = { confirmed?.let(confirm) },
@@ -320,6 +313,18 @@ internal fun MealPhotoReview(bitmap: Bitmap, initial: MealResult, dismiss: () ->
                 }
             }
         }
+    }
+    if (sources) {
+        val credits by produceState("", context) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                context.assets.open("foods/meal-sources.txt").bufferedReader().use { it.readText() }
+            }
+        }
+        AlertDialog(onDismissRequest = { sources = false }, title = { Text(stringResource(R.string.food_sources)) },
+            text = { Text(credits, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                TextButton(onClick = { sources = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.close)) }
+            })
     }
     if (discard) AlertDialog(
         onDismissRequest = { discard = false },

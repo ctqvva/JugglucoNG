@@ -19,9 +19,10 @@ internal data class MealResult(
 
 internal suspend fun analyzeLocal(
     context: Context, frames: List<Bitmap>, session: MealEngine?,
-    prior: MealPlate? = null, hint: String? = null, download: Boolean = false
+    prior: MealPlate? = null, hint: String? = null, download: Boolean = false,
+    views: List<MealView> = emptyList()
 ): MealResult? {
-    val prompt = componentPrompt(prior, hint)
+    val prompt = componentPrompt(prior, hint, views)
     val plate = if (session != null) session.run(frames, prompt) else {
         MealEngine(context.applicationContext, gemma = false).use { it.run(frames, prompt, download) }
     } ?: return null

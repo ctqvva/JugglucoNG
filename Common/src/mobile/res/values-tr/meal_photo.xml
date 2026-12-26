@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Öğünü kontrol et</string>
     <string name="meal_local">Cihazda</string>
     <string name="meal_analyze">Fotoğrafı incele</string>
-    <string name="meal_reauth">Uygulama yeniden başlatıldığında veya oturumunuz sona erdiğinde tekrar giriş yapın.</string>
+    <string name="meal_revoke_failed">Bu cihazda oturum kapatıldı. ChatGPT ayarlarından erişimi kontrol edin.</string>
+    <string name="meal_gpu_timeout">Gemma zaman aşımına uğradı. Başka bir model deneyin.</string>
     <string name="meal_ingredients">Malzemeler</string>
 </resources>

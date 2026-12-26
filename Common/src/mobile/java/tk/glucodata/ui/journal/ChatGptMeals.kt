@@ -18,6 +18,10 @@ import org.json.JSONObject
 import tk.glucodata.BuildConfig
 
 internal const val OPENAI_API = "https://api.openai.com/v1"
+internal val terminalRefreshErrors = setOf(
+    "invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired",
+    "refresh_token_invalidated", "refresh_token_reused", "invalid_client", "access_denied"
+)
 internal class OpenAiHttpError(val status: Int, val category: String, val retryAt: Long = 0) : IOException()
 
 internal fun openAiConnection(url: URL) = url.openConnection() as HttpsURLConnection
@@ -49,7 +53,8 @@ private fun HttpsURLConnection.failure(status: Int): OpenAiHttpError {
             when (code) {
                 "unsupported_country_region_territory", "subscription_sharing_user_not_eligible",
                 "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context",
-                "invalid_client", "invalid_grant", "access_denied", "rate_limit_exceeded" -> code
+                "rate_limit_exceeded" -> code
+                in terminalRefreshErrors -> requireNotNull(code)
                 else -> "json"
             }
         }

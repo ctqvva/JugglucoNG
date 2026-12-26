@@ -7,6 +7,8 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
@@ -21,6 +23,21 @@ import kotlin.math.sqrt
 
 internal data class MealPose(val x: Float, val y: Float, val z: Float) {
     fun degrees(other: MealPose) = Math.toDegrees(acos((x * other.x + y * other.y + z * other.z).coerceIn(-1f, 1f).toDouble()))
+}
+
+internal data class MealView(val pose: MealPose, val spanCm: Int? = null) {
+    fun describe(previous: MealView?): String = buildString {
+        val tilt = Math.toDegrees(acos(pose.z.toDouble().coerceIn(-1.0, 1.0))).roundToInt()
+        append("$tilt degrees from overhead")
+        previous?.let { append(", direction changed ${it.pose.degrees(pose).roundToInt()} degrees") }
+        spanCm?.let { append(", long edge roughly $it cm at focus, approximate only") }
+    }
+}
+
+// Approximate field span at the focal plane, never a measured food dimension.
+internal fun mealSpanCm(diopters: Float, focalMm: Float, sensorMm: Float, crop: Float): Int? {
+    if (diopters !in 1f..12f || focalMm !in 1f..30f || sensorMm !in 1f..30f || crop !in 0.1f..1f) return null
+    return (100f * sensorMm * crop / (diopters * focalMm)).roundToInt().takeIf { it in 8..150 }
 }
 
 internal class MealFrameGate {
@@ -93,14 +110,17 @@ internal fun Bitmap.modelSize(): Bitmap {
 }
 
 internal class MealFrames(
-    private val sensors: SensorManager, private val emit: (Bitmap) -> Unit
+    private val sensors: SensorManager, private val cameras: CameraManager,
+    private val emit: (Bitmap, MealView) -> Unit
 ) : ImageAnalysis.Analyzer, SensorEventListener, CameraCaptureSession.CaptureCallback() {
     private val gate = MealFrameGate()
     @Volatile private var focused = false
     @Volatile private var still = true
     @Volatile private var pose: MealPose? = null
     @Volatile var paused = false
-    private var best: Bitmap? = null
+    private var best: Pair<Bitmap, MealView>? = null
+    private var optics: CameraCharacteristics? = null
+    @Volatile private var span: Pair<Long, Int>? = null
     private var score = 0.0
     private var samples = 0
 
@@ -137,11 +157,27 @@ internal class MealFrames(
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+        // Never infer metric scale from an uncalibrated lens or stale focus.
+        span = null
         // Continuous AF reports PASSIVE_FOCUSED without an explicit shutter lock.
         focused = when (result.get(CaptureResult.CONTROL_AF_STATE)) {
             CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED, CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED -> true
             else -> false
         }
+        if (!focused) return
+        val info = optics ?: try {
+            cameras.getCameraCharacteristics(session.device.id).also { optics = it }
+        } catch (_: Exception) { return }
+        if (info.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) return
+        if (info.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION) !=
+            CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_CALIBRATED) return
+        val width = info.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.width ?: return
+        val active = info.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)?.width() ?: return
+        val crop = result.get(CaptureResult.SCALER_CROP_REGION)?.width() ?: return
+        val zoom = if (android.os.Build.VERSION.SDK_INT >= 30) result.get(CaptureResult.CONTROL_ZOOM_RATIO) ?: 1f else 1f
+        val size = mealSpanCm(result.get(CaptureResult.LENS_FOCUS_DISTANCE) ?: return,
+            result.get(CaptureResult.LENS_FOCAL_LENGTH) ?: return, width, crop.toFloat() / active / zoom) ?: return
+        span = (result.get(CaptureResult.SENSOR_TIMESTAMP) ?: return) to size
     }
 
     override fun analyze(image: ImageProxy) {
@@ -159,13 +195,15 @@ internal class MealFrames(
             if (value > max(score, 35.0)) {
                 val bitmap = image.toBitmap()
                 val matrix = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
-                best = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).modelSize()
+                val widthCm = span?.takeIf { kotlin.math.abs(image.imageInfo.timestamp - it.first) <= 100_000_000L }?.second
+                val frame = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).modelSize()
+                best = frame to MealView(direction, widthCm)
                 score = value
             }
             if (++samples >= 3) {
                 best?.let {
-                    gate.reserve(now, direction)
-                    emit(it)
+                    gate.reserve(now, it.second.pose)
+                    emit(it.first, it.second)
                 }
                 samples = 0
                 score = 0.0

@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Étkezés ellenőrzése</string>
     <string name="meal_local">Az eszközön</string>
     <string name="meal_analyze">Fotó elemzése</string>
-    <string name="meal_reauth">Az alkalmazás újraindítása vagy a munkamenet lejárta után jelentkezz be újra.</string>
+    <string name="meal_revoke_failed">Helyileg kijelentkezett. Ellenőrizze a hozzáférést a ChatGPT beállításaiban.</string>
+    <string name="meal_gpu_timeout">A Gemma időtúllépés miatt leállt. Próbáljon másik modellt.</string>
     <string name="meal_ingredients">Összetevők</string>
 </resources>

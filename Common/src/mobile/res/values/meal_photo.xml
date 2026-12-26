@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Review meal</string>
     <string name="meal_local">On device</string>
     <string name="meal_analyze">Analyze photo</string>
-    <string name="meal_reauth">Sign in again after an app restart or when your session expires.</string>
+    <string name="meal_revoke_failed">Signed out here. Check access in ChatGPT settings.</string>
+    <string name="meal_gpu_timeout">Gemma timed out. Try another model.</string>
     <string name="meal_ingredients">Ingredients</string>
 </resources>

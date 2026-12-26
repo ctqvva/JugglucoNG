@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Granska måltid</string>
     <string name="meal_local">På enheten</string>
     <string name="meal_analyze">Analysera foto</string>
-    <string name="meal_reauth">Logga in igen när appen startas om eller sessionen går ut.</string>
+    <string name="meal_revoke_failed">Utloggad här. Kontrollera åtkomsten i inställningarna för ChatGPT.</string>
+    <string name="meal_gpu_timeout">Tidsgränsen för Gemma överskreds. Prova en annan modell.</string>
     <string name="meal_ingredients">Ingredienser</string>
 </resources>

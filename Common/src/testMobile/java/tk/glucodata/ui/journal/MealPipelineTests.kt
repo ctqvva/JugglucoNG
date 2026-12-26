@@ -5,6 +5,13 @@ import android.content.ComponentName
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.ServiceConnection
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import org.robolectric.Shadows.shadowOf
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -21,6 +28,42 @@ import org.robolectric.annotation.SQLiteMode
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @Config(sdk = [33], application = Application::class)
 class MealPipelineTests {
+    @Test fun gemmaWaitsForStartupAcknowledgmentBeforeSendingInference() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val context = object : ContextWrapper(app) {
+            override fun bindService(intent: Intent, conn: ServiceConnection, flags: Int) = true
+            override fun unbindService(conn: ServiceConnection) = Unit
+        }
+        val main = Looper.getMainLooper()
+        var warmup: Messenger? = null
+        var generations = 0
+        val remote = Messenger(Handler(main) { message ->
+            if (message.data.containsKey("prompt")) {
+                generations++
+                val response = Message.obtain()
+                response.data.putString("result", MealPlate("plate", listOf(MealIngredient("rice", "cooked", 80))).json())
+                message.replyTo.send(response)
+            } else warmup = message.replyTo
+            true
+        })
+        MealEngine(context).use { engine ->
+            engine.onServiceConnected(ComponentName(app, MealInferenceService::class.java), remote.binder)
+            val call = async(start = CoroutineStart.UNDISPATCHED) { engine.run(emptyList(), "test") }
+            shadowOf(main).idle()
+            assertNotNull(warmup)
+            assertEquals(0, generations)
+            warmup!!.send(Message.obtain().apply { data.putBoolean("ready", true) })
+            withTimeout(5_000) {
+                while (!call.isCompleted) {
+                    shadowOf(main).idle()
+                    delay(1)
+                }
+            }
+            assertEquals(80, call.await()!!.items.single().grams)
+            assertEquals(1, generations)
+        }
+    }
+
     @Test fun nanoDisconnectFailsPendingRequestWithoutRebinding() = runBlocking {
         var binds = 0
         var unbinds = 0
@@ -40,6 +83,27 @@ class MealPipelineTests {
         }
         assertEquals(1, binds)
         assertEquals(1, unbinds)
+    }
+
+    @Test fun citrusIsDistinctAndOffersAnExplicitCorrection() = runBlocking {
+        val catalog = MealCatalog.get(RuntimeEnvironment.getApplication())
+        val orange = catalog.ground(MealIngredient("orange", "raw", 131))
+        val mandarin = catalog.ground(MealIngredient("tangerine", "raw", 88))
+        assertEquals("SR 169097", orange.selected?.source)
+        assertEquals("SR 169105", mandarin.selected?.source)
+        assertTrue(orange.choices.contains(mandarin.selected))
+        assertTrue(mandarin.choices.contains(orange.selected))
+    }
+
+    @Test fun viewsDescribeAngleAndOnlySupplyPlausibleScale() {
+        val first = MealView(MealPose(0f, 0f, 1f), mealSpanCm(4f, 5f, 6f, 1f))
+        val second = MealView(MealPose(0.7071f, 0f, 0.7071f))
+        val prompt = componentPrompt(views = listOf(first, second))
+        assertTrue(prompt.contains("View 1: 0 degrees from overhead, long edge roughly 30 cm"))
+        assertTrue(prompt.contains("View 2: 45 degrees from overhead, direction changed 45 degrees."))
+        assertNull(mealSpanCm(0f, 5f, 6f, 1f))
+        assertNull(mealSpanCm(Float.NaN, 5f, 6f, 1f))
+        assertFalse(componentPrompt().contains("long edge"))
     }
 
     @Test fun shippedCatalogSeparatesDryWeightsFromVisualMass() = runBlocking {

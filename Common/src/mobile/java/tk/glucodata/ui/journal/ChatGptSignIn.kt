@@ -22,6 +22,7 @@ import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -36,7 +37,7 @@ import tk.glucodata.R
 
 private const val ISSUER = "https://auth.openai.com"
 private const val INITIAL_CLIENT = "dynamic_agent_client"
-private const val PLAN_SCOPE = "chatgpt.tokens.use.direct"
+internal const val PLAN_SCOPE = "chatgpt.tokens.use.direct"
 private val encoder = Base64.getUrlEncoder().withoutPadding()
 private val decoder = Base64.getUrlDecoder()
 private fun randomToken() = encoder.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
@@ -134,7 +135,7 @@ private suspend fun ServerSocket.receiveCode(state: String, client: String?, ret
     }
 }
 
-// The browser grant is distinct from sending a photo. Credentials live only in memory.
+// Browser authorization and sending a photo remain separate user actions.
 // Retain the host and public registration across restarts, outside Android backups.
 internal object ChatGptSignIn {
     private val operation = Mutex()
@@ -144,10 +145,59 @@ internal object ChatGptSignIn {
         try { action() } finally { operation.unlock() }
     }
 
-    private data class Session(val token: String, val until: Long)
-    @Volatile private var session: Session? = null
-    fun token() = session?.takeIf { it.until > System.currentTimeMillis() }?.token
-    fun expiresAt() = session?.until
+    private val credentials = ChatGptCredentials()
+
+    // Opening the sheet never contacts the issuer. Only a user-initiated send
+    // can refresh. Re-read inside the lock so concurrent sends share a rotation.
+    suspend fun signedIn(context: Context, store: ChatGptCredentials = credentials) = withContext(Dispatchers.IO) {
+        operation.withLock {
+            if (!registration(context).baseFile.exists()) return@withLock false
+            val grant = try {
+                store.read(load(context))
+            } catch (_: java.security.GeneralSecurityException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+            grant != null && (grant.has("refresh_token") || grant.getLong("until") > System.currentTimeMillis())
+        }
+    }
+
+    suspend fun access(context: Context, store: ChatGptCredentials = credentials,
+        open: (URL) -> HttpsURLConnection = ::openAiConnection): String = withContext(Dispatchers.IO) {
+        operation.withLock {
+            val data = load(context)
+            val grant = requireNotNull(store.read(data))
+            val now = System.currentTimeMillis()
+            if (grant.getLong("until") > now) return@withLock grant.getString("access_token")
+            val retryAt = data.optLong("retryAt")
+            if (retryAt > now) throw OpenAiHttpError(429, "retry_after", retryAt)
+            val refresh = grant.getString("refresh_token")
+            currentCoroutineContext().ensureActive()
+            // Once submitted, finish storing the rotated token even if the sheet closes.
+            withContext(NonCancellable) {
+                try {
+                    val tokens = JSONObject(openAiRequest("$ISSUER/api/accounts/oauth/token",
+                        body = form("grant_type" to "refresh_token", "client_id" to data.getString("client"),
+                            "refresh_token" to refresh, "resource" to OPENAI_API),
+                        contentType = "application/x-www-form-urlencoded", open = open))
+                    store.seal(data, tokens, now, grant)
+                    data.remove("retryAt")
+                    save(context, data)
+                    tokens.getString("access_token")
+                } catch (e: Exception) {
+                    if (e is OpenAiHttpError && e.category in terminalRefreshErrors) {
+                        data.remove("grant")
+                    } else {
+                        val cooldown = System.currentTimeMillis() + 30_000L
+                        data.put("retryAt", maxOf(cooldown, (e as? OpenAiHttpError)?.retryAt ?: 0L))
+                    }
+                    save(context, data)
+                    throw e
+                }
+            }
+        }
+    }
 
     private fun registration(context: Context) = AtomicFile(File(context.noBackupFilesDir, "meal-chatgpt.json"))
 
@@ -182,14 +232,29 @@ internal object ChatGptSignIn {
         else JSONObject().put("host", "urn:uuid:" + UUID.randomUUID()).also { save(context, it) }
     }
 
-    suspend fun disconnect(context: Context) = withContext(Dispatchers.IO) {
-        // A cancelled listener may still be closing its socket. Finish local
-        // sign-out once it releases the registration, without starting OAuth.
+    suspend fun disconnect(context: Context, forget: Boolean = true,
+        store: ChatGptCredentials = credentials, open: (URL) -> HttpsURLConnection = ::openAiConnection
+    ): Boolean = withContext(Dispatchers.IO + NonCancellable) {
         operation.withLock {
-            session = null
             val data = load(context)
-            for (key in listOf("client", "pendingClient", "subject")) data.remove(key)
+            val refresh = runCatching { store.read(data)?.optString("refresh_token").orEmpty() }
+            val client = data.optString("client")
+            data.remove("grant")
+            if (forget) for (key in listOf("client", "pendingClient", "subject")) data.remove(key)
             save(context, data)
+            try {
+                val token = refresh.getOrThrow()
+                if (token.isNotBlank()) {
+                    val config = JSONObject(openAiRequest("$ISSUER/.well-known/openid-configuration", open = open))
+                    val endpoint = config.getString("revocation_endpoint")
+                    require(config.getString("issuer") == ISSUER && endpoint.startsWith("$ISSUER/"))
+                    openAiRequest(endpoint, body = form("token" to token, "token_type_hint" to "refresh_token",
+                        "client_id" to client), contentType = "application/x-www-form-urlencoded", open = open)
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 
@@ -245,10 +310,10 @@ internal object ChatGptSignIn {
         signInStep("plan access") {
             require(PLAN_SCOPE in tokens.getString("scope").split(Regex("\\s+")))
         }
-        val grant = signInStep("access token") {
+        signInStep("access token") {
             require(tokens.getString("token_type").equals("Bearer", ignoreCase = true))
-            val access = (tokens.get("access_token") as String).also { require(it.isNotBlank()) }
-            Session(access, chatGptSessionUntil(tokens.getLong("expires_in"), started))
+            require((tokens.get("access_token") as String).isNotBlank())
+            chatGptSessionUntil(tokens.getLong("expires_in"), started)
         }
         val keys = signInStep("signing keys") { JSONObject(openAiRequest("$ISSUER/.well-known/jwks.json", open = open)) }
         val subject = signInStep("identity") {
@@ -259,8 +324,9 @@ internal object ChatGptSignIn {
         signInStep("save registration") {
             data.remove("pendingClient")
             data.remove("retryAt")
-            save(context, data.put("client", client).put("subject", subject))
+            data.put("client", client).put("subject", subject)
+            credentials.seal(data, tokens, started)
+            save(context, data)
         }
-        session = grant
     }
 }

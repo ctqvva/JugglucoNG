@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Maaltijd controleren</string>
     <string name="meal_local">Op het apparaat</string>
     <string name="meal_analyze">Foto analyseren</string>
-    <string name="meal_reauth">Meld je opnieuw aan na het herstarten van de app of als je sessie verloopt.</string>
+    <string name="meal_revoke_failed">Lokaal afgemeld. Controleer de toegang in de ChatGPT-instellingen.</string>
+    <string name="meal_gpu_timeout">Gemma reageerde te laat. Probeer een ander model.</string>
     <string name="meal_ingredients">Ingrediënten</string>
 </resources>

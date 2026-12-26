@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Controlla il pasto</string>
     <string name="meal_local">Sul dispositivo</string>
     <string name="meal_analyze">Analizza foto</string>
-    <string name="meal_reauth">Accedi di nuovo dopo il riavvio dell’app o alla scadenza della sessione.</string>
+    <string name="meal_revoke_failed">Disconnessione locale. Controlla gli accessi nelle impostazioni di ChatGPT.</string>
+    <string name="meal_gpu_timeout">Tempo scaduto per Gemma. Prova un altro modello.</string>
     <string name="meal_ingredients">Ingredienti</string>
 </resources>

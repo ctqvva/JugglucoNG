@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Skontrolovať jedlo</string>
     <string name="meal_local">V zariadení</string>
     <string name="meal_analyze">Analyzovať fotku</string>
-    <string name="meal_reauth">Po reštarte aplikácie alebo skončení platnosti relácie sa znova prihláste.</string>
+    <string name="meal_revoke_failed">Odhlásenie na tomto zariadení. Skontrolujte prístup v nastaveniach ChatGPT.</string>
+    <string name="meal_gpu_timeout">Čas pre Gemmu vypršal. Skúste iný model.</string>
     <string name="meal_ingredients">Zložky</string>
 </resources>

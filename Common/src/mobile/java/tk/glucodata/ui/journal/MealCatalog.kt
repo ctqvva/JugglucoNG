@@ -46,6 +46,7 @@ private val cooked = Regex("\\b(cooked|boiled|steamed|baked|fried|roasted|grille
 
 internal fun MealIngredient.lookup(): String {
     val label = normalized(name)
+    if (label in setOf("mandarin orange", "mandarin oranges", "tangerine", "tangerines", "mandarins")) return "mandarin"
     val state = normalized(preparation)
     val grain = Regex("\\b(penne|pasta|rigatoni|fusilli|spaghetti|macaroni|rice)\\b")
     if (!grain.containsMatchIn(label) || label.contains("sauce")) return label
@@ -160,6 +161,12 @@ internal class MealCatalog private constructor(private val db: SQLiteDatabase, p
                 (cooked.containsMatchIn(state) && dry.containsMatchIn(label)) ||
                 (state == "fried" && !label.contains("fried"))
         }
-        MealLine(item, options, selected)
+        // Show the other citrus record as a correction, never change the selected identity by size alone.
+        val alternate = when (term) {
+            "orange" -> find("mandarin", true)
+            "mandarin" -> find("orange", true)
+            else -> emptyList()
+        }
+        MealLine(item, (options + alternate.take(1)).distinct(), selected)
     }
 }

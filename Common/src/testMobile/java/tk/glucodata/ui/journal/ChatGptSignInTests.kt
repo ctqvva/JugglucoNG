@@ -48,6 +48,77 @@ class ChatGptSignInTests {
         override fun getServerCertificates() = emptyArray<Certificate>()
     }
 
+    private val key = javax.crypto.spec.SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
+    private val store = ChatGptCredentials { key }
+
+    private fun savedGrant(start: Long): File {
+        val registration = JSONObject().put("host", "host").put("client", "issued").put("subject", "verified")
+        val tokens = JSONObject().put("access_token", "first-access").put("token_type", "Bearer")
+            .put("scope", "openid chatgpt.tokens.use.direct").put("refresh_token", "refresh-A")
+            .put("id_token", "signed-id").put("expires_in", 3600)
+        store.seal(registration, tokens, start)
+        val file = File(RuntimeEnvironment.getApplication().noBackupFilesDir, "meal-chatgpt.json")
+        file.writeText(registration.toString())
+        return file
+    }
+
+    @Test fun restartRestoresGrantAndRejectsAnAccountSwap() = runBlocking {
+        val file = savedGrant(System.currentTimeMillis())
+        val app = RuntimeEnvironment.getApplication()
+        assertFalse(listOf("first-access", "refresh-A", "signed-id").any { file.readText().contains(it) })
+        assertEquals("first-access", ChatGptSignIn.access(app, ChatGptCredentials { key }) { error("network") })
+        file.writeText(JSONObject(file.readText()).put("client", "other").toString())
+        assertFalse(ChatGptSignIn.signedIn(app, store))
+    }
+
+    @Test fun concurrentSendsRotateOnceAndLogoutRemovesTokensEvenWhenOffline() = runBlocking {
+        val file = savedGrant(1)
+        val app = RuntimeEnvironment.getApplication()
+        assertTrue(ChatGptSignIn.signedIn(app, store))
+        val requests = mutableListOf<Rejection>()
+        val open: (URL) -> HttpsURLConnection = { url ->
+            object : Rejection(url, 200, "") {
+                override fun getInputStream() = """{"access_token":"new-access","refresh_token":"refresh-B","expires_in":3600,"token_type":"Bearer"}""".byteInputStream()
+            }.also { requests.add(it) }
+        }
+        val sends = List(2) { async { ChatGptSignIn.access(app, store, open) } }
+        sends.forEach { assertEquals("new-access", it.await()) }
+        val query = Uri.parse("https://example.invalid/?" + requests.single().request.toString("UTF-8"))
+        assertEquals("refresh_token", query.getQueryParameter("grant_type"))
+        assertEquals("issued", query.getQueryParameter("client_id"))
+        assertEquals("refresh-A", query.getQueryParameter("refresh_token"))
+        assertEquals(OPENAI_API, query.getQueryParameter("resource"))
+        assertNull(query.getQueryParameter("scope"))
+        val saved = store.read(JSONObject(file.readText()))!!
+        assertEquals("refresh-B", saved.getString("refresh_token"))
+        assertEquals("new-access", saved.getString("access_token"))
+        assertFalse(ChatGptSignIn.disconnect(app, false, store) { throw java.io.IOException() })
+        assertFalse(ChatGptSignIn.signedIn(app, store))
+        assertEquals("issued", JSONObject(file.readText()).getString("client"))
+    }
+
+    @Test fun transientRefreshFailureBacksOffAndInvalidGrantRequiresManualSignIn() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val file = savedGrant(1)
+        var calls = 0
+        repeat(2) {
+            val failure = runCatching { ChatGptSignIn.access(app, store) {
+                calls++
+                Rejection(it, 429, "{}", "120")
+            } }.exceptionOrNull()
+            assertEquals(429, (failure as OpenAiHttpError).status)
+        }
+        assertTrue(ChatGptSignIn.signedIn(app, store))
+        assertEquals(1, calls)
+        file.writeText(JSONObject(file.readText()).put("retryAt", 0).toString())
+        val failure = runCatching { ChatGptSignIn.access(app, store) {
+            Rejection(it, 400, """{"error":"invalid_grant"}""")
+        } }.exceptionOrNull()
+        assertEquals("invalid_grant", (failure as OpenAiHttpError).category)
+        assertFalse(ChatGptSignIn.signedIn(app, store))
+        assertNull(shadowOf(app).peekNextStartedActivity())
+    }
+
     @Test fun cancellingBlockedMealReadDisconnectsWithoutRetry() = runBlocking {
         val reading = CompletableDeferred<Unit>()
         val released = CountDownLatch(1)
@@ -141,7 +212,7 @@ class ChatGptSignInTests {
             val saved = registration.readText()
             assertEquals("oaiapp_fixture", JSONObject(saved).getString("pendingClient"))
             assertFalse(saved.contains("secret") || saved.contains(verifier) || saved.contains("subject"))
-            assertNull(ChatGptSignIn.token())
+            assertFalse(ChatGptSignIn.signedIn(app))
             assertEquals(ChatGptSignIn.Registration.PENDING, ChatGptSignIn.registrationState(app))
         }
         ChatGptSignIn.disconnect(app)

@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Mahlzeit prüfen</string>
     <string name="meal_local">Auf dem Gerät</string>
     <string name="meal_analyze">Foto analysieren</string>
-    <string name="meal_reauth">Nach einem Neustart der App oder Ablauf der Sitzung erneut anmelden.</string>
+    <string name="meal_revoke_failed">Lokal abgemeldet. Zugriff in den ChatGPT-Einstellungen prüfen.</string>
+    <string name="meal_gpu_timeout">Zeitüberschreitung bei Gemma. Anderes Modell ausprobieren.</string>
     <string name="meal_ingredients">Zutaten</string>
 </resources>

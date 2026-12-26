@@ -28,6 +28,7 @@
     <string name="meal_review_heading">核对餐食</string>
     <string name="meal_local">设备端</string>
     <string name="meal_analyze">分析照片</string>
-    <string name="meal_reauth">应用重启或会话过期后，请重新登录。</string>
+    <string name="meal_revoke_failed">已在本机退出。请在 ChatGPT 设置中检查访问权限。</string>
+    <string name="meal_gpu_timeout">Gemma 响应超时。请尝试其他模型。</string>
     <string name="meal_ingredients">食材</string>
 </resources>

@@ -69,7 +69,9 @@ class MealPhotoDialogTests {
             }
         }
         compose.mainClock.advanceTimeBy(1500)
-        compose.onNodeWithText("Estimate carbs from a photo").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Estimate carbs from a photo").performScrollTo().assertIsDisplayed()
+        capture("entry")
+        compose.onNodeWithContentDescription("Estimate carbs from a photo").performClick()
         compose.onNodeWithText("Take a photo").assertExists()
         compose.onNodeWithText("ChatGPT").performScrollTo().performClick()
         compose.onNodeWithText("Continue with ChatGPT").performScrollTo().assertIsDisplayed()
@@ -85,11 +87,12 @@ class MealPhotoDialogTests {
         val file = File(context.noBackupFilesDir, "meal-chatgpt.json")
         file.writeText("""{"host":"test-host","client":"previous-account","subject":"test-subject"}""")
         assertEquals(ChatGptSignIn.Registration.VERIFIED, runBlocking { ChatGptSignIn.registrationState(context) })
-        compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithContentDescription("Estimate carbs from a photo").performClick()
         compose.onNodeWithText("ChatGPT").performScrollTo().performClick()
         compose.waitForIdle()
+        compose.onNodeWithContentDescription("Account").performClick()
         compose.waitUntil(5000) { compose.onAllNodes(hasText("Forget")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Forget").performScrollTo().performClick()
+        compose.onNodeWithText("Forget").performClick()
         compose.waitUntil(5000) {
             compose.onAllNodes(hasText("Continue with ChatGPT")).fetchSemanticsNodes().isNotEmpty() &&
                 compose.onAllNodes(hasText("Forget")).fetchSemanticsNodes().isEmpty()
@@ -106,7 +109,7 @@ class MealPhotoDialogTests {
         compose.setContent {
             JugglucoTheme(ThemeMode.LIGHT) { MealPhotoAction { error("Unexpected confirmation") } }
         }
-        compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithContentDescription("Estimate carbs from a photo").performClick()
         compose.onNodeWithText("ChatGPT").performScrollTo().performClick()
         compose.onNodeWithText("Continue with ChatGPT").performScrollTo().performClick()
         val warning = "ChatGPT limited sign-in attempts (HTTP 429). Try again later."
@@ -124,7 +127,7 @@ class MealPhotoDialogTests {
         compose.setContent {
             JugglucoTheme(ThemeMode.DARK) { MealPhotoAction { error("Unexpected confirmation") } }
         }
-        compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithContentDescription("Estimate carbs from a photo").performClick()
         compose.onNodeWithText("ChatGPT").performScrollTo().performClick()
         compose.onNodeWithText("Continue with ChatGPT").performScrollTo().performClick()
         compose.waitUntil(5000) {
@@ -143,13 +146,14 @@ class MealPhotoDialogTests {
         RuntimeEnvironment.setFontScale(1.3f)
         val ready = mutableStateOf(false)
         var captures = 0
+        val torch = mutableStateOf(false)
         var cancelled = false
         lateinit var view: PreviewView
         compose.setContent {
             val context = LocalContext.current
             view = remember { PreviewView(context) }
             JugglucoTheme(ThemeMode.DARK) {
-                MealPhotoViewfinder(view, ready.value, { cancelled = true }) { captures++ }
+                MealPhotoViewfinder(view, ready.value, { cancelled = true }, torch = torch.value, onTorch = { torch.value = it }) { captures++ }
             }
         }
         val shutter = compose.onNodeWithText("Take a photo")
@@ -158,6 +162,8 @@ class MealPhotoDialogTests {
             assertTrue(view.width > 0 && view.height > 0)
             ready.value = true
         }
+        compose.onNodeWithContentDescription("Flash").performClick()
+        assertTrue(torch.value)
         capture("camera")
         shutter.performClick()
         assertEquals(1, captures)
@@ -172,7 +178,8 @@ class MealPhotoDialogTests {
         compose.setContent {
             JugglucoTheme(ThemeMode.LIGHT) { MealPhotoAction { error("Unexpected confirmation") } }
         }
-        compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithContentDescription("Estimate carbs from a photo").performClick()
+        compose.onNodeWithText("Gemma").performClick()
         compose.onNodeWithContentDescription("Delete").performScrollTo().performClick()
         assertTrue(file.exists())
         val part = RuntimeEnvironment.getApplication().mealModelPart()
@@ -194,9 +201,28 @@ class MealPhotoDialogTests {
         compose.setContent {
             JugglucoTheme(ThemeMode.LIGHT) { MealPhotoAction { error("Unexpected confirmation") } }
         }
-        compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithContentDescription("Estimate carbs from a photo").performClick()
         compose.waitUntil(5000) { !part.exists() }
+        compose.onNodeWithText("Gemma").performClick()
         compose.onNodeWithText("Gemma 4 E2B · 2.48 GB").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "ar-ldrtl-w320dp-h720dp-xhdpi")
+    fun narrowRtlChooserKeepsActionsReachable() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        val app = RuntimeEnvironment.getApplication()
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl
+            ) {
+                JugglucoTheme(ThemeMode.LIGHT) { MealPhotoAction { error("Unexpected confirmation") } }
+            }
+        }
+        compose.onNodeWithContentDescription(app.getString(tk.glucodata.R.string.meal_photo_title)).performClick()
+        compose.onNodeWithText("ChatGPT").performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(tk.glucodata.R.string.meal_photo_login)).performScrollTo().assertIsDisplayed()
+        capture("rtl")
     }
 
     @Test fun cancelBeforeSelectionNeverChangesTheDraft() {
@@ -204,10 +230,10 @@ class MealPhotoDialogTests {
         compose.setContent {
             JugglucoTheme(ThemeMode.DARK) { MealPhotoAction { applied = it } }
         }
-        compose.onNodeWithText("Estimate carbs from a photo").performClick()
+        compose.onNodeWithContentDescription("Estimate carbs from a photo").performClick()
         compose.onNodeWithText("Take a photo").assertExists()
         capture("picker")
-        compose.onNodeWithContentDescription("Navigate back").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
         compose.onNode(isDialog()).assertDoesNotExist()
         assertNull(applied)
     }
@@ -220,10 +246,10 @@ class MealPhotoDialogTests {
         compose.setContent {
             JugglucoTheme(ThemeMode.DARK) { MealPhotoAction { error("Unexpected confirmation") } }
         }
-        compose.onNodeWithText("Оценить углеводы по фото").performClick()
-        compose.onNodeWithText("Gemma 4 E2B").performClick()
+        compose.onNodeWithContentDescription("Оценить углеводы по фото").performClick()
+        compose.onNodeWithText("Gemma").performClick()
         compose.onNodeWithText("Фото еды").assertIsDisplayed()
-        compose.onNodeWithText("Gemini Nano").assertIsDisplayed()
+        compose.onNodeWithText("Nano").assertIsDisplayed()
         capture("picker-ru")
         compose.onNodeWithText("ChatGPT").performClick()
         compose.onNodeWithText("Продолжить с ChatGPT").performScrollTo().assertIsDisplayed()
@@ -262,7 +288,7 @@ class MealPhotoDialogTests {
         }
         compose.onNode(hasSetTextAction()).performTextReplacement("44")
         compose.onNodeWithText("Penne · 150 g").performScrollTo().performClick()
-        compose.onNodeWithText("+25").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Increase value").performScrollTo().performClick()
         compose.onNodeWithText("Penne · 175 g").assertExists()
         compose.onNodeWithText("Catalog carbs exclude fibre.").assertExists()
         compose.onNodeWithText("Confirm").assertIsNotEnabled()

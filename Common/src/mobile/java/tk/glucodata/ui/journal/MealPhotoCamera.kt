@@ -5,6 +5,11 @@ package tk.glucodata.ui.journal
 import android.util.Size
 import android.graphics.Bitmap
 import android.hardware.SensorManager
+import android.hardware.camera2.CameraManager
+import androidx.camera.core.Camera
+import androidx.camera.core.TorchState
+import androidx.lifecycle.Observer
+import tk.glucodata.ui.symbols.Symbols
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.ImageAnalysis
@@ -14,7 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.window.Dialog
+import tk.glucodata.ui.components.StableModalBottomSheet
+import tk.glucodata.ui.components.AdaptiveButtonRow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import java.util.concurrent.Executors
@@ -33,7 +39,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.ByteArrayOutputStream
@@ -56,6 +61,17 @@ internal fun MealPhotoCamera(
         }
     }
     var camera by remember { mutableStateOf<ImageCapture?>(null) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var torch by remember { mutableStateOf(false) }
+    DisposableEffect(boundCamera, owner) {
+        val lens = boundCamera
+        val observer = Observer<Int> { torch = it == TorchState.ON }
+        lens?.cameraInfo?.torchState?.observe(owner, observer)
+        onDispose {
+            lens?.cameraInfo?.torchState?.removeObserver(observer)
+            if (lens?.cameraInfo?.hasFlashUnit() == true) lens.cameraControl.enableTorch(false)
+        }
+    }
     var capturing by remember { mutableStateOf(false) }
     fun fail(e: Exception) {
         Log.w("MealPhoto", "Camera failed: ${e.javaClass.simpleName}")
@@ -66,16 +82,19 @@ internal fun MealPhotoCamera(
     val scope = rememberCoroutineScope()
     var live by remember { mutableStateOf<MealResult?>(null) }
     var first by remember { mutableStateOf<Bitmap?>(null) }
+    var firstView by remember { mutableStateOf<MealView?>(null) }
     var currentFrame by remember { mutableStateOf<Bitmap?>(null) }
     var processing by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var timedOut by remember { mutableStateOf(false) }
     DisposableEffect(view, owner, gemma, manual) {
         var disposed = false
         var session: MealEngine? = null
         var analysisJob: kotlinx.coroutines.Job? = null
         val executor = Executors.newSingleThreadExecutor()
         lateinit var frames: MealFrames
-        frames = MealFrames(context.getSystemService(SensorManager::class.java)) { bitmap ->
+        frames = MealFrames(context.getSystemService(SensorManager::class.java),
+            context.getSystemService(CameraManager::class.java)) { bitmap, angle ->
             main.execute {
                 if (disposed || capturing || processing || (gemma && session == null) ||
                     !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
@@ -88,14 +107,16 @@ internal fun MealPhotoCamera(
                     var accepted = false
                     try {
                         val input = listOfNotNull(first, bitmap)
-                        val result = analyzeLocal(context, input, session, prior = live?.plate) ?: error("Download required")
+                        val result = analyzeLocal(context, input, session, prior = live?.plate,
+                            views = listOfNotNull(firstView, angle)) ?: error("Download required")
                         ensureActive()
-                        if (first == null) first = bitmap
+                        if (first == null) { first = bitmap; firstView = angle }
                         currentFrame = bitmap
                         live = result
                         accepted = true
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
                         ensureActive()
+                        timedOut = e is MealGpuTimeout
                         // A real provider failure falls back to the manual shutter.
                         failed = true
                         frames.paused = true
@@ -155,15 +176,16 @@ internal fun MealPhotoCamera(
                         CameraSelector.DEFAULT_BACK_CAMERA
                     } else CameraSelector.DEFAULT_FRONT_CAMERA
                     preview.setSurfaceProvider(view.surfaceProvider)
-                    if (manual) {
+                    boundCamera = if (manual) {
                         cameras.bindToLifecycle(owner, lens, preview, capture)
                     } else try {
-                        cameras.bindToLifecycle(owner, lens, preview, capture, analysis)
-                        owner.lifecycle.addObserver(observer)
+                        cameras.bindToLifecycle(owner, lens, preview, capture, analysis).also {
+                            owner.lifecycle.addObserver(observer)
+                        }
                     } catch (_: IllegalArgumentException) {
                         cameras.unbind(preview, capture, analysis)
-                        cameras.bindToLifecycle(owner, lens, preview, capture)
                         failed = true
+                        cameras.bindToLifecycle(owner, lens, preview, capture)
                     }
                     camera = capture
                 } catch (e: Exception) {
@@ -185,7 +207,10 @@ internal fun MealPhotoCamera(
     }
 
     MealPhotoViewfinder(view, camera != null && !capturing, onDismiss,
-        live, processing, failed || manual, { live?.let { onReview(requireNotNull(currentFrame), it) } }
+        live, processing, failed || manual, { live?.let { onReview(requireNotNull(currentFrame), it) } },
+        timedOut = timedOut, torch = torch, onTorch = boundCamera?.takeIf { it.cameraInfo.hasFlashUnit() }?.let { lens ->
+            { enabled -> lens.cameraControl.enableTorch(enabled) }
+        }
     ) {
         val current = camera ?: return@MealPhotoViewfinder
         if (capturing) return@MealPhotoViewfinder
@@ -213,31 +238,42 @@ internal fun MealPhotoCamera(
 internal fun MealPhotoViewfinder(
     view: PreviewView, ready: Boolean, onDismiss: () -> Unit,
     result: MealResult? = null, processing: Boolean = false, failed: Boolean = false,
-    onReview: () -> Unit = {}, onCapture: () -> Unit
+    onReview: () -> Unit = {}, timedOut: Boolean = false, torch: Boolean = false, onTorch: ((Boolean) -> Unit)? = null,
+    onCapture: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
-                    Box(Modifier.fillMaxWidth(0.82f).aspectRatio(1f)
-                        .border(2.dp, MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.65f), RoundedCornerShape(32.dp)))
-                    Column(Modifier.align(Alignment.BottomCenter).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if (result != null) {
-                            MacroSummary(result.lines, onReview)
-                        } else if (!failed) {
-                            Surface(shape = MaterialTheme.shapes.extraLarge) {
-                                Text(stringResource(R.string.meal_hold), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                            }
+    StableModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        adaptiveHeight = true
+    ) {
+        Column(Modifier.fillMaxHeight(0.9f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+                Box(Modifier.fillMaxWidth(0.82f).aspectRatio(1f)
+                    .border(2.dp, MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.65f), RoundedCornerShape(32.dp)))
+                if (onTorch != null) FilledIconToggleButton(
+                    checked = torch, onCheckedChange = onTorch, enabled = ready,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
+                    shapes = IconButtonDefaults.toggleableShapes()
+                ) {
+                    Icon(if (torch) Symbols.FlashOnFilled else Symbols.FlashOffFilled, stringResource(R.string.flash))
+                }
+                Column(Modifier.align(Alignment.BottomCenter).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (result != null) {
+                        MacroSummary(result.lines, onReview)
+                    } else if (timedOut || (!failed && !processing)) {
+                        Surface(shape = MaterialTheme.shapes.extraLarge) {
+                            Text(stringResource(if (timedOut) R.string.meal_gpu_timeout else R.string.meal_hold),
+                                Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(12.dp)) {
-                    TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.cancel)) }
-                    Button(enabled = ready, onClick = onCapture, shapes = ButtonDefaults.shapes()) {
-                        Text(stringResource(R.string.meal_photo_camera))
-                    }
+            }
+            AdaptiveButtonRow(Modifier.fillMaxWidth().padding(16.dp)) {
+                FilledTonalButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.cancel)) }
+                Button(enabled = ready, onClick = onCapture, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.meal_photo_camera))
                 }
             }
         }

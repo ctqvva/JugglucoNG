@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Перевірка страви</string>
     <string name="meal_local">На пристрої</string>
     <string name="meal_analyze">Розпізнати їжу</string>
-    <string name="meal_reauth">Після перезапуску застосунку або завершення сеансу увійдіть знову.</string>
+    <string name="meal_revoke_failed">Ви вийшли на цьому пристрої. Перевірте доступ у налаштуваннях ChatGPT.</string>
+    <string name="meal_gpu_timeout">Gemma не відповіла вчасно. Спробуйте іншу модель.</string>
     <string name="meal_ingredients">Інгредієнти</string>
 </resources>

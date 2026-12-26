@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Хоолоо шалгах</string>
     <string name="meal_local">Төхөөрөмж дээр</string>
     <string name="meal_analyze">Зураг шинжлэх</string>
-    <string name="meal_reauth">Аппыг дахин эхлүүлэх эсвэл нэвтрэх хугацаа дуусахад дахин нэвтэрнэ үү.</string>
+    <string name="meal_revoke_failed">Энэ төхөөрөмжөөс гарлаа. ChatGPT тохиргооноос хандалтыг шалгана уу.</string>
+    <string name="meal_gpu_timeout">Gemma хүлээх хугацаа дууслаа. Өөр загвар туршина уу.</string>
     <string name="meal_ingredients">Орц</string>
 </resources>

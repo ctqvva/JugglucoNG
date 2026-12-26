@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Verificar refeição</string>
     <string name="meal_local">No dispositivo</string>
     <string name="meal_analyze">Analisar foto</string>
-    <string name="meal_reauth">Volte a iniciar sessão ao reiniciar a aplicação ou quando a sessão expirar.</string>
+    <string name="meal_revoke_failed">Sessão terminada neste dispositivo. Verifique o acesso nas definições do ChatGPT.</string>
+    <string name="meal_gpu_timeout">Gemma excedeu o tempo limite. Experimente outro modelo.</string>
     <string name="meal_ingredients">Ingredientes</string>
 </resources>

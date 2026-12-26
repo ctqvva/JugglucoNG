@@ -36,6 +36,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import tk.glucodata.Log
 
 private const val MODEL = "gemma-4-E2B-it.litertlm"
 private const val REVISION = "c6a1202a829ddd234650c1adaebfa7215c935c8b"
@@ -109,6 +111,8 @@ private suspend fun Context.fetchMealModel(progress: (Float) -> Unit) {
     }
 }
 
+internal class MealGpuTimeout : Exception()
+
 private const val WARM_GPU = 1
 private const val GEMMA_REQUEST = 2
 private const val NANO_REQUEST = 3
@@ -139,6 +143,8 @@ class MealInferenceService : Service() {
                         visionBackend = Backend.GPU(), cacheDir = codeCacheDir.path, maxNumImages = 2, maxNumTokens = 4096)
                     engine = Engine(config).apply { initialize() }
                 }
+                response.data.putBoolean("ready", true)
+                request.replyTo.send(response)
                 return
             }
             val frames = (0..1).mapNotNull { request.data.getByteArray("frame$it") }
@@ -197,8 +203,24 @@ internal class MealEngine(private val context: Context, private val gemma: Boole
         if (!bound) return
         val remote = Messenger(binder)
         try {
-            if (gemma) remote.send(Message.obtain(null, WARM_GPU))
-            service.complete(remote)
+            if (!gemma) {
+                service.complete(remote)
+                return
+            }
+            val start = android.os.SystemClock.elapsedRealtime()
+            Log.i("MealPhoto", "Gemma GPU initialization started")
+            val warm = Message.obtain(null, WARM_GPU)
+            warm.replyTo = Messenger(Handler(Looper.getMainLooper()) { response ->
+                if (bound && response.data.getBoolean("ready")) {
+                    Log.i("MealPhoto", "Gemma GPU ready in ${android.os.SystemClock.elapsedRealtime() - start} ms")
+                    service.complete(remote)
+                } else {
+                    Log.w("MealPhoto", "Gemma GPU initialization failed: ${response.data.getString("failure")}")
+                    service.completeExceptionally(IllegalStateException())
+                }
+                true
+            })
+            remote.send(warm)
         } catch (_: android.os.RemoteException) {
             onServiceDisconnected(name)
         }
@@ -215,9 +237,15 @@ internal class MealEngine(private val context: Context, private val gemma: Boole
     override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
     override fun onNullBinding(name: ComponentName) = onServiceDisconnected(name)
 
-    suspend fun run(frames: List<Bitmap>, prompt: String, download: Boolean = false): MealPlate? = withTimeout(
-        if (download) 600_000L else if (gemma) 60_000L else 90_000L
-    ) {
+    private suspend fun <T : Any> gpuStage(stage: String, limit: Long, action: suspend () -> T): T {
+        return withTimeoutOrNull(limit) { action() } ?: run {
+            Log.w("MealPhoto", "Gemma GPU $stage timed out after $limit ms")
+            close()
+            throw MealGpuTimeout()
+        }
+    }
+
+    suspend fun run(frames: List<Bitmap>, prompt: String, download: Boolean = false): MealPlate? {
         if (!gemma && !bound) throw NanoUnavailable()
         check(bound && frames.size <= 2 && active == null)
         val reply = CompletableDeferred<android.os.Bundle>()
@@ -233,18 +261,26 @@ internal class MealEngine(private val context: Context, private val gemma: Boole
                 reply.complete(it.data)
                 true
             })
-            service.await().send(request)
-            val data = reply.await()
+            val data = if (gemma) {
+                val remote = gpuStage("startup", 120_000L) { service.await() }
+                Log.i("MealPhoto", "Gemma GPU generation started")
+                remote.send(request)
+                gpuStage("generation", 90_000L) { reply.await() }
+            } else withTimeout(if (download) 600_000L else 90_000L) {
+                service.await().send(request)
+                reply.await()
+            }
             if (data.getBoolean("unavailable")) throw NanoUnavailable()
-            if (data.getBoolean("download")) return@withTimeout null
+            if (data.getBoolean("download")) return null
             data.getString("failure")?.let { tk.glucodata.Log.w("MealPhoto", "Inference failed (Gemma=$gemma): $it") }
-            readPlate(requireNotNull(data.getString("result")))
+            return readPlate(requireNotNull(data.getString("result")))
         } finally {
             active = null
         }
     }
 
     override fun close() {
+        service.cancel()
         active?.cancel()
         if (bound) {
             bound = false

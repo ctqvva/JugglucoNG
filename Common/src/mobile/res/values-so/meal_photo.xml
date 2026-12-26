@@ -28,6 +28,7 @@
     <string name="meal_review_heading">Hubi cuntada</string>
     <string name="meal_local">Qalabkan</string>
     <string name="meal_analyze">Falanqee sawirka</string>
-    <string name="meal_reauth">Mar kale gal marka abka dib loo furo ama uu wakhtiga fadhigu dhammaado.</string>
+    <string name="meal_revoke_failed">Halkan waad ka baxday. Ka hubi gelitaanka dejimaha ChatGPT.</string>
+    <string name="meal_gpu_timeout">Waqtigii Gemma wuu dhammaaday. Isku day moodeel kale.</string>
     <string name="meal_ingredients">Waxyaabaha cuntada ku jira</string>
 </resources>
