@@ -45,7 +45,8 @@ internal fun resolveSensorHandoffUiState(
  * aggregation remains unchanged. A different watch cannot satisfy a route. */
 internal class DirectPeerProofBook {
     private data class Bound(val generation: Long, val sample: Long, val elapsed: Long)
-    private data class Entry(val serial: String, val report: SensorOwnershipPolicy.PeerReport, val falseSince: Long?, val receivedElapsed: Long, val bound: Bound?)
+    private data class Entry(val serial: String, val report: SensorOwnershipPolicy.PeerReport, val falseSince: Long?,
+        val receivedElapsed: Long, val bound: Bound?, val confirmedGeneration: Long?)
     private val byNode = ConcurrentHashMap<String, ConcurrentHashMap<String, Entry>>()
     fun note(node: String, serial: String, report: SensorOwnershipPolicy.PeerReport, elapsed: Long = android.os.SystemClock.elapsedRealtime(), generation: Long? = null) {
         if (node.isBlank()) return
@@ -58,7 +59,9 @@ internal class DirectPeerProofBook {
                 generation != null -> Bound(generation, report.lastReadingMs, elapsed)
                 else -> previous?.bound
             }
-            rows[serial] = Entry(serial, report, since, elapsed, bound)
+            // A stand-down invalidates ownership, not the fact this process
+            // already observed the route live. Do not reopen restart grace.
+            rows[serial] = Entry(serial, report, since, elapsed, bound, generation ?: previous?.confirmedGeneration)
         }
     }
     private fun latest(node: String, serial: String) =
@@ -69,6 +72,9 @@ internal class DirectPeerProofBook {
         if (generation == null) return valid(entry.report.lastReadingMs, entry.receivedElapsed)
         return entry.bound?.let { it.generation == generation && valid(it.sample, it.elapsed) } == true
     }
+
+    fun confirmed(node: String, serial: String, generation: Long): Boolean =
+        latest(node, serial)?.confirmedGeneration == generation
 
     fun get(node: String, serial: String, now: Long, graceMs: Long = 0L): SensorOwnershipPolicy.PeerReport? {
         val entry = latest(node, serial) ?: return null
@@ -562,10 +568,13 @@ object SensorOwnershipRuntime {
 
     /** Setup ACK may bypass transfer only for actual fresh local acquisition,
      * not the provisional GATT-only warmup/connection ownership word. */
-    internal fun hasFreshLocalReadingProof(serial: String): Boolean {
-        val receipt = localReadingSeenAt[key(serial)] ?: return false
-        return hasConfirmedPhoneFallback(readsLocally(serial), receipt.sampleTimeMs,
-            receipt.arrivalTimeMs, System.currentTimeMillis(), Notify.glucosetimeout)
+    internal fun hasFreshLocalReadingProof(serial: String): Boolean = freshLocalReadingSample(serial) != null
+
+    internal fun freshLocalReadingSample(serial: String): Long? {
+        val receipt = localReadingSeenAt[key(serial)] ?: return null
+        return receipt.sampleTimeMs.takeIf {
+            hasConfirmedPhoneFallback(readsLocally(serial), it, receipt.arrivalTimeMs, System.currentTimeMillis(), Notify.glucosetimeout)
+        }
     }
 
     /** Receipt for the same reading, allowing Room's minute-aligned timestamp. */
@@ -760,6 +769,9 @@ object SensorOwnershipRuntime {
         val timeout = if (autoSwitchEnabled()) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
         return directPeerProofs.fresh(node, serial, afterElapsed, baseline, timeout, android.os.SystemClock.elapsedRealtime(), generation)
     }
+    internal fun confirmedDirectGeneration(node: String, serial: String, generation: Long): Boolean =
+        directPeerProofs.confirmed(node, serial, generation)
+
     internal fun peerReadingProofSample(serial: String, node: String? = null): Long =
         (if (node == null) peerReportFor(serial) else directPeerProofs.get(node, serial, System.currentTimeMillis()))?.lastReadingMs ?: 0L
 
@@ -1145,7 +1157,9 @@ object SensorOwnershipRuntime {
             // ownership-loss arbitration and never reopens initial acquisition.
             val effectiveYield = if (globalYield) {
                 yieldWindows.remove(id)
-                DirectAcquisitionBudget.yieldUntil(decisionNow, globalPending, peerGone)
+                DirectAcquisitionBudget.yieldUntil(decisionNow, globalPending, peerGone).also {
+                    reconcileAt("global:$id", it, decisionNow)
+                }
             } else returnUntil ?: yieldDeadline(id, intent, peer, now, peerGone)
             val shouldRead = SensorOwnershipPolicy.shouldReadLocally(
                 isPhone = !Applic.isWearable,
