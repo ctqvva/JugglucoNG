@@ -306,6 +306,7 @@ class ICanHealthBleManager(
         val sequence: Int,
         val anchorSequence: Int,
         val anchorTimeMs: Long,
+        val alternatePhaseOffsetMs: Long,
         val startMs: Long,
         val endMs: Long,
         val edge: MissingHistoryEdge?,
@@ -3889,9 +3890,21 @@ class ICanHealthBleManager(
             (sessionStartEpochMs + readingIntervalMs()..start - MAX_SESSION_TIMELINE_SEQUENCE_DRIFT_MS)
                 .takeUnless { it.isEmpty() }
         } else null
+        // A plausible persisted edge and a valid session clock establish two
+        // known phases. Don't accept arbitrary >1-minute-off-grid storage rows.
+        val alternatePhaseOffsetMs = if (interval >= 3 && !capped && !historyRepairTransfer &&
+            launcherState != ICanHealthConstants.LAUNCHER_STATE_ENDED &&
+            anchorSequence == persistedCoveredSequence && anchorSequence in interval..currentSequenceNumber &&
+            sessionTimelineMatchesSequenceCounter(nowMs)
+        ) ICanHealthHistoryPolicy.sparseAlternatePhaseOffsetMs(
+            interval, sessionStartEpochMs + anchorSequence * SEQUENCE_UNIT_MS, cadenceAnchor,
+        ) else 0L
+        // The other phase may hold the current sequence just past its minute.
+        val coverageEndSlackMs = if (alternatePhaseOffsetMs > 0L) ICanHealthHistoryPolicy.SPARSE_PHASE_TOLERANCE_MS
+            else SEQUENCE_UNIT_MS - 1
         val query = HistoryCoverageQuery(
-            owner, SerialNumber, interval, currentSequenceNumber, anchorSequence, cadenceAnchor, start,
-            anchor + SEQUENCE_UNIT_MS - 1, edge, legacySkewedEdgeTimestampMs, earlyRowsWindow, capped,
+            owner, SerialNumber, interval, currentSequenceNumber, anchorSequence, cadenceAnchor, alternatePhaseOffsetMs, start,
+            anchor + coverageEndSlackMs, edge, legacySkewedEdgeTimestampMs, earlyRowsWindow, capped,
             !capped && firstLiveHistoryMinutes != null &&
                 (persistedCoveredSequence < interval ||
                     firstLiveHistoryMinutes?.contains(persistedCoveredTimestampMs / SEQUENCE_UNIT_MS) == true),
@@ -3916,11 +3929,11 @@ class ICanHealthBleManager(
             )
         }
         val storedSequences = if (timestamps == null) emptyList() else ICanHealthHistoryPolicy.storedSequencesOnCadence(
-            timestamps, query.anchorSequence, query.anchorTimeMs, query.interval, query.sequence,
+            timestamps, query.anchorSequence, query.anchorTimeMs, query.interval, query.sequence, query.alternatePhaseOffsetMs,
         )
         val restored = if (timestamps == null || deleted == null) emptyMap() else
             ICanHealthHistoryPolicy.missingStoredReadings(
-                storedSequences, timestamps, deleted, query.anchorSequence, query.anchorTimeMs, query.interval,
+                storedSequences, timestamps, deleted, query.anchorSequence, query.anchorTimeMs, query.interval, query.alternatePhaseOffsetMs,
             )
         val covered = if (timestamps == null || deleted == null) HashSet() else
             (timestamps.asSequence() + deleted.asSequence()).map { it / SEQUENCE_UNIT_MS }.toHashSet()
@@ -3929,7 +3942,7 @@ class ICanHealthBleManager(
         // can cover this sequence even though its exact minute is empty.
         val coveredSequences: Set<Int> = if (query.interval >= 3 && timestamps != null && deleted != null) {
             (storedSequences + ICanHealthHistoryPolicy.storedSequencesOnCadence(
-                deleted, query.anchorSequence, query.anchorTimeMs, query.interval, query.sequence,
+                deleted, query.anchorSequence, query.anchorTimeMs, query.interval, query.sequence, query.alternatePhaseOffsetMs,
             )).toHashSet()
         } else emptySet()
         // An explicitly tracked gap has its own timestamp. A later live anchor can
@@ -3937,13 +3950,24 @@ class ICanHealthBleManager(
         val sparseEvidence = if (query.interval >= 3 && timestamps != null && deleted != null) {
             (timestamps + deleted).apply { sort() }
         } else LongArray(0)
-        fun hasAlternatePhaseEvidence(timestamp: Long): Boolean {
-            val lower = timestamp - (SEQUENCE_UNIT_MS - 1)
-            val index = sparseEvidence.binarySearch(lower).let { if (it >= 0) it else -it - 1 }
-            return index < sparseEvidence.size && sparseEvidence[index] < timestamp + SEQUENCE_UNIT_MS
+        fun hasAlternatePhaseEvidence(sequence: Int, timestamp: Long): Boolean {
+            val alternate = query.alternatePhaseOffsetMs
+            val slack = if (alternate != 0L) ICanHealthHistoryPolicy.SPARSE_PHASE_TOLERANCE_MS
+                else SEQUENCE_UNIT_MS - 1
+            val lower = timestamp - slack
+            var index = sparseEvidence.binarySearch(lower).let { if (it >= 0) it else -it - 1 }
+            val expected = query.anchorTimeMs + (sequence.toLong() - query.anchorSequence) * SEQUENCE_UNIT_MS
+            while (index < sparseEvidence.size && sparseEvidence[index] <= timestamp + slack) {
+                val candidate = sparseEvidence[index++]
+                if (abs(candidate - timestamp) < SEQUENCE_UNIT_MS ||
+                    ICanHealthHistoryPolicy.matchesSparsePhase(timestamp, expected, alternate) &&
+                    ICanHealthHistoryPolicy.matchesSparsePhase(candidate, expected, alternate)
+                ) return true
+            }
+            return false
         }
         val missingEdge = query.edge?.takeIf { edge ->
-            if (hasAlternatePhaseEvidence(edge.timestampMs)) return@takeIf false
+            if (hasAlternatePhaseEvidence(edge.sequence, edge.timestampMs)) return@takeIf false
             val minute = edge.timestampMs / SEQUENCE_UNIT_MS * SEQUENCE_UNIT_MS
             val stored = storedHistoryTimestamps(minute, minute + SEQUENCE_UNIT_MS - 1, query.sensorId)
             stored?.isEmpty() == true && (Applic.isWearable ||
@@ -3977,7 +4001,7 @@ class ICanHealthBleManager(
                 coveredHistoryMinutes = covered
                 coveredHistorySequences = coveredSequences
                 // Clear any retry state for the formerly missing persisted edge.
-                query.edge?.takeIf { hasAlternatePhaseEvidence(it.timestampMs) }?.sequence?.let {
+                query.edge?.takeIf { hasAlternatePhaseEvidence(it.sequence, it.timestampMs) }?.sequence?.let {
                     historySlotRetries.remove(it)
                     unanchoredDeferredSlots.remove(it)
                 }
@@ -3988,7 +4012,7 @@ class ICanHealthBleManager(
                     }
                 }
                 missingHistory.entries.removeAll { (sequence, timestamp) ->
-                    if (timestamp / SEQUENCE_UNIT_MS !in covered && !hasAlternatePhaseEvidence(timestamp)) false
+                    if (timestamp / SEQUENCE_UNIT_MS !in covered && !hasAlternatePhaseEvidence(sequence, timestamp)) false
                     else {
                         historySlotRetries.remove(sequence)
                         unanchoredDeferredSlots.remove(sequence)
