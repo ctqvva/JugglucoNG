@@ -2006,6 +2006,18 @@ Al tocar OK se generará una conexión en este teléfono y se mostrará un códi
      <string name="stats_day_coverage">CGM activo %1$d%% · %2$d lecturas</string>
      <!-- Statistics: layout, periods, arrange mode -->
      <string name="stats_card_overview">Tiempo en rango</string>
+    <string name="stats_card_daily_summary">Resumen del día y retos</string>
+    <string name="stats_daily_verdict_great">¡Gran día, sigue así!</string>
+    <string name="stats_daily_verdict_good">Buen día: objetivo alcanzado.</string>
+    <string name="stats_daily_verdict_steady">Día tranquilo: sigue así.</string>
+    <string name="stats_daily_verdict_tough">Día difícil: mañana es una nueva oportunidad.</string>
+    <string name="stats_daily_min_max">Mín.–máx.</string>
+    <string name="stats_daily_hypo_episodes">Hipoglucemias</string>
+    <string name="stats_daily_challenges">Retos</string>
+    <string name="stats_challenge_day_in_range">Día con 70 % de tiempo en rango</string>
+    <string name="stats_challenge_three_good_days">Tres días buenos seguidos</string>
+    <string name="stats_challenge_week_without_hypo">Una semana sin hipoglucemias</string>
+    <string name="stats_challenge_progress">%1$d de %2$d</string>
      <string name="stats_card_metrics">Métricas</string>
      <string name="stats_card_coverage">Cobertura</string>
      <string name="stats_card_coverage_description">Parte del periodo en que el sensor informó realmente. Cada porcentaje en esta pantalla describe solo ese tiempo.</string>

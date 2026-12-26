@@ -17,6 +17,7 @@ import tk.glucodata.R
  */
 enum class StatsCard(@param:StringRes val titleResId: Int) {
     OVERVIEW(R.string.stats_card_overview),
+    DAILY_SUMMARY(R.string.stats_card_daily_summary),
     METRICS(R.string.stats_card_metrics),
     EPISODES(R.string.episodes_title),
     PATTERNS(R.string.stats_patterns),
@@ -32,6 +33,7 @@ enum class StatsCard(@param:StringRes val titleResId: Int) {
          */
         val DEFAULT_ORDER = listOf(
             OVERVIEW,
+            DAILY_SUMMARY,
             METRICS,
             PATTERNS,
             DAY_BY_DAY,
@@ -322,7 +324,9 @@ object StatsLayoutStore {
             )
         }
         return StatsLayoutState(
-            cardOrder = readOrder(store, KEY_CARD_ORDER, StatsCard.DEFAULT_ORDER) { StatsCard.valueOf(it) },
+            cardOrder = mergeCardOrder(
+                readStoredOrder(store, KEY_CARD_ORDER) { StatsCard.valueOf(it) }
+            ),
             hiddenCards = readSet(store, KEY_CARD_HIDDEN, defaults.hiddenCards) { StatsCard.valueOf(it) },
             metricOrder = readOrder(store, KEY_METRIC_ORDER, StatsMetric.DEFAULT_ORDER) { StatsMetric.valueOf(it) },
             hiddenMetrics = readSet(store, KEY_METRIC_HIDDEN, defaults.hiddenMetrics) { StatsMetric.valueOf(it) },
@@ -371,8 +375,39 @@ object StatsLayoutStore {
         }
 
     /**
+     * Stored card order wins for everything it names. A card added since the layout
+     * was saved is inserted where the default order puts it relative to the cards
+     * around it — the daily summary right below the overview, not tacked onto the
+     * end after Insights — without disturbing the arrangement the user chose.
+     */
+    internal fun mergeCardOrder(stored: List<StatsCard>): List<StatsCard> {
+        if (stored.isEmpty()) return StatsCard.DEFAULT_ORDER
+        val merged = stored.distinct().toMutableList()
+        for (card in StatsCard.DEFAULT_ORDER) {
+            if (card in merged) continue
+            val defaultIndex = StatsCard.DEFAULT_ORDER.indexOf(card)
+            // Sit after the nearest preceding default card the layout already has.
+            val anchor = StatsCard.DEFAULT_ORDER.take(defaultIndex).lastOrNull { it in merged }
+            val insertAt = if (anchor != null) merged.indexOf(anchor) + 1 else 0
+            merged.add(insertAt, card)
+        }
+        return merged
+    }
+
+    private fun <T : Enum<T>> readStoredOrder(
+        store: SharedPreferences,
+        key: String,
+        parse: (String) -> T
+    ): List<T> {
+        val raw = store.getString(key, null) ?: return emptyList()
+        return raw.split(',').mapNotNull { name ->
+            runCatching { parse(name.trim()) }.getOrNull()
+        }
+    }
+
+    /**
      * Stored order wins for everything it names; anything added to the enum since the
-     * layout was saved is appended, so a new card appears instead of vanishing.
+     * layout was saved is appended, so a new entry appears instead of vanishing.
      */
     private fun <T : Enum<T>> readOrder(
         store: SharedPreferences,

@@ -2139,6 +2139,18 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="stats_day_coverage">CGM active %1$d%% · %2$d readings</string>
     <!-- Statistics: layout, periods, arrange mode -->
     <string name="stats_card_overview">Time in range</string>
+    <string name="stats_card_daily_summary">Daily summary &amp; challenges</string>
+    <string name="stats_daily_verdict_great">Great day — well done!</string>
+    <string name="stats_daily_verdict_good">Good day — target reached.</string>
+    <string name="stats_daily_verdict_steady">Steady day — keep going.</string>
+    <string name="stats_daily_verdict_tough">Tough day — tomorrow is a new chance.</string>
+    <string name="stats_daily_min_max">Min–max</string>
+    <string name="stats_daily_hypo_episodes">Low episodes</string>
+    <string name="stats_daily_challenges">Challenges</string>
+    <string name="stats_challenge_day_in_range">Day at 70% time in range</string>
+    <string name="stats_challenge_three_good_days">Three good days in a row</string>
+    <string name="stats_challenge_week_without_hypo">A week without lows</string>
+    <string name="stats_challenge_progress">%1$d of %2$d</string>
     <string name="stats_card_metrics">Metrics</string>
     <string name="stats_card_coverage">Coverage</string>
     <string name="stats_card_coverage_description">Share of the period the sensor actually reported. Every percentage on this screen describes only that time.</string>
