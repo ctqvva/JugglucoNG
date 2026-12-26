@@ -187,6 +187,64 @@ class AutoOwnershipTransportTests {
         assertEquals(sample + 1000L, Transport.reports[capable to serial]?.third)
     }
 
+    @Test fun advancingAcceptedReadingRenewsNegotiatedLeaseWithAutoOff() = verifyAdvancingReceiptRenews(false)
+    @Test fun advancingAcceptedReadingRenewsNegotiatedLeaseWithAutoOn() = verifyAdvancingReceiptRenews(true)
+
+    private fun verifyAdvancingReceiptRenews(auto: Boolean) {
+        org.junit.Assume.assumeTrue("run Direct on its acquiring watch; Auto on both roles", auto || Applic.isWearable)
+        val serial = if (auto) "SIBI:AXLEASERENEWA" else "SIBI:AXLEASERENEWD"
+        val node = "test-watch"
+        val legacy = "old-peer"
+        // This is an already-armed local collector. Applying the real setting
+        // toggle here would tear down this fixture's fake Wear Bluetooth stack
+        // before any sample (the unrelated toggle path has its own tests).
+        Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE).edit()
+            .putBoolean(AutoSensorSwitch.PREF_KEY, auto).commit()
+        SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
+        executor.submit {}.get(5, TimeUnit.SECONDS)
+        Transport.peers = setOf(node, legacy)
+        Transport.failures = false
+        if (!auto) {
+            val route = WearDirectSet.Snapshot(19, true, mapOf(serial to 19L))
+            val payload = WearDirectSet.encode(route)
+            Applic.app.getSharedPreferences("wear_direct_set", Context.MODE_PRIVATE).edit()
+                .putString("watch.node", node)
+                .putString("watch.snapshot", payload.copyOfRange(1, payload.size).toString(Charsets.UTF_8)).commit()
+            assertTrue(WearDirectSet.activateWatch(node, route))
+        }
+        WearProtocol.onPeerVersionReport("v:1\nownership-lease-1".toByteArray(), node)
+        class Driver : SuperGattCallback(serial, 0L, 0) {
+            override fun getReadingIntervalMinutes() = 3
+            fun connectForTest() {
+                val gatt = org.robolectric.shadow.api.Shadow.newInstanceOf(android.bluetooth.BluetoothGatt::class.java)
+                mBluetoothGatt = gatt
+                onConnectionStateChange(gatt, 0, android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+            }
+            fun accept(sample: Long) = markLocalReadingAccepted(sample)
+        }
+        val driver = Driver()
+        SensorBluetooth.gattcallbacks.add(driver)
+        val first = System.currentTimeMillis() - 180_000L
+        executor.submit { driver.connectForTest(); driver.accept(first); announce() }.get(5, TimeUnit.SECONDS)
+        fun waitUntil(check: () -> Boolean): Boolean {
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (!check() && System.nanoTime() < end) Thread.sleep(10)
+            return check()
+        }
+        val initial = waitUntil { listOf(node, legacy).all { Transport.reports[it to serial]?.third == first } }
+        assertTrue("initial real receipt missing: reports=${Transport.reports} expected=$first", initial)
+        // A real callback, no manual tick, tail/chunk delivery, reconnect or heartbeat.
+        val next = first + 180_000L
+        executor.submit { driver.accept(next) }.get(5, TimeUnit.SECONDS)
+        assertTrue("new accepted sample must renew the negotiated owner's lease before expiry",
+            waitUntil { Transport.reports[node to serial]?.third == next })
+        assertEquals(true, Transport.reports[node to serial]?.second)
+        assertEquals("ordinary status peer must not get per-reading traffic", first, Transport.reports[legacy to serial]?.third)
+        val count = Transport.attempts[node to serial]
+        executor.submit { driver.accept(next); announce() }.get(5, TimeUnit.SECONDS)
+        assertEquals("an identical sample is not a renewal", count, Transport.attempts[node to serial])
+    }
+
     @Test fun commonPeerGetsReceiptExpiryEvenWhenAutoIsOff() {
         if (Applic.isWearable) return
         val serial = "SIBI:AXPORTCOMMON"
