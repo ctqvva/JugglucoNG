@@ -389,7 +389,8 @@ class WearDirectSetTests {
         assertNull(WearDirectSet.readingProof(first, 5, 6)) // no delivered ACK
         assertTrue(WearDirectSet.activateWatch("phone", route))
         assertNull(WearDirectSet.readingProof(first, 5, 5)) // refresh/replay
-        assertEquals(WearDirectSet.ReadingProof("phone", 17, first, 6), WearDirectSet.readingProof(first, 5, 6))
+        assertEquals(WearDirectSet.ReadingProof("phone", 17, first, 6, shared.getString("watch.boot", "")!!),
+            WearDirectSet.readingProof(first, 5, 6))
         assertNull(WearDirectSet.readingProof(third, 5, 6))
         assertNotNull(WearDirectSet.readingProof(second, 5, 6))
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(300))
@@ -397,6 +398,95 @@ class WearDirectSetTests {
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(DirectAcquisitionBudget.WATCH_PROOF_MS - 300_000L))
         assertNull(WearDirectSet.readingProof(second, 7, 8)) // ordinary heartbeat resumes
     }
+
+    @Test fun acknowledgedWatchRebootRestoresProofWithoutNeedingPhoneOrReactivatingRoute() = kotlinx.coroutines.runBlocking {
+        val settings = Applic.app.contentResolver
+        android.provider.Settings.Global.putInt(settings, android.provider.Settings.Global.BOOT_COUNT, 37)
+        val route = WearDirectSet.Snapshot(17, true, pair.associateWith { 17L })
+        val shared = Applic.app.getSharedPreferences("wear_direct_set", Context.MODE_PRIVATE)
+        val bytes = WearDirectSet.encode(route)
+        if (Applic.isWearable) assertTrue(WearDirectSet.watchApply("phone", bytes))
+        else shared.edit().putString("watch.node", "phone").putString("watch.snapshot",
+            bytes.copyOfRange(1, bytes.size).toString(Charsets.UTF_8)).commit()
+        assertNull(WearDirectSet.readingProof(first, 0, 100)) // new route still requires delivered ACK
+        assertTrue(WearDirectSet.activateWatch("phone", route))
+        val old = WearDirectSet.readingProof(first, 100, 101)!!
+        val initialStart = shared.getLong("watch.startElapsed", -1)
+        advanceSeconds(100)
+        android.provider.Settings.Global.putInt(settings, android.provider.Settings.Global.BOOT_COUNT, 38)
+        assertTrue(WearDirectSet.watchPrefers(first)!!) // persisted assignment remains authorized offline
+        if (Applic.isWearable) WearSensorClaim.restoreOnStart() // actual application boot entrypoint
+        // Same route's reply/resend is not a new assignment, regardless of boot.
+        assertFalse(WearDirectSet.activateWatch("phone", route))
+        assertEquals("boot:38", shared.getString("watch.boot", null))
+        assertTrue(shared.getLong("watch.startElapsed", -1) > initialStart)
+        assertNull(WearDirectSet.readingProof(first, 101, 101)) // no retained/duplicate sample proof
+        val new = WearDirectSet.readingProof(first, 101, 102)!!
+        assertEquals(route.generation, new.generation)
+        var sends = 0
+        WearDirectSet.deliverProof(old, { true }, { sends++; true }, { error("unexpected retry") })
+        assertEquals(0, sends) // an old locally captured proof cannot be retried under a new boot
+        WearDirectSet.deliverProof(new, { true }, { sends++; true }, { error("unexpected retry") })
+        assertEquals(1, sends)
+        val restoredStart = shared.getLong("watch.startElapsed", -1)
+        advanceSeconds(30)
+        if (Applic.isWearable) assertTrue(WearDirectSet.watchApply("phone", bytes))
+        assertFalse(WearDirectSet.activateWatch("phone", route))
+        assertEquals(restoredStart, shared.getLong("watch.startElapsed", -1)) // no renewal on repeated ACK
+    }
+
+    private fun phoneProofAfterWatchReboot(atSeconds: Long, timely: Boolean) {
+        if (Applic.isWearable) return
+        val node = "cadence-watch"
+        val settings = Applic.app.contentResolver
+        val executor = SensorOwnershipRuntime::class.java.getDeclaredField("executor").apply { isAccessible = true }
+            .get(SensorOwnershipRuntime) as java.util.concurrent.ScheduledExecutorService
+        val parked = java.util.concurrent.CountDownLatch(1)
+        val unpark = java.util.concurrent.CountDownLatch(1)
+        executor.execute { parked.countDown(); unpark.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+        assertTrue(parked.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        try {
+            android.provider.Settings.Global.putInt(settings, android.provider.Settings.Global.BOOT_COUNT, 7)
+            MessageSender.onCompanionEnabledChanged(true)
+            val route = cadenceRoute()
+            WearSensorClaimStatus.onRemoteStatus(node, WearDirectSet.ack(route))
+            val before = WearDirectSet.phoneIntent(node)!!
+            assertTrue(before.ackElapsed >= 0L)
+            assertTrue(WearDirectSet.acceptActivationProof(node, first, route.generation, 101))
+            // The same harness represents each endpoint. Keep the phone's
+            // original boot marker and elapsed boundary when the watch reboots.
+            android.provider.Settings.Global.putInt(settings, android.provider.Settings.Global.BOOT_COUNT, 37)
+            val shared = Applic.app.getSharedPreferences("wear_direct_set", Context.MODE_PRIVATE)
+            val bytes = WearDirectSet.encode(route)
+            shared.edit().putString("watch.node", "phone").putString("watch.snapshot",
+                bytes.copyOfRange(1, bytes.size).toString(Charsets.UTF_8)).commit()
+            assertTrue(WearDirectSet.activateWatch("phone", route))
+            advanceSeconds(atSeconds)
+            android.provider.Settings.Global.putInt(settings, android.provider.Settings.Global.BOOT_COUNT, 38)
+            assertFalse(WearDirectSet.activateWatch("phone", route))
+            val proof = WearDirectSet.readingProof(second, 100, 101)!!
+            val duplicateAck = WearDirectSet.watchAckFrame("phone", route, null)!!
+            android.provider.Settings.Global.putInt(settings, android.provider.Settings.Global.BOOT_COUNT, 7)
+            MessageSender.onCompanionEnabledChanged(true)
+            WearSensorClaimStatus.onRemoteStatus(node, duplicateAck)
+            WearSensorClaimStatus.onRemoteStatus(node, WearDirectSet.proofFrame(proof))
+            val after = WearDirectSet.phoneIntent(node)!!
+            assertEquals(before.ackElapsed, after.ackElapsed)
+            assertEquals(before.startedElapsed, after.startedElapsed)
+            assertEquals(before.budgets, after.budgets)
+            assertEquals(timely, second in after.provedSamples)
+            assertEquals(timely, WearDirectSet.recordActivationProof(node, after))
+            if (!timely) {
+                assertTrue(WearDirectSet.acquisitionExpired(after))
+                assertTrue(WearDirectSet.abortOnPhoneFallback(node, second, route.generation, true))
+                assertFalse(WearDirectSet.enabled(node)!!)
+            }
+        } finally { unpark.countDown() }
+    }
+
+    @Test fun newBootProofCanCompleteWithinOriginalFiveMinuteLaneBudget() = phoneProofAfterWatchReboot(345, true)
+
+    @Test fun rebootDoesNotRenewOriginalPhoneDeadline() = phoneProofAfterWatchReboot(360, false)
 
     private fun advanceSeconds(seconds: Long) = org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(seconds))
 
