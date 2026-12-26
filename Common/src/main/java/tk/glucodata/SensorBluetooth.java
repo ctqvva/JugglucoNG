@@ -77,7 +77,7 @@ public class SensorBluetooth {
 
     /**
      * True when the app has initialized the Bluetooth manager/adapter and
-     * registered this holder's receivers. Independent of whether the system
+     * registered this holder's state/bond receivers. Independent of whether the system
      * adapter is currently ON or a scan/connection is needed. A records-only
      * holder, or an initialization waiting for permission, is not ready.
      */
@@ -1949,6 +1949,7 @@ public class SensorBluetooth {
         if (!bluetoothStarted) {
             return initializeBluetooth();
         } else {
+            addPairingRequestReceiver();
             return connectDevices(0);
         }
         // scanStarter(0);
@@ -2160,6 +2161,7 @@ public class SensorBluetooth {
             if (!bluetoothStarted) {
                 return initializeBluetooth();
             } else {
+                addPairingRequestReceiver();
                 return checkandconnect(cb, 0);
             }
         } else {
@@ -2297,6 +2299,7 @@ public class SensorBluetooth {
                 // even if there are no active native sensors.
                 one.startDevices(sensors);
             } else {
+                one.addPairingRequestReceiver();
                 one.addPersistedManagedCallbacks();
                 if (hasSensors) {
                     one.connectDevices(0);
@@ -2388,7 +2391,7 @@ public class SensorBluetooth {
 
     private BroadcastReceiver pairingRequestReceiver = null;
 
-    private void addPairingRequestReceiver() {
+    private synchronized void addPairingRequestReceiver() {
         if (pairingRequestReceiver != null) return;
         try {
             final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -2583,8 +2586,10 @@ public class SensorBluetooth {
             // The first setup record may arrive long after Auto arms an empty
             // watch. Receive system state changes even with an empty roster.
             addReceivers();
-            bluetoothStarted = mBluetoothAdapterReceiver != null && bondStateReceiver != null &&
-                    pairingRequestReceiver != null;
+            // The pairing-request handler was always optional (not all sensors
+            // use app-side PIN entry). Its registration failure must not stop
+            // unrelated collectors; a later start/update can retry it.
+            bluetoothStarted = mBluetoothAdapterReceiver != null && bondStateReceiver != null;
             if (!bluetoothStarted) removeReceivers();
             return bluetoothStarted;
         } catch (Throwable th) {

@@ -6,8 +6,10 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -25,10 +27,10 @@ import tk.glucodata.drivers.ManagedSensorIdentityRegistry
 
 /** Actual radio lifecycle; only persisted-driver construction and JNI are faked. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = NativeHistoryTestApplication::class,
+@Config(sdk = [34], application = RadioReadinessTestApplication::class,
     shadows = [RadioReadinessNatives::class, RadioReadinessRegistry::class])
 class SensorBluetoothReadinessTests {
-    private val app get() = RuntimeEnvironment.getApplication() as NativeHistoryTestApplication
+    private val app get() = RuntimeEnvironment.getApplication() as RadioReadinessTestApplication
     private val adapter get() = (app.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private val permissions = arrayOf(Manifest.permission.BLUETOOTH_SCAN,
         Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE,
@@ -109,6 +111,24 @@ class SensorBluetoothReadinessTests {
         assertEquals("adapter ON must start the late callback", 1, driver.starts)
         assertEquals("adapter ON must not undo the existing pause", 0, paused.starts)
         assertTrue(paused.pauseRequested())
+    }
+
+    @Test fun optionalPairingReceiverRejectionDoesNotBlockOtherBleSensors() {
+        app.rejectPairingReceiver = true
+        val driver = Driver("BLE-NO-PIN", bluetooth = true)
+        RadioReadinessRegistry.drivers[driver.SerialNumber] = driver
+        SensorBluetooth.start(true)
+        val holder = SensorBluetooth.blueone
+        assertTrue("pairing-receiver registration was optional before this fix", holder.bluetoothStarted)
+        assertEquals(1, receiverCount(BluetoothAdapter.ACTION_STATE_CHANGED))
+        assertEquals(1, receiverCount(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
+        assertEquals(0, receiverCount(BluetoothDevice.ACTION_PAIRING_REQUEST))
+        assertEquals("unrelated physical sensor must still start", 1, driver.starts)
+        app.rejectPairingReceiver = false
+        SensorBluetooth.start(true)
+        assertSame(holder, SensorBluetooth.blueone)
+        assertReceivers(1)
+        assertEquals("retrying an optional receiver must not restart this callback", 1, driver.starts)
     }
 
     @Test fun failedPermissionCannotReportReadyAndGrantCanRepairSameHolder() {
@@ -210,6 +230,17 @@ class SensorBluetoothReadinessTests {
         override fun canConnectWithoutDataptr() = true
         override fun connectDevice(delayMillis: Long): Boolean { starts++; return true }
         override fun onBluetoothAdapterUnavailable() { adapterOffs++ }
+    }
+}
+
+class RadioReadinessTestApplication : Applic() {
+    var rejectPairingReceiver = false
+    override fun onCreate() {}
+    override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter): Intent? {
+        if (rejectPairingReceiver && filter.hasAction(BluetoothDevice.ACTION_PAIRING_REQUEST)) {
+            throw SecurityException("test pairing receiver rejection")
+        }
+        return super.registerReceiver(receiver, filter)
     }
 }
 
