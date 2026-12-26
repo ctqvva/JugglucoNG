@@ -119,7 +119,11 @@ object ManagedSensorHandoff {
     }
 
     @JvmStatic
-    fun applyIncoming(context: Context? = Applic.app, data: ByteArray?): Boolean {
+    fun applyIncoming(context: Context? = Applic.app, data: ByteArray?): Boolean =
+        applyIncomingChecked(context, data, requireCompatibleCheckpoint = false)
+
+    /** A setup acknowledgment must not report success for a rejected or volatile checkpoint. */
+    internal fun applyIncomingChecked(context: Context?, data: ByteArray?, requireCompatibleCheckpoint: Boolean): Boolean {
         val ctx = context ?: Applic.app ?: return false
         if (data == null) return false
         return runCatching {
@@ -170,7 +174,15 @@ object ManagedSensorHandoff {
             }
             val sibiSensor = existingSibi?.SerialNumber ?: managedSensor?.takeIf { parts.managed }
             val sibiKeys = sibiSensor?.let(SibionicsRegistry::handoffCheckpointKeys).orEmpty()
-            val sibiFields = HashMap<String, Any>()
+            val sibiFields = sibiSensor?.let { sibionicsCheckpointFields(it, entries, includeRoster = existingSibi != null) }.orEmpty()
+            val deferredImports = if (requireCompatibleCheckpoint && existingSibi != null) ArrayList<JSONObject>() else null
+            fun applyEntry(entry: JSONObject): Boolean {
+                if (deferredImports != null) {
+                    deferredImports.add(entry)
+                    return true
+                }
+                return importEntry(ctx, entry) || !requireCompatibleCheckpoint
+            }
             for (index in 0 until entries.length()) {
                 val entry = entries.optJSONObject(index) ?: continue
                 if (!applyMedtrum && incomingMedtrumId != null) {
@@ -188,32 +200,27 @@ object ManagedSensorHandoff {
                 ) {
                     val array = entry.optJSONArray("value") ?: continue
                     val records = (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotEmpty) }
-                    val (local, unrelated) = records.partition { SibionicsRegistry.isHandoffRecordFor(existingSibi.SerialNumber, it) }
-                    sibiFields[SibionicsRegistry.HANDOFF_RECORDS_KEY] = local.toSet()
+                    val unrelated = records.filterNot { SibionicsRegistry.isHandoffRecordFor(existingSibi.SerialNumber, it) }
                     // Do not merge competing versions of this callback's setup record.
                     // Preserve the usual import behavior for any unrelated records.
-                    if (unrelated.isNotEmpty()) importEntry(ctx, JSONObject(entry.toString()).put("value", JSONArray(unrelated)))
+                    if (unrelated.isNotEmpty() && !applyEntry(JSONObject(entry.toString()).put("value", JSONArray(unrelated))))
+                        return@runCatching false
                     continue
                 }
-                if (entry.optString("prefs") == MAIN_PREFS && entry.optString("key") in sibiKeys) {
-                    val key = entry.optString("key")
-                    when (entry.optString("type")) {
-                        "int" -> sibiFields[key] = entry.optInt("value")
-                        "long" -> sibiFields[key] = entry.optLong("value")
-                        "string" -> sibiFields[key] = entry.optString("value")
-                        "float" -> sibiFields[key] = entry.optDouble("value").toFloat()
-                        "boolean" -> sibiFields[key] = entry.optBoolean("value")
-                    }
-                    if (existingSibi != null) continue
-                }
-                importEntry(ctx, entry)
+                if (existingSibi != null && entry.optString("prefs") == MAIN_PREFS && entry.optString("key") in sibiKeys) continue
+                if (!applyEntry(entry)) return@runCatching false
             }
             sibiSensor?.let { sensorId ->
-                SibionicsRegistry.incomingCheckpoint(sensorId, sibiFields)?.let { checkpoint ->
-                    if (existingSibi != null) existingSibi.stageHandoffCheckpoint(checkpoint)
-                    else SibionicsRegistry.noteProvisionedPeerCheckpoint(sensorId, checkpoint)
-                }
+                val checkpoint = SibionicsRegistry.incomingCheckpoint(sensorId, sibiFields)
+                if (existingSibi != null) {
+                    val accepted = checkpoint?.let(existingSibi::stageHandoffCheckpoint)
+                        ?: (!requireCompatibleCheckpoint || SibionicsRegistry.compatibleInitialHandoff(ctx, sensorId, sibiFields))
+                    if (requireCompatibleCheckpoint && !accepted) return@runCatching false
+                } else if (checkpoint != null) SibionicsRegistry.noteProvisionedPeerCheckpoint(sensorId, checkpoint)
             }
+            // Legacy imports keep their previous best-effort behavior. For an
+            // acknowledged setup, rejection must precede unrelated prefs writes.
+            if (deferredImports != null && deferredImports.any { !importEntry(ctx, it) }) return@runCatching false
             if (applyMedtrum) {
                 val transferredAddr = MedtrumPersistence.getLastBtAddress(ctx).takeIf { it.isNotBlank() }
                 runCatching {
@@ -262,11 +269,45 @@ object ManagedSensorHandoff {
             // opens a connection — no GATT attempt, no broadcast fallback — until the app is
             // restarted, and the claim times out back to the sender.
             SensorBluetooth.ensurePersistedManagedCallbacks()
-            true
+            !requireCompatibleCheckpoint || managedSensor == null || sibionicsCheckpointReady(ctx, managedSensor, entries)
         }.getOrElse { th ->
             Log.stack(LOG_ID, "applyIncoming", th)
             false
         }
+    }
+
+    private fun sibionicsCheckpointFields(sensorId: String, entries: JSONArray, includeRoster: Boolean): Map<String, Any> {
+        val keys = SibionicsRegistry.handoffCheckpointKeys(sensorId)
+        val fields = HashMap<String, Any>()
+        for (index in 0 until entries.length()) {
+            val entry = entries.optJSONObject(index) ?: continue
+            if (entry.optString("prefs") != MAIN_PREFS) continue
+            val key = entry.optString("key")
+            if (includeRoster && key == SibionicsRegistry.HANDOFF_RECORDS_KEY) {
+                val array = entry.optJSONArray("value") ?: continue
+                fields[key] = (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotEmpty) }
+                    .filter { SibionicsRegistry.isHandoffRecordFor(sensorId, it) }.toSet()
+            } else if (key in keys) {
+                when (entry.optString("type")) {
+                    "int" -> fields[key] = entry.optInt("value")
+                    "long" -> fields[key] = entry.optLong("value")
+                    "string" -> fields[key] = entry.optString("value")
+                    "float" -> fields[key] = entry.optDouble("value").toFloat()
+                    "boolean" -> fields[key] = entry.optBoolean("value")
+                }
+            }
+        }
+        return fields
+    }
+
+    /** Narrow checkpoint revalidation for acknowledged setup retries. Other
+     * families still use their existing generic readiness checks. */
+    internal fun sibionicsCheckpointReady(context: Context, sensorId: String, entries: JSONArray?): Boolean {
+        if (!sensorId.startsWith(tk.glucodata.drivers.sibionics.SibionicsConstants.MANAGED_PREFIX, ignoreCase = true)) return true
+        val record = SibionicsRegistry.persistedRecords(context).singleOrNull { it.sensorId == sensorId } ?: return false
+        if (record.variant.usesGs1ProProtocol || record.variant.usesGs3Protocol) return true
+        return entries != null && SibionicsRegistry.handoffPreparationReady(context, sensorId,
+            sibionicsCheckpointFields(sensorId, entries, includeRoster = true))
     }
 
     private fun importLibre3(context: Context, sensors: JSONArray?) {
@@ -438,9 +479,9 @@ object ManagedSensorHandoff {
         return out
     }
 
-    private fun importEntry(context: Context, entry: JSONObject) {
-        val prefsName = entry.optString("prefs", "").takeIf { it.isNotBlank() } ?: return
-        val key = entry.optString("key", "").takeIf { it.isNotBlank() } ?: return
+    private fun importEntry(context: Context, entry: JSONObject): Boolean {
+        val prefsName = entry.optString("prefs", "").takeIf { it.isNotBlank() } ?: return false
+        val key = entry.optString("key", "").takeIf { it.isNotBlank() } ?: return false
         val editor = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit()
         when (entry.optString("type")) {
             "string" -> editor.putString(key, entry.optString("value", ""))
@@ -449,14 +490,15 @@ object ManagedSensorHandoff {
             "float" -> editor.putFloat(key, entry.optDouble("value").toFloat())
             "boolean" -> editor.putBoolean(key, entry.optBoolean("value"))
             "stringSet" -> mergeStringSet(context, prefsName, key, entry.optJSONArray("value"), editor)
-            else -> return
+            else -> return false
         }
-        editor.commit()
+        val committed = editor.commit()
         // Written straight through SharedPreferences, so the in-memory cache in
         // ManagedCurrentSensor would otherwise keep serving the pre-handoff value.
         if (prefsName == MAIN_PREFS && key == KEY_MANAGED_CURRENT) {
             ManagedCurrentSensor.invalidate()
         }
+        return committed
     }
 
     private fun mergeStringSet(

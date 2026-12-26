@@ -543,31 +543,47 @@ class SibionicsBleManager(
                 ?: SerialNumber
         )
 
-    private var pendingHandoffCheckpoint: SibionicsRegistry.HandoffCheckpoint? = null
-
     @Synchronized
-    internal fun stageHandoffCheckpoint(checkpoint: SibionicsRegistry.HandoffCheckpoint) {
-        if (checkpoint.setup != handoffSetup()) return
-        if (!checkpoint.advances(startTimeMs, maxOf(lastIndex, startupRecoveryIndex, rehydrationTargetIndex))) return
-        if (checkpoint.nextIndex <= (pendingHandoffCheckpoint?.nextIndex ?: 0)) return
-        pendingHandoffCheckpoint = checkpoint
+    internal fun stageHandoffCheckpoint(checkpoint: SibionicsRegistry.HandoffCheckpoint): Boolean {
+        val context = Applic.app ?: return false
+        synchronized(algorithmLock) {
+            if (checkpoint.nextIndex <= 1 || checkpoint.startMs <= 0L || checkpoint.startMs != startTimeMs ||
+                checkpoint.startMs != SibionicsRegistry.loadStartTimeMs(context, SerialNumber) ||
+                checkpoint.setup != handoffSetup() ||
+                checkpoint.setup != SibionicsRegistry.localHandoffSetup(context, SerialNumber)) return false
+            // Only already-persisted continuation can make staging a no-op.
+            // A newer but not yet saved local cursor may be lost on restart;
+            // preserve the peer checkpoint then, without rewinding the live one.
+            if (checkpoint.nextIndex <= maxOf(1, SibionicsRegistry.loadLastIndex(context, SerialNumber))) {
+                // Commit waits for any earlier async write of the existing pair.
+                return SibionicsRegistry.prefs(context).edit().commit()
+            }
+            val previous = SibionicsRegistry.loadPendingHandoffCheckpoint(context, SerialNumber)
+            val pending = previous?.takeIf { it.startMs == checkpoint.startMs && it.setup == checkpoint.setup &&
+                it.nextIndex >= checkpoint.nextIndex } ?: checkpoint
+            // Still commit a repeat: SharedPreferences can expose an earlier
+            // failed commit in memory, but it is not sufficient for an ACK.
+            return SibionicsRegistry.savePendingHandoffCheckpoint(context, SerialNumber, pending)
+        }
     }
 
     /** Only consume a peer checkpoint at a new connection boundary. Never
      * replace a running algorithm or mark a peer sample as locally received. */
+    @Synchronized
     private fun consumeHandoffCheckpoint() {
-        val checkpoint = pendingHandoffCheckpoint ?: return
         if (mBluetoothGatt != null || phase != Phase.IDLE ||
             SensorOwnershipRuntime.readsLocally(SerialNumber)) return
-        pendingHandoffCheckpoint = null
         val context = Applic.app ?: return
         synchronized(algorithmLock) {
+            val checkpoint = SibionicsRegistry.loadPendingHandoffCheckpoint(context, SerialNumber) ?: return
             // The rebuild commits its cursor under this same lock. Recheck
             // monotonicity here, then invalidate and replace the pair atomically.
             if (!checkpoint.advances(startTimeMs, maxOf(lastIndex, startupRecoveryIndex, rehydrationTargetIndex,
-                    SibionicsRegistry.loadLastIndex(context, SerialNumber)))) return
-            if (checkpoint.setup != handoffSetup() ||
-                checkpoint.setup != SibionicsRegistry.localHandoffSetup(context, SerialNumber)) return
+                    SibionicsRegistry.loadLastIndex(context, SerialNumber))) || checkpoint.setup != handoffSetup() ||
+                checkpoint.setup != SibionicsRegistry.localHandoffSetup(context, SerialNumber)) {
+                SibionicsRegistry.clearPendingHandoffCheckpoint(context, SerialNumber)
+                return
+            }
             val replacement = SibionicsAlgorithmContext(SerialNumber).apply {
                 configure(shortCode, sensitivity, variant, algorithmSelection)
             }
@@ -594,7 +610,14 @@ class SibionicsBleManager(
             }
             // A missing/unusable snapshot must replay exact source inputs, not
             // pretend that the old algorithm has already processed the new cursor.
-            SibionicsRegistry.saveHandoffCheckpoint(context, SerialNumber, if (exact) checkpoint else checkpoint.copy(state = null))
+            if (!SibionicsRegistry.saveHandoffCheckpoint(context, SerialNumber, if (exact) checkpoint else checkpoint.copy(state = null))) {
+                // SharedPreferences already reflects the attempted edit in
+                // this process. Keep the matching in-memory cursor and retry
+                // persistence with the staged copy; after process death the
+                // previous atomic file still contains the original stage.
+                SibionicsRegistry.savePendingHandoffCheckpoint(context, SerialNumber, checkpoint)
+                Log.w(SibionicsConstants.TAG, "handoff checkpoint persistence failed; retained stage")
+            }
             forceInitialLocalRebuild = algorithmSelection != SibionicsAlgorithmSelection.STOCK
             rebuildAfterNextSourceSample = forceInitialLocalRebuild
         }

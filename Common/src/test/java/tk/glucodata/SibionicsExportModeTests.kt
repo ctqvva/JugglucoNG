@@ -102,6 +102,101 @@ class SibionicsExportModeTests {
     }
 
     @Test
+    fun acknowledgedCheckpointSurvivesCallbackRecreationWithoutChangingActiveSetup() {
+        val registry = SibionicsRegistry
+        val context = Applic.app
+        val start = 1_760_000_000_000L
+        val settings = registry.prefs(context)
+        val variant = registry.loadVariant(context, sensor)
+        val code = registry.loadShortCode(context, sensor)
+        val record = "$sensor||test|${variant.id}|$code||"
+        settings.edit().putStringSet(registry.HANDOFF_RECORDS_KEY, setOf(record)).commit()
+        registry.saveStartTimeMs(context, sensor, start)
+        val setup = registry.localHandoffSetup(context, sensor)
+        val source = tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext(sensor)
+        source.configure(code, tk.glucodata.drivers.sibionics.SibionicsSensitivity.sensitivityFor(code, variant), variant, setup.selection)
+        fun input(index: Int) = source.process(5.2f + index * 0.01f, 33f, index,
+            tk.glucodata.drivers.sibionics.SibionicsAlgorithmMode.REPLAY)
+        (1..9).forEach { input(it) }
+        val originalState = source.snapshot()
+        registry.saveAlgorithmCheckpoint(context, sensor, 10, originalState)
+        val receiving = driver().also { it.restoreFromPersistence(context) }
+        SensorBluetooth.gattcallbacks.add(receiving)
+        (10..14).forEach { input(it) }
+        val incomingState = source.snapshot()
+        val clazz = SibionicsBleManager::class.java
+        fun field(name: String) = clazz.getDeclaredField(name).apply { isAccessible = true }
+        fun payload(cursor: Int, shortCode: String = code): ByteArray {
+            val entries = org.json.JSONArray()
+            fun entry(key: String, type: String, value: Any) {
+                entries.put(org.json.JSONObject().put("prefs", "tk.glucodata_preferences")
+                    .put("key", key).put("type", type).put("value", value))
+            }
+            entry("sibionics_managed_last_index_$sensor", "int", cursor)
+            entry("sibionics_managed_start_time_$sensor", "long", start)
+            entry("sibionics_managed_algorithm_state_$sensor", "string", java.util.Base64.getEncoder().encodeToString(incomingState))
+            entry("sibionics_managed_short_code_$sensor", "string", shortCode)
+            entry("sibionics_managed_variant_$sensor", "string", variant.id)
+            entry("sibionics_managed_algorithm_selection_$sensor", "int", setup.selection.storageId)
+            entry("sibionics_managed_sensors", "stringSet", org.json.JSONArray(listOf(record.replace(code, shortCode))))
+            return org.json.JSONObject().put("version", 1).put("takeover", true).put("refresh", true)
+                .put("managedSensorId", sensor).put("entries", entries).toString().toByteArray()
+        }
+        assertTrue(ManagedSensorHandoff.applyIncomingChecked(context, payload(15), true))
+        assertEquals(10, field("lastIndex").getInt(receiving))
+        assertEquals(10, registry.loadLastIndex(context, sensor))
+        assertTrue(originalState.contentEquals(registry.loadAlgorithmState(context, sensor)!!))
+        assertEquals(15, registry.loadPendingHandoffCheckpoint(context, sensor)?.nextIndex)
+        assertTrue(incomingState.contentEquals(registry.loadPendingHandoffCheckpoint(context, sensor)?.state!!))
+        fun ready(bytes: ByteArray) = ManagedSensorHandoff.sibionicsCheckpointReady(context, sensor,
+            org.json.JSONObject(bytes.toString(Charsets.UTF_8)).getJSONArray("entries"))
+        assertTrue(ready(payload(15)))
+        assertEquals(false, ready(payload(18)))
+        assertEquals(false, ready(payload(15, "DIFFERENT")))
+        registry.saveAlgorithmSelection(context, sensor, setup.selection.withCalibration(!setup.selection.calibrationEnabled))
+        assertEquals(false, ready(payload(15)))
+        registry.saveAlgorithmSelection(context, sensor, setup.selection)
+        assertTrue(ready(payload(15)))
+        assertTrue(ManagedSensorHandoff.applyIncomingChecked(context, payload(12), true))
+        assertEquals(15, registry.loadPendingHandoffCheckpoint(context, sensor)?.nextIndex)
+        assertEquals(false, ManagedSensorHandoff.applyIncomingChecked(context, payload(18, "DIFFERENT"), true))
+        assertEquals(15, registry.loadPendingHandoffCheckpoint(context, sensor)?.nextIndex)
+        assertEquals(setup, registry.localHandoffSetup(context, sensor))
+        assertEquals(setOf(record), settings.getStringSet(registry.HANDOFF_RECORDS_KEY, emptySet()))
+        assertEquals(10, registry.loadLastIndex(context, sensor))
+        assertEquals(false, ManagedSensorHandoff.exportsKeyForSensor("local_pending_sibionics_handoff_v1_$sensor", sensor))
+        // Process recreation loses the callback and its entire in-memory state.
+        // No second setup transfer is needed before the actual route/connection.
+        SensorBluetooth.gattcallbacks.remove(receiving)
+        receiving.close()
+        drivers.remove(receiving)
+        val restarted = driver().also { it.restoreFromPersistence(context) }
+        SensorBluetooth.gattcallbacks.add(restarted)
+        assertEquals(10, field("lastIndex").getInt(restarted))
+        assertTrue(ready(payload(15)))
+        restarted.connectDevice(0)
+        assertEquals(15, field("lastIndex").getInt(restarted))
+        assertEquals(15, registry.loadLastIndex(context, sensor))
+        assertEquals(null, registry.loadPendingHandoffCheckpoint(context, sensor))
+        assertTrue(ready(payload(15)))
+        val restored = field("algorithm").get(restarted) as tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext
+        assertTrue(restored.hasExactContinuation(15))
+        assertEquals(input(15), restored.process(5.2f + 15 * 0.01f, 33f, 15,
+            tk.glucodata.drivers.sibionics.SibionicsAlgorithmMode.REPLAY), 0f)
+        assertTrue(restarted.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 15, incomingState, setup)))
+        assertEquals(null, registry.loadPendingHandoffCheckpoint(context, sensor))
+        // A newer in-memory cursor that has not been persisted is not a durable
+        // no-op. Keep the sender's intermediate exact checkpoint as recovery.
+        field("lastIndex").setInt(restarted, 17)
+        assertTrue(restarted.stageHandoffCheckpoint(SibionicsRegistry.HandoffCheckpoint(start, 16, source.snapshot(), setup)))
+        assertEquals(16, registry.loadPendingHandoffCheckpoint(context, sensor)?.nextIndex)
+        assertEquals(17, field("lastIndex").getInt(restarted))
+        assertEquals(15, registry.loadLastIndex(context, sensor))
+        assertTrue(registry.saveSessionRestart(context, sensor, ByteArray(0)))
+        assertEquals(null, registry.loadPendingHandoffCheckpoint(context, sensor))
+    }
+
+    @Test
     fun exactAdaptiveHandoffPrioritizesActualLivePollOverOptionalJournalRebuild() {
         val registry = SibionicsRegistry
         val context = Applic.app
@@ -316,9 +411,17 @@ class SibionicsExportModeTests {
         entry("sibionics_managed_algorithm_sensitivity_$sensor", "float", 1.44)
         entry("sibionics_managed_algorithm_selection_$sensor", "int", 8)
         entry("sibionics_managed_short_code_$sensor", "string", "DIFFERENT")
+        val genericKey = "sibionics_managed_last_reading_time_$sensor"
+        val priorReadingTime = settings.getLong(genericKey, 0L)
+        entry(genericKey, "long", start + 40_000L)
         entry("sibionics_managed_sensors", "stringSet", org.json.JSONArray(listOf(record.replace(localCode, "DIFFERENT"))))
         val payload = org.json.JSONObject().put("version", 1).put("takeover", true).put("refresh", true)
             .put("managedSensorId", sensor).put("entries", entries).toString().toByteArray()
+        assertEquals(false, ManagedSensorHandoff.applyIncomingChecked(context, payload, true))
+        assertEquals(priorReadingTime, settings.getLong(genericKey, 0L))
+        assertEquals(null, registry.loadPendingHandoffCheckpoint(context, sensor))
+        assertEquals(setup, registry.localHandoffSetup(context, sensor))
+        assertEquals(setOf(record), settings.getStringSet(registry.HANDOFF_RECORDS_KEY, emptySet()))
         assertTrue(ManagedSensorHandoff.applyIncoming(context, payload))
         assertEquals(setup, registry.localHandoffSetup(context, sensor))
         assertEquals(setOf(record), settings.getStringSet(registry.HANDOFF_RECORDS_KEY, emptySet()))
