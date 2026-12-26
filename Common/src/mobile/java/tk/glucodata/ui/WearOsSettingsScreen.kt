@@ -75,6 +75,8 @@ internal val WearNodeInfo.sensorStatus: Int
     get() = when {
         // The current global intent overrides stale legacy/native reports.
         globalDirectStatus == WearDirectSet.STATUS_OFF -> R.string.unknown
+        // A temporary proven local fallback keeps the Direct request enabled.
+        globalDirectStatus != WearDirectSet.STATUS_LEGACY && directFallbackOnPhone -> R.string.wear_route_via_phone
         globalDirectStatus == WearDirectSet.STATUS_WATCH -> R.string.wear_claim_state_connected
         globalDirectStatus == WearDirectSet.STATUS_PENDING -> R.string.wear_claim_state_requesting
         // A newly accepted phone reading supersedes a stale legacy claim.
