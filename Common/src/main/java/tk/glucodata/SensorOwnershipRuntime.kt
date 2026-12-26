@@ -500,6 +500,10 @@ object SensorOwnershipRuntime {
     /** Serials as the peer spells them, so we can answer about sensors we lack. */
     private val peerSerials = ConcurrentHashMap<String, String>()
     private val directPeerProofs = DirectPeerProofBook()
+    // Distinguish an already-streaming sensor from a newly started warm-up. These
+    // observations NEVER establish current ownership; they only classify whether a
+    // GATT-only report can legitimately mean warm-up rather than failed acquisition.
+    private val establishedLanes = ConcurrentHashMap.newKeySet<String>()
     private val localReadings = ConcurrentHashMap<String, Long>()
     /**
      * This device's clock when a local driver last accepted a live reading.
@@ -547,6 +551,22 @@ object SensorOwnershipRuntime {
     private fun key(serial: String): String =
         (runCatching { SensorIdentity.canonicalSensorId(serial) }.getOrNull() ?: serial).lowercase()
 
+    private fun hasEstablishedLane(serial: String): Boolean {
+        val id = key(serial)
+        if (establishedLanes.any { SensorIdentity.matches(it, serial) }) return true
+        // Cold process while the peer is away: a retained or mirrored sample may
+        // identify an already-streaming lane, but is not a local acceptance receipt.
+        val known = runCatching {
+            SensorIdentity.resolveNativeHistorySensorNames(serial).any { name ->
+                Natives.lastglucoseForSensor(name)?.let {
+                    it.time > 0L && SensorIdentity.matches(it.sensorid, serial)
+                } == true
+            }
+        }.getOrDefault(false)
+        if (known) establishedLanes.add(id)
+        return known
+    }
+
     /** Starts announcing and reconciling. Safe to call repeatedly. */
     @JvmStatic
     fun start() {
@@ -580,6 +600,7 @@ object SensorOwnershipRuntime {
         val stamp = if (timestampMs > 0L) timestampMs else now
         traceLocalRoute("local-live", target, owns = true)
         val id = key(target)
+        establishedLanes.add(id)
         localReadings[id] = stamp
         val previous = localReadingSeenAt.put(id, LocalReadingReceipt(stamp, now))
         // First reading since a release, or after the proof had gone stale,
@@ -727,6 +748,19 @@ object SensorOwnershipRuntime {
         }
     }
 
+    /** The phone's Auto switch takes effect even when the previous watch owner
+     * cannot receive the toggle. Do not clear generation-bound Direct proofs. */
+    internal fun onAutoSwitchChanged() {
+        executor.execute {
+            runCatching {
+                // Only the ordinary arbitration below may resume a released lane:
+                // an acknowledged Direct route can become active concurrently.
+                announceAndReconcile()
+                UiRefreshBus.requestStatusRefresh()
+            }.onFailure { Log.stack(LOG_ID, "automatic switching changed", it) }
+        }
+    }
+
     /** User explicitly revoked a handoff from the sensor card. */
     @JvmStatic
     @JvmOverloads
@@ -862,6 +896,7 @@ object SensorOwnershipRuntime {
         peerDeliverable = true
         val now = System.currentTimeMillis()
         val id = key(report.first)
+        if (report.third > 0L) establishedLanes.add(id)
         // Before storing: the previous word may have come under another spelling.
         val previousOwns = peerReportFor(report.first)?.owns
         val falseSince = resolvePeerStandDownStart(
@@ -981,9 +1016,14 @@ object SensorOwnershipRuntime {
         // this runs on.
         var probed = false
         sensors().forEach { serial ->
-            val owns = holdsSensor(serial, now)
-            traceLocalRoute("status", serial, owns)
             val newest = localReadingSeenAt[key(serial)]?.sampleTimeMs ?: 0L
+            val contact = holdsSensor(serial, now)
+            // A linked Auto target with no accepted reading cannot monopolize an
+            // already-streaming lane. Keep the lower-level contact/ingest gate
+            // and genuine new-sensor warm-up semantics unchanged.
+            val automatic = autoSwitch && intentFor(serial, companionEnabled = true) == SensorOwnershipPolicy.Intent.TAKE
+            val owns = contact && !(automatic && newest <= 0L && hasEstablishedLane(serial))
+            traceLocalRoute("status", serial, owns)
             val id = key(serial)
             // The reading time changes every minute by nature, so it is not part
             // of what counts as a change; only ownership is.
@@ -1104,6 +1144,7 @@ object SensorOwnershipRuntime {
         val now = System.currentTimeMillis()
         val companionEnabled = Applic.isWearable || MessageSender.outgoingAllowed()
         val autoSwitch = autoSwitchEnabled()
+        val autoExplicitlyOff = !autoSwitch && AutoSensorSwitch.explicitlyDisabled()
         // The watch can only take a sensor over with its radio armed, and the
         // native handshake disarms it every time the phone says it is reading.
         if (Applic.isWearable && autoSwitch) {
@@ -1139,7 +1180,16 @@ object SensorOwnershipRuntime {
                 phases[entry.key] = phase
             }
         }
-        sensors().forEach { serial ->
+        val candidates = sensors().toMutableList()
+        if (!Applic.isWearable && autoExplicitlyOff) {
+            // A released Auto lane can outlast a temporarily empty callback roster.
+            // Re-evaluate the ordinary route at its normal decision boundary rather
+            // than forcibly resuming a lane against a newly acknowledged Direct set.
+            releaseState.releasedSerials().filterNot(::assignedToWatch).forEach { serial ->
+                if (candidates.none { SensorIdentity.matches(it, serial) }) candidates.add(serial)
+            }
+        }
+        candidates.forEach { serial ->
             val id = key(serial)
             val returning = returningToPhone[id] ?: returningToPhone.values.firstOrNull { SensorIdentity.matches(serial, it.sensor) }
             val returnPhase = returning?.let { phases[key(it.sensor)] }
@@ -1154,6 +1204,16 @@ object SensorOwnershipRuntime {
             } else null
             val returnUntil = returning?.takeIf { returnPhase == WatchReturnPhase.WAITING }?.let { it.startMs + YIELD_WINDOW_MS }
             val ordinaryIntent = intentFor(serial, companionEnabled)
+            val unassigned = ordinaryIntent == SensorOwnershipPolicy.Intent.TAKE && explicitNode == null
+            val automaticPeer = when {
+                unassigned && autoExplicitlyOff && !Applic.isWearable -> null
+                // Ignore a GATT-only claim on an already-streaming Auto lane, even
+                // from an older peer. Keep the genuine-stand-down grace: a raw
+                // negative report briefly served as owning is not a GATT claim.
+                unassigned && autoSwitch && peer?.owns == true && !peer.hasReadingProof &&
+                    peerReportFor(serial)?.owns == true && hasEstablishedLane(serial) -> peer.copy(owns = false)
+                else -> peer
+            }
             val directSet = if (Applic.isWearable) WearDirectSet.watchSnapshot() else null
             val holds = holdsSensor(serial, now)
             val intent = if (returnUntil != null) SensorOwnershipPolicy.Intent.YIELD
@@ -1199,7 +1259,7 @@ object SensorOwnershipRuntime {
             val decisionPeer = if (globalYield) {
                 if (companionEnabled && !peerGone && directPeerProofs.confirmed(explicitNode!!, serial, globalGeneration!!))
                     directPeerProofs.get(explicitNode, serial, decisionNow, decisionGrace) else null
-            } else peer
+            } else automaticPeer
             // A pending global lane uses the route's elapsed budget, not the
             // legacy wall-clock yield timer. A proven lane resumes ordinary
             // ownership-loss arbitration and never reopens initial acquisition.
@@ -1244,6 +1304,10 @@ object SensorOwnershipRuntime {
             }
             val released = releaseState.isReleased(serial)
             when {
+                // An existing user/Clone pause is not a release performed by
+                // ordinary automatic arbitration. Marking it as ours would make
+                // a later resume clear the user's pause (including Auto off/on).
+                !shouldRead && !released && unassigned && findGatt(serial)?.pauseRequested() == true -> Unit
                 !shouldRead && !released -> release(serial)
                 shouldRead && released -> resume(serial)
                 // Should be reading it, never stood down from it, and has no
