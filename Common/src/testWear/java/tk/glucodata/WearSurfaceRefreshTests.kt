@@ -202,8 +202,10 @@ class WearSurfaceRefreshTests {
                 override fun setLossAlarm() = fail("Secondary must not set loss alarm")
                 override fun setagealarm(numsec: Long, showtime: Long) = fail("Secondary must not drive main freshness")
             }
+            // Supply the radio-ready event for this fake physical transport.
             // The previously observed local receipt avoids triggering async routing
             // reconciliation in the fixture; the new receipt uses the real policy.
+            SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
             SensorOwnershipRuntime.noteLocalReading(secondary, now)
             assertTrue(SensorOwnershipRuntime.readsLocally(secondary))
             assertEquals(primary, SensorIdentity.resolveLiveMainSensor(secondary))

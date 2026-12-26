@@ -232,7 +232,10 @@ class MedtrumHandoffTests {
             override fun getService(): java.util.UUID? = null
         }
         SensorBluetooth.gattcallbacks.add(activeCallback)
-        SensorOwnershipRuntime.noteLocalReading(sensorId, System.currentTimeMillis())
+        // This fixture represents a collecting periodic BLE callback, not a
+        // records-only registration left after another test's radio teardown.
+        SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
+        assertTrue(SensorOwnershipRuntime.noteLocalReading(sensorId, System.currentTimeMillis()))
         SensorIdentity.invalidateCaches()
 
         ManagedSensorHandoff.applyIncoming(context, payload)

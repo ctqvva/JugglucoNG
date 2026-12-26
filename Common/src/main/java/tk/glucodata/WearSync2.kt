@@ -1197,13 +1197,12 @@ object WearSync2 {
             // A capable sender marks the exact final row it accepted live.
             // Observe that proof even while we collect locally, without changing
             // either the local sample or the durable-publication boundary below.
-            if (final && !repair && nodeId != null && flags and FLAG_WATCH_LIVE_END != 0 &&
-                WearProtocol.supportsAutoReadingLease(nodeId)) {
+            if (final && !repair && nodeId != null && flags and FLAG_WATCH_LIVE_END != 0) {
                 val end = triplesStart + (count - 1) * 16
                 val endSec = buf.getLong(end)
                 if (endSec in 1..Long.MAX_VALUE / 1000L &&
                     GlucoseValuePlausibility.isPlausibleMgdl(buf.getInt(end + 8) / 10f)) {
-                    SensorOwnershipRuntime.noteAutoPeerLiveEnd(nodeId, serial, endSec * 1000L)
+                    SensorOwnershipRuntime.notePeerLiveEnd(nodeId, serial, endSec * 1000L)
                 }
             }
             // Tail pushes also drive recovery if the normal loss alarm is not

@@ -25,6 +25,10 @@ class WearDirectSetTests {
             Applic.app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         WearDirectSetup.cancelAll()
         SensorBluetooth.gattcallbacks.clear()
+        // Independent synthetic phone sessions reuse the same sensor/node IDs;
+        // Robolectric's singleton ownership book otherwise carries the prior
+        // test's deliberately retained receipt/negotiation semantics across them.
+        peerBook().clear()
     }
     @After fun finish() { WearDirectSetup.cancelAll(); WearProtocol.resetForTest() }
 
@@ -162,7 +166,7 @@ class WearDirectSetTests {
     }
 
     @Test fun peerProofRemainsSourceBound() {
-        val book = DirectPeerProofBook()
+        val book = PeerOwnershipBook()
         book.note("other-watch", first, SensorOwnershipPolicy.PeerReport(true, 100, 100))
         assertNull(book.get("target-watch", first, 101))
         book.note("target-watch", first, SensorOwnershipPolicy.PeerReport(false, 0, 101))
@@ -323,7 +327,7 @@ class WearDirectSetTests {
         assertTrue(route.generation > future)
         assertTrue(boundary in 0 until future)
         assertTrue(WearDirectSet.acknowledge("watch", route))
-        val book = DirectPeerProofBook()
+        val book = PeerOwnershipBook()
         fun proof() = WearDirectSet.recordAcquired("watch", route) {
             book.fresh("watch", it, boundary, baseline, 1000L, boundary + 20)
         }
@@ -611,9 +615,9 @@ class WearDirectSetTests {
         try { action() } finally { unpark.countDown() }
     }
 
-    private fun peerBook(): DirectPeerProofBook =
-        SensorOwnershipRuntime::class.java.getDeclaredField("directPeerProofs").apply { isAccessible = true }
-            .get(SensorOwnershipRuntime) as DirectPeerProofBook
+    private fun peerBook(): PeerOwnershipBook =
+        SensorOwnershipRuntime::class.java.getDeclaredField("peerProofs").apply { isAccessible = true }
+            .get(SensorOwnershipRuntime) as PeerOwnershipBook
 
     private fun reconcileOwnership() =
         SensorOwnershipRuntime::class.java.getDeclaredMethod("reconcile").apply { isAccessible = true }.invoke(SensorOwnershipRuntime)
@@ -663,6 +667,9 @@ class WearDirectSetTests {
         if (Applic.isWearable) return
         withOwnershipParked {
             val node = "cadence-watch"
+            // Legacy ordinary-negative revocation is valid only after the
+            // peer has actually negotiated the old status contract.
+            WearProtocol.onPeerVersionReport("v:1\n${WearDirectSet.CAPABILITY}".toByteArray(), node)
             MessageSender.onCompanionEnabledChanged(true)
             val route = cadenceRoute()
             assertTrue(WearDirectSet.acknowledge(node, route))
@@ -761,8 +768,8 @@ class WearDirectSetTests {
             pair.forEach { assertTrue(WearDirectSet.acceptActivationProof(node, it, route.generation, 101)) }
             assertTrue(WearDirectSet.recordActivationProof(node, WearDirectSet.phoneIntent(node)!!))
             // Simulate process death: disk route/ACK/proof remain, peer cache evaporates.
-            val book = SensorOwnershipRuntime::class.java.getDeclaredField("directPeerProofs").apply { isAccessible = true }
-                .get(SensorOwnershipRuntime) as DirectPeerProofBook
+            val book = SensorOwnershipRuntime::class.java.getDeclaredField("peerProofs").apply { isAccessible = true }
+                .get(SensorOwnershipRuntime) as PeerOwnershipBook
             book.clear()
             // Capability discovery also precedes Bluetooth startup. Resume the
             // real saved route while the process's callback roster is still empty.
@@ -849,8 +856,8 @@ class WearDirectSetTests {
             assertTrue(WearDirectSet.acknowledge(node, route))
             pair.forEach { assertTrue(WearDirectSet.acceptActivationProof(node, it, route.generation, 101)) }
             assertTrue(WearDirectSet.recordActivationProof(node, WearDirectSet.phoneIntent(node)!!))
-            val book = SensorOwnershipRuntime::class.java.getDeclaredField("directPeerProofs").apply { isAccessible = true }
-                .get(SensorOwnershipRuntime) as DirectPeerProofBook
+            val book = SensorOwnershipRuntime::class.java.getDeclaredField("peerProofs").apply { isAccessible = true }
+                .get(SensorOwnershipRuntime) as PeerOwnershipBook
             book.clear()
             val reconcile = SensorOwnershipRuntime::class.java.getDeclaredMethod("reconcile").apply { isAccessible = true }
             reconcile.invoke(SensorOwnershipRuntime)
@@ -957,6 +964,10 @@ class WearDirectSetTests {
         }
         assertEquals(0, samples().length()) // no radio release before ACK
         assertTrue(WearDirectSet.activateWatch("phone", route))
+        // Direct's production ACK path arms the watch transport after persisting
+        // activation. This fixture supplies fake physical callbacks instead of
+        // starting Android Bluetooth; model that same radio-ready boundary.
+        SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
         SensorBluetooth.gattcallbacks.add(DexGattCallback(watchFirst, 0L))
         SensorBluetooth.gattcallbacks.add(DexGattCallback(watchSecond, 0L))
         assertEquals(0, samples().length()) // setup/callback existence is not acquisition
@@ -978,6 +989,8 @@ class WearDirectSetTests {
         val nonce = "cadence-recovery"
         assertTrue(WearDirectSet.watchApply("phone", WearDirectSet.encode(route, nonce)))
         assertTrue(WearDirectSet.activateWatch("phone", route))
+        // Simulate the transport that the real Direct ACK activation arms.
+        SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
         SensorBluetooth.gattcallbacks.add(DexGattCallback(id, 0L))
         val sample = System.currentTimeMillis() - 6 * 60_000L
         SensorOwnershipRuntime.noteLocalReading(id, sample)
@@ -1003,6 +1016,8 @@ class WearDirectSetTests {
         val route = WearDirectSet.Snapshot(74, true, mapOf(id to 74L))
         assertTrue(WearDirectSet.watchApply("phone", WearDirectSet.encode(route)))
         assertTrue(WearDirectSet.activateWatch("phone", route))
+        // The fake GATT below is already on an armed physical transport.
+        SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
         val callback = object : SuperGattCallback(id, 0L, 0) {
             fun accepted(sample: Long) = markLocalReadingAccepted(sample)
             override fun getReadingIntervalMinutes() = 1
