@@ -15,7 +15,11 @@ internal data class SibionicsReplayResult(
     val context: SibionicsAlgorithmContext,
     val readings: List<SibionicsRebuiltReading>,
     val sourceSamples: List<SibionicsSourceSample>,
-)
+) {
+    // The chemical model consumed every source sample, even if its display
+    // value was rejected. The last emitted glucose is not the DSP cursor.
+    val processedNextIndex: Int get() = (sourceSamples.lastOrNull()?.index ?: 0) + 1
+}
 
 internal data class SibionicsIntegratedCalibrationBaseline(
     val values: FloatArray,

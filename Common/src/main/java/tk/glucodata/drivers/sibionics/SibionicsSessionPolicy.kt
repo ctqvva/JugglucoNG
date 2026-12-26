@@ -1,5 +1,47 @@
 package tk.glucodata.drivers.sibionics
 
+/**
+ * One bounded acquisition reservation for a driver taking an exact peer
+ * checkpoint back onto BLE. Journal reconstruction behind an exact cursor is
+ * optional at this boundary, unlike rehydration of missing algorithm state.
+ * Reconnecting or adopting a newer checkpoint in the same attempt cannot
+ * move its deadline.
+ */
+internal class SibionicsHandoffLivePriority(private val windowMs: Long) {
+    private var started = false
+    private var deadline = 0L
+    private var minimumIndex = 0
+
+    @Synchronized
+    fun begin(nextIndex: Int, elapsedMs: Long) {
+        if (nextIndex <= 1) return
+        if (!started) {
+            started = true
+            deadline = elapsedMs + windowMs
+        }
+        if (remainingMs(elapsedMs) > 0L) minimumIndex = maxOf(minimumIndex, nextIndex)
+    }
+
+    @Synchronized
+    fun remainingMs(elapsedMs: Long): Long = (deadline - elapsedMs).coerceAtLeast(0L)
+
+    /** Called only after publishing an actual accepted live BLE sample. */
+    @Synchronized
+    fun acceptedLive(index: Int, sampleMs: Long, nowMs: Long) {
+        if (started && index >= minimumIndex &&
+            nowMs - sampleMs in -15_000L..2 * SibionicsConstants.READING_INTERVAL_MS
+        ) deadline = 0L
+    }
+
+    /** A real ownership release, reset or essential replay ends this attempt. */
+    @Synchronized
+    fun reset() {
+        started = false
+        deadline = 0L
+        minimumIndex = 0
+    }
+}
+
 internal object SibionicsSessionPolicy {
     /** One incoming sample, as far as session identity is concerned. */
     data class SessionSample(val index: Int, val eventMs: Long, val live: Boolean)

@@ -11,6 +11,7 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -68,6 +69,7 @@ class SibionicsBleManager(
         val context: SibionicsAlgorithmContext,
         val readings: List<EmittedReading>,
         val sourceSamples: List<SibionicsSourceSample>,
+        val processedNextIndex: Int,
     )
 
     companion object {
@@ -88,6 +90,9 @@ class SibionicsBleManager(
         private const val BATTERY_PERIODIC_INTERVAL_MS = 6L * 60L * 60L * 1000L
         private const val STREAMING_TIMEOUT_MS = 180_000L
         private const val CHINESE_POLL_INTERVAL_MS = 60_000L
+        // Bound first-live acquisition after an exact handoff. Defer optional
+        // rebuild/reconnect work, not ordinary Chinese journal/current requests.
+        private const val HANDOFF_LIVE_PRIORITY_MS = 2L * CHINESE_POLL_INTERVAL_MS + 15_000L
         // The shared scanner backs off on its own; this only stops the reconnect
         // loop from asking it every eight seconds.
         private const val SCAN_REQUEST_INTERVAL_MS = 2L * 60L * 1000L
@@ -286,6 +291,8 @@ class SibionicsBleManager(
     @Volatile private var calibrationRevision: Long = 0L
     @Volatile private var rebuildAfterNextSourceSample: Boolean = false
     @Volatile private var forceInitialLocalRebuild: Boolean = false
+    private val handoffLivePriority = SibionicsHandoffLivePriority(HANDOFF_LIVE_PRIORITY_MS)
+    @Volatile private var pendingHandoffLivePriority = false
     @Volatile private var startupRecoveryIndex: Int = 0
     @Volatile private var startupRecoveryRunning: Boolean = false
     private var startupRecoveryGeneration: Long = 0L
@@ -443,12 +450,18 @@ class SibionicsBleManager(
             algorithm.configure(shortCode, sensitivity, variant, algorithmSelection)
         }
         lastIndex = SibionicsRegistry.loadLastIndex(context, SerialNumber)
+        startTimeMs = SibionicsRegistry.loadStartTimeMs(context, SerialNumber)
+        val provisionedByPeer = SibionicsRegistry.consumeProvisionedPeerCheckpoint(SerialNumber, startTimeMs, lastIndex)
         val algorithmState = SibionicsRegistry.loadAlgorithmState(context, SerialNumber)
         val restoredAlgorithm = algorithmState != null && synchronized(algorithmLock) {
             algorithm.restore(algorithmState)
         }
         if (restoredAlgorithm && synchronized(algorithmLock) { algorithm.hasExactContinuation(lastIndex) }) {
             lastLiveAlgorithmIndexSeen = lastIndex - 1
+            // A watch may have just been provisioned from the peer's exact
+            // snapshot before its callback was constructed. Start the bound at
+            // the first actual connection attempt, not while in standby.
+            pendingHandoffLivePriority = provisionedByPeer && lastIndex > 1
             Log.i(SibionicsConstants.TAG, "restored exact algorithm state idx=$lastIndex")
         } else if (restoredAlgorithm) {
             // The stock core is exact; only the custom model is out of step (a
@@ -469,7 +482,6 @@ class SibionicsBleManager(
             // to replay the sensor's entire lifetime.
             startupRecoveryIndex = lastIndex
         }
-        startTimeMs = SibionicsRegistry.loadStartTimeMs(context, SerialNumber)
         // Clamped: a value saved while the clock ran ahead must not outlive a corrected clock.
         autoResetNotBeforeMs = SibionicsRegistry.loadAutoResetNotBeforeMs(context, SerialNumber)
             .coerceAtMost(System.currentTimeMillis() + AUTO_RESET_BACKOFF_MS)
@@ -532,6 +544,145 @@ class SibionicsBleManager(
         )
 
     @Synchronized
+    internal fun stageHandoffCheckpoint(checkpoint: SibionicsRegistry.HandoffCheckpoint): Boolean {
+        val context = Applic.app ?: return false
+        synchronized(algorithmLock) {
+            if (checkpoint.nextIndex <= 1 || checkpoint.startMs <= 0L || checkpoint.startMs != startTimeMs ||
+                checkpoint.startMs != SibionicsRegistry.loadStartTimeMs(context, SerialNumber) ||
+                checkpoint.setup != handoffSetup() ||
+                checkpoint.setup != SibionicsRegistry.localHandoffSetup(context, SerialNumber)) return false
+            // Only already-persisted continuation can make staging a no-op.
+            // A newer but not yet saved local cursor may be lost on restart;
+            // preserve the peer checkpoint then, without rewinding the live one.
+            if (checkpoint.nextIndex <= maxOf(1, SibionicsRegistry.loadLastIndex(context, SerialNumber))) {
+                // Commit waits for any earlier async write of the existing pair.
+                return SibionicsRegistry.prefs(context).edit().commit()
+            }
+            val previous = SibionicsRegistry.loadPendingHandoffCheckpoint(context, SerialNumber)
+            val pending = previous?.takeIf { it.startMs == checkpoint.startMs && it.setup == checkpoint.setup &&
+                it.nextIndex >= checkpoint.nextIndex } ?: checkpoint
+            // Still commit a repeat: SharedPreferences can expose an earlier
+            // failed commit in memory, but it is not sufficient for an ACK.
+            return SibionicsRegistry.savePendingHandoffCheckpoint(context, SerialNumber, pending)
+        }
+    }
+
+    /** Only consume a peer checkpoint at a new connection boundary. Never
+     * replace a running algorithm or mark a peer sample as locally received. */
+    @Synchronized
+    private fun consumeHandoffCheckpoint() {
+        if (mBluetoothGatt != null || phase != Phase.IDLE ||
+            SensorOwnershipRuntime.readsLocally(SerialNumber)) return
+        val context = Applic.app ?: return
+        synchronized(algorithmLock) {
+            val checkpoint = SibionicsRegistry.loadPendingHandoffCheckpoint(context, SerialNumber) ?: return
+            // The rebuild commits its cursor under this same lock. Recheck
+            // monotonicity here, then invalidate and replace the pair atomically.
+            if (!checkpoint.advances(startTimeMs, maxOf(lastIndex, startupRecoveryIndex, rehydrationTargetIndex,
+                    SibionicsRegistry.loadLastIndex(context, SerialNumber))) || checkpoint.setup != handoffSetup() ||
+                checkpoint.setup != SibionicsRegistry.localHandoffSetup(context, SerialNumber)) {
+                SibionicsRegistry.clearPendingHandoffCheckpoint(context, SerialNumber)
+                return
+            }
+            val replacement = SibionicsAlgorithmContext(SerialNumber).apply {
+                configure(shortCode, sensitivity, variant, algorithmSelection)
+            }
+            val exact = replacement.restore(checkpoint.state) && replacement.hasExactContinuation(checkpoint.nextIndex)
+            rebuildGeneration++
+            handler.removeCallbacks(rebuildLaunchRunnable)
+            startupRecoveryGeneration++
+            startupRecoveryRunning = false
+            algorithmRehydrating = false
+            rehydrationExpectedIndex = -1
+            rehydrationTargetIndex = 0
+            historyTransferActive = false
+            lastIndex = checkpoint.nextIndex
+            lastLiveAlgorithmIndexSeen = if (exact) lastIndex - 1 else -1
+            startupRecoveryIndex = if (exact) 0 else lastIndex
+            algorithmStateDirty = false
+            lastIndexDirty = false
+            if (exact) {
+                algorithm = replacement
+                pendingHandoffLivePriority = true
+            } else {
+                handoffLivePriority.reset()
+                pendingHandoffLivePriority = false
+            }
+            // A missing/unusable snapshot must replay exact source inputs, not
+            // pretend that the old algorithm has already processed the new cursor.
+            if (!SibionicsRegistry.saveHandoffCheckpoint(context, SerialNumber, if (exact) checkpoint else checkpoint.copy(state = null))) {
+                // SharedPreferences already reflects the attempted edit in
+                // this process. Keep the matching in-memory cursor and retry
+                // persistence with the staged copy; after process death the
+                // previous atomic file still contains the original stage.
+                SibionicsRegistry.savePendingHandoffCheckpoint(context, SerialNumber, checkpoint)
+                Log.w(SibionicsConstants.TAG, "handoff checkpoint persistence failed; retained stage")
+            }
+            forceInitialLocalRebuild = algorithmSelection != SibionicsAlgorithmSelection.STOCK
+            rebuildAfterNextSourceSample = forceInitialLocalRebuild
+        }
+    }
+
+    private fun handoffSetup() = SibionicsRegistry.HandoffSetup(
+        variant, shortCode, probeCode, sensitivityOverride, algorithmSelection,
+    )
+
+    private fun beginPendingHandoffLivePriority() {
+        if (!pendingHandoffLivePriority) return
+        pendingHandoffLivePriority = false
+        if (lastIndex > 1 && !algorithmRehydrating && startupRecoveryIndex <= 1 &&
+            synchronized(algorithmLock) { algorithm.hasExactContinuation(lastIndex) }
+        ) {
+            handoffLivePriority.begin(lastIndex, SystemClock.elapsedRealtime())
+            // Preserve exact continuation and deferred rebuild, but do not starve
+            // a real Chinese source-journal gap while acquiring the current stream.
+            armExactChineseHandoffJournalGap()
+        }
+    }
+
+    private fun armExactChineseHandoffJournalGap() {
+        if (protocolMode != SibionicsConstants.ProtocolMode.CHINESE ||
+            algorithmSelection == SibionicsAlgorithmSelection.STOCK || !rebuildAfterNextSourceSample ||
+            journalBackfillFromIndex in 1 until lastIndex) return
+        // Same eligibility as the existing optional rebuild. The gap check is
+        // opportunistic: failure to read the optional input must not block BLE.
+        if (!forceInitialLocalRebuild) {
+            val needsRebuild = runCatching {
+                val savedFingerprint = Applic.app?.let {
+                    SibionicsRegistry.loadLocalRebuildFingerprint(it, SerialNumber)
+                }.orEmpty()
+                savedFingerprint != algorithmRebuildFingerprint(algorithmSelection)
+            }.getOrDefault(false)
+            if (!needsRebuild) return
+        }
+        val cursor = lastIndex
+        val generation = rebuildGeneration
+        val gap = runCatching { sampleJournal?.firstMissingIndex(1, cursor) }.getOrNull() ?: return
+        if (gap !in 1 until cursor || generation != rebuildGeneration || cursor != lastIndex ||
+            algorithmRehydrating || startupRecoveryIndex > 1) return
+        journalBackfillFromIndex = gap
+        journalBackfillTurn = true
+    }
+
+    private fun knownChineseJournalGap(): Boolean = protocolMode == SibionicsConstants.ProtocolMode.CHINESE &&
+        algorithmSelection != SibionicsAlgorithmSelection.STOCK && journalBackfillFromIndex in 1 until lastIndex
+
+    private fun handoffLivePriorityRemainingMs(): Long =
+        handoffLivePriority.remainingMs(SystemClock.elapsedRealtime())
+
+    // SensorOwnershipRuntime marks a genuine per-sensor release before calling
+    // setPause(true). The next acquisition gets a fresh bounded reservation;
+    // a routine vendor reconnect, or a duplicate pause, does not re-arm it.
+    @Synchronized
+    override fun setPause(pause: Boolean) {
+        if (pause && !pauseRequested() && SensorOwnershipRuntime.hasStoodDown(SerialNumber)) {
+            handoffLivePriority.reset()
+            pendingHandoffLivePriority = true
+        }
+        super.setPause(pause)
+    }
+
+    @Synchronized
     override fun connectDevice(delayMillis: Long): Boolean {
         if (stop) return false
         uiPaused = false
@@ -558,6 +709,7 @@ class SibionicsBleManager(
             noteLink(SibionicsLinkNotice.NOT_RESPONDING)
             prepareForReconnect()
         }
+        consumeHandoffCheckpoint()
         if (mActiveBluetoothDevice == null) {
             hydrateBluetoothDeviceFromAddress()
         }
@@ -580,6 +732,9 @@ class SibionicsBleManager(
         publishStatus()
         val scheduled = super.connectDevice(delayMillis)
         if (scheduled) {
+            // A denied shared connection (e.g. the peer still holds this
+            // lane) must not spend the one reservation while waiting.
+            beginPendingHandoffLivePriority()
             armConnectCallbackTimeout(delayMillis)
         } else if (phase == Phase.CONNECTING) {
             handler.removeCallbacks(connectCallbackTimeoutRunnable)
@@ -1686,7 +1841,7 @@ class SibionicsBleManager(
             return
         }
         journalBackfillFromIndex = next
-        if (protocolMode != SibionicsConstants.ProtocolMode.V120) return
+        if (handoffLivePriorityRemainingMs() > 0L || protocolMode != SibionicsConstants.ProtocolMode.V120) return
         if (hasLive) {
             // The live sample is in hand; the link is worth more as a fresh
             // connection that asks for the next journal page than as an idle stream.
@@ -1913,7 +2068,7 @@ class SibionicsBleManager(
     }
 
     private fun maybeScheduleInitialLocalRebuild() {
-        if (!rebuildAfterNextSourceSample) return
+        if (!rebuildAfterNextSourceSample || handoffLivePriorityRemainingMs() > 0L) return
         rebuildAfterNextSourceSample = false
         val currentFingerprint = algorithmRebuildFingerprint(algorithmSelection)
         val savedFingerprint = Applic.app?.let {
@@ -2013,6 +2168,12 @@ class SibionicsBleManager(
     private fun rebuildAlgorithmLocally(generation: Long) {
         if (startupRecoveryIndex > 1) return
         if (generation != rebuildGeneration) return
+        val livePriority = handoffLivePriorityRemainingMs()
+        if (livePriority > 0L) {
+            handler.removeCallbacks(rebuildLaunchRunnable)
+            handler.postDelayed(rebuildLaunchRunnable, minOf(livePriority, ALGORITHM_REBUILD_BACKFILL_DEBOUNCE_MS))
+            return
+        }
         // The backfill schedules the rebuild itself once the journal is whole;
         // until then every attempt would only rediscover the same hole.
         if (journalBackfillFromIndex > 0) return
@@ -2025,7 +2186,12 @@ class SibionicsBleManager(
         val rebuildFingerprint = algorithmRebuildFingerprint(selection)
         if (generation != rebuildGeneration) return
         val sourceSamples = journal.snapshot().filter { it.variantId == variantSnapshot.ordinal }
-        if (!SibionicsAlgorithmRebuilder.isContiguousFromSensorStart(sourceSamples)) {
+        if (!SibionicsAlgorithmRebuilder.isContiguousFromSensorStart(sourceSamples) ||
+            (sourceSamples.lastOrNull()?.index ?: 0) + 1 < lastIndex
+        ) {
+            // A handed-over exact checkpoint can legitimately be ahead of our
+            // otherwise contiguous local source journal. Recover the missing
+            // suffix instead of letting the local rebuild rewind that cursor.
             requestSourceJournalBackfill(generation, sourceSamples)
             return
         }
@@ -2045,6 +2211,17 @@ class SibionicsBleManager(
             variantSnapshot != variant || shortCodeSnapshot != shortCode || sensitivitySnapshot != sensitivity
         ) return
 
+        // A checkpoint can be adopted while replay runs. Do not write stale
+        // history if the source or cursor already changed before the Room call.
+        fun inputsStillCurrent(): Boolean = generation == rebuildGeneration && selection == algorithmSelection &&
+            variantSnapshot == variant && shortCodeSnapshot == shortCode && sensitivitySnapshot == sensitivity &&
+            journal.snapshot().filter { it.variantId == variantSnapshot.ordinal } == result.sourceSamples &&
+            result.processedNextIndex >= lastIndex
+        if (!synchronized(algorithmLock) { inputsStillCurrent() }) {
+            if (generation == rebuildGeneration) scheduleAlgorithmRebuild("source/settings changed during rebuild")
+            return
+        }
+
         val timestamps = LongArray(result.readings.size) { result.readings[it].sampleMs }
         val values = FloatArray(result.readings.size) { result.readings[it].glucoseMgdl }
         val raws = FloatArray(result.readings.size) { result.readings[it].rawMgdl }
@@ -2054,19 +2231,15 @@ class SibionicsBleManager(
         }
 
         val committed = synchronized(algorithmLock) {
-            val currentSources = journal.snapshot().filter { it.variantId == variantSnapshot.ordinal }
-            if (generation != rebuildGeneration || selection != algorithmSelection ||
-                variantSnapshot != variant || shortCodeSnapshot != shortCode || sensitivitySnapshot != sensitivity ||
-                currentSources != result.sourceSamples
-            ) {
+            if (!inputsStillCurrent()) {
                 false
             } else {
                 algorithm = result.context
                 val last = result.readings.last()
                 val previous = result.readings.getOrNull(result.readings.lastIndex - 1)
-                lastIndex = last.index + 1
+                lastIndex = result.processedNextIndex
                 lastLiveIndexSeen = last.index
-                lastLiveAlgorithmIndexSeen = last.index
+                lastLiveAlgorithmIndexSeen = result.processedNextIndex - 1
                 algorithmRehydrating = false
                 rehydrationExpectedIndex = -1
                 rehydrationTargetIndex = 0
@@ -2090,12 +2263,13 @@ class SibionicsBleManager(
             }
         }
         if (!committed) {
-            scheduleAlgorithmRebuild("source/settings changed during rebuild")
+            if (generation == rebuildGeneration) scheduleAlgorithmRebuild("source/settings changed during rebuild")
             return
         }
 
         Applic.app?.let { context ->
             synchronized(algorithmLock) {
+                if (generation != rebuildGeneration) return
                 SibionicsRegistry.saveAlgorithmCheckpoint(context, SerialNumber, lastIndex, algorithm.snapshot())
                 SibionicsRegistry.saveStartTimeMs(context, SerialNumber, startTimeMs)
                 SibionicsRegistry.saveLastReading(
@@ -2172,6 +2346,7 @@ class SibionicsBleManager(
                 )
             },
             sourceSamples = replay.sourceSamples,
+            processedNextIndex = replay.processedNextIndex,
         )
     }
 
@@ -2233,7 +2408,9 @@ class SibionicsBleManager(
                 "source journal missing from idx=$gap below cursor $lastIndex; " +
                     "backfilling behind the live algorithm",
             )
-            scheduleReconnect("source journal backfill", JOURNAL_BACKFILL_RECONNECT_DELAY_MS)
+            if (handoffLivePriorityRemainingMs() <= 0L) {
+                scheduleReconnect("source journal backfill", JOURNAL_BACKFILL_RECONNECT_DELAY_MS)
+            }
         }
     }
 
@@ -2261,6 +2438,8 @@ class SibionicsBleManager(
     }
 
     private fun beginAlgorithmRehydration(previousIndex: Int, reason: String) {
+        handoffLivePriority.reset()
+        pendingHandoffLivePriority = false
         journalBackfillFromIndex = -1
         journalBackfillTurn = false
         unrequestedPageConnections = 0
@@ -2279,6 +2458,8 @@ class SibionicsBleManager(
     }
 
     private fun resetForSensorRestart() {
+        handoffLivePriority.reset()
+        pendingHandoffLivePriority = false
         Log.i(SibionicsConstants.TAG, "sensor index restarted; clearing exact algorithm state")
         rebuildGeneration++
         synchronized(algorithmLock) { algorithm.reset() }
@@ -2502,6 +2683,7 @@ class SibionicsBleManager(
         // over its own connection, which is what lets the phone stand down after
         // a handoff instead of holding the sensor as well.
         markLocalReadingAccepted(reading.sampleMs)
+        handoffLivePriority.acceptedLive(reading.index, reading.sampleMs, System.currentTimeMillis())
         HistorySyncAccess.storeCurrentReadingAsync(
             reading.sampleMs,
             reading.glucoseMgdl,
@@ -2638,8 +2820,9 @@ class SibionicsBleManager(
             return 1
         }
         val gap = journalBackfillFromIndex
-        val turn = journalBackfillTurn
-        if (gap > 0) journalBackfillTurn = !turn
+        val prioritizeLive = handoffLivePriorityRemainingMs() > 0L && !knownChineseJournalGap()
+        val turn = journalBackfillTurn && !prioritizeLive
+        if (gap > 0 && !prioritizeLive) journalBackfillTurn = !turn
         val index = SibionicsSessionPolicy.dataRequestIndex(
             lastIndex = lastIndex,
             journalGapIndex = gap,
@@ -2650,7 +2833,9 @@ class SibionicsBleManager(
     }
 
     private val backfillPageSettleRunnable = Runnable {
-        if (connectionRequestedBackfillPage && phase == Phase.STREAMING && journalBackfillFromIndex > 0) {
+        if (connectionRequestedBackfillPage && phase == Phase.STREAMING && journalBackfillFromIndex > 0 &&
+            handoffLivePriorityRemainingMs() <= 0L
+        ) {
             scheduleReconnect("journal backfill page settled", 0L)
         }
     }
@@ -2767,8 +2952,9 @@ class SibionicsBleManager(
         synchronized(algorithmLock) {
             algorithmSelection = selection
             algorithm.setSelection(selection)
+            algorithmStateDirty = true
+            Applic.app?.let { SibionicsRegistry.saveAlgorithmSelection(it, SerialNumber, selection) }
         }
-        algorithmStateDirty = true
         // Stored intervals describe values the rebuild is about to replace. If
         // the new model does not estimate uncertainty they describe nothing at
         // all, so they go now rather than lingering on the chart until a
@@ -2776,7 +2962,6 @@ class SibionicsBleManager(
         if (!selection.model.providesUncertainty) {
             tk.glucodata.GlucoseUncertaintyAccess.clearForSensor(SerialNumber)
         }
-        Applic.app?.let { SibionicsRegistry.saveAlgorithmSelection(it, SerialNumber, selection) }
         // The selection flips integratesUserCalibration(); drop the memoized value so manual
         // calibration isn't double-applied (or silently skipped) until the next record write.
         ManagedSensorRuntime.clearCaches()
@@ -2789,7 +2974,7 @@ class SibionicsBleManager(
 
     internal fun refreshProbeCalibration(context: Context) {
         // Setup can rescan an already active sensor; updateDevices retains its callback.
-        handler.post {
+        handler.post { synchronized(this@SibionicsBleManager) {
             val scannedProbe = SibionicsRegistry.loadProbeCode(context, SerialNumber)
             val decoded = if (variant == SibionicsConstants.Variant.SIBIONICS2) {
                 SibionicsProbeSensitivity.tryDecode(scannedProbe)
@@ -2821,7 +3006,7 @@ class SibionicsBleManager(
                 UiRefreshBus.requestStatusRefresh()
                 UiRefreshBus.requestDataRefresh()
             }
-        }
+        } }
     }
 
     override fun supportsAlgorithmSensitivity(): Boolean = true
@@ -2837,17 +3022,18 @@ class SibionicsBleManager(
         val normalized = sensitivity
             ?.let { (it * 100f).roundToInt() / 100f }
             ?.takeIf(SibionicsSensitivity::isSupported)
-        if (normalized == sensitivityOverride) return true
-
-        sensitivityOverride = normalized
-        this.sensitivity = normalized ?: automaticSensitivity
-        Applic.app?.let {
-            SibionicsRegistry.saveAlgorithmSensitivityOverride(it, SerialNumber, normalized)
-            // A checkpoint encodes calculations made with the previous sensitivity.
-            // Clearing it makes a killed/restarted rebuild resume from source samples.
-            SibionicsRegistry.clearAlgorithmState(it, SerialNumber)
+        synchronized(algorithmLock) {
+            if (normalized == sensitivityOverride) return true
+            sensitivityOverride = normalized
+            this.sensitivity = normalized ?: automaticSensitivity
+            Applic.app?.let {
+                SibionicsRegistry.saveAlgorithmSensitivityOverride(it, SerialNumber, normalized)
+                // A checkpoint encodes calculations made with the previous sensitivity.
+                // Clearing it makes a killed/restarted rebuild resume from source samples.
+                SibionicsRegistry.clearAlgorithmState(it, SerialNumber)
+            }
+            algorithmStateDirty = true
         }
-        algorithmStateDirty = true
         scheduleAlgorithmRebuild(
             reason = if (normalized == null) {
                 "restore sensor sensitivity $automaticSensitivity"
