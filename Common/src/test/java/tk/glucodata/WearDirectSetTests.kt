@@ -273,7 +273,8 @@ class WearDirectSetTests {
             val route = WearDirectSet.commitPreparedAll("watch", current.generation,
                 pair.map { prepare("watch", it, current.generation) }, migrating = current) { pair }!!
             assertTrue(route.generation > current.generation)
-            assertTrue(WearDirectSet.acknowledge("watch", route))
+            assertTrue(route.releaseRequired)
+            assertTrue(WearDirectSet.acknowledge("watch", route, ready = "migration-ready"))
             assertEquals(pair, WearRoutingRequest.effectiveAssignedSensors("watch"))
             assertTrue(WearRoutingRequest.enterRequested("watch"))
         }

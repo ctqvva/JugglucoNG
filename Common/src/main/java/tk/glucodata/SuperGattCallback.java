@@ -237,8 +237,8 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         try {
             setPause(true);
             quiesceAuxiliaryAcquisition();
-            applicationQuiescence.localWorkQuiesced();
             disconnect();
+            applicationQuiescence.localWorkQuiesced();
         } finally {
             publishApplicationQuiescence();
         }

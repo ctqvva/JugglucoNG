@@ -643,7 +643,8 @@ object SensorOwnershipRuntime {
      * READY/grant is pending or expired. Auto's existing autonomous lease
      * remains available when the peer is actually gone; no new Auto wire. */
     private fun cooperativeAcquisitionBlocked(serial: String): Boolean = if (Applic.isWearable) {
-        WearDirectSet.watchBlocksAcquisition(serial) && !(autoSwitchEnabled() && peerGone(true))
+        WearDirectSet.watchRevocationDeadline(serial) != null ||
+            WearDirectSet.watchBlocksAcquisition(serial) && !(autoSwitchEnabled() && (peerGone(true) || WearDirectSet.watchPrepareExpired(serial)))
     } else WearDirectSet.phoneGrantHoldUntil(serial) > 0L
 
     /** Hard gate consulted at every route to connectGatt while the peer owns it. */
@@ -1279,7 +1280,14 @@ object SensorOwnershipRuntime {
             val proof = autoPeerProof(window.sensor, now)?.report
             val phase = watchReturnPhase(window.startMs, now, YIELD_WINDOW_MS, peerGone, proof,
                 window.peerSampleMs, window.failed)
-            if (phase == WatchReturnPhase.COMPLETE || WearSensorClaim.prefersSensor(window.sensor)) iterator.remove()
+            if (phase == WatchReturnPhase.COMPLETE || WearSensorClaim.prefersSensor(window.sensor)) {
+                if (phase == WatchReturnPhase.COMPLETE && WearDirectSet.watchRevocationDeadline(window.sensor) != null) {
+                    val selected = WearDirectSet.watchNode()?.let { directCurrentReport(it, window.sensor, null, now, 0L) }
+                    if (watchReturnPhase(window.startMs, now, YIELD_WINDOW_MS, peerGone, selected, window.peerSampleMs) == WatchReturnPhase.COMPLETE)
+                        WearDirectSet.finishWatchRevocation(window.sensor)
+                }
+                iterator.remove()
+            }
             else {
                 entry.setValue(window.copy(peerSampleMs = window.peerSampleMs ?: proof?.lastReadingMs,
                     failed = phase == WatchReturnPhase.FALLBACK))
@@ -1437,12 +1445,14 @@ object SensorOwnershipRuntime {
                 reconcileAt("watch-grant:$id", deadline, android.os.SystemClock.elapsedRealtime())
                 if (findGatt(serial)?.hasLocallyConnectedGatt() == true) WearDirectSet.reportWatchAcquisitionProgress(serial)
             }
+            val revocationDeadline = if (Applic.isWearable) WearDirectSet.watchRevocationDeadline(serial) else null
+            revocationDeadline?.let { reconcileAt("watch-revoke:$id", it, android.os.SystemClock.elapsedRealtime()) }
             val released = releaseState.isReleased(serial)
             when {
                 // An existing user/Clone pause is not a release performed by
                 // ordinary automatic arbitration. Marking it as ours would make
                 // a later resume clear the user's pause (including Auto off/on).
-                !shouldRead && !released && unassigned && findGatt(serial)?.pauseRequested() == true -> Unit
+                !shouldRead && !released && unassigned && revocationDeadline == null && findGatt(serial)?.pauseRequested() == true -> Unit
                 !shouldRead && !released -> release(serial)
                 shouldRead && released -> resume(serial)
                 // Should be reading it, never stood down from it, and has no
@@ -1452,6 +1462,8 @@ object SensorOwnershipRuntime {
                 shouldRead && autoSwitch && !holds -> nudge(serial)
             }
         }
+        if (Applic.isWearable) WearDirectSet.tryWatchRevocations()
+        else WearDirectSet.expirePhoneGrantHolds()
     }
 
     /**

@@ -50,7 +50,7 @@ internal object WearDirectSet {
         val restoreUntil: Long = -1L, val restoreBoot: String = "", val readyToken: String = "",
         val releasedElapsed: Long = -1L, val grantAccepted: Boolean = false, val extendedLanes: Set<String> = emptySet())
     internal data class ReleaseGrant(val token: String, val delayMs: Long, val budgets: Map<String, Long>,
-        val extended: Set<String> = emptySet())
+        val extended: Set<String> = emptySet(), val committed: Map<String, Long> = emptyMap())
     internal data class Return(val sensor: String, val token: Long)
     internal data class ReadingProof(val node: String, val generation: Long, val sensor: String, val sample: Long,
         val watchBoot: String = "")
@@ -61,6 +61,7 @@ internal object WearDirectSet {
     private data class RestoreProbe(val generation: Long, val nonce: String, val startedElapsed: Long)
     private val restoreProbes = ConcurrentHashMap<String, RestoreProbe>()
     private val progressSent = ConcurrentHashMap<Pair<Long, String>, Long>()
+    private val revocationSent = ConcurrentHashMap<Pair<Long, String>, Long>()
     private fun prefs() = Applic.app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     // Elapsed time survives process death, but not a device reboot. If BOOT_COUNT
     // is unavailable, an incomplete route can safely survive only this process.
@@ -68,6 +69,15 @@ internal object WearDirectSet {
     private fun bootMarker(): String = runCatching {
         "boot:${Settings.Global.getInt(requireNotNull(Applic.app).contentResolver, Settings.Global.BOOT_COUNT)}"
     }.getOrDefault(processMarker)
+    /** Known BOOT_COUNT mismatch bounds the other device's original grant
+     * by one max authority since this boot. If the OS cannot report boot
+     * identity, conservatively anchor once at the first reconciliation of
+     * this new process instead of treating its long uptime as elapsed grant. */
+    private fun boundedFenceDeadline(oldBoot: String, currentBoot: String, saved: Long, now: Long): Long = when {
+        oldBoot == currentBoot -> saved
+        oldBoot.startsWith("boot:") && currentBoot.startsWith("boot:") -> DirectAcquisitionBudget.MAX_MS
+        else -> now + DirectAcquisitionBudget.MAX_MS
+    }
     private fun phoneKey(node: String) = "phone.$node"
     private fun seenKey(node: String) = "seen.$node"
     private fun pendingKey(node: String) = "returns.$node"
@@ -102,6 +112,7 @@ internal object WearDirectSet {
     fun isFrame(data: ByteArray?) = parse(data) != null
     private fun grantJson(grant: ReleaseGrant) = JSONObject().put("token", grant.token).put("delayMs", grant.delayMs)
         .put("budgets", JSONObject(grant.budgets)).put("extended", org.json.JSONArray(grant.extended.toList()))
+        .put("committed", JSONObject(grant.committed))
     private fun validReadyToken(token: String) = token.length in 1..64 && token.all { it.isLetterOrDigit() || it == '-' }
     private fun parseGrant(s: Snapshot, root: JSONObject): ReleaseGrant? = runCatching {
         if (!s.releaseRequired || !s.enabled) return null
@@ -115,7 +126,12 @@ internal object WearDirectSet {
         val items = root.optJSONArray("extended") ?: return null
         val extended = (0 until items.length()).map { items.optString(it) }.toSet()
         if (!s.lanes.keys.containsAll(extended)) return null
-        ReleaseGrant(token, delay, budgets, extended)
+        val valuesCommitted = root.optJSONObject("committed") ?: JSONObject()
+        if (!s.lanes.keys.containsAll(valuesCommitted.keys().asSequence().toSet())) return null
+        val committed = valuesCommitted.keys().asSequence().associateWith { id ->
+            valuesCommitted.optLong(id).takeIf { it > 0L } ?: return null
+        }
+        ReleaseGrant(token, delay, budgets, extended, committed)
     }.getOrNull()
     internal fun encode(s: Snapshot, refresh: String? = null, grant: ReleaseGrant? = null) =
         wire(if (s.enabled) 1 else 0, frame(s).apply {
@@ -205,22 +221,86 @@ internal object WearDirectSet {
         .put("readyToken", state.readyToken).put("releasedElapsed", state.releasedElapsed)
         .put("grantAccepted", state.grantAccepted).put("extendedLanes", org.json.JSONArray(state.extendedLanes.toList())).toString()
 
-    private fun grantHoldFrame(state: Intent): String? {
+    /** Source holds each possibly consumed initial grant until its actual
+     * original authority expires, or the exact target application confirms
+     * revocation. Admission TTL alone cannot fence an already active target. */
+    private fun grantHoldFrame(state: Intent, offGeneration: Long): String? {
         if (!state.snapshot.releaseRequired || state.releasedElapsed < 0L) return null
         val now = SystemClock.elapsedRealtime()
-        val until = state.ackElapsed + DirectAcquisitionBudget.RELEASE_MS
-        if (state.boot == bootMarker() && now >= until || state.boot != bootMarker() && now >= DirectAcquisitionBudget.RELEASE_MS) return null
-        return JSONObject().put("boot", state.boot).put("until", until).put("lanes", org.json.JSONArray(state.snapshot.lanes.keys.toList())).toString()
+        val boot = bootMarker()
+        val deadlines = state.snapshot.lanes.keys.mapNotNull { lane ->
+            val until = boundedFenceDeadline(state.boot, boot, now + remaining(state, lane, now), now)
+            (until.takeIf { it > now })?.let { lane to it }
+        }.toMap()
+        if (deadlines.isEmpty()) return null
+        return JSONObject().put("boot", boot).put("off", offGeneration)
+            .put("generation", state.snapshot.generation).put("ready", state.readyToken)
+            .put("deadlines", JSONObject(deadlines)).toString()
     }
+    private fun grantHold(node: String): JSONObject? = runCatching {
+        JSONObject(prefs()?.getString("grant.hold.$node", null) ?: return null)
+    }.getOrNull()
     private fun grantHoldUntil(node: String, serial: String? = null): Long {
-        val root = runCatching { JSONObject(prefs()?.getString("grant.hold.$node", null) ?: return 0L) }.getOrNull() ?: return 0L
-        val lanes = root.optJSONArray("lanes") ?: return 0L
-        if (serial != null && (0 until lanes.length()).none { SensorIdentity.matches(lanes.optString(it), serial) }) return 0L
-        val until = if (root.optString("boot") == bootMarker()) root.optLong("until", 0L) else DirectAcquisitionBudget.RELEASE_MS
-        return until.takeIf { it > SystemClock.elapsedRealtime() } ?: 0L
+        val root = grantHold(node) ?: return 0L
+        val lanes = root.optJSONObject("deadlines") ?: return 0L
+        val boot = bootMarker()
+        val now = SystemClock.elapsedRealtime()
+        return lanes.keys().asSequence().filter { serial == null || SensorIdentity.matches(it, serial) }
+            .map { boundedFenceDeadline(root.optString("boot"), boot, lanes.optLong(it, 0L), now) }
+            .filter { it > now }.maxOrNull() ?: 0L
     }
     internal fun phoneGrantHoldUntil(serial: String): Long = prefs()?.all?.keys.orEmpty().asSequence()
         .filter { it.startsWith("grant.hold.") }.maxOfOrNull { grantHoldUntil(it.removePrefix("grant.hold."), serial) } ?: 0L
+
+    /** Reconciliation at the expiry removes spent fences, so an unrelated
+     * later reboot cannot recreate a hold that already ended. */
+    private fun normalizeFence(root: JSONObject): Boolean {
+        val lanes = root.optJSONObject("deadlines") ?: return false
+        val boot = bootMarker()
+        val oldBoot = root.optString("boot")
+        val now = SystemClock.elapsedRealtime()
+        var changed = oldBoot != boot
+        for (lane in lanes.keys().asSequence().toList()) {
+            val old = lanes.optLong(lane, 0L)
+            val until = boundedFenceDeadline(oldBoot, boot, old, now)
+            if (until <= now) { lanes.remove(lane); changed = true }
+            else if (until != old) { lanes.put(lane, until); changed = true }
+        }
+        if (changed) root.put("boot", boot)
+        return changed
+    }
+
+    internal fun expirePhoneGrantHolds() {
+        val shared = prefs() ?: return
+        val keys = shared.all.keys.filter { it.startsWith("grant.hold.") }
+        if (keys.isEmpty()) return
+        synchronized(this) {
+            val edit = shared.edit()
+            var changed = false
+            for (key in keys) {
+                val root = grantHold(key.removePrefix("grant.hold.")) ?: continue
+                if (!normalizeFence(root)) continue
+                changed = true
+                if (root.optJSONObject("deadlines")?.length() == 0) edit.remove(key)
+                else edit.putString(key, root.toString())
+            }
+            if (changed) edit.commit()
+        }
+    }
+
+    @Synchronized private fun acceptRevocation(node: String, off: Long, generation: Long, token: String, lane: String): Boolean {
+        val current = phoneIntent(node)?.snapshot ?: return false
+        if (current.enabled || current.generation != off) return false
+        val hold = grantHold(node) ?: return false
+        val deadlines = hold.optJSONObject("deadlines") ?: return false
+        if (hold.optLong("off") != off || hold.optLong("generation") != generation ||
+            hold.optString("ready") != token || !deadlines.has(lane)) return false
+        deadlines.remove(lane)
+        return prefs()?.edit()?.apply {
+            if (deadlines.length() == 0) remove("grant.hold.$node")
+            else putString("grant.hold.$node", hold.toString())
+        }?.commit() == true
+    }
 
     private fun savePhone(node: String, state: Intent, hold: String? = null): Boolean = prefs()?.edit()?.putString(phoneKey(node), phoneFrame(state))
         ?.remove("ack.$node")?.remove("ack.snapshot.$node")
@@ -232,7 +312,7 @@ internal object WearDirectSet {
         if (enabled && grantHoldUntil(node) > 0L) return null
         val state = Intent(Snapshot(next(previous?.snapshot), enabled, emptyMap()))
         WearDirectSetup.cancel(node)
-        state.takeIf { savePhone(node, it, if (!enabled && previous != null) grantHoldFrame(previous) else null) }
+        state.takeIf { savePhone(node, it, if (!enabled && previous != null) grantHoldFrame(previous, state.snapshot.generation) else null) }
     } }
     /** New peer capability is explicit, never inferred from silence. */
     fun negotiate(node: String): Boolean? {
@@ -345,7 +425,7 @@ internal object WearDirectSet {
             !validBatch(required) || supplied != required || prepared.size != required.size ||
             (migrating != null && required.none { SensorIdentity.matches(it, migrating.serial) }) ||
             prepared.any { it.nodeId != node || it.routeEpoch != epoch || it.result.get() != true } ||
-            required.any { WearRoutingRequest.assignedElsewhere(node, it) }) return null
+            required.any { WearRoutingRequest.assignedElsewhere(node, it) || phoneGrantHoldUntil(it) > 0L }) return null
         val generation = next(state.snapshot)
         val snapshot = Snapshot(generation, true, required.associateWith { generation }, WearProtocol.supportsCooperativeRelease(node))
         // Preserve the pre-activation proof boundary across process death.
@@ -624,7 +704,7 @@ internal object WearDirectSet {
                 it.releasedElapsed < 0L && it.boot == bootMarker() } ?: return false
             val now = SystemClock.elapsedRealtime()
             if (!MessageSender.outgoingAllowed() || WearProtocol.cooperativeReleaseCapability(node) != true ||
-                !state.snapshot.lanes.keys.all(SensorOwnershipRuntime::hasStoodDown) ||
+                !state.snapshot.lanes.keys.all { SensorOwnershipRuntime.hasStoodDown(it) && phoneGrantHoldUntil(it) == 0L } ||
                 !DirectAcquisitionBudget.validElapsed(state.ackElapsed, now, DirectAcquisitionBudget.RELEASE_MS)) return false
             state.copy(releasedElapsed = now).takeIf { prefs()?.edit()?.putString(phoneKey(node), phoneFrame(it))?.commit() == true }
         } ?: return false
@@ -633,7 +713,7 @@ internal object WearDirectSet {
     }
 
     private fun releaseGrant(state: Intent): ReleaseGrant? = if (state.snapshot.releaseRequired && state.releasedElapsed >= 0L)
-        ReleaseGrant(state.readyToken, state.releasedElapsed - state.ackElapsed, state.budgets, state.extendedLanes) else null
+        ReleaseGrant(state.readyToken, state.releasedElapsed - state.ackElapsed, state.budgets, state.extendedLanes, state.provedSamples) else null
 
     /** A cold phone must re-establish its local release gate before resending
      * an initial grant. A previously acquired route can use its existing restore
@@ -718,8 +798,10 @@ internal object WearDirectSet {
         if (!DirectAcquisitionBudget.validElapsed(shared.getLong("watch.startElapsed", -1L),
                 SystemClock.elapsedRealtime(), DirectAcquisitionBudget.WATCH_PROOF_MS)) return null
         if (route.releaseRequired) {
-            val proved = shared.getStringSet("watch.localProved", emptySet()).orEmpty()
-            if (lane !in proved && !shared.edit().putStringSet("watch.localProved", proved + lane).commit()) return null
+            val samples = localProofSamples()
+            // Durable local acceptance is not yet a source commit. The echo
+            // below must name a sample accepted by this exact watch route.
+            if (!shared.edit().putString("watch.localProofSamples", samples.put(lane, sample).toString()).commit()) return null
         }
         return ReadingProof(node, route.generation, lane, sample, boot)
     }
@@ -735,7 +817,10 @@ internal object WearDirectSet {
             } == true && p.watchBoot == bootMarker() && prefs()?.getString("watch.boot", "") == p.watchBoot &&
             DirectAcquisitionBudget.validElapsed(prefs()?.getLong("watch.startElapsed", -1L) ?: -1L,
                 SystemClock.elapsedRealtime(), DirectAcquisitionBudget.WATCH_PROOF_MS) && localFresh()) {
-            if (send(payload)) return
+            val sent = send(payload)
+            val route = watchSnapshot()
+            val initial = route?.releaseRequired == true && p.sensor !in prefs()?.getStringSet("watch.localProved", emptySet()).orEmpty()
+            if (sent && !initial) return
             wait()
         }
     }
@@ -806,7 +891,7 @@ internal object WearDirectSet {
         val previous = phoneIntent(node) ?: return
         WearDirectSetup.cancel(node)
         if (prefs()?.edit()?.remove(phoneKey(node))?.remove("ack.$node")?.remove("ack.snapshot.$node")?.remove("acquired.$node")
-                ?.apply { grantHoldFrame(previous)?.let { putString("grant.hold.$node", it) } }?.commit() != true) return
+                ?.apply { grantHoldFrame(previous, 0L)?.let { putString("grant.hold.$node", it) } }?.commit() != true) return
         // The older wire cannot express the global route. Return all lanes;
         // a new deliberate legacy request uses the existing legacy path.
         WearRoutingRequest.record(node, false, WearRoutingRequest.enterRequested(node), null)
@@ -865,7 +950,7 @@ internal object WearDirectSet {
             try {
                 while (MessageSender.outgoingAllowed()) {
                     val pending = phoneIntent(node) ?: break
-                    delay(if (pending.snapshot.releaseRequired) 5_000L else RETRY_MS)
+                    delay(if (pending.snapshot.releaseRequired || grantHoldUntil(node) > 0L) 5_000L else RETRY_MS)
                     val state = phoneIntent(node) ?: break
                     val snapshot = state.snapshot
                     if (!needsRouteRetry(node, state) || MessageSender.getMessageSender()?.nodes?.any { it.id == node } != true ||
@@ -888,7 +973,7 @@ internal object WearDirectSet {
     private fun needsRouteRetry(node: String, state: Intent): Boolean {
         val snapshot = state.snapshot
         if (snapshot.enabled && snapshot.lanes.isEmpty()) return false
-        if (!snapshot.releaseRequired) return prefs()?.getLong("ack.$node", 0L) != snapshot.generation
+        if (!snapshot.releaseRequired) return grantHoldUntil(node) > 0L || prefs()?.getLong("ack.$node", 0L) != snapshot.generation
         if (state.ackElapsed < 0L) return !acquisitionExpired(state)
         // Retry READY/grant during the actual acceptance window. A lost grant
         // ACK after that is ambiguous, not permission to re-open the source
@@ -909,8 +994,20 @@ internal object WearDirectSet {
                 }
             }
             "proof" -> {
-                acceptActivationProof(node, root.optString("sensor"), root.optLong("generation"), root.optLong("sample"))
+                val lane = root.optString("sensor"); val generation = root.optLong("generation"); val sample = root.optLong("sample")
+                acceptActivationProof(node, lane, generation, sample)
+                // A transport-successful proof can be dropped at either app.
+                // Echo the exact durable commit, also for a duplicate retry.
+                val state = phoneIntent(node)
+                if (state?.snapshot?.releaseRequired == true && state.snapshot.lanes[lane] == generation &&
+                    sample > (state.firstProofBaselines[lane] ?: 0L) && (state.provedSamples[lane] ?: 0L) >= sample &&
+                    WearProtocol.supportsCooperativeRelease(node)) MessageSender.scope.launch(Dispatchers.IO) {
+                    val current = phoneIntent(node)?.takeIf { it.snapshot == state.snapshot } ?: return@launch
+                    MessageSender.getMessageSender()?.sendDirectSetRoute(node, outgoingFrame(node, current))
+                }
             }
+            "revoked" -> if (acceptRevocation(node, root.optLong("off"), root.optLong("generation"),
+                    root.optString("ready"), root.optString("sensor"))) SensorOwnershipRuntime.onDirectRouteChangedSet()
             "progress" -> acceptProgress(node, root.optString("sensor"), root.optLong("generation"), root.optString("ready"))
             "return" -> {
                 val id = root.optString("sensor")
@@ -965,6 +1062,10 @@ internal object WearDirectSet {
         return prefs()?.edit()?.putLong("watch.active", snapshot.generation)
             ?.putLong("watch.startElapsed", SystemClock.elapsedRealtime())?.putString("watch.boot", bootMarker())?.commit() == true
     }
+    private fun localProofSamples(): JSONObject = runCatching {
+        JSONObject(prefs()?.getString("watch.localProofSamples", "{}") ?: "{}")
+    }.getOrDefault(JSONObject())
+
     private fun watchStoredGrant(snapshot: Snapshot): ReleaseGrant? = runCatching {
         parseGrant(snapshot, JSONObject(prefs()?.getString("watch.grant", null) ?: return null))
     }.getOrNull()
@@ -1004,18 +1105,25 @@ internal object WearDirectSet {
      * physical acquisition must wait for the grant. Auto may still act on
      * actual peer loss using its ordinary advancing-lease policy. */
     internal fun watchPendingLocalOwner(serial: String): Boolean {
-        val route = watchSnapshot()?.takeIf { it.releaseRequired && it.enabled && !watchActivated(it) } ?: return false
+        val route = watchSnapshot()?.takeIf { it.releaseRequired && it.enabled && !watchActivated(it) && readyWindowValid() } ?: return false
         return route.lanes.keys.any { id -> SensorIdentity.matches(id, serial) &&
             id in prefs()?.getStringSet("watch.existingOwners", emptySet()).orEmpty() }
     }
+    internal fun watchPrepareExpired(serial: String): Boolean = watchSnapshot()?.let { route ->
+        route.releaseRequired && route.enabled && !watchActivated(route) && !readyWindowValid() &&
+            route.lanes.keys.any { SensorIdentity.matches(it, serial) }
+    } == true
+
     internal fun watchBlocksAcquisition(serial: String): Boolean {
         val route = watchSnapshot()?.takeIf { it.releaseRequired && it.enabled } ?: return false
         val lane = route.lanes.keys.firstOrNull { SensorIdentity.matches(it, serial) } ?: return false
         return !watchLaneAuthorized(route, lane) && !watchPendingLocalOwner(serial)
     }
     internal fun watchAcquisitionDeadline(serial: String): Long? {
-        val route = watchSnapshot()?.takeIf { it.releaseRequired && watchActivated(it) } ?: return null
+        val route = watchSnapshot()?.takeIf { it.releaseRequired && it.enabled } ?: return null
         val lane = route.lanes.keys.firstOrNull { SensorIdentity.matches(it, serial) } ?: return null
+        if (!watchActivated(route)) return (prefs()?.getLong("watch.readyElapsed", -1L) ?: -1L)
+            .takeIf { readyWindowValid() }?.plus(DirectAcquisitionBudget.RELEASE_MS)
         if (lane in prefs()?.getStringSet("watch.localProved", emptySet()).orEmpty()) return null
         return watchStoredGrant(route)?.let { watchLaneDeadline(route, lane, it) }
     }
@@ -1050,17 +1158,111 @@ internal object WearDirectSet {
         if (old != null) {
             if (!watchActivated(snapshot) || old.token != grant.token || old.delayMs != grant.delayMs || old.budgets != grant.budgets) return null
             val extended = old.extended + grant.extended.filter { lane -> watchLaneAuthorized(snapshot, lane) }
-            if (extended != old.extended && !shared.edit().putString("watch.grant", grantJson(old.copy(extended = extended)).toString()).commit()) return null
+            val local = localProofSamples()
+            val accepted = grant.committed.filter { (lane, sample) ->
+                watchLaneAuthorized(snapshot, lane) && sample in 1..local.optLong(lane, 0L)
+            }
+            val committed = old.committed + accepted.mapValues { (lane, sample) -> maxOf(old.committed[lane] ?: 0L, sample) }
+            if ((extended != old.extended || committed != old.committed) && !shared.edit()
+                    .putString("watch.grant", grantJson(old.copy(extended = extended, committed = committed)).toString())
+                    .putStringSet("watch.localProved", committed.keys).commit()) return null
             return false
         }
         if (!readyWindowValid() || watchActivated(snapshot)) return null
         // A grant's first delivery cannot carry a recovery extension: the
         // target had not yet begun acquisition for this generation.
-        if (grant.extended.isNotEmpty()) return null
+        if (grant.extended.isNotEmpty() || grant.committed.isNotEmpty()) return null
         return if (shared.edit().putString("watch.grant", grantJson(grant).toString())
                 .putLong("watch.active", snapshot.generation).putLong("watch.startElapsed", SystemClock.elapsedRealtime())
                 .putString("watch.boot", bootMarker()).commit()) true else null
     }
+    /** OFF is still the existing route tombstone. Preserve the old acquisition
+     * identity before replacing it so the source can distinguish app release
+     * from mere OFF delivery, even on duplicate OFF or process restart. */
+    private fun watchRevocationFrame(node: String, previous: Snapshot?, off: Snapshot): String? {
+        if (previous?.releaseRequired != true || off.enabled) return null
+        val shared = prefs() ?: return null
+        val token = shared.getString("watch.readyToken", null) ?: return null
+        val grant = watchStoredGrant(previous)
+        val ready = shared.getLong("watch.readyElapsed", -1L)
+        val boot = bootMarker()
+        val oldBoot = shared.getString("watch.readyBoot", "").orEmpty()
+        val now = SystemClock.elapsedRealtime()
+        val deadlines = previous.lanes.keys.associateWith { lane ->
+            boundedFenceDeadline(oldBoot, boot, grant?.let { watchLaneDeadline(previous, lane, it) }
+                ?: (ready + DirectAcquisitionBudget.MAX_MS), now)
+        }
+        return JSONObject().put("node", node).put("off", off.generation).put("generation", previous.generation)
+            .put("ready", token).put("boot", boot).put("deadlines", JSONObject(deadlines)).toString()
+    }
+
+    private fun watchRevocation(): JSONObject? = runCatching {
+        val root = JSONObject(prefs()?.getString("watch.revocation", null) ?: return null)
+        root.takeIf { watchNode() == it.optString("node") && watchSnapshot()?.let { off ->
+            !off.enabled && off.generation == it.optLong("off")
+        } == true }
+    }.getOrNull()
+
+    internal fun watchRevocationDeadline(serial: String): Long? {
+        val root = watchRevocation() ?: return null
+        val lanes = root.optJSONObject("deadlines") ?: return null
+        val lane = lanes.keys().asSequence().firstOrNull { SensorIdentity.matches(it, serial) } ?: return null
+        val now = SystemClock.elapsedRealtime()
+        return boundedFenceDeadline(root.optString("boot"), bootMarker(), lanes.optLong(lane, 0L), now).takeIf { it > now }
+    }
+
+    internal fun revokedWire(off: Long, generation: Long, token: String, lane: String) = wire(0,
+        JSONObject().put("kind", "revoked").put("off", off).put("generation", generation).put("ready", token).put("sensor", lane))
+
+    /** Source-side callback completion is reused when the watch relinquishes.
+     * This never waits on the callback monitor or runs transport under route
+     * synchronization. Source retries the exact OFF if the reply is lost. */
+    internal fun tryWatchRevocations() {
+        val revoked = synchronized(this) {
+            val root = watchRevocation() ?: return
+            if (normalizeFence(root)) {
+                if (root.optJSONObject("deadlines")?.length() == 0) { prefs()?.edit()?.remove("watch.revocation")?.commit(); return }
+                if (prefs()?.edit()?.putString("watch.revocation", root.toString())?.commit() != true) return
+            }
+            root
+        }
+        val node = revoked.optString("node")
+        val off = revoked.optLong("off")
+        val generation = revoked.optLong("generation")
+        val token = revoked.optString("ready")
+        val lanes = revoked.optJSONObject("deadlines") ?: return
+        val now = SystemClock.elapsedRealtime()
+        val active = lanes.keys().asSequence().filter { watchRevocationDeadline(it) != null }.toList()
+        if (active.isEmpty()) {
+            synchronized(this) {
+                if (watchRevocation()?.optLong("off") == off) prefs()?.edit()?.remove("watch.revocation")?.commit()
+            }
+            return
+        }
+        active.forEach { lane ->
+            if (!SensorOwnershipRuntime.sourceLaneQuiescedForHandoff(lane)) return@forEach
+            val key = off to lane
+            if (revocationSent.putIfAbsent(key, now) != null) return@forEach
+            MessageSender.scope.launch(Dispatchers.IO) {
+                if (watchRevocation()?.optLong("off") != off || !SensorOwnershipRuntime.sourceLaneQuiescedForHandoff(lane) ||
+                    MessageSender.getMessageSender()?.sendDirectSetReply(node, revokedWire(off, generation, token, lane)) != true)
+                    revocationSent.remove(key, now)
+            }
+        }
+    }
+
+    /** Completing the ordinary handback from a fresh selected phone proof can
+     * end the local fence before the original acquisition deadline. */
+    @Synchronized internal fun finishWatchRevocation(serial: String) {
+        val root = watchRevocation() ?: return
+        val lanes = root.optJSONObject("deadlines") ?: return
+        val lane = lanes.keys().asSequence().firstOrNull { SensorIdentity.matches(it, serial) } ?: return
+        lanes.remove(lane)
+        prefs()?.edit()?.apply {
+            if (lanes.length() == 0) remove("watch.revocation") else putString("watch.revocation", root.toString())
+        }?.commit()
+    }
+
     internal fun newer(current: Snapshot?, incoming: Snapshot, seen: Long): Boolean =
         incoming.generation > seen || (incoming.generation == seen && current == incoming)
     fun watchApply(node: String, data: ByteArray?): Boolean {
@@ -1082,10 +1284,12 @@ internal object WearDirectSet {
                     val id = value.substringBeforeLast('|'); val token = value.substringAfterLast('|').toLongOrNull()
                     incoming.lanes[id] == token
                 }.toSet()
+                val revocation = watchRevocationFrame(node, previous, incoming)
                 if (!shared.edit().putString("watch.node", node).putString("watch.snapshot", frame(incoming).toString())
                         .putLong(seenKey(node), incoming.generation).putStringSet(pendingKey(node), pending)
-                        .remove("watch.active").remove("watch.grant").remove("watch.localProved").remove("watch.existingOwners")
+                        .remove("watch.active").remove("watch.grant").remove("watch.localProved").remove("watch.localProofSamples").remove("watch.existingOwners")
                         .remove("watch.readyToken").remove("watch.readyElapsed").remove("watch.readyBoot").apply {
+                            if (revocation != null) putString("watch.revocation", revocation) else remove("watch.revocation")
                             if (incoming.releaseRequired) putString("watch.readyToken", UUID.randomUUID().toString())
                                 .putLong("watch.readyElapsed", SystemClock.elapsedRealtime()).putString("watch.readyBoot", bootMarker())
                                 .putStringSet("watch.existingOwners", existingOwners)
@@ -1096,6 +1300,7 @@ internal object WearDirectSet {
         val removed = if (changed) (previous?.lanes?.keys ?: setOfNotNull(WearSensorClaim.legacyTargetIfDirect())) - incoming.lanes.keys else emptySet()
         if (changed) {
             progressSent.clear()
+            revocationSent.clear()
             WearSensorClaim.stopLegacyMonitorForSet()
         }
         if (changed && !incoming.enabled) {
@@ -1109,7 +1314,9 @@ internal object WearDirectSet {
             SensorOwnershipRuntime.onDirectRouteChangedSet(removed)
             if (newlyActivated) AutoSensorSwitch.keepWatchRadioArmed("direct release grant")
             UiRefreshBus.requestStatusRefresh()
-        } else if (changed && incoming.releaseRequired) {
+        } else if (changed && incoming.releaseRequired || !incoming.enabled && watchRevocation() != null) {
+            // A duplicate OFF is the source retrying a lost application reply.
+            if (!incoming.enabled) revocationSent.keys.removeAll { it.first == incoming.generation }
             SensorOwnershipRuntime.onDirectRouteChangedSet()
         }
         val refresh = root.optString("refresh").takeIf { it.length in 1..64 }

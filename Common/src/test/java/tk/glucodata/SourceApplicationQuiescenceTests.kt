@@ -46,12 +46,14 @@ class SourceApplicationQuiescenceTests {
     private class Driver(serial: String, val periodic: Boolean = false) : SuperGattCallback(serial, 1L, 0) {
         var closeOnRelease = false
         var disconnects = 0
+        var rejectDisconnect = false
         var privateScanActive = false
         override fun quiesceAuxiliaryAcquisition() { privateScanActive = false }
         override fun connectsPerReading() = periodic
         override fun reconnect(now: Long) = true
         override fun disconnect() {
             disconnects++
+            if (rejectDisconnect) throw SecurityException("synthetic local cleanup denied")
             if (closeOnRelease) closeGattTransport() else super.disconnect()
         }
         fun transport(connected: Boolean): BluetoothGatt = Shadow.newInstanceOf(BluetoothGatt::class.java).also {
@@ -234,6 +236,15 @@ class SourceApplicationQuiescenceTests {
         assertTrue("passive acquisition has no physical GATT to disconnect", sourceReady())
         cb.accepted(System.currentTimeMillis()) // already queued before release
         assertFalse(SensorOwnershipRuntime.hasFreshLocalReadingProof(id))
+    }
+
+    @Test fun throwingIdleDisconnectCannotCertifyUnfinishedLocalRelease() = park {
+        val cb = add().apply { rejectDisconnect = true }
+        peerReading()
+        assertTrue(SensorOwnershipRuntime.hasStoodDown(id))
+        assertTrue(cb.pauseRequested())
+        assertEquals(1, cb.disconnects)
+        assertFalse("idle transport is not proof of successful driver cleanup", sourceReady())
     }
 
     @Test fun failedClientCloseCannotCertifyApplicationRelease() = park {
