@@ -131,6 +131,17 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # Resolve API 29 before Robolectric changes the JVM security providers.
+      # Late TLS initialization in MavenArtifactFetcher can fail in NamedGroup.
+      - name: Stage Robolectric Android 10 runtime
+        run: |
+          version=10-robolectric-5803371-i7
+          path=org/robolectric/android-all-instrumented/$version/android-all-instrumented-$version.jar
+          jar="$HOME/.m2/repository/$path"
+          mkdir -p "$(dirname "$jar")"
+          curl -fsSL --retry 3 "https://maven-central.storage-download.googleapis.com/maven2/$path" -o "$jar"
+          echo "700fb3bb88ff346969b955241b86d2f55d395488bf5df1e8eddfbd003980c78a  $jar" | sha256sum --check
+
       - name: Run both flavours' debug unit suites
         run: |
           ./gradlew \
