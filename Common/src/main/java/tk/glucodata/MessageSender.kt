@@ -137,6 +137,7 @@ class MessageSender(val activity: Context):CapabilityClient.OnCapabilityChangedL
         val previousIds = previous.orEmpty().mapTo(HashSet()) { it.id }
         val reachableIds = ns.mapTo(HashSet()) { it.id }
         if (previousIds != reachableIds) {
+            SensorOwnershipRuntime.onOwnershipPeersChanged(previousIds - reachableIds, reachableIds - previousIds)
             if (isWearable) {
                 WearSync2.onRepairPeersChanged(reachableIds)
                 // Pull from the last local reading on discovery and reconnect,
@@ -733,6 +734,17 @@ companion object {
         if (!advertised.isNullOrEmpty()) return sendSyncMessage(WearMessagePath.SYNC2_CAL, data)
         val requester = sender.historyPeer.get() ?: return false
         return sender.sendHistoryTo(requester, WearMessagePath.SYNC2_CAL, data, timeoutSeconds = 5L)
+    }
+
+    /** Discovered ownership peers only; history requesters are not route evidence. */
+    @JvmStatic fun ownershipTargets(): Set<String> =
+        messagesender?.nodes.orEmpty().mapTo(HashSet()) { it.id }
+
+    /** Unlike the broadcast helper, report the actual targeted transport result. */
+    @JvmStatic fun sendOwnershipReportTo(node: String, data: ByteArray, timeoutSeconds: Long): Boolean {
+        val sender = messagesender ?: return false
+        if (!outgoingAllowed() || sender.nodes?.any { it.id == node } != true) return false
+        return sender.nameSendMessageResult(node, WearMessagePath.SYNC2_OWN, data, timeoutSeconds)
     }
 
     /**

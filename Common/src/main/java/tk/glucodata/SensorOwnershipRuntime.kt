@@ -523,21 +523,6 @@ object SensorOwnershipRuntime {
     /** When a peer that was reading a sensor said it stopped; see [resolvePeerStandDownStart]. */
     private val peerOwnsFalseSinceMs = ConcurrentHashMap<String, Long>()
 
-    /**
-     * Whether the last announcement we tried to deliver actually reached the
-     * peer. Only sampled while automatic switching is on, because it is the only
-     * mode that needs to notice the peer leaving faster than the silence
-     * timeout — and because learning it costs a blocking send.
-     *
-     * On its own this was far too coarse: announcements are only sent when
-     * ownership changes or the heartbeat falls due, so a watch that switched off
-     * while the phone was already standing down produced no send to fail, and
-     * the phone sat released for the whole handover window with capability
-     * discovery reporting no watch at all. [MessageSender.peerUnreachable] is
-     * the signal that decides; this one is kept for the log only.
-     */
-    @Volatile private var peerDeliverable = true
-
     /** Sensors already reported as having no local driver, so it is said once. */
     private val driverlessReported = java.util.Collections.newSetFromMap(
         ConcurrentHashMap<String, Boolean>(),
@@ -735,6 +720,7 @@ object SensorOwnershipRuntime {
         executor.execute {
             runCatching {
                 if (!enabled) {
+                    autoOwnershipOutbox.clear()
                     peerReports.clear()
                     directPeerProofs.clear()
                     peerSerials.clear()
@@ -755,6 +741,10 @@ object SensorOwnershipRuntime {
             runCatching {
                 // Only the ordinary arbitration below may resume a released lane:
                 // an acknowledged Direct route can become active concurrently.
+                if (!autoSwitchEnabled()) {
+                    autoOwnershipOutbox.clear()
+                    lastAnnouncedAt.clear() // publish OFF/return outcome even if Auto send failed
+                }
                 announceAndReconcile()
                 UiRefreshBus.requestStatusRefresh()
             }.onFailure { Log.stack(LOG_ID, "automatic switching changed", it) }
@@ -892,8 +882,6 @@ object SensorOwnershipRuntime {
 
     private fun acceptPeerReport(report: Triple<String, Boolean, Long>, sourceNode: String?, generation: Long?) {
         if (!Applic.isWearable && !MessageSender.outgoingAllowed()) return
-        // Hearing from the peer is proof it is there, whatever the last send said.
-        peerDeliverable = true
         val now = System.currentTimeMillis()
         val id = key(report.first)
         if (report.third > 0L) establishedLanes.add(id)
@@ -1011,11 +999,13 @@ object SensorOwnershipRuntime {
         val now = System.currentTimeMillis()
         val autoSwitch = autoSwitchEnabled()
         val heartbeat = if (autoSwitch) AUTO_SWITCH_HEARTBEAT_MS else ANNOUNCE_HEARTBEAT_MS
-        // At most one blocking send per pass: an unreachable peer costs the send
-        // its full timeout, and doing that once per sensor would starve the tick
-        // this runs on.
-        var probed = false
-        sensors().forEach { serial ->
+        // The Auto outbox retries per discovered peer and lane; its serial
+        // worker may wait on transport without delaying arbitration.
+        val serials = sensors()
+        val nodes = if (autoSwitch) MessageSender.ownershipTargets() else emptySet()
+        if (autoSwitch) autoOwnershipOutbox.retain(nodes, serials.mapTo(HashSet(), ::key))
+        else autoOwnershipOutbox.clear()
+        serials.forEach { serial ->
             val newest = localReadingSeenAt[key(serial)]?.sampleTimeMs ?: 0L
             val contact = holdsSensor(serial, now)
             // A linked Auto target with no accepted reading cannot monopolize an
@@ -1032,22 +1022,14 @@ object SensorOwnershipRuntime {
             val announced = owns to (newest > 0L)
             val previous = lastAnnounced[id]
             val dueForHeartbeat = now - (lastAnnouncedAt[id] ?: 0L) >= heartbeat
-            if (previous == announced && !dueForHeartbeat) return@forEach
-            val payload = encode(serial, owns, newest)
-            if (autoSwitch && !probed) {
-                probed = true
-                val delivered = MessageSender.sendSyncMessageAwait(
-                    WearMessagePath.SYNC2_OWN,
-                    payload,
-                    timeoutSeconds = PROBE_SEND_TIMEOUT_SECONDS,
-                )
-                if (delivered != peerDeliverable) {
-                    Log.i(LOG_ID, "peer ${if (delivered) "reachable again" else "unreachable"}")
-                    peerDeliverable = delivered
-                }
-            } else {
-                MessageSender.sendSyncMessage(WearMessagePath.SYNC2_OWN, payload)
-            }
+            if (autoSwitch) {
+                val payload = encode(serial, owns, newest)
+                nodes.forEach { node -> autoOwnershipOutbox.offer(node, id, announced, payload, heartbeat) }
+            } else if (previous != announced || dueForHeartbeat) {
+                MessageSender.sendSyncMessage(WearMessagePath.SYNC2_OWN, encode(serial, owns, newest))
+            } else return@forEach
+            // Observed local state (also the legacy send cache); Auto's actual
+            // per-node successful-send heartbeat lives solely in its outbox.
             lastAnnounced[id] = announced
             lastAnnouncedAt[id] = now
         }
@@ -1096,7 +1078,6 @@ object SensorOwnershipRuntime {
         if (!started) return
         Log.i(LOG_ID, "peer ${if (reachable) "discovered" else "no longer discoverable"}")
         if (reachable) {
-            peerDeliverable = true
             peerUndiscoverableSince = 0L
         } else if (peerUndiscoverableSince == 0L) {
             peerUndiscoverableSince = System.currentTimeMillis()
@@ -1113,6 +1094,24 @@ object SensorOwnershipRuntime {
                 PEER_UNDISCOVERABLE_GRACE_MS + 1_000L,
                 TimeUnit.MILLISECONDS,
             )
+        }
+    }
+
+    private val ownershipSendWorker = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "AutoOwnershipTransport").apply { isDaemon = true }
+    }
+    private val autoOwnershipOutbox = AutoOwnershipOutbox(
+        now = android.os.SystemClock::elapsedRealtime,
+        schedule = { delay, task -> ownershipSendWorker.schedule({ task() }, delay, TimeUnit.MILLISECONDS) },
+        send = { node, payload -> autoSwitchEnabled() && MessageSender.sendOwnershipReportTo(node, payload, PROBE_SEND_TIMEOUT_SECONDS) },
+    )
+
+    /** A rediscovered peer needs the current snapshot, not a cached successful
+     * send from before the gap. This does not alter any Direct route. */
+    internal fun onOwnershipPeersChanged(removed: Set<String>, added: Set<String>) {
+        autoOwnershipOutbox.forgetNodes(removed + added)
+        if (added.isNotEmpty() && started && autoSwitchEnabled()) executor.execute {
+            runCatching { announce() }.onFailure { Log.stack(LOG_ID, "ownership rejoin", it) }
         }
     }
 
