@@ -56,6 +56,12 @@ object MobileHistoryRepositoryBridge : HistoryRepositoryBridge {
     ): HistoryWriteOutcome =
         HistoryRepository.storeHistoryBatchAsync(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl, listener)
 
+    override fun storeWatchTailBlocking(
+        sensorSerial: String, timestamps: LongArray, valuesMgdl: FloatArray, rawValuesMgdl: FloatArray,
+    ): Boolean? = kotlinx.coroutines.runBlocking {
+        HistoryRepository().storeWatchTail(sensorSerial, timestamps, valuesMgdl, rawValuesMgdl)
+    }
+
     override fun storeHistoryBatchBlocking(
         sensorSerial: String,
         timestamps: LongArray,

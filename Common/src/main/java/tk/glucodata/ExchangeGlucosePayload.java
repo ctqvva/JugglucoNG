@@ -113,16 +113,21 @@ final class ExchangeGlucosePayload {
             float fallbackRate,
             long fallbackTimeMillis,
             int fallbackSensorGen,
-            String fallbackPrimaryText) {
+            String fallbackPrimaryText,
+            CurrentGlucoseSource.Snapshot acceptedPeerReading) {
         CurrentDisplaySource.ResolvedReading reading = null;
         try {
-            reading = CurrentDisplaySource.resolveExchangeReading(preferredSensorId);
+            reading = CurrentDisplaySource.resolveExchangeReading(preferredSensorId, acceptedPeerReading);
         } catch (Throwable th) {
             if (Log.doLog) {
                 Log.i("ExchangeGlucosePayload", "resolveExchangeReading failed " + th);
             }
         }
 
+        // An unresolvable peer sample must not silently become uncalibrated fallback glucose.
+        if (acceptedPeerReading != null && (reading == null
+                || reading.getSnapshot().getTimeMillis() != acceptedPeerReading.getTimeMillis()
+                || !SensorIdentity.matches(reading.getSnapshot().getSensorId(), preferredSensorId))) return null;
         return fromReading(reading, preferredSensorId, fallbackDisplayValue, fallbackRate,
                 fallbackTimeMillis, fallbackSensorGen, fallbackPrimaryText);
     }
