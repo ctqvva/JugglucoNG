@@ -535,10 +535,10 @@
     <string name="transmitter_id_label">ID Трансмиттера</string>
     <string name="transmitter_id_supporting">8-12 символов с этикетки трансмиттера</string>
     <string name="scan_sensor_title">Сканировать</string>
-    <string name="scan_sensor_instruction">QR-код на коробке вашего сенсора Sibionics</string>
-    <string name="scan_sensor_instruction_sibionics2">Отсканируйте код подключения на передатчике Sibionics 2 или выберите передатчик через Bluetooth ниже.</string>
-    <string name="scan_sensor_instruction_gs1procn">Отсканируйте код этикетки GS1 Pro или выберите датчик по Bluetooth ниже.</string>
-    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Китай) подключается по Bluetooth. Держите датчик рядом и выберите его в списке ниже.</string>
+    <string name="scan_sensor_instruction">Отсканируйте QR-код на упаковке сенсора</string>
+    <string name="scan_sensor_instruction_sibionics2">Отсканируйте код подключения на передатчике Sibionics 2 или выберите его через Bluetooth ниже</string>
+    <string name="scan_sensor_instruction_gs1procn">Отсканируйте QR-код с упаковки GS1 Pro, чтобы активировать новый датчик\nBluetooth и ручной ввод работают только для уже активированного датчика</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Китай) подключается по Bluetooth — держите датчик рядом и выберите его в списке ниже</string>
     <string name="scan_qr_button">Сканировать QR</string>
     <string name="select_gallery_button">Выбрать из Галереи</string>
     <string name="skip_fake_sensor">Пропустить (Исп. фиктивный сенсор)</string>

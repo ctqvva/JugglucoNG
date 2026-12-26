@@ -392,10 +392,10 @@
     <string name="enter_transmitter_code">Entrer le code du transmetteur</string>
     <string name="transmitter_id_label">ID Transmetteur</string>
     <string name="scan_sensor_title">Scanner le code QR</string>
-    <string name="scan_sensor_instruction">Scannez le code QR sur votre boîte de capteur Sibionics générique.</string>
-    <string name="scan_sensor_instruction_sibionics2">Scannez le code de connexion sur le transmetteur Sibionics 2, ou choisissez le transmetteur via Bluetooth ci-dessous.</string>
-    <string name="scan_sensor_instruction_gs1procn">Scannez le code d\'étiquette GS1 Pro ou sélectionnez le capteur par Bluetooth ci-dessous.</string>
-    <string name="scan_sensor_instruction_gs3cn">Le Sibionics GS3 (Chine) s\'associe par Bluetooth. Gardez le capteur à proximité et choisissez-le dans la liste ci-dessous.</string>
+    <string name="scan_sensor_instruction">Scannez le code QR sur l\'emballage du capteur</string>
+    <string name="scan_sensor_instruction_sibionics2">Scannez le code de connexion sur le transmetteur Sibionics 2, ou choisissez-le via Bluetooth ci-dessous</string>
+    <string name="scan_sensor_instruction_gs1procn">Scannez le code QR de l\'emballage GS1 Pro pour activer un nouveau capteur\nBluetooth et la saisie manuelle ne fonctionnent que pour un capteur déjà activé</string>
+    <string name="scan_sensor_instruction_gs3cn">Le Sibionics GS3 (Chine) s\'associe par Bluetooth — gardez le capteur à proximité et choisissez-le dans la liste ci-dessous</string>
     <string name="scan_qr_button">Scanner Code QR</string>
     <string name="select_gallery_button">Sélectionner depuis la Galerie</string>
     <string name="skip_fake_sensor">Ignorer (Utiliser faux capteur)</string>

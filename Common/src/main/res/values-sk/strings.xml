@@ -949,10 +949,10 @@ Stlačením OK sa v tomto telefóne vytvorí pripojenie a zobrazí sa QR kód, k
     <string name="transmitter_id_label">ID vysielača</string>
     <string name="transmitter_id_supporting">8 – 12 znakov zo štítka vysielača</string>
     <string name="scan_sensor_title">Skenovať QR kód</string>
-    <string name="scan_sensor_instruction">Naskenujte QR kód na krabičke vášho generického senzora Sibionics.</string>
-    <string name="scan_sensor_instruction_sibionics2">Naskenujte pripájací kód na vysielači Sibionics 2 alebo vyberte vysielač cez Bluetooth nižšie.</string>
-    <string name="scan_sensor_instruction_gs1procn">Naskenujte kód zo štítka GS1 Pro alebo vyberte senzor cez Bluetooth nižšie.</string>
-    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Čína) sa páruje cez Bluetooth. Držte senzor nablízku a vyberte ho zo zoznamu nižšie.</string>
+    <string name="scan_sensor_instruction">Naskenujte QR kód na obale senzora</string>
+    <string name="scan_sensor_instruction_sibionics2">Naskenujte pripájací kód na vysielači Sibionics 2 alebo ho vyberte cez Bluetooth nižšie</string>
+    <string name="scan_sensor_instruction_gs1procn">Naskenujte QR kód z obalu GS1 Pro na aktiváciu nového senzora\nBluetooth a ručné zadanie fungujú len pre už aktivovaný senzor</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Čína) sa páruje cez Bluetooth — držte senzor nablízku a vyberte ho zo zoznamu nižšie</string>
     <string name="scan_qr_button">Skenovať QR kód</string>
     <string name="select_gallery_button">Vybrať z galérie</string>
     <string name="skip_fake_sensor">Preskočiť (použiť falošný senzor)</string>

@@ -512,10 +512,10 @@
     <string name="transmitter_id_label">ID Nadajnika</string>
     <string name="transmitter_id_supporting">8-12 znaków z etykiety nadajnika</string>
     <string name="scan_sensor_title">Zeskanuj Kod QR</string>
-    <string name="scan_sensor_instruction">Zeskanuj kod QR na pudełku sensora Sibionics.</string>
-    <string name="scan_sensor_instruction_sibionics2">Zeskanuj kod połączenia na nadajniku Sibionics 2 lub wybierz nadajnik przez Bluetooth poniżej.</string>
-    <string name="scan_sensor_instruction_gs1procn">Zeskanuj kod etykiety GS1 Pro lub wybierz sensor przez Bluetooth poniżej.</string>
-    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Chiny) paruje się przez Bluetooth. Trzymaj sensor blisko i wybierz go z listy poniżej.</string>
+    <string name="scan_sensor_instruction">Zeskanuj kod QR na opakowaniu sensora</string>
+    <string name="scan_sensor_instruction_sibionics2">Zeskanuj kod połączenia na nadajniku Sibionics 2 lub wybierz go przez Bluetooth poniżej</string>
+    <string name="scan_sensor_instruction_gs1procn">Zeskanuj kod QR z opakowania GS1 Pro, aby aktywować nowy sensor\nBluetooth i ręczne wprowadzanie działają tylko dla już aktywowanego sensora</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Chiny) paruje się przez Bluetooth — trzymaj sensor blisko i wybierz go z listy poniżej</string>
     <string name="scan_qr_button">Skanuj QR</string>
     <string name="select_gallery_button">Wybierz z Galerii</string>
     <string name="skip_fake_sensor">Pomiń (Użyj fałszywego sensora)</string>

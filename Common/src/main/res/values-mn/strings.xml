@@ -878,10 +878,10 @@ OK дарснаар энэ утсан дээр холболт үүсч, өөр A
     <string name="transmitter_id_label">Дамжуулагчийн ID</string>
     <string name="transmitter_id_supporting">Дамжуулагчийн шошгон дээрх 8-12 тэмдэгт</string>
     <string name="scan_sensor_title">QR код уншуулах</string>
-    <string name="scan_sensor_instruction">Sibionics мэдрэгчийн хайрцаг дээрх QR кодыг уншуулна уу.</string>
-    <string name="scan_sensor_instruction_sibionics2">Sibionics 2 дамжуулагч дээрх холболтын кодыг уншуулна уу, эсвэл доорх Bluetooth-оос дамжуулагчаа сонгоно уу.</string>
-    <string name="scan_sensor_instruction_gs1procn">GS1 Pro шошгоны кодыг уншиж эсвэл доорх Bluetooth-оор мэдрэгчийг сонгоно уу.</string>
-    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Хятад) Bluetooth-оор холбогдоно. Мэдрэгчийг ойр байлгаад доорх жагсаалтаас сонгоно уу.</string>
+    <string name="scan_sensor_instruction">Мэдрэгчийн савлагаан дээрх QR кодыг уншуулна уу</string>
+    <string name="scan_sensor_instruction_sibionics2">Sibionics 2 дамжуулагч дээрх холболтын кодыг уншуулна уу, эсвэл доорх Bluetooth-оос сонгоно уу</string>
+    <string name="scan_sensor_instruction_gs1procn">Шинэ мэдрэгчийг идэвхжүүлэхийн тулд GS1 Pro савлагаан дээрх QR кодыг уншуулна уу\nBluetooth болон гараар оруулах нь зөвхөн аль хэдийн идэвхжсэн мэдрэгчид ажиллана</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Хятад) Bluetooth-оор холбогдоно — мэдрэгчийг ойр байлгаад доорх жагсаалтаас сонгоно уу</string>
     <string name="scan_qr_button">QR код уншуулах</string>
     <string name="select_gallery_button">Галлерейгаас сонгох</string>
     <string name="skip_fake_sensor">Алгасах (Хуурамч мэдрэгч ашиглах)</string>
