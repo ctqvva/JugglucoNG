@@ -141,29 +141,34 @@ class WearSurfaceRefreshTests {
         assertEquals(revision + 1, UiRefreshBus.revision.value)
     }
 
+    @Implements(value = GoogleServices::class, callThroughByDefault = true)
+    class CompanionOff {
+        companion object { @JvmStatic @Implementation fun isPlayServicesAvailable(context: android.content.Context?) = false }
+    }
+
     @Test
-    fun knownEmptyPeerSetDoesNotQueueHistoryOrSpendTheTailInterval() {
+    @Config(shadows = [NativeInputs::class, CompanionOff::class, TailTransport::class])
+    fun disabledWearCompanionDoesNotOfferOrSendTail() {
         val senderField = MessageSender::class.java.getDeclaredField("messagesender").apply { isAccessible = true }
         val serial = "TAILTEST"
         val now = System.currentTimeMillis()
         val savedSender = senderField.get(null)
+        val savedApp = Applic.app
+        Applic.app = RuntimeEnvironment.getApplication() as TestApplication
         WearSync2.clearPendingSealSyncForTests()
+        TailTransport.chunks.clear()
         try {
-            senderField.set(null, null)
-            WearSync2.pushTail(serial, now)
-            assertEquals(0L, WearSync2.lastTailOfferForTests(serial))
             val sender = MessageSender(RuntimeEnvironment.getApplication())
-            sender.nodes = emptySet()
+            sender.nodes = null
             senderField.set(null, sender)
+            assertFalse(Applic.useWearos())
             WearSync2.pushTail(serial, now)
             assertEquals(0L, WearSync2.lastTailOfferForTests(serial))
-            sender.nodes = null
-            WearSync2.pushTail(serial, now)
-            assertEquals("An unfinished discovery is not a negative result", now / 1000L,
-                WearSync2.lastTailOfferForTests(serial))
+            assertTrue(TailTransport.chunks.isEmpty())
         } finally {
             senderField.set(null, savedSender)
             WearSync2.clearPendingSealSyncForTests()
+            Applic.app = savedApp
         }
     }
 
@@ -181,7 +186,7 @@ class WearSurfaceRefreshTests {
         }
     }
 
-    private enum class TailScenario { NORMAL, DISCONNECTED, FAILED_LANE, SATURATED }
+    private enum class TailScenario { NORMAL, DISCONNECTED, FAILED_LANE, SATURATED, ALREADY_DISCONNECTED, SATURATED_ADVANCING }
 
     @Test
     @Config(shadows = [NativeInputs::class, TailTransport::class, AutoAcquisitionOwnershipTests.CompanionOn::class])
@@ -203,10 +208,20 @@ class WearSurfaceRefreshTests {
     fun fourOffersStillServePrimaryFirstAndDeferOverflowLane() =
         exerciseSecondaryTail(TailScenario.SATURATED)
 
+    @Test
+    @Config(shadows = [NativeInputs::class, TailTransport::class, AutoAcquisitionOwnershipTests.CompanionOn::class])
+    fun acceptedSecondaryWhilePeerKnownAbsentWaitsForReachability() =
+        exerciseSecondaryTail(TailScenario.ALREADY_DISCONNECTED)
+
+    @Test
+    @Config(shadows = [NativeInputs::class, TailTransport::class, AutoAcquisitionOwnershipTests.CompanionOn::class])
+    fun simultaneousAdvancingSecondariesCannotStarveOverflowLane() =
+        exerciseSecondaryTail(TailScenario.SATURATED_ADVANCING)
+
     private fun exerciseSecondaryTail(scenario: TailScenario) {
         val primary = "TAILPRIMARY"
         val secondary = "TAILSECONDARY" + scenario.ordinal
-        val extraLanes = if (scenario == TailScenario.SATURATED) (1..3).map { "TAILOTHER$it" } else emptyList()
+        val extraLanes = if (scenario in setOf(TailScenario.SATURATED, TailScenario.SATURATED_ADVANCING)) (1..3).map { "TAILOTHER$it" } else emptyList()
         val mirror = "TAILMIRROR"
         val now = System.currentTimeMillis()
         val savedApp = Applic.app
@@ -241,8 +256,13 @@ class WearSurfaceRefreshTests {
             val sender = MessageSender(RuntimeEnvironment.getApplication())
             sender.nodes = null
             senderField.set(null, sender)
-            MessageSender.noteWearHistoryRequester("test-phone")
-            assertFalse("a live peer is reachable", MessageSender.historyPeerUnreachable())
+            if (scenario == TailScenario.ALREADY_DISCONNECTED) {
+                sender.nodes = emptySet()
+                assertTrue("the peer is already absent before the accepted reading", MessageSender.historyPeerUnreachable())
+            } else {
+                MessageSender.noteWearHistoryRequester("test-phone")
+                assertFalse("a live peer is reachable", MessageSender.historyPeerUnreachable())
+            }
             assertTrue("sender installed", MessageSender.getMessageSender() === sender)
             SuperGattCallback.glucosealarms = object : GlucoseAlarmHandler {
                 override fun handlealarm() = fail("Secondary must not handle an alarm")
@@ -275,8 +295,8 @@ class WearSurfaceRefreshTests {
             sync.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
             if (scenario != TailScenario.NORMAL) {
                 val expected = when (scenario) {
-                    TailScenario.DISCONNECTED -> emptyList()
-                    TailScenario.SATURATED -> listOf(primary, secondary) + extraLanes.take(2)
+                    TailScenario.DISCONNECTED, TailScenario.ALREADY_DISCONNECTED -> emptyList()
+                    TailScenario.SATURATED, TailScenario.SATURATED_ADVANCING -> listOf(primary, secondary) + extraLanes.take(2)
                     else -> listOf(primary, secondary)
                 }
                 assertEquals(expected, TailTransport.chunks.map(TailTransport::serial))
@@ -288,11 +308,39 @@ class WearSurfaceRefreshTests {
                     .apply { isAccessible = true }
                 // Drive the real scheduled sender on Robolectric's advanced clock,
                 // rather than wait 45 wall-clock seconds for the retry callback.
+                if (scenario == TailScenario.SATURATED_ADVANCING) {
+                    val lanes = listOf(secondary) + extraLanes
+                    var previous: Set<String> = (listOf(secondary) + extraLanes.take(2)).toSet()
+                    // All four advance in the same order, every round. A fixed
+                    // primary reserve must not permanently exclude the fourth.
+                    repeat(5) { round ->
+                        advanceSeconds(44)
+                        // Real wall-clock calls are not advanced by Robolectric's
+                        // looper. Use distinct wire seconds within allowed skew.
+                        val sample = now + (round + 1) * 1000L
+                        lanes.forEach {
+                            NativeInputs.history[it] = longArrayOf(sample / 1000L, 1250L, 1100L)
+                            WearSync2.pushTail(it, sample)
+                            assertEquals("a new generation must be offered", sample / 1000L,
+                                WearSync2.lastTailOfferForTests(it))
+                        }
+                        advanceSeconds(1)
+                        schedule.invoke(WearSync2, 0L)
+                        sync.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+                        val sent = TailTransport.chunks.map(TailTransport::serial)
+                        assertTrue("bounded primary-first transfer: ${sent}", sent.size <= 4 && sent.firstOrNull() == primary)
+                        val current = sent.drop(1).toSet()
+                        assertEquals("each lane must receive service within two rounds", lanes.toSet(), previous + current)
+                        previous = current
+                        TailTransport.chunks.clear()
+                    }
+                    return
+                }
                 advanceSeconds(45)
                 schedule.invoke(WearSync2, 0L)
                 sync.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
                 val retry = when (scenario) {
-                    TailScenario.DISCONNECTED -> listOf(primary, secondary)
+                    TailScenario.DISCONNECTED, TailScenario.ALREADY_DISCONNECTED -> listOf(primary, secondary)
                     TailScenario.SATURATED -> listOf(extraLanes.last())
                     else -> listOf(secondary)
                 }

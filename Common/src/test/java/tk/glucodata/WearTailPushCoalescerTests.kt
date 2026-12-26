@@ -87,6 +87,50 @@ class WearTailPushCoalescerTests {
         assertTrue(tail.wake(elapsed + 8 * interval).sensors.isEmpty())
     }
 
+    @Test fun advancingOverflowKeepsItsPlaceAndDoesNotNeedPrimaryAgain() {
+        val tail = WearTailPushCoalescer(interval, 2)
+        tail.offer("A", now, now, elapsed, freshness)
+        tail.offer("B", now, now, elapsed, freshness)
+        val first = tail.wake(elapsed)
+        assertTrue(tail.beginTransport(first.attempts[0], elapsed))
+        // B was reserved in the batch but not sent: primary and A used capacity.
+        tail.complete(first.attempts, setOf(first.attempts[0]), true, elapsed)
+        tail.offer("A", now + interval, now + interval, elapsed + interval, freshness)
+        tail.offer("b", now + interval, now + interval, elapsed + interval, freshness)
+        val next = tail.wake(elapsed + interval)
+        assertEquals(listOf("b", "A"), next.sensors)
+        assertFalse(next.attempts[0].includeRoster)
+        assertEquals(now / 1000L + interval / 1000L, next.attempts[0].wireSec)
+    }
+
+    @Test fun genuinelyAdvancingReadingCanOutliveOldGenerationsDeadline() {
+        val tail = WearTailPushCoalescer(interval, 2)
+        tail.offer("A", now - freshness + 2 * interval, now, elapsed, freshness)
+        val first = tail.wake(elapsed)
+        tail.complete(first.attempts, emptySet(), true, elapsed)
+        tail.offer("A", now + interval, now + interval, elapsed + interval, freshness)
+        val second = tail.wake(elapsed + interval)
+        tail.complete(second.attempts, emptySet(), true, elapsed + interval)
+        val third = tail.wake(elapsed + 2 * interval)
+        tail.complete(third.attempts, emptySet(), true, elapsed + 2 * interval)
+        assertEquals(listOf("A"), tail.wake(elapsed + 3 * interval).sensors)
+    }
+
+    @Test fun busyLaneReplacementCannotConsumeTheWaitingLanesTurn() {
+        val tail = WearTailPushCoalescer(interval, 2)
+        tail.offer("A", now, now, elapsed, freshness)
+        tail.offer("B", now, now, elapsed, freshness)
+        val first = tail.wake(elapsed)
+        assertTrue(tail.beginTransport(first.attempts[0], elapsed))
+        // Advance A/B while the transport for A's older generation is blocked.
+        tail.offer("A", now + 1000L, now + 1000L, elapsed + 1000L, freshness)
+        tail.offer("B", now + 1000L, now + 1000L, elapsed + 1000L, freshness)
+        tail.complete(first.attempts, setOf(first.attempts[0]), true, elapsed + 2000L)
+        val next = tail.wake(elapsed + interval)
+        assertEquals(listOf("B", "A"), next.sensors)
+        assertTrue(next.attempts.all { it.wireSec == now / 1000L + 1 })
+    }
+
     @Test fun olderCompletionCannotConsumeOrRequeueNewerOfferDuringSend() {
         val tail = WearTailPushCoalescer(interval, 4)
         tail.offer("Secondary", now, now, elapsed, freshness)

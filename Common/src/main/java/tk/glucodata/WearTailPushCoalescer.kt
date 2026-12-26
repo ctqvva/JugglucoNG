@@ -4,7 +4,7 @@ package tk.glucodata
 internal class WearTailPushCoalescer(private val intervalMs: Long, private val maxBatch: Int) {
     init { require(maxBatch > 0) }
     // Distinct attempt identity also fences completion against a replaced wire
-    // generation (including equal seconds accepted after wall-clock correction).
+    // generation (including a lower second accepted after wall-clock correction).
     class Attempt internal constructor(val serial: String, val wireSec: Long, val includeRoster: Boolean)
     data class Wake(val attempts: List<Attempt>, val delayMs: Long? = null) {
         val sensors: List<String> get() = attempts.map { it.serial }
@@ -29,12 +29,20 @@ internal class WearTailPushCoalescer(private val intervalMs: Long, private val m
         // After a larger wall-clock rollback the prior end may be beyond the
         // live window; do not make that a permanent gate.
         val key = sensor.lowercase(java.util.Locale.ROOT)
-        val previous = offers[key]?.wireSec
-        if (previous != null && previous <= WearLiveTimeWindow.latestAllowedMs(nowMs) / 1000L &&
-            sampleSec <= previous
+        val previous = offers[key]
+        if (previous != null && previous.wireSec <= WearLiveTimeWindow.latestAllowedMs(nowMs) / 1000L &&
+            sampleSec <= previous.wireSec
         ) return null
-        offers.remove(key)
-        offers[key] = Offer(sensor, sampleSec, elapsedMs + freshForMs - (nowMs - sampleMs))
+        val replacement = Offer(sensor, sampleSec, elapsedMs + freshForMs - (nowMs - sampleMs))
+        if (previous != null && previous.deadline >= elapsedMs && (previous.pending || previous.inFlight != null)) {
+            // A newer reading supersedes the wire generation, not its place
+            // in the queue. Otherwise a fast sensor can perpetually displace
+            // another active lane before the latter reaches the radio.
+            replacement.includeRoster = previous.includeRoster
+        } else {
+            offers.remove(key)
+        }
+        offers[key] = replacement
         if (offers.size > 32) offers.remove(offers.keys.first())
         return scheduleIfNeeded(elapsedMs)
     }
@@ -65,6 +73,18 @@ internal class WearTailPushCoalescer(private val intervalMs: Long, private val m
             it.inFlight === attempt && it.deadline >= elapsedMs
         } == true
 
+    /** Rotate a lane only when its exact current generation reaches service.
+     * Reserving primary capacity must not count an omitted lane as attempted. */
+    @Synchronized
+    fun beginTransport(attempt: Attempt, elapsedMs: Long): Boolean {
+        val key = attempt.serial.lowercase(java.util.Locale.ROOT)
+        val item = offers[key] ?: return false
+        if (item.inFlight !== attempt || item.deadline < elapsedMs) return false
+        offers.remove(key)
+        offers[key] = item
+        return true
+    }
+
     /**
      * Completion is a transport result, never a peer storage acknowledgement.
      * Retain unsent lanes until their original deadline. Duplicates cannot
@@ -82,10 +102,6 @@ internal class WearTailPushCoalescer(private val intervalMs: Long, private val m
             if (attempt !in settled && item.deadline >= elapsedMs) {
                 item.pending = true
                 item.includeRoster = item.includeRoster && !rosterServed
-                // Other pending lanes (including batch overflow) get a turn
-                // before retrying this one. The global cadence is unchanged.
-                offers.remove(key)
-                offers[key] = item
             }
         }
         return scheduleIfNeeded(elapsedMs)

@@ -111,9 +111,10 @@ object WearSync2 {
     @JvmStatic
     fun pushTail(serial: String?, sampleMs: Long) {
         val id = serial?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return
-        // Use the same routing test as chunk delivery: a verified requester
-        // can still receive live readings when capability discovery is empty.
-        if (MessageSender.getMessageSender() == null || MessageSender.historyPeerUnreachable()) return
+        // Discovery is asynchronous. Keep the latest accepted lanes for a
+        // temporarily absent peer without sending while the user disabled
+        // the companion. Each offer expires at its own original deadline.
+        if (!wearCompanionEnabled() || !MessageSender.outgoingAllowed()) return
         val delay = liveTailQueue.offer(
             (SensorIdentity.canonicalSensorId(id) ?: id), sampleMs, System.currentTimeMillis(), SystemClock.elapsedRealtime(),
             minOf(Notify.glucosetimeout, TAIL_TRIPLES * 60_000L),
@@ -145,7 +146,11 @@ object WearSync2 {
         val settled = HashSet<WearTailPushCoalescer.Attempt>()
         var rosterServed = false
         try {
-            if (MessageSender.historyPeerUnreachable() || !wearCompanionEnabled()) return
+            if (!wearCompanionEnabled() || !MessageSender.outgoingAllowed()) {
+                settled += attempts
+                return
+            }
+            if (MessageSender.getMessageSender() == null || MessageSender.historyPeerUnreachable()) return
             val pending = attempts.filter { liveTailQueue.isCurrent(it, SystemClock.elapsedRealtime()) }
             if (pending.isEmpty()) return
             settled += pending.filter { isRemovedForRepair(it.serial) }
@@ -154,13 +159,15 @@ object WearSync2 {
 
             val includeRoster = ready.any { it.includeRoster }
             val byLane = ready.groupBy { liveTailKey(it.serial) }
-            val primaryKey = if (includeRoster) SensorIdentity.resolveMainSensor()?.let(::liveTailKey) else null
-            val serials = serveSerials(includeWarmupICan = true, offered = ready.map { it.serial }, includeRoster = includeRoster)
+            val primary = runCatching { SensorIdentity.resolveMainSensor() }.getOrNull()
+            val primaryKey = primary?.let(::liveTailKey)
+            val serials = serveSerials(includeWarmupICan = true, offered = ready.map { it.serial },
+                includeRoster = includeRoster, primary = primary)
             rosterServed = includeRoster && primaryKey == null
             for (serial in serials) {
                 val key = liveTailKey(serial)
                 val offered = byLane[key].orEmpty()
-                val current = offered.filter { liveTailQueue.isCurrent(it, SystemClock.elapsedRealtime()) }
+                val current = offered.filter { liveTailQueue.beginTransport(it, SystemClock.elapsedRealtime()) }
                 if (offered.isNotEmpty() && current.isEmpty()) continue
                 val completed = runCatching {
                     serveSensorSince(serial, tailStartSec(), liveTail = true,
@@ -450,6 +457,7 @@ object WearSync2 {
      */
     private fun serveSerials(
         includeWarmupICan: Boolean = false, offered: List<String> = emptyList(), includeRoster: Boolean = true,
+        primary: String? = runCatching { SensorIdentity.resolveMainSensor() }.getOrNull(),
     ): List<String> {
         val byKey = LinkedHashMap<String, String>()
         fun add(candidate: String?): String? {
@@ -459,7 +467,7 @@ object WearSync2 {
             byKey.putIfAbsent(key, canonical)
             return key
         }
-        val primaryKey = runCatching { SensorIdentity.resolveMainSensor() }.getOrNull()?.let(::add)
+        val primaryKey = primary?.let(::add)
         runCatching { Natives.activeSensors() }.getOrNull()?.forEach(::add)
         runCatching { Natives.lastsensorname() }.getOrNull()?.let(::add)
         if (includeWarmupICan && !Applic.isWearable) {
