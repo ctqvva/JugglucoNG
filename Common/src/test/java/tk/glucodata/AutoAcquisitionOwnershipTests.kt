@@ -135,6 +135,98 @@ class AutoAcquisitionOwnershipTests {
 
     private fun advance(seconds: Long) = ShadowSystemClock.advanceBy(Duration.ofSeconds(seconds))
 
+    private fun localReceipt(serial: String): SensorOwnershipRuntime.LocalReadingReceipt? {
+        @Suppress("UNCHECKED_CAST")
+        val receipts = SensorOwnershipRuntime::class.java.getDeclaredField("localReadingSeenAt")
+            .apply { isAccessible = true }.get(SensorOwnershipRuntime) as Map<String, SensorOwnershipRuntime.LocalReadingReceipt>
+        return receipts.entries.singleOrNull { SensorIdentity.matches(it.key, serial) }?.value
+    }
+
+    @Test fun duplicateAndOlderAcceptedCallbackCannotRenewArrivalOrReplaceProof() {
+        park {
+            val cb = add(lane)
+            cb.connected()
+            val sample = System.currentTimeMillis() - 1_000L
+            cb.accepted(sample)
+            val original = checkNotNull(localReceipt(lane))
+            advance(60)
+            cb.accepted(sample)
+            assertEquals("a repeated measurement does not renew the ownership lease", original, localReceipt(lane))
+            cb.accepted(sample - 60_000L)
+            assertEquals("an older packet cannot replace the accepted sample", original, localReceipt(lane))
+            assertTrue(SensorOwnershipRuntime.canRetryLocalReadingProof(lane, sample))
+            assertFalse(SensorOwnershipRuntime.canRetryLocalReadingProof(lane, sample - 60_000L))
+            cb.accepted(sample + 1_000L)
+            val next = checkNotNull(localReceipt(lane))
+            assertEquals(sample + 1_000L, next.sampleTimeMs)
+            assertTrue(next.arrivalElapsedMs > original.arrivalElapsedMs)
+            assertFalse(SensorOwnershipRuntime.canRetryLocalReadingProof(lane, sample))
+        }
+    }
+
+    @Test fun impossibleAcceptedCallbackTimestampCannotClaimFreshReading() {
+        park {
+            val cb = add(lane)
+            cb.connected()
+            val now = System.currentTimeMillis()
+            for (bad in listOf(0L, -1L, now + 60_000L, now - 21 * 60_000L)) {
+                cb.accepted(bad)
+                assertNull("invalid sample must never become positive receipt", localReceipt(lane))
+                assertFalse(SensorOwnershipRuntime.hasFreshLocalReadingProof(lane))
+            }
+            // Existing small source clock lead must still be allowed.
+            cb.accepted(now + 5_000L)
+            assertEquals(now + 5_000L, SensorOwnershipRuntime.freshLocalReadingSample(lane))
+        }
+    }
+
+    @Test fun releaseAndResumeNeedAdvancingSampleNotQueuedDuplicate() {
+        park {
+            val cb = add(lane)
+            cb.connected()
+            val sample = System.currentTimeMillis()
+            cb.accepted(sample)
+            assertNotNull(localReceipt(lane))
+            val release = SensorOwnershipRuntime::class.java.getDeclaredMethod("release", String::class.java)
+                .apply { isAccessible = true }
+            val resume = SensorOwnershipRuntime::class.java.getDeclaredMethod("resume", String::class.java, String::class.java)
+                .apply { isAccessible = true }
+            release.invoke(SensorOwnershipRuntime, lane)
+            cb.accepted(sample + 1L)
+            assertNull(localReceipt(lane))
+            resume.invoke(SensorOwnershipRuntime, lane, "test return")
+            cb.connected()
+            cb.accepted(sample)
+            assertNull("a re-delivered old sample cannot reacquire the lane", localReceipt(lane))
+            cb.accepted(sample + 2L)
+            assertEquals(sample + 2L, SensorOwnershipRuntime.freshLocalReadingSample(lane))
+        }
+    }
+
+    @Test fun concurrentReleaseAndAcceptedCallbackNeverLeaveReceiptOnReleasedLane() {
+        park {
+            val cb = add(lane)
+            val release = SensorOwnershipRuntime::class.java.getDeclaredMethod("release", String::class.java)
+                .apply { isAccessible = true }
+            val resume = SensorOwnershipRuntime::class.java.getDeclaredMethod("resume", String::class.java, String::class.java)
+                .apply { isAccessible = true }
+            val workers = java.util.concurrent.Executors.newFixedThreadPool(2)
+            try {
+                val base = System.currentTimeMillis()
+                repeat(40) { i ->
+                    resume.invoke(SensorOwnershipRuntime, lane, "test return")
+                    cb.connected()
+                    val entry = java.util.concurrent.CyclicBarrier(2)
+                    val note = workers.submit { entry.await(5, TimeUnit.SECONDS); cb.accepted(base + i) }
+                    val yield = workers.submit { entry.await(5, TimeUnit.SECONDS); release.invoke(SensorOwnershipRuntime, lane) }
+                    note.get(10, TimeUnit.SECONDS); yield.get(10, TimeUnit.SECONDS)
+                    assertTrue(SensorOwnershipRuntime.hasStoodDown(lane))
+                    assertNull("released lane cannot retain a racing receipt", localReceipt(lane))
+                }
+            } finally { workers.shutdownNow() }
+        }
+    }
+
     @Test fun noAdvancingReportExpiresOnlyEachDeclaredCadenceWhilePeerRemainsReachable() {
         park {
             capable()

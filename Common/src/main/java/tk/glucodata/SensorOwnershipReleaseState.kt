@@ -14,15 +14,15 @@ internal class SensorOwnershipReleaseState(
 ) {
     private val released = ConcurrentHashMap<String, Boolean>()
 
-    fun release(serial: String) {
-        released[keyOf(serial)] = true
-    }
+    fun release(serial: String) = releaseKey(keyOf(serial))
+    fun resume(serial: String) = resumeKey(keyOf(serial))
+    fun isReleased(serial: String): Boolean = isReleasedKey(keyOf(serial))
 
-    fun resume(serial: String) {
-        released.remove(keyOf(serial))
-    }
-
-    fun isReleased(serial: String): Boolean = released[keyOf(serial)] == true
+    // Receipt acceptance computes canonical identity before acquiring its
+    // short transition lock, so it never calls driver/registry code under it.
+    fun releaseKey(key: String) { released[key] = true }
+    fun resumeKey(key: String) { released.remove(key) }
+    fun isReleasedKey(key: String): Boolean = released[key] == true
 
     fun releasedSerials(): Set<String> = released.keys.toSet()
 }

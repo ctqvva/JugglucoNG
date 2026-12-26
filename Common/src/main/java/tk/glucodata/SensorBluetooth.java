@@ -2334,7 +2334,10 @@ public class SensorBluetooth {
                     }
                     if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(intent.getAction())) {
                         int intExtra = intent.getIntExtra("android.bluetooth.adapter.extra.STATE", -1);
-                        if (intExtra == BluetoothAdapter.STATE_OFF) {
+                        if (intExtra == BluetoothAdapter.STATE_TURNING_OFF) {
+                            SensorOwnershipRuntime.onLocalBluetoothStateChanged(false);
+                        } else if (intExtra == BluetoothAdapter.STATE_OFF) {
+                            SensorOwnershipRuntime.onLocalBluetoothStateChanged(false);
                             {
                                 if (doLog) {
                                     Log.v(LOG_ID, "BLUETOOTH switched OFF");
@@ -2368,6 +2371,7 @@ public class SensorBluetooth {
                             if (keepBluetooth)
                                 mBluetoothAdapter.enable();
                         } else if (intExtra == BluetoothAdapter.STATE_ON) {
+                            SensorOwnershipRuntime.onLocalBluetoothStateChanged(true);
                             {
                                 if (doLog) {
                                     Log.v(LOG_ID, "BLUETOOTH switched ON");
@@ -2590,6 +2594,8 @@ public class SensorBluetooth {
             // use app-side PIN entry). Its registration failure must not stop
             // unrelated collectors; a later start/update can retry it.
             bluetoothStarted = mBluetoothAdapterReceiver != null && bondStateReceiver != null;
+            // A receiver may be installed after the adapter's last state event.
+            if (bluetoothStarted) SensorOwnershipRuntime.onLocalBluetoothStateChanged(mBluetoothAdapter.isEnabled());
             if (!bluetoothStarted) removeReceivers();
             return bluetoothStarted;
         } catch (Throwable th) {

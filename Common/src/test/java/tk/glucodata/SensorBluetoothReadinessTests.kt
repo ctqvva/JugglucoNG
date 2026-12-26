@@ -167,6 +167,44 @@ class SensorBluetoothReadinessTests {
         assertTrue("adapter off is not uninitialized transport", holder.bluetoothStarted)
     }
 
+    @Test fun actualAdapterOffInvalidatesPeriodicReceiptButRoutineGattDisconnectDoesNot() {
+        val driver = Driver("BLE-PERIODIC-OFF", bluetooth = true, periodic = true)
+        RadioReadinessRegistry.drivers[driver.SerialNumber] = driver
+        SensorBluetooth.start(true)
+        val serial = driver.SerialNumber
+        val gatt = Shadow.newInstanceOf(BluetoothGatt::class.java)
+        driver.mBluetoothGatt = gatt
+        driver.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_CONNECTED)
+        val sample = System.currentTimeMillis()
+        driver.accepted(sample)
+        assertEquals(sample, SensorOwnershipRuntime.freshLocalReadingSample(serial))
+        driver.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        driver.mBluetoothGatt = null
+        assertTrue("normal periodic disconnect keeps an accepted receipt", SensorOwnershipRuntime.readsLocally(serial))
+        assertEquals(sample, SensorOwnershipRuntime.freshLocalReadingSample(serial))
+        fun adapterState(enabled: Boolean) {
+            shadowOf(adapter).setEnabled(enabled)
+            app.sendBroadcast(Intent(BluetoothAdapter.ACTION_STATE_CHANGED).putExtra(BluetoothAdapter.EXTRA_STATE,
+                if (enabled) BluetoothAdapter.STATE_ON else BluetoothAdapter.STATE_OFF))
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        try {
+            adapterState(false)
+            assertFalse("adapter OFF is not a routine disconnect", SensorOwnershipRuntime.readsLocally(serial))
+            assertNull(SensorOwnershipRuntime.freshLocalReadingSample(serial))
+            assertFalse(SensorOwnershipRuntime.canRetryLocalReadingProof(serial, sample))
+            driver.accepted(sample + 1L) // old queued work while Bluetooth remains off
+            assertNull(SensorOwnershipRuntime.freshLocalReadingSample(serial))
+            adapterState(true)
+            assertNull("turning Bluetooth on restores the radio, not an old receipt", SensorOwnershipRuntime.freshLocalReadingSample(serial))
+            val next = Shadow.newInstanceOf(BluetoothGatt::class.java)
+            driver.mBluetoothGatt = next
+            driver.onConnectionStateChange(next, 0, BluetoothProfile.STATE_CONNECTED)
+            driver.accepted(sample + 2L)
+            assertEquals(sample + 2L, SensorOwnershipRuntime.freshLocalReadingSample(serial))
+        } finally { adapterState(true) }
+    }
+
     @Test fun repeatedNativeStartDoesNotRestartAnAlreadyConnectedDriver() {
         val driver = Driver("BLE-CONNECTED", bluetooth = true)
         RadioReadinessNatives.active = arrayOf(driver.SerialNumber)
@@ -222,11 +260,13 @@ class SensorBluetoothReadinessTests {
         assertFalse(SensorBluetooth.blueone.bluetoothStarted)
     }
 
-    class Driver(serial: String, private val bluetooth: Boolean) : SuperGattCallback(serial, 0L, 0), ManagedBluetoothSensorDriver {
+    class Driver(serial: String, private val bluetooth: Boolean, private val periodic: Boolean = false) : SuperGattCallback(serial, 0L, 0), ManagedBluetoothSensorDriver {
         var starts = 0
         var adapterOffs = 0
         override var viewMode = 0
         override fun usesBluetoothDiscovery() = bluetooth
+        override fun connectsPerReading() = periodic
+        fun accepted(sample: Long) = markLocalReadingAccepted(sample)
         override fun canConnectWithoutDataptr() = true
         override fun connectDevice(delayMillis: Long): Boolean { starts++; return true }
         override fun onBluetoothAdapterUnavailable() { adapterOffs++ }
