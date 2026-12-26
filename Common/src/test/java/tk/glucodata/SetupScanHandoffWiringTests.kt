@@ -124,7 +124,7 @@ class SetupScanHandoffWiringTests {
         ))
         assertTrue(manager.contains(
             "private fun startBroadcastScan(reason: String, continuous: Boolean = shouldContinueBroadcastScanning()) { " +
-                "if (postUnpairBroadcastScanSuppressed) return",
+                "if (stop || SensorOwnershipRuntime.blocksLocalConnection(SerialNumber) || postUnpairBroadcastScanSuppressed) return",
         ))
         assertTrue(manager.contains(
             "val cmd = commandBuilder.deleteBond() ?: run { clearPostUnpairSuppressionUnlessBroadcastOnly()",
