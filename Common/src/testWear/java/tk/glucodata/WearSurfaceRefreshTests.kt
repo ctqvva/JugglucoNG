@@ -36,6 +36,8 @@ class WearSurfaceRefreshTests {
         companion object {
             var primary: String? = null
             var sensors: Array<String> = emptyArray()
+            val history = mutableMapOf<String, LongArray>()
+            @JvmStatic @Implementation fun getGlucoseHistoryForSensor(id: String, start: Long): LongArray? = history[id]
             @JvmStatic @Implementation fun getSoundType() = 0
             @JvmStatic @Implementation fun lastsensorname(): String? = primary
             @JvmStatic @Implementation fun activeSensors(): Array<String> = sensors
@@ -139,36 +141,87 @@ class WearSurfaceRefreshTests {
         assertEquals(revision + 1, UiRefreshBus.revision.value)
     }
 
+    @Implements(value = GoogleServices::class, callThroughByDefault = true)
+    class CompanionOff {
+        companion object { @JvmStatic @Implementation fun isPlayServicesAvailable(context: android.content.Context?) = false }
+    }
+
     @Test
-    fun knownEmptyPeerSetDoesNotQueueHistoryOrSpendTheTailInterval() {
+    @Config(shadows = [NativeInputs::class, CompanionOff::class, TailTransport::class])
+    fun disabledWearCompanionDoesNotOfferOrSendTail() {
         val senderField = MessageSender::class.java.getDeclaredField("messagesender").apply { isAccessible = true }
         val serial = "TAILTEST"
         val now = System.currentTimeMillis()
         val savedSender = senderField.get(null)
+        val savedApp = Applic.app
+        Applic.app = RuntimeEnvironment.getApplication() as TestApplication
         WearSync2.clearPendingSealSyncForTests()
+        TailTransport.chunks.clear()
         try {
-            senderField.set(null, null)
-            WearSync2.pushTail(serial, now)
-            assertEquals(0L, WearSync2.lastTailOfferForTests(serial))
             val sender = MessageSender(RuntimeEnvironment.getApplication())
-            sender.nodes = emptySet()
+            sender.nodes = null
             senderField.set(null, sender)
+            assertFalse(Applic.useWearos())
             WearSync2.pushTail(serial, now)
             assertEquals(0L, WearSync2.lastTailOfferForTests(serial))
-            sender.nodes = null
-            WearSync2.pushTail(serial, now)
-            assertEquals("An unfinished discovery is not a negative result", now / 1000L,
-                WearSync2.lastTailOfferForTests(serial))
+            assertTrue(TailTransport.chunks.isEmpty())
         } finally {
             senderField.set(null, savedSender)
             WearSync2.clearPendingSealSyncForTests()
+            Applic.app = savedApp
         }
     }
 
+    @Implements(value = MessageSender.Companion::class, callThroughByDefault = true)
+    class TailTransport {
+        companion object {
+            val chunks = java.util.Collections.synchronizedList(mutableListOf<ByteArray>())
+            @Volatile var failSerial: String? = null
+            fun serial(bytes: ByteArray): String = bytes.copyOfRange(5, 5 + (bytes[4].toInt() and 0xff)).decodeToString()
+        }
+        @Implementation fun sendSyncMessageAwait(path: WearMessagePath, data: ByteArray, timeoutSeconds: Long): Boolean {
+            if (path != WearMessagePath.SYNC2_CHUNK) return true
+            chunks += data
+            return serial(data) != failSerial
+        }
+    }
+
+    private enum class TailScenario { NORMAL, DISCONNECTED, FAILED_LANE, SATURATED, ALREADY_DISCONNECTED, SATURATED_ADVANCING }
+
     @Test
-    fun acceptedSecondaryDispatchQueuesTailButMirroredCallbackDoesNotDriveAlarmsOrTail() {
+    @Config(shadows = [NativeInputs::class, TailTransport::class, AutoAcquisitionOwnershipTests.CompanionOn::class])
+    fun acceptedSecondaryDispatchQueuesTailButMirroredCallbackDoesNotDriveAlarmsOrTail() =
+        exerciseSecondaryTail(TailScenario.NORMAL)
+
+    @Test
+    @Config(shadows = [NativeInputs::class, TailTransport::class, AutoAcquisitionOwnershipTests.CompanionOn::class])
+    fun peerDisappearingBeforeWakeDoesNotLoseAcceptedSecondary() =
+        exerciseSecondaryTail(TailScenario.DISCONNECTED)
+
+    @Test
+    @Config(shadows = [NativeInputs::class, TailTransport::class, AutoAcquisitionOwnershipTests.CompanionOn::class])
+    fun failedSecondaryTransportRetriesWithoutASecondReadingOrResendingPrimary() =
+        exerciseSecondaryTail(TailScenario.FAILED_LANE)
+
+    @Test
+    @Config(shadows = [NativeInputs::class, TailTransport::class, AutoAcquisitionOwnershipTests.CompanionOn::class])
+    fun fourOffersStillServePrimaryFirstAndDeferOverflowLane() =
+        exerciseSecondaryTail(TailScenario.SATURATED)
+
+    @Test
+    @Config(shadows = [NativeInputs::class, TailTransport::class, AutoAcquisitionOwnershipTests.CompanionOn::class])
+    fun acceptedSecondaryWhilePeerKnownAbsentWaitsForReachability() =
+        exerciseSecondaryTail(TailScenario.ALREADY_DISCONNECTED)
+
+    @Test
+    @Config(shadows = [NativeInputs::class, TailTransport::class, AutoAcquisitionOwnershipTests.CompanionOn::class])
+    fun simultaneousAdvancingSecondariesCannotStarveOverflowLane() =
+        exerciseSecondaryTail(TailScenario.SATURATED_ADVANCING)
+
+    private fun exerciseSecondaryTail(scenario: TailScenario) {
         val primary = "TAILPRIMARY"
-        val secondary = "TAILSECONDARY"
+        val secondary = "TAILSECONDARY" + scenario.ordinal
+        val extraLanes = if (scenario in setOf(TailScenario.SATURATED, TailScenario.SATURATED_ADVANCING)) (1..3).map { "TAILOTHER$it" } else emptyList()
         val mirror = "TAILMIRROR"
         val now = System.currentTimeMillis()
         val savedApp = Applic.app
@@ -189,7 +242,13 @@ class WearSurfaceRefreshTests {
         val savedReading = lastReadings[key]
         Applic.app = RuntimeEnvironment.getApplication() as TestApplication
         NativeInputs.primary = primary
-        NativeInputs.sensors = arrayOf(primary, secondary, mirror)
+        // Native discovery reflects its own roster, not the set of locally accepted lanes.
+        NativeInputs.sensors = arrayOf(primary, mirror)
+        NativeInputs.history[primary] = longArrayOf(now / 1000L - 60L, 950L, 900L)
+        NativeInputs.history[secondary] = longArrayOf(now / 1000L, 1250L, 1100L)
+        extraLanes.forEach { NativeInputs.history[it] = longArrayOf(now / 1000L, 1250L, 1100L) }
+        TailTransport.chunks.clear()
+        TailTransport.failSerial = secondary.takeIf { scenario == TailScenario.FAILED_LANE }
         SensorBluetooth.gattcallbacks.add(callback)
         SensorIdentity.invalidateCaches()
         WearSync2.clearPendingSealSyncForTests()
@@ -197,6 +256,14 @@ class WearSurfaceRefreshTests {
             val sender = MessageSender(RuntimeEnvironment.getApplication())
             sender.nodes = null
             senderField.set(null, sender)
+            if (scenario == TailScenario.ALREADY_DISCONNECTED) {
+                sender.nodes = emptySet()
+                assertTrue("the peer is already absent before the accepted reading", MessageSender.historyPeerUnreachable())
+            } else {
+                MessageSender.noteWearHistoryRequester("test-phone")
+                assertFalse("a live peer is reachable", MessageSender.historyPeerUnreachable())
+            }
+            assertTrue("sender installed", MessageSender.getMessageSender() === sender)
             SuperGattCallback.glucosealarms = object : GlucoseAlarmHandler {
                 override fun handlealarm() = fail("Secondary must not handle an alarm")
                 override fun setLossAlarm() = fail("Secondary must not set loss alarm")
@@ -206,12 +273,107 @@ class WearSurfaceRefreshTests {
             // The previously observed local receipt avoids triggering async routing
             // reconciliation in the fixture; the new receipt uses the real policy.
             SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
-            SensorOwnershipRuntime.noteLocalReading(secondary, now)
+            assertTrue("advancing source receipt", SensorOwnershipRuntime.noteLocalReading(secondary, now))
+            assertTrue("retained receipt", SensorOwnershipRuntime.hasRecentLocalReadingAtWireTime(secondary, now / 1000L, 90_000L))
             assertTrue(SensorOwnershipRuntime.readsLocally(secondary))
             assertEquals(primary, SensorIdentity.resolveLiveMainSensor(secondary))
-            SuperGattCallback.dowithglucose(secondary, 125, 125f, 0f, 0, now, 0L, 330_000L, 0)
-            assertEquals(now / 1000L, WearSync2.lastTailOfferForTests(secondary))
+            val sync = WearSync2::class.java.getDeclaredField("executor").apply { isAccessible = true }
+                .get(WearSync2) as java.util.concurrent.ScheduledExecutorService
+            val unblock = java.util.concurrent.CountDownLatch(1)
+            sync.submit { check(unblock.await(5, java.util.concurrent.TimeUnit.SECONDS)) }
+            try {
+                SuperGattCallback.dowithglucose(secondary, 125, 125f, 0f, 0, now, 0L, 330_000L, 0)
+                assertEquals(now / 1000L, WearSync2.lastTailOfferForTests(secondary))
+                extraLanes.forEach { WearSync2.pushTail(it, now) }
+                if (scenario == TailScenario.DISCONNECTED) {
+                    val field = MessageSender::class.java.getDeclaredField("historyPeer").apply { isAccessible = true }
+                    (field.get(sender) as java.util.concurrent.atomic.AtomicReference<*>).set(null)
+                    sender.nodes = emptySet()
+                    assertTrue("the peer disappeared after offering the lane", MessageSender.historyPeerUnreachable())
+                }
+            } finally { unblock.countDown() }
+            sync.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            if (scenario != TailScenario.NORMAL) {
+                val expected = when (scenario) {
+                    TailScenario.DISCONNECTED, TailScenario.ALREADY_DISCONNECTED -> emptyList()
+                    TailScenario.SATURATED, TailScenario.SATURATED_ADVANCING -> listOf(primary, secondary) + extraLanes.take(2)
+                    else -> listOf(primary, secondary)
+                }
+                assertEquals(expected, TailTransport.chunks.map(TailTransport::serial))
+                TailTransport.chunks.clear()
+                TailTransport.failSerial = null
+                MessageSender.noteWearHistoryRequester("test-phone")
+                assertFalse("a live peer returned", MessageSender.historyPeerUnreachable())
+                val schedule = WearSync2::class.java.getDeclaredMethod("scheduleLiveTail", java.lang.Long.TYPE)
+                    .apply { isAccessible = true }
+                // Drive the real scheduled sender on Robolectric's advanced clock,
+                // rather than wait 45 wall-clock seconds for the retry callback.
+                if (scenario == TailScenario.SATURATED_ADVANCING) {
+                    val lanes = listOf(secondary) + extraLanes
+                    var previous: Set<String> = (listOf(secondary) + extraLanes.take(2)).toSet()
+                    // All four advance in the same order, every round. A fixed
+                    // primary reserve must not permanently exclude the fourth.
+                    repeat(5) { round ->
+                        advanceSeconds(44)
+                        // Real wall-clock calls are not advanced by Robolectric's
+                        // looper. Use distinct wire seconds within allowed skew.
+                        val sample = now + (round + 1) * 1000L
+                        lanes.forEach {
+                            NativeInputs.history[it] = longArrayOf(sample / 1000L, 1250L, 1100L)
+                            WearSync2.pushTail(it, sample)
+                            assertEquals("a new generation must be offered", sample / 1000L,
+                                WearSync2.lastTailOfferForTests(it))
+                        }
+                        advanceSeconds(1)
+                        schedule.invoke(WearSync2, 0L)
+                        sync.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+                        val sent = TailTransport.chunks.map(TailTransport::serial)
+                        assertTrue("bounded primary-first transfer: ${sent}", sent.size <= 4 && sent.firstOrNull() == primary)
+                        val current = sent.drop(1).toSet()
+                        assertEquals("each lane must receive service within two rounds", lanes.toSet(), previous + current)
+                        previous = current
+                        TailTransport.chunks.clear()
+                    }
+                    return
+                }
+                advanceSeconds(45)
+                schedule.invoke(WearSync2, 0L)
+                sync.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+                val retry = when (scenario) {
+                    TailScenario.DISCONNECTED, TailScenario.ALREADY_DISCONNECTED -> listOf(primary, secondary)
+                    TailScenario.SATURATED -> listOf(extraLanes.last())
+                    else -> listOf(secondary)
+                }
+                assertEquals("complete the unsent batch without a new sample", retry,
+                    TailTransport.chunks.map(TailTransport::serial))
+            }
+            val chunks = TailTransport.chunks.associate { bytes ->
+                val buf = java.nio.ByteBuffer.wrap(bytes)
+                buf.get() // version
+                val flags = buf.get().toInt()
+                val count = buf.short.toInt()
+                val id = ByteArray(buf.get().toInt() and 0xff).also { buf.get(it) }.decodeToString()
+                id to listOf(flags.toLong() and 16L, count.toLong(), buf.long, buf.int.toLong(), buf.int.toLong())
+            }
+            if (scenario == TailScenario.NORMAL) {
+                assertEquals("Do not change fallback selection on older receivers", listOf(primary, secondary), chunks.keys.toList())
+                assertEquals("Primary history still travels without a false live receipt",
+                    listOf(0L, 1L, now / 1000L - 60L, 950L, 900L), chunks[primary])
+            }
+            if (scenario != TailScenario.SATURATED) {
+                assertEquals("The secondary that woke the link must travel as the exact accepted live end",
+                    listOf(16L, 1L, now / 1000L, 1250L, 1100L), chunks[secondary])
+            }
 
+            if (scenario != TailScenario.NORMAL) {
+                TailTransport.chunks.clear()
+                advanceSeconds(45)
+                WearSync2::class.java.getDeclaredMethod("scheduleLiveTail", java.lang.Long.TYPE)
+                    .apply { isAccessible = true }.invoke(WearSync2, 0L)
+                sync.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+                assertTrue("completed transport no longer retries", TailTransport.chunks.isEmpty())
+                return
+            }
             assertFalse(SensorOwnershipRuntime.readsLocally(mirror))
             SuperGattCallback.dowithglucose(mirror, 120, 120f, 0f, 0, now, 0L, 330_000L, 0)
             assertEquals(0L, WearSync2.lastTailOfferForTests(mirror))
@@ -228,6 +390,9 @@ class WearSurfaceRefreshTests {
             assertEquals(skewed / 1000L, WearSync2.lastTailOfferForTests(secondary))
         } finally {
             senderField.set(null, savedSender)
+            NativeInputs.history.clear()
+            TailTransport.chunks.clear()
+            TailTransport.failSerial = null
             SuperGattCallback.glucosealarms = savedAlarms
             SensorBluetooth.gattcallbacks.remove(callback)
             if (savedReceipt == null) receipts.remove(key) else receipts[key] = savedReceipt
