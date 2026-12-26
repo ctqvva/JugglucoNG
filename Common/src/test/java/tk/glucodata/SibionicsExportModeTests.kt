@@ -142,7 +142,16 @@ class SibionicsExportModeTests {
             return org.json.JSONObject().put("version", 1).put("takeover", true).put("refresh", true)
                 .put("managedSensorId", sensor).put("entries", entries).toString().toByteArray()
         }
-        assertTrue(ManagedSensorHandoff.applyIncomingChecked(context, payload(15), true))
+        val ticket = WearDirectSetup.Ticket(1L, sensor)
+        val wire = WearDirectSetup.requestPayload(payload(15), ticket)
+        var applications = 0
+        fun receive() = WearDirectSetup.applyReceived(context, "phone-gs1", wire, ticket,
+            ready = { ManagedSensorHandoff.directReceiptReady(context, wire, sensor) }) {
+            applications++
+            ManagedSensorHandoff.applyIncomingForDirect(context, wire, sensor)
+        }
+        assertEquals(true, receive()?.applied)
+        assertEquals(1, applications)
         assertEquals(10, field("lastIndex").getInt(receiving))
         assertEquals(10, registry.loadLastIndex(context, sensor))
         assertTrue(originalState.contentEquals(registry.loadAlgorithmState(context, sensor)!!))
@@ -155,11 +164,15 @@ class SibionicsExportModeTests {
         assertEquals(false, ready(payload(15, "DIFFERENT")))
         registry.saveAlgorithmSelection(context, sensor, setup.selection.withCalibration(!setup.selection.calibrationEnabled))
         assertEquals(false, ready(payload(15)))
+        assertEquals(false, receive()?.applied)
+        assertEquals(1, applications) // duplicate must not replay setup
         registry.saveAlgorithmSelection(context, sensor, setup.selection)
         assertTrue(ready(payload(15)))
-        assertTrue(ManagedSensorHandoff.applyIncomingChecked(context, payload(12), true))
+        assertEquals(true, receive()?.applied)
+        assertEquals(1, applications)
+        assertTrue(ManagedSensorHandoff.applyIncomingForDirect(context, payload(12), sensor))
         assertEquals(15, registry.loadPendingHandoffCheckpoint(context, sensor)?.nextIndex)
-        assertEquals(false, ManagedSensorHandoff.applyIncomingChecked(context, payload(18, "DIFFERENT"), true))
+        assertEquals(false, ManagedSensorHandoff.applyIncomingForDirect(context, payload(18, "DIFFERENT"), sensor))
         assertEquals(15, registry.loadPendingHandoffCheckpoint(context, sensor)?.nextIndex)
         assertEquals(setup, registry.localHandoffSetup(context, sensor))
         assertEquals(setOf(record), settings.getStringSet(registry.HANDOFF_RECORDS_KEY, emptySet()))
@@ -174,11 +187,17 @@ class SibionicsExportModeTests {
         SensorBluetooth.gattcallbacks.add(restarted)
         assertEquals(10, field("lastIndex").getInt(restarted))
         assertTrue(ready(payload(15)))
+        // A retransmitted acknowledged setup after callback recreation must
+        // return the durable receipt rather than applying the payload again.
+        assertEquals(true, receive()?.applied)
+        assertEquals(1, applications)
         restarted.connectDevice(0)
         assertEquals(15, field("lastIndex").getInt(restarted))
         assertEquals(15, registry.loadLastIndex(context, sensor))
         assertEquals(null, registry.loadPendingHandoffCheckpoint(context, sensor))
         assertTrue(ready(payload(15)))
+        assertEquals(true, receive()?.applied)
+        assertEquals(1, applications)
         val restored = field("algorithm").get(restarted) as tk.glucodata.drivers.sibionics.SibionicsAlgorithmContext
         assertTrue(restored.hasExactContinuation(15))
         assertEquals(input(15), restored.process(5.2f + 15 * 0.01f, 33f, 15,
@@ -417,7 +436,7 @@ class SibionicsExportModeTests {
         entry("sibionics_managed_sensors", "stringSet", org.json.JSONArray(listOf(record.replace(localCode, "DIFFERENT"))))
         val payload = org.json.JSONObject().put("version", 1).put("takeover", true).put("refresh", true)
             .put("managedSensorId", sensor).put("entries", entries).toString().toByteArray()
-        assertEquals(false, ManagedSensorHandoff.applyIncomingChecked(context, payload, true))
+        assertEquals(false, ManagedSensorHandoff.applyIncomingForDirect(context, payload, sensor))
         assertEquals(priorReadingTime, settings.getLong(genericKey, 0L))
         assertEquals(null, registry.loadPendingHandoffCheckpoint(context, sensor))
         assertEquals(setup, registry.localHandoffSetup(context, sensor))
