@@ -480,7 +480,7 @@ internal object WearDirectSet {
             val sample = samples.optLong(id)
             if (sample <= 0L || sample < (state.provedSamples[id] ?: 0L)) continue
             if (!SensorOwnershipRuntime.onDirectReadingProof(node, id, sample, snapshot.generation, restored = true) &&
-                WearProtocol.supportsOwnershipLease(node)) continue
+                SensorOwnershipRuntime.usesCommonPeerEvidence(node, id)) continue
             restored = restored.copy(provedSamples = restored.provedSamples + (id to sample))
         }
         clearRestoreIfConfirmed(node, restored)
@@ -528,7 +528,7 @@ internal object WearDirectSet {
         // current receipt or a negative may already be present, in which case
         // the historical first proof must not change current availability.
         if (!SensorOwnershipRuntime.onDirectReadingProof(node, id, sample, generation) &&
-            WearProtocol.supportsOwnershipLease(node)) return false
+            SensorOwnershipRuntime.usesCommonPeerEvidence(node, id)) return false
         // A proved lane stays proved; remember its greatest accepted sample so
         // a duplicate or reordered older proof cannot refresh current ownership.
         val next = state.copy(provedSamples = state.provedSamples + (id to sample))

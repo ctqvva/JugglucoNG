@@ -757,12 +757,17 @@ object SensorOwnershipRuntime {
         }
     }
 
+    /** Receive-side contract remains strict across discovery/handshake gaps;
+     * capability negotiation is still required for new outgoing wire forms. */
+    internal fun usesCommonPeerEvidence(node: String, serial: String): Boolean =
+        WearProtocol.supportsOwnershipLease(node) || peerProofs.usesCommon(node, serial)
+
     /** Strict source-bound proof for complete Direct acquisition; bare GATT
      * and old peer samples do not establish a successful activation. */
     internal fun hasFreshPeerReadingProof(serial: String, node: String, afterElapsed: Long = 0L, baseline: Long = 0L, generation: Long? = null): Boolean {
         val timeout = if (autoSwitchEnabled()) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
         return peerProofs.fresh(node, serial, afterElapsed, baseline, timeout, android.os.SystemClock.elapsedRealtime(), generation,
-            strict = WearProtocol.supportsOwnershipLease(node), cadenceMs = ownershipCadenceMs(serial))
+            strict = usesCommonPeerEvidence(node, serial), cadenceMs = ownershipCadenceMs(serial))
     }
     internal fun confirmedDirectGeneration(node: String, serial: String, generation: Long): Boolean =
         peerProofs.confirmed(node, serial, generation)
@@ -772,14 +777,14 @@ object SensorOwnershipRuntime {
 
     internal fun confirmedDirectStandDown(node: String, serial: String, generation: Long): Boolean {
         val auto = autoSwitchEnabled()
-        if (peerGone(auto) || WearProtocol.ownershipLeaseCapability(node) != false) return false
+        if (peerGone(auto) || WearProtocol.ownershipLeaseCapability(node) != false || usesCommonPeerEvidence(node, serial)) return false
         val timeout = if (auto) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
         return peerProofs.confirmedLegacyStandDown(node, serial, generation, System.currentTimeMillis(),
             PEER_STOOD_DOWN_CONFIRM_MS, timeout)
     }
 
     internal fun peerReadingProofSample(serial: String, node: String? = null): Long =
-        if (node != null && WearProtocol.supportsOwnershipLease(node)) peerProofs.watermark(node, serial)
+        if (node != null && usesCommonPeerEvidence(node, serial)) peerProofs.watermark(node, serial)
         else (if (node == null) peerReportFor(serial) else peerProofs.get(node, serial, System.currentTimeMillis()))?.lastReadingMs ?: 0L
 
     /** A phone-side return for an automatically acquired lane has no Direct
@@ -827,9 +832,10 @@ object SensorOwnershipRuntime {
         if (!Applic.isWearable && !MessageSender.outgoingAllowed()) return false
         val now = System.currentTimeMillis()
         val proof = SensorOwnershipPolicy.PeerReport(owns = report.second, lastReadingMs = report.third, receivedAtMs = now)
+        val negotiated = sourceNode?.let(WearProtocol::ownershipLeaseCapability)
         if (!peerProofs.note(sourceNode, report.first, proof, generation = generation,
-                strict = sourceNode?.let(WearProtocol::supportsOwnershipLease) == true, restored = restored,
-                cadenceMs = ownershipCadenceMs(report.first), commonStatus = commonStatus)) return false
+                strict = negotiated == true, restored = restored, cadenceMs = ownershipCadenceMs(report.first),
+                commonStatus = commonStatus, legacyStatus = negotiated == false)) return false
         val id = key(report.first)
         if (report.third > 0L) establishedLanes.add(id)
         // A historical first-acquisition fact does not replace the ordinary
@@ -889,7 +895,7 @@ object SensorOwnershipRuntime {
 
     private fun directCurrentReport(node: String, serial: String, generation: Long?, now: Long,
                                     grace: Long): SensorOwnershipPolicy.PeerReport? =
-        if (WearProtocol.supportsOwnershipLease(node))
+        if (usesCommonPeerEvidence(node, serial))
             directCurrentProof(node, serial, generation, now, android.os.SystemClock.elapsedRealtime(), grace)?.report
         else peerProofs.get(node, serial, now, grace)
 
@@ -897,13 +903,15 @@ object SensorOwnershipRuntime {
      * actual acquisition. It is not a local sample or a durable receiver write,
      * and cannot authorize a Direct generation. */
     internal fun notePeerLiveEnd(node: String, serial: String, sampleMs: Long) {
-        if (!WearProtocol.supportsAutoReadingLease(node)) return
+        val common = usesCommonPeerEvidence(node, serial)
+        if (!common && !WearProtocol.supportsAutoReadingLease(node)) return
         val now = System.currentTimeMillis()
         if (!WearLiveTimeWindow.isFresh(sampleMs, now, ownershipCadenceMs(serial))) return
-        if (!peerProofs.noteLiveEnd(node, serial, sampleMs, android.os.SystemClock.elapsedRealtime())) return
+        if (!peerProofs.noteLiveEnd(node, serial, sampleMs, android.os.SystemClock.elapsedRealtime(),
+                commonNegotiated = WearProtocol.supportsOwnershipLease(node))) return
         establishedLanes.add(key(serial))
         if ((autoSwitchEnabled() && intentFor(serial, true) == SensorOwnershipPolicy.Intent.TAKE) ||
-            (WearProtocol.supportsOwnershipLease(node) && !Applic.isWearable && WearDirectSet.effectiveNodeFor(serial) == node)
+            (common && !Applic.isWearable && WearDirectSet.effectiveNodeFor(serial) == node)
         ) executor.execute {
             runCatching { reconcile() }.onFailure { Log.stack(LOG_ID, "peer proof reconcile", it) }
         }
@@ -1117,6 +1125,7 @@ object SensorOwnershipRuntime {
     internal fun onOwnershipPeersChanged(removed: Set<String>, added: Set<String>) {
         val previouslyCommon = added.any(WearProtocol::supportsOwnershipLease)
         (removed + added).forEach { node ->
+            if (WearProtocol.supportsOwnershipLease(node)) peerProofs.establishCommon(node)
             WearProtocol.invalidateOwnershipLeaseCapability(node)
             peerProofs.resetStatusSemantics(node)
         }
@@ -1128,7 +1137,9 @@ object SensorOwnershipRuntime {
 
     /** Re-emit the current word when capability negotiation changes the
      * per-peer wire contract; do not wait for an old broadcast heartbeat. */
-    internal fun onOwnershipCapabilityChanged(node: String) {
+    internal fun onOwnershipCapabilityChanged(node: String, previouslyCommon: Boolean? = null) {
+        if (WearProtocol.supportsOwnershipLease(node)) peerProofs.establishCommon(node)
+        else if (previouslyCommon == true) peerProofs.resetStatusSemantics(node)
         ownershipOutbox.forgetNodes(setOf(node))
         if (started) executor.execute {
             runCatching {
@@ -1279,7 +1290,7 @@ object SensorOwnershipRuntime {
             // stand a collecting phone down again on an explicit negative.
             val decisionGrace = if (releaseState.isReleased(serial)) PEER_STOOD_DOWN_CONFIRM_MS else 0L
             val decisionElapsed = android.os.SystemClock.elapsedRealtime()
-            val strictDirect = globalYield && WearProtocol.supportsOwnershipLease(explicitNode!!)
+            val strictDirect = globalYield && usesCommonPeerEvidence(explicitNode!!, serial)
             val directAlreadyAuthorized = globalYield && companionEnabled && !peerGone &&
                 peerProofs.confirmed(explicitNode!!, serial, globalGeneration!!)
             val directProof = if (strictDirect && directAlreadyAuthorized)

@@ -25,6 +25,10 @@ class WearDirectSetTests {
             Applic.app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         WearDirectSetup.cancelAll()
         SensorBluetooth.gattcallbacks.clear()
+        // Independent synthetic phone sessions reuse the same sensor/node IDs;
+        // Robolectric's singleton ownership book otherwise carries the prior
+        // test's deliberately retained receipt/negotiation semantics across them.
+        peerBook().clear()
     }
     @After fun finish() { WearDirectSetup.cancelAll(); WearProtocol.resetForTest() }
 

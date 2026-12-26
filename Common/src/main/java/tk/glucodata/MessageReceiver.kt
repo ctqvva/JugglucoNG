@@ -140,7 +140,7 @@ class MessageReceiver: WearableListenerService() {
                 val knownOwnershipLease = WearProtocol.ownershipLeaseCapability(messageEvent.sourceNodeId)
                 WearProtocol.onPeerVersionReport(data, messageEvent.sourceNodeId)
                 if (knownOwnershipLease != WearProtocol.ownershipLeaseCapability(messageEvent.sourceNodeId))
-                    SensorOwnershipRuntime.onOwnershipCapabilityChanged(messageEvent.sourceNodeId)
+                    SensorOwnershipRuntime.onOwnershipCapabilityChanged(messageEvent.sourceNodeId, knownOwnershipLease)
                 if (isWearable) {
                     WearSync2.onPhoneProtocol(messageEvent.sourceNodeId, data)
                     WearSensorClaim.onRoutePeerAvailable(messageEvent.sourceNodeId)

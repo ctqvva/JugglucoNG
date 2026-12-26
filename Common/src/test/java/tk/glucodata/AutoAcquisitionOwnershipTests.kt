@@ -35,7 +35,7 @@ class AutoAcquisitionOwnershipTests {
     }
 
     private var oldHolder: SensorBluetooth? = null
-    private val source = "coupled-peer"
+    private val source get() = "coupled-peer-$suffix"
     @get:Rule val testName = TestName()
     // Robolectric can reuse singleton state; keep each test's physical sensor identity distinct.
     private val suffix get() = testName.methodName.hashCode().toUInt().toString(16)
@@ -68,10 +68,10 @@ class AutoAcquisitionOwnershipTests {
         .apply { isAccessible = true }.invoke(SensorOwnershipRuntime)
     private fun announce() = SensorOwnershipRuntime::class.java.getDeclaredMethod("announce")
         .apply { isAccessible = true }.invoke(SensorOwnershipRuntime)
-    private fun report(serial: String, owns: Boolean, sample: Long, node: String = source) {
+    private fun report(serial: String, owns: Boolean, sample: Long, node: String = source, common: Boolean = false) {
         val bytes = serial.toByteArray()
-        val payload = ByteBuffer.allocate(11 + bytes.size).put(1).put(if (owns) 1 else 0)
-            .put(bytes.size.toByte()).put(bytes).putLong(sample).array()
+        val payload = ByteBuffer.allocate(11 + bytes.size + if (common) 1 else 0).put(1).put(if (owns) 1 else 0)
+            .put(bytes.size.toByte()).put(bytes).putLong(sample).apply { if (common) put(0x43.toByte()) }.array()
         SensorOwnershipRuntime.onPeerReport(payload, node)
     }
     private fun lastAnnounced(serial: String): Pair<Boolean, Boolean>? {
@@ -190,6 +190,77 @@ class AutoAcquisitionOwnershipTests {
             markedTail(lane, sample + 60_000L)
             reconcile()
             assertTrue("new accepted source proof can restore this acquired route", cb.pauseRequested())
+            assertEquals(route, WearDirectSet.phoneIntent(source)!!.snapshot)
+        }
+    }
+
+    @Test fun acquiredDirectKeepsCadenceEvidenceThroughDiscoveryAndExplicitDowngrade() {
+        if (Applic.isWearable) return
+        park {
+            commonCapable()
+            AutoSensorSwitch.setEnabled(false)
+            val cb = add(lane, 1)
+            val sample = System.currentTimeMillis() / 1000L * 1000L - 60_000L
+            val route = directRoute(lane, sample - 60_000L)
+            assertTrue(WearDirectSet.acceptActivationProof(source, route.lanes.keys.single(), route.generation, sample))
+            assertTrue(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            reconcile()
+            assertTrue(cb.pauseRequested())
+            // Discovery loses the selected watch; with Auto off, the route
+            // is still desired and only its actual reading lease may expire.
+            SensorOwnershipRuntime.onOwnershipPeersChanged(setOf(source), emptySet())
+            assertNull(WearProtocol.ownershipLeaseCapability(source))
+            advance(121)
+            reconcile()
+            assertFalse("unknown capability cannot retroactively lengthen the established cadence lease", cb.pauseRequested())
+            assertEquals(route, WearDirectSet.phoneIntent(source)!!.snapshot)
+            SensorOwnershipRuntime.onOwnershipPeersChanged(emptySet(), setOf(source))
+            report(lane, true, sample)
+            reconcile()
+            assertFalse("same old status cannot renew a common lease during rediscovery", cb.pauseRequested())
+            markedTail(lane, sample + 60_000L)
+            reconcile()
+            assertTrue("actual advancing source proof remains usable during negotiation", cb.pauseRequested())
+            advance(121)
+            reconcile()
+            assertFalse(cb.pauseRequested())
+            report(lane, true, sample + 60_000L)
+            WearProtocol.onPeerVersionReport("v:1\n${WearDirectSet.CAPABILITY}".toByteArray(), source)
+            reconcile()
+            assertFalse("an older handshake cannot reinterpret a cached report as new legacy contact", cb.pauseRequested())
+            report(lane, true, sample + 60_000L)
+            reconcile()
+            assertTrue("fresh post-handshake status restores the genuinely old peer's contract", cb.pauseRequested())
+            advance(121)
+            report(lane, true, sample + 60_000L)
+            reconcile()
+            assertTrue(cb.pauseRequested())
+            assertEquals(route, WearDirectSet.phoneIntent(source)!!.snapshot)
+        }
+    }
+
+    @Test fun commonStatusMarkerDeterminesFirstProofInterpretationBeforeHandshake() {
+        if (Applic.isWearable) return
+        park {
+            AutoSensorSwitch.setEnabled(false)
+            val cb = add(lane, 1)
+            val sample = System.currentTimeMillis() / 1000L * 1000L - 60_000L
+            val route = directRoute(lane, sample - 60_000L)
+            assertNull(WearProtocol.ownershipLeaseCapability(source))
+            report(lane, false, sample, common = true)
+            assertFalse(SensorOwnershipRuntime.confirmedDirectGeneration(source, lane, route.generation))
+            assertFalse(SensorOwnershipRuntime.hasFreshPeerReadingProof(lane, source))
+            val id = route.lanes.keys.single()
+            assertTrue(WearDirectSet.acceptActivationProof(source, id, route.generation, sample))
+            assertEquals(sample, WearDirectSet.phoneIntent(source)!!.provedSamples[id])
+            assertTrue(SensorOwnershipRuntime.confirmedDirectGeneration(source, lane, route.generation))
+            assertFalse("tagged acquisition fact cannot revive a marked negative during negotiation", SensorOwnershipRuntime.hasFreshPeerReadingProof(lane, source))
+            assertTrue(WearDirectSet.recordActivationProof(source, WearDirectSet.phoneIntent(source)!!))
+            reconcile()
+            assertFalse(cb.pauseRequested())
+            markedTail(lane, sample + 60_000L)
+            reconcile()
+            assertTrue("marker established common evidence, not route authority", cb.pauseRequested())
             assertEquals(route, WearDirectSet.phoneIntent(source)!!.snapshot)
         }
     }
@@ -403,7 +474,7 @@ class AutoAcquisitionOwnershipTests {
             WearProtocol.onPeerVersionReport(olderHandshake, source)
             assertFalse("pre-rediscovery stale negative cannot revoke after a downgrade handshake",
                 SensorOwnershipRuntime.confirmedDirectStandDown(source, lane, route.generation))
-            book.note(source, lane, SensorOwnershipPolicy.PeerReport(false, sample, now - 16_000L))
+            book.note(source, lane, SensorOwnershipPolicy.PeerReport(false, sample, now - 16_000L), legacyStatus = true)
             assertTrue("a newly acknowledged old peer's ordinary status keeps the legacy contract",
                 SensorOwnershipRuntime.confirmedDirectStandDown(source, lane, route.generation))
             assertTrue(WearDirectSet.abortOnPhoneFallback(source, lane, route.generation, true))
