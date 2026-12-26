@@ -36,6 +36,8 @@ class WearSurfaceRefreshTests {
         companion object {
             var primary: String? = null
             var sensors: Array<String> = emptyArray()
+            val history = mutableMapOf<String, LongArray>()
+            @JvmStatic @Implementation fun getGlucoseHistoryForSensor(id: String, start: Long): LongArray? = history[id]
             @JvmStatic @Implementation fun getSoundType() = 0
             @JvmStatic @Implementation fun lastsensorname(): String? = primary
             @JvmStatic @Implementation fun activeSensors(): Array<String> = sensors
@@ -166,6 +168,7 @@ class WearSurfaceRefreshTests {
     }
 
     @Test
+    @Config(shadows = [NativeInputs::class, AutoOwnershipTransportTests.Transport::class, AutoAcquisitionOwnershipTests.CompanionOn::class])
     fun acceptedSecondaryDispatchQueuesTailButMirroredCallbackDoesNotDriveAlarmsOrTail() {
         val primary = "TAILPRIMARY"
         val secondary = "TAILSECONDARY"
@@ -189,7 +192,11 @@ class WearSurfaceRefreshTests {
         val savedReading = lastReadings[key]
         Applic.app = RuntimeEnvironment.getApplication() as TestApplication
         NativeInputs.primary = primary
-        NativeInputs.sensors = arrayOf(primary, secondary, mirror)
+        // Native discovery reflects its own roster, not the set of locally accepted lanes.
+        NativeInputs.sensors = arrayOf(primary, mirror)
+        NativeInputs.history[primary] = longArrayOf(now / 1000L - 60L, 950L, 900L)
+        NativeInputs.history[secondary] = longArrayOf(now / 1000L, 1250L, 1100L)
+        AutoOwnershipTransportTests.Transport.chunks.clear()
         SensorBluetooth.gattcallbacks.add(callback)
         SensorIdentity.invalidateCaches()
         WearSync2.clearPendingSealSyncForTests()
@@ -197,6 +204,9 @@ class WearSurfaceRefreshTests {
             val sender = MessageSender(RuntimeEnvironment.getApplication())
             sender.nodes = null
             senderField.set(null, sender)
+            MessageSender.noteWearHistoryRequester("test-phone")
+            assertFalse("a live peer is reachable", MessageSender.historyPeerUnreachable())
+            assertTrue("sender installed", MessageSender.getMessageSender() === sender)
             SuperGattCallback.glucosealarms = object : GlucoseAlarmHandler {
                 override fun handlealarm() = fail("Secondary must not handle an alarm")
                 override fun setLossAlarm() = fail("Secondary must not set loss alarm")
@@ -206,11 +216,29 @@ class WearSurfaceRefreshTests {
             // The previously observed local receipt avoids triggering async routing
             // reconciliation in the fixture; the new receipt uses the real policy.
             SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
-            SensorOwnershipRuntime.noteLocalReading(secondary, now)
+            assertTrue("advancing source receipt", SensorOwnershipRuntime.noteLocalReading(secondary, now))
+            assertTrue("retained receipt", SensorOwnershipRuntime.hasRecentLocalReadingAtWireTime(secondary, now / 1000L, 90_000L))
             assertTrue(SensorOwnershipRuntime.readsLocally(secondary))
             assertEquals(primary, SensorIdentity.resolveLiveMainSensor(secondary))
             SuperGattCallback.dowithglucose(secondary, 125, 125f, 0f, 0, now, 0L, 330_000L, 0)
             assertEquals(now / 1000L, WearSync2.lastTailOfferForTests(secondary))
+
+            val sync = WearSync2::class.java.getDeclaredField("executor").apply { isAccessible = true }
+                .get(WearSync2) as java.util.concurrent.ScheduledExecutorService
+            sync.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            val chunks = AutoOwnershipTransportTests.Transport.chunks.associate { bytes ->
+                val buf = java.nio.ByteBuffer.wrap(bytes)
+                buf.get() // version
+                val flags = buf.get().toInt()
+                val count = buf.short.toInt()
+                val id = ByteArray(buf.get().toInt() and 0xff).also { buf.get(it) }.decodeToString()
+                id to listOf(flags.toLong() and 16L, count.toLong(), buf.long, buf.int.toLong(), buf.int.toLong())
+            }
+            assertEquals("Do not change fallback selection on older receivers", listOf(primary, secondary), chunks.keys.toList())
+            assertEquals("Primary history still travels without a false live receipt",
+                listOf(0L, 1L, now / 1000L - 60L, 950L, 900L), chunks[primary])
+            assertEquals("The secondary that woke the link must travel as the exact accepted live end",
+                listOf(16L, 1L, now / 1000L, 1250L, 1100L), chunks[secondary])
 
             assertFalse(SensorOwnershipRuntime.readsLocally(mirror))
             SuperGattCallback.dowithglucose(mirror, 120, 120f, 0f, 0, now, 0L, 330_000L, 0)
@@ -228,6 +256,7 @@ class WearSurfaceRefreshTests {
             assertEquals(skewed / 1000L, WearSync2.lastTailOfferForTests(secondary))
         } finally {
             senderField.set(null, savedSender)
+            NativeInputs.history.clear()
             SuperGattCallback.glucosealarms = savedAlarms
             SensorBluetooth.gattcallbacks.remove(callback)
             if (savedReceipt == null) receipts.remove(key) else receipts[key] = savedReceipt

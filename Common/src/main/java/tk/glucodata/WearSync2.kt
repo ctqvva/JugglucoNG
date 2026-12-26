@@ -87,7 +87,7 @@ object WearSync2 {
     private var lastDeepAttemptMs = 0L
     private val pendingSealSyncFromSec = AtomicLong(Long.MAX_VALUE)
     private val sealSyncScheduled = AtomicBoolean(false)
-    private val liveTailQueue = WearTailPushCoalescer(PUSH_THROTTLE_MS)
+    private val liveTailQueue = WearTailPushCoalescer(PUSH_THROTTLE_MS, MAX_SERVED_SENSORS)
     private val watchLiveReceipts = WearLiveReadingReceipts { serial ->
         (SensorIdentity.canonicalSensorId(serial) ?: serial).lowercase(java.util.Locale.ROOT)
     }
@@ -115,7 +115,7 @@ object WearSync2 {
         // can still receive live readings when capability discovery is empty.
         if (MessageSender.getMessageSender() == null || MessageSender.historyPeerUnreachable()) return
         val delay = liveTailQueue.offer(
-            tailSensorKey(id), sampleMs, System.currentTimeMillis(), SystemClock.elapsedRealtime(),
+            (SensorIdentity.canonicalSensorId(id) ?: id), sampleMs, System.currentTimeMillis(), SystemClock.elapsedRealtime(),
             minOf(Notify.glucosetimeout, TAIL_TRIPLES * 60_000L),
         ) ?: return
         scheduleLiveTail(delay)
@@ -133,23 +133,20 @@ object WearSync2 {
         pushTail(id, sampleMs)
     }
 
-    private fun tailSensorKey(serial: String): String =
-        (SensorIdentity.canonicalSensorId(serial) ?: serial).lowercase(java.util.Locale.ROOT)
-
     private fun scheduleLiveTail(delayMs: Long) {
         executor.schedule({
             val wake = liveTailQueue.wake(SystemClock.elapsedRealtime())
-            if (wake.send) sendLiveTail()
+            if (wake.sensors.isNotEmpty()) sendLiveTail(wake.sensors)
             wake.delayMs?.let(::scheduleLiveTail)
         }, delayMs, TimeUnit.MILLISECONDS)
     }
 
-    private fun sendLiveTail() {
+    private fun sendLiveTail(offered: List<String>) {
         if (MessageSender.historyPeerUnreachable()) return
-        runCatching { serveSince(tailStartSec(), liveTail = true) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
+        runCatching { serveSince(tailStartSec(), liveTail = true, offered = offered) }.onFailure { Log.stack(LOG_ID, "pushTail", it) }
     }
 
-    internal fun lastTailOfferForTests(serial: String): Long = liveTailQueue.lastOfferForTests(tailSensorKey(serial))
+    internal fun lastTailOfferForTests(serial: String): Long = liveTailQueue.lastOfferForTests(SensorIdentity.canonicalSensorId(serial) ?: serial)
 
     /** Tell the watch a sensor was removed on the phone. */
     @JvmStatic
@@ -417,13 +414,14 @@ object WearSync2 {
      * one happened to be the stale one, the watch sat on an hour-old reading
      * while the live sensor was never mentioned.
      */
-    private fun serveSerials(includeWarmupICan: Boolean = false): List<String> {
-        val seen = HashSet<String>()
-        val out = ArrayList<String>()
-        fun add(candidate: String?) {
-            val serial = candidate?.trim()?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return
+    private fun serveSerials(includeWarmupICan: Boolean = false, offered: List<String> = emptyList()): List<String> {
+        val byKey = LinkedHashMap<String, String>()
+        fun add(candidate: String?): String? {
+            val serial = candidate?.trim()?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return null
             val canonical = SensorIdentity.canonicalSensorId(serial) ?: serial
-            if (seen.add(canonical.lowercase())) out.add(canonical)
+            val key = canonical.lowercase(java.util.Locale.ROOT)
+            byKey.putIfAbsent(key, canonical)
+            return key
         }
         runCatching { SensorIdentity.resolveMainSensor() }.getOrNull()?.let(::add)
         runCatching { Natives.activeSensors() }.getOrNull()?.forEach(::add)
@@ -433,7 +431,14 @@ object WearSync2 {
             // has lifecycle metadata to share, without making up a reading.
             SensorBluetooth.mygatts().filter { it is ICanHealthDriver }.forEach { add(it.SerialNumber) }
         }
-        return out.take(MAX_SERVED_SENSORS)
+        if (offered.isEmpty()) return byKey.values.take(MAX_SERVED_SENSORS)
+        // Reserve capacity for exactly the lanes whose accepted events woke us;
+        // their durable history need not appear in the native active roster.
+        // Keep normal wire order for included roster lanes: legacy receivers can
+        // adopt the first sensor when they don't have a selection yet.
+        val requested = offered.filterNot(::isRemovedForRepair).mapNotNull(::add)
+        val selected = (requested + byKey.keys).distinct().take(MAX_SERVED_SENSORS).toSet()
+        return byKey.filterKeys { it in selected }.values.toList()
     }
 
     private fun repairSerials(window: WearHistoryRepair.Window): List<String> =
@@ -470,10 +475,10 @@ object WearSync2 {
     }
 
     private fun serveSince(
-        fromSec: Long, allowTailInterleave: Boolean = false, liveTail: Boolean = false,
+        fromSec: Long, allowTailInterleave: Boolean = false, liveTail: Boolean = false, offered: List<String> = emptyList(),
     ): Boolean {
         if (!wearCompanionEnabled()) return false
-        val serials = serveSerials(includeWarmupICan = true)
+        val serials = serveSerials(includeWarmupICan = true, offered = offered)
         if (serials.isEmpty()) return true
         var allCompleted = true
         serials.forEach { serial ->
@@ -601,8 +606,9 @@ object WearSync2 {
             }
             chunks++
             index += count
-            if (allowTailInterleave && !final && liveTailQueue.takeReady(SystemClock.elapsedRealtime())) {
-                sendLiveTail()
+            if (allowTailInterleave && !final) {
+                val ready = liveTailQueue.takeReady(SystemClock.elapsedRealtime())
+                if (ready.isNotEmpty()) sendLiveTail(ready)
             }
         }
         if (repair == null) {
