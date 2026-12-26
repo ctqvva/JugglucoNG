@@ -8,6 +8,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 source = (root / 'Common/src/dex/java/tk/glucodata/DexGattCallback.java').read_text()
 roster_source = (root / 'Common/src/main/java/tk/glucodata/SensorBluetooth.java').read_text()
+base = (root / 'Common/src/main/java/tk/glucodata/SuperGattCallback.java').read_text()
 slot_source = (root / 'Common/src/main/java/tk/glucodata/DexcomBluetoothSlot.java').read_text()
 # The real slot store, compiled against the fake preferences below.
 slot_class = re.sub(r'^(package|import) [^\n]*\n', '', slot_source, flags=re.M)
@@ -134,6 +135,8 @@ class SuperGattCallback {
     static CountDownLatch publicationEntered,publicationContinue;
     synchronized void free(){setPause(true);close();dataptr=0;}
     boolean acceptConnectionAttemptCallback(BluetoothGatt g,int state){return g==mBluetoothGatt&&!stop;}
+    boolean connectPending;
+    // PRODUCTION_QUIESCENCE
     void noteFirstGattCallback(String s,BluetoothGatt g){}
     void disconnect(){disconnects++;}
     void bonded(){}void getdatacmd(){dataCommands++;}void disablenotification(BluetoothGatt g,BluetoothGattCharacteristic c){}
@@ -143,7 +146,7 @@ class SuperGattCallback {
     static boolean dexKnownSensor(long p){return true;} static boolean getalarmclock(){return alarmClock;}
     static PendingIntent getBroadcast(Context c,int id,Intent i,int flags){return new PendingIntent(i.action);}
 }
-class BluetoothProfile {static final int STATE_CONNECTED=2,STATE_DISCONNECTED=0;}
+class BluetoothProfile {static final int STATE_CONNECTED=2,STATE_CONNECTING=1,STATE_DISCONNECTED=0;}
 class BluetoothDevice {static final int BOND_BONDING=11;String name;boolean denyConnect;int getBondState(){return 12;}boolean createBond(){return true;}String getName(){if(denyConnect)throw new SecurityException("no BLUETOOTH_CONNECT");return name;}}
 class BluetoothGatt {static final int GATT_CONNECTION_TIMEOUT=147,GATT_SUCCESS=0;BluetoothDevice getDevice(){return new BluetoothDevice();}int discoveries;boolean discoveryResult=true;boolean discoverServices(){if(!Thread.holdsLock(PowerManager.owner))throw new AssertionError("discovery outside callback monitor");discoveries++;return discoveryResult;}}
 class BluetoothGattCharacteristic {static final int WRITE_TYPE_DEFAULT=2;void setWriteType(int t){}UUID getUuid(){return UUID.randomUUID();}}
@@ -151,7 +154,7 @@ class BluetoothGattDescriptor {BluetoothGattCharacteristic characteristic;Blueto
 class Build {static class VERSION {static int SDK_INT=36;}static class VERSION_CODES {static int M=23,P=28,S=31,TIRAMISU=33;}}
 class android {static class os {static class Build extends tk.glucodata.Build {}}}
 class CloneSensorRegistry {static boolean clone;static boolean isCloneSensor(String s){return clone;}}
-class SensorOwnershipRuntime {static boolean blocked;static boolean blocksLocalConnection(String s){return blocked;}}
+class SensorOwnershipRuntime {static boolean blocked;static boolean blocksLocalConnection(String s){return blocked;}static void onSourceTransportQuiescenceChanged(String s){}}
 class Natives {
     static String stored="F0:00:00:00:00:01";
     static long lastGlucose=-1;static boolean aesSuccess=true;static int resets;
@@ -722,6 +725,10 @@ public class DexGattCallback extends SuperGattCallback {
 with tempfile.TemporaryDirectory(prefix='dexcom-connect-') as directory:
     directory = Path(directory)
     java = directory / 'DexGattCallback.java'
-    java.write_text(body)
-    subprocess.run(['javac', '-d', str(directory), str(java)], check=True)
+    quiescence = base[base.index('private final GattApplicationQuiescence<BluetoothGatt>'):base.index('private volatile boolean connectPending')]
+    quiescence += '\n'.join(method(signature, base) for signature in [
+        'protected final synchronized void observeApplicationTransportState(', 'private void publishApplicationQuiescence('])
+    java.write_text(body.replace('// PRODUCTION_QUIESCENCE', quiescence))
+    subprocess.run(['javac', '-d', str(directory), str(java),
+                    str(root / 'Common/src/main/java/tk/glucodata/GattApplicationQuiescence.java')], check=True)
     subprocess.run(['java', '-cp', str(directory), 'tk.glucodata.DexGattCallback'], check=True)

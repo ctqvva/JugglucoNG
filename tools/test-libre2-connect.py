@@ -37,6 +37,7 @@ base_methods = '\n'.join(method(base, signature) for signature in [
     'private synchronized void clearPendingConnect(',
     'public final synchronized void closeGattTransport(', 'public synchronized void disconnect(',
     'public synchronized void setPause(', 'public void onConnectionStateChange(',
+    'protected final synchronized void observeApplicationTransportState(', 'private void publishApplicationQuiescence(',
     'public void close()', 'protected void onClosingGattTransport(', 'protected boolean useAutoConnect(',
     'protected void onConnectionAttemptTimeout(',
     'public final boolean hasLocallyConnectedGatt(',
@@ -107,7 +108,7 @@ class SuperGattCallback {
         boolean enabled=true; boolean bluetoothIsEnabled(){return enabled;} void scanStarter(int delay){}
     }
     static class CloneSensorRegistry { static boolean clone; static boolean isCloneSensor(String s){return clone;} }
-    static class SensorOwnershipRuntime { static boolean blocked; static boolean blocksLocalConnection(String s){return blocked;} }
+    static class SensorOwnershipRuntime { static boolean blocked; static boolean blocksLocalConnection(String s){return blocked;} static void onSourceTransportQuiescenceChanged(String s){} }
     static class WearSensorClaim { static int releases; static void onLocalGattDisconnected(String s){releases++;} }
     static class Natives { static int resets; static void resetbluetooth(long ptr){resets++;} static long lastglucosetime(){return 0L;} static String lastsensorname(){return "synthetic";} }
     static class SensorIdentity { static boolean matches(String a,String b){return a!=null&&a.equals(b);} }
@@ -195,6 +196,7 @@ class SuperGattCallback {
     void disablenotification(BluetoothGatt g,BluetoothGattCharacteristic c){}
     static void check(boolean b,String message){if(!b)throw new AssertionError(message);}
 '''
+java += field(base, 'private final GattApplicationQuiescence<BluetoothGatt>', 'private volatile ApplicationReleaseSnapshot applicationReleaseSnapshot;')
 java += field(base, 'private final GattConnectDeadline<BluetoothGatt> connectDeadline', '}, this::connectionAttemptExpired);')
 java += field(base, 'private static final long RSSI_CALLBACK_TIMEOUT_MS', ';')
 java += field(base, 'private static final RssiReadQueue<BluetoothGatt> rssiReads', 'TimeUnit.MILLISECONDS));')
@@ -561,9 +563,10 @@ with tempfile.TemporaryDirectory(prefix='libre2-connect-') as directory:
     (directory / 'Libre2GattCallback.java').write_text(java)
     (directory / 'BluetoothProfile.java').write_text(
         'package android.bluetooth; public class BluetoothProfile {'
-        'public static final int STATE_CONNECTED=2,STATE_DISCONNECTED=0;}')
+        'public static final int STATE_CONNECTED=2,STATE_CONNECTING=1,STATE_DISCONNECTED=0;}')
     subprocess.run(['javac', '-d', str(directory), str(directory / 'Libre2GattCallback.java'),
                     str(directory / 'BluetoothProfile.java'),
+                    str(root / 'Common/src/main/java/tk/glucodata/GattApplicationQuiescence.java'),
                     str(root / 'Common/src/main/java/tk/glucodata/GattConnectDeadline.java'),
                     str(root / 'Common/src/main/java/tk/glucodata/RssiReadQueue.java')], check=True)
     subprocess.run(['java', '-cp', str(directory), 'tk.glucodata.Libre2GattCallback'], check=True)

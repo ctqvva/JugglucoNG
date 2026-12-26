@@ -26,6 +26,7 @@ import android.bluetooth.BluetoothGatt;
 import android.bluetooth.BluetoothGattCallback;
 import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.BluetoothGattDescriptor;
+import android.bluetooth.BluetoothProfile;
 import android.bluetooth.le.ScanResult;
 import android.content.Context;
 import android.content.Intent;
@@ -107,6 +108,15 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     long foundtime = 0L;
     protected volatile BluetoothGatt mBluetoothGatt;
     private volatile BluetoothGatt locallyConnectedGatt;
+    // Serialised by this callback's monitor, including actual connectGatt and retirement.
+    private final GattApplicationQuiescence<BluetoothGatt> applicationQuiescence = new GattApplicationQuiescence<>();
+    // Publish only completed application-release evidence. Arbitration polls
+    // without waiting for the driver monitor or a Bluetooth call to return.
+    private static final class ApplicationReleaseSnapshot {
+        final BluetoothGatt current;
+        ApplicationReleaseSnapshot(BluetoothGatt current) { this.current = current; }
+    }
+    private volatile ApplicationReleaseSnapshot applicationReleaseSnapshot;
     private volatile boolean connectPending = false;
     private volatile ScheduledFuture<?> pendingConnectFuture = null;
     /** connectGatt() timestamp of the attempt now in flight, cleared by the first callback the
@@ -179,6 +189,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
 
     @Override
     public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
+        observeApplicationTransportState(gatt, newState);
         if (newState == android.bluetooth.BluetoothProfile.STATE_CONNECTED) {
             locallyConnectedGatt = gatt;
         } else if (newState == android.bluetooth.BluetoothProfile.STATE_DISCONNECTED
@@ -186,6 +197,72 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
             locallyConnectedGatt = null;
             WearSensorClaim.onLocalGattDisconnected(SerialNumber);
         }
+    }
+
+    /** Every physical driver's Android connection callback calls this before
+     * its own stale/paused dispatch guards. The existing driver's connected
+     * state and protocol cleanup remain independently owned by that driver. */
+    protected final synchronized void observeApplicationTransportState(BluetoothGatt gatt, int state) {
+        applicationReleaseSnapshot = null;
+        final boolean changed = applicationQuiescence.observe(mBluetoothGatt, gatt,
+                state == BluetoothProfile.STATE_DISCONNECTED,
+                state == BluetoothProfile.STATE_CONNECTED || state == BluetoothProfile.STATE_CONNECTING);
+        publishApplicationQuiescence();
+        if (changed) SensorOwnershipRuntime.onSourceTransportQuiescenceChanged(SerialNumber);
+    }
+
+    /** Shared acquisition gate for the few drivers that reuse an Android GATT
+     * client rather than scheduling connectGatt(). Check under the same monitor
+     * as setPause and source application release. */
+    protected final synchronized boolean reconnectCurrentGatt(BluetoothGatt gatt) {
+        if (gatt == null || gatt != mBluetoothGatt || stop || retired
+                || CloneSensorRegistry.isCloneSensor(SerialNumber)
+                || SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)) return false;
+        applicationReleaseSnapshot = null;
+        applicationQuiescence.connectionStarting(gatt);
+        return gatt.connect();
+    }
+
+    /** Driver-owned non-GATT work (for example a private advertisement scan).
+     * Ordinary shared scan dispatch and queued connectGatt already check the
+     * lane's release gate. Never stop another sensor's shared scan. */
+    protected void quiesceAuxiliaryAcquisition() { }
+
+    /** Called after arbitration closes the lane's logical connection/receipt
+     * gate. Pause and cancel work first, then use the driver's normal
+     * nonterminal disconnect path. Completion is queried separately. */
+    public final synchronized void beginApplicationRelease() {
+        applicationReleaseSnapshot = null;
+        applicationQuiescence.begin(mBluetoothGatt, !stop);
+        try {
+            setPause(true);
+            quiesceAuxiliaryAcquisition();
+            disconnect();
+            applicationQuiescence.localWorkQuiesced();
+        } finally {
+            publishApplicationQuiescence();
+        }
+    }
+
+    /** Called under this callback's monitor, including from terminal callbacks. */
+    private void publishApplicationQuiescence() {
+        final BluetoothGatt current = mBluetoothGatt;
+        applicationReleaseSnapshot = applicationQuiescence.ready(current, stop, connectPending)
+                ? new ApplicationReleaseSnapshot(current) : null;
+    }
+
+    public final boolean applicationReleaseComplete() {
+        final ApplicationReleaseSnapshot evidence = applicationReleaseSnapshot;
+        final BluetoothGatt current = mBluetoothGatt;
+        return evidence != null && stop && !connectPending
+                && (current == null || current == evidence.current)
+                && evidence == applicationReleaseSnapshot;
+    }
+
+    /** Clear this release's evidence and restore only a pause it introduced. */
+    public final synchronized boolean finishApplicationRelease() {
+        applicationReleaseSnapshot = null;
+        return applicationQuiescence.ownsPauseAndEnd();
     }
 
     /**
@@ -281,6 +358,10 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
 
     public synchronized void setPause(boolean pause) {
         if (!pause && retired) return;
+        if (!pause) {
+            applicationReleaseSnapshot = null;
+            applicationQuiescence.ownsPauseAndEnd();
+        }
         this.stop = pause;
         if (pause) {
             connectDeadline.cancel();
@@ -1637,6 +1718,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
     /** Close only the current Android GATT transport, without invoking a
      * managed driver's terminal close override. */
     public final synchronized void closeGattTransport() {
+        applicationReleaseSnapshot = null;
         connectDeadline.cancel();
         clearPendingConnect();
         {
@@ -1649,14 +1731,18 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         var tmpgatt = mBluetoothGatt;
         mBluetoothGatt = null;
         if (tmpgatt != null) {
-            onClosingGattTransport();
-            if (locallyConnectedGatt == tmpgatt) {
-                locallyConnectedGatt = null;
-                WearSensorClaim.onLocalGattDisconnected(SerialNumber);
-            }
+            boolean clientClosed = false;
             try {
+                onClosingGattTransport();
+                if (locallyConnectedGatt == tmpgatt) {
+                    locallyConnectedGatt = null;
+                    WearSensorClaim.onLocalGattDisconnected(SerialNumber);
+                }
                 try { tmpgatt.disconnect(); }
-                finally { tmpgatt.close(); }
+                finally {
+                    tmpgatt.close();
+                    clientClosed = true;
+                }
             } catch (Throwable se) {
                 var mess = se.getMessage();
                 mess = mess == null ? "" : mess;
@@ -1665,6 +1751,10 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                         : mess);
                 Applic.Toaster(uit);
                 Log.stack(LOG_ID, SerialNumber + " " + "BluetoothGatt.close()", se);
+            } finally {
+                final boolean changed = applicationQuiescence.retired(tmpgatt, clientClosed);
+                publishApplicationQuiescence();
+                if (changed) SensorOwnershipRuntime.onSourceTransportQuiescenceChanged(SerialNumber);
             }
         } else {
             {
@@ -1674,6 +1764,7 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
                 ;
             }
             ;
+            publishApplicationQuiescence();
         }
 
     }

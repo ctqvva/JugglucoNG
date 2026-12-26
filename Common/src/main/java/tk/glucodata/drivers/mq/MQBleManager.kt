@@ -799,6 +799,7 @@ class MQBleManager(
     }
 
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        observeApplicationTransportState(gatt, newState)
         if (gatt !== mBluetoothGatt) return
         noteFirstGattCallback("onConnectionStateChange", gatt)
         super.onConnectionStateChange(gatt, status, newState)

@@ -408,6 +408,7 @@ class SibionicsGs3BleManager(
     // ---- GATT callbacks ----
 
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        observeApplicationTransportState(gatt, newState)
         noteFirstGattCallback("onConnectionStateChange", gatt)
         super.onConnectionStateChange(gatt, status, newState)
         if (isCurrentGatt(gatt)) {

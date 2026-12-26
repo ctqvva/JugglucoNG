@@ -984,6 +984,7 @@ class SibionicsBleManager(
 
     @Synchronized
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        observeApplicationTransportState(gatt, newState)
         // SuperGattCallback assigns the GATT returned by connectGatt under this same
         // monitor. Only that attempt may alter shared ownership or notification proof.
         if (gatt === mBluetoothGatt && gatt !in retiredGatts) {

@@ -69,6 +69,7 @@ class AiDexStaleGattWiringTests {
     fun connectionStateChangesUseTheSerializedIdentityGuardBeforeBookkeeping() {
         assertTrue(manager.contains(
             "override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) { " +
+                "observeApplicationTransportState(gatt, newState) " +
                 "if (!gattCallbacks.runIfCurrent(gatt) { handleConnectionStateChange(gatt, status, newState) })",
         ))
     }

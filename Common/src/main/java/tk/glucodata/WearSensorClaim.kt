@@ -184,21 +184,27 @@ object WearSensorClaim {
     internal fun onRouteMessage(nodeId: String, data: ByteArray?): Boolean? {
         if (!Applic.isWearable || nodeId.isBlank()) return null
         if (WearDirectSet.isFrame(data)) { WearDirectSet.watchApply(nodeId, data); return null }
+        val route = WearRouteProtocol.decodeCommand(data)
+        val legacy = if (route == null) WearRouteProtocol.decodeLegacyCommand(data) ?: return null else null
+        // The global route's seen generation survives transport retirement.
+        // Reject stale legacy ON *before* clearing the modern snapshot; an old
+        // identical legacy command could otherwise restore its old ON intent.
+        val modernSeen = WearDirectSet.watchModernSeen(nodeId)
+        if (route != null && route.generation <= modernSeen || legacy == true && modernSeen > 0L) return null
         if (WearDirectSet.watchSnapshot() != null) {
-            if (WearProtocol.directSetCapability(nodeId) != false) return null
+            if (WearDirectSet.watchNode() != nodeId || WearProtocol.directSetCapability(nodeId) != false) return null
             WearDirectSet.clearWatchForLegacy(nodeId)
         }
         val shared = claimPrefs() ?: return null
-        val route = WearRouteProtocol.decodeCommand(data)
         val existing = currentRoute()?.takeIf { it.first == nodeId }?.second
         if (route == null) {
-            val legacy = WearRouteProtocol.decodeLegacyCommand(data) ?: return null
+            val command = legacy ?: return null
             // After a versioned assignment, an old unversioned packet has no
             // ordering information. Accept it only from a peer that explicitly
             // negotiated the old capability (e.g. intentional app downgrade).
             if (existing != null && WearProtocol.supportsRouteControl(nodeId) != false) return null
-            return legacy.takeIf {
-                changeDirectRequested(legacy, null) {
+            return command.takeIf {
+                changeDirectRequested(command, null) {
                     remove(KEY_ROUTE_NODE).remove(KEY_ROUTE_GENERATION).remove(KEY_ROUTE_DIRECT)
                         .remove(KEY_ROUTE_SENSOR).remove(KEY_PENDING_RETURN)
                 }

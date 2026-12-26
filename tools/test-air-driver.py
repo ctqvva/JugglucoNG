@@ -404,7 +404,9 @@ def gatt(directory):
     base = (ROOT / 'Common/src/main/java/tk/glucodata/SuperGattCallback.java').read_text()
     base_methods = '\n'.join(method(base, signature) for signature in [
         'protected final synchronized boolean acceptConnectionAttemptCallback(',
-        'public void onConnectionStateChange(', 'public final boolean hasLocallyConnectedGatt('])
+        'public void onConnectionStateChange(', 'public final boolean hasLocallyConnectedGatt(',
+        'protected final synchronized void observeApplicationTransportState(', 'private void publishApplicationQuiescence('])
+    quiescence_fields = base[base.index('private final GattApplicationQuiescence<BluetoothGatt>'):base.index('private volatile boolean connectPending')]
     air_methods = '\n'.join(method(air, signature) for signature in [
         'private boolean isCurrentGatt(', 'private synchronized void enableNotificationIfCurrent(',
         'public void onConnectionStateChange(',
@@ -419,7 +421,7 @@ package tk.glucodata;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 @interface NonNull {}
-class BluetoothProfile { static final int STATE_CONNECTED = 2, STATE_DISCONNECTED = 0; }
+class BluetoothProfile { static final int STATE_CONNECTED = 2, STATE_CONNECTING = 1, STATE_DISCONNECTED = 0; }
 class BluetoothDevice {
   int bonds, bondState;
   int getBondState() { return bondState; }
@@ -457,6 +459,7 @@ class Log {
   static void showbytes(String tag, byte[] bytes) {}
 }
 class WearSensorClaim { static int disconnects; static void onLocalGattDisconnected(String s) { ++disconnects; } }
+class SensorOwnershipRuntime { static void onSourceTransportQuiescenceChanged(String serial) {} }
 class Applic {
   static final Scheduler scheduler = new Scheduler();
   static void postDelayed(Runnable r, long delay) { scheduler.jobs.add(r); }
@@ -487,6 +490,8 @@ class SuperGattCallback extends PlatformCallback {
   void setConStatus(int status) { ++stateChanges; }
   void disconnect() {}
   void enableNotification(BluetoothGatt g, BluetoothGattCharacteristic c) { ++g.notifications; }
+  boolean connectPending;
+  // PRODUCTION_QUIESCENCE_FIELDS
   // PRODUCTION_BASE
 }
 class AirGattCallback extends SuperGattCallback {
@@ -581,8 +586,9 @@ class AirGattCallback extends SuperGattCallback {
     # The base helper spells the framework constants with their qualified name.
     base_methods = base_methods.replace('android.bluetooth.BluetoothProfile.', 'BluetoothProfile.')
     java = directory / 'AirGattCallback.java'
-    java.write_text(fixture.replace('// PRODUCTION_BASE', base_methods).replace('// PRODUCTION_AIR', air_methods))
-    run(['javac', '-d', str(directory), str(java)])
+    java.write_text(fixture.replace('// PRODUCTION_BASE', base_methods).replace('// PRODUCTION_QUIESCENCE_FIELDS', quiescence_fields).replace('// PRODUCTION_AIR', air_methods))
+    run(['javac', '-d', str(directory), str(java),
+         str(ROOT / 'Common/src/main/java/tk/glucodata/GattApplicationQuiescence.java')])
     run(['java', '-cp', str(directory), 'tk.glucodata.AirGattCallback'])
 
 

@@ -242,7 +242,10 @@ class AutoOwnershipTransportTests {
         Transport.peers = setOf(node)
         Transport.failures = false
         Transport.ready = CountDownLatch(2)
-        WearProtocol.onPeerVersionReport(WearProtocol.handshake(), node)
+        // This fixture isolates the earlier v2 steady-lease contract; actual
+        // cooperative READY/grant/revocation is covered by the dedicated tests.
+        val prior = WearProtocol.handshake().toString(Charsets.UTF_8).lineSequence().filterNot { it == "cooperative-release-1" }.joinToString("\n")
+        WearProtocol.onPeerVersionReport(prior.toByteArray(), node)
         class Driver(serial: String, private val cadence: Int) : SuperGattCallback(serial, 0L, 0) {
             override fun getReadingIntervalMinutes() = cadence
             override fun connectDevice(delay: Long): Boolean = true

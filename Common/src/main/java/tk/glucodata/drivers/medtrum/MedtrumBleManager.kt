@@ -619,6 +619,7 @@ class MedtrumBleManager(
     }
 
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        observeApplicationTransportState(gatt, newState)
         noteFirstGattCallback("onConnectionStateChange", gatt)
         // Ownership is decided before anything shared changes, the superclass included: its
         // local-connection claim would otherwise move to a retired handle. The check runs under the
