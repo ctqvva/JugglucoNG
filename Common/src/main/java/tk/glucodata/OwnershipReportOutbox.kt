@@ -2,7 +2,7 @@ package tk.glucodata
 
 /** An ownership report is a latest-state message, not a queued history item.
  * Retain a separate delivery result for each discovered node/lane. Only a
- * changed word or an overdue heartbeat starts a bounded retry series; a failed
+ * changed word, advancing lease receipt or overdue heartbeat starts a bounded retry series; a failed
  * attempt must not consume the successful-send heartbeat. Transport success is
  * not peer acquisition evidence. The supplied worker is never the arbiter. */
 internal class OwnershipReportOutbox(
@@ -11,7 +11,7 @@ internal class OwnershipReportOutbox(
     private val send: (node: String, data: ByteArray) -> Boolean,
 ) {
     private data class Target(val node: String, val lane: String)
-    private class Pending(val state: Pair<Boolean, Boolean>, var payload: ByteArray) {
+    private class Pending(val state: Pair<Boolean, Boolean>, val renewalSampleMs: Long, var payload: ByteArray) {
         var attempts = 0
         var running = true
         var deliveredAt: Long? = null
@@ -29,15 +29,16 @@ internal class OwnershipReportOutbox(
 
     @Synchronized fun clear() { entries.clear() }
 
-    @Synchronized fun offer(node: String, lane: String, state: Pair<Boolean, Boolean>, payload: ByteArray, heartbeatMs: Long) {
+    @Synchronized fun offer(node: String, lane: String, state: Pair<Boolean, Boolean>, payload: ByteArray,
+        heartbeatMs: Long, renewalSampleMs: Long = 0L) {
         val target = Target(node, lane)
         val previous = entries[target]
-        if (previous?.state == state) {
+        if (previous?.state == state && previous.renewalSampleMs == renewalSampleMs) {
             // Retry the latest timestamp even if the boolean did not change.
             previous.payload = payload
             if (previous.running || previous.deliveredAt?.let { now() - it in 0 until heartbeatMs } == true) return
         }
-        val pending = Pending(state, payload)
+        val pending = Pending(state, renewalSampleMs, payload)
         entries[target] = pending
         schedule(0) { deliver(target, pending) }
     }

@@ -539,12 +539,16 @@ object SensorOwnershipRuntime {
         // First reading since a release, or after the proof had gone stale,
         // changes what we would announce, so say so now rather than at the tick.
         val autoUnassigned = autoSwitchEnabled() && intentFor(target, true) == SensorOwnershipPolicy.Intent.TAKE
+        val peers = MessageSender.ownershipTargets()
+        val leasePeer = peers.any(WearProtocol::supportsOwnershipLease) ||
+            (autoUnassigned && peers.any(WearProtocol::supportsAutoReadingLease))
         val wasStale = previous == null || now - previous.arrivalTimeMs > PER_READING_OWNERSHIP_FRESH_MS ||
-            ((autoUnassigned || MessageSender.ownershipTargets().any(WearProtocol::supportsOwnershipLease)) &&
+            ((autoUnassigned || leasePeer) &&
                 elapsed - previous.arrivalElapsedMs !in 0L until ownershipCadenceMs(target))
         if (Applic.isWearable && canRetryLocalReadingProof(target, timestampMs))
             WearDirectSet.readingProof(target, previous?.sampleTimeMs ?: 0L, timestampMs)?.let(WearDirectSet::sendProof)
         if (wasStale) executor.execute { runCatching { announceAndReconcile() } }
+        else if (leasePeer) executor.execute { runCatching { announceOwnership(target) } }
         return true
     }
 
@@ -1044,39 +1048,37 @@ object SensorOwnershipRuntime {
         WearDirectSet.tickPhone()
     }
 
-    /**
-     * Announces ownership — but only when it has something new to say.
-     *
-     * This used to send a message per sensor every minute, from both devices,
-     * for as long as either was running. Each one wakes the peer's
-     * WearableListenerService, so a paired phone was pulled out of doze around
-     * the clock whether or not anything had changed. Nothing in the protocol
-     * needed that: the arbitration reacts to changes, and the peer-silence
-     * timeout only needs a heartbeat slow enough not to matter.
-     *
-     * A change is sent immediately; an unchanged state is repeated at
-     * [ANNOUNCE_HEARTBEAT_MS] so a peer that missed one still converges.
-     */
-    private fun announce() {
+    /** Legacy status is change/heartbeat driven. Negotiated ownership leases
+     * need each advancing accepted sample while this lane is in Direct or Auto;
+     * a steady true/true status cannot renew a remote cadence-based deadline. */
+    private fun announce() = announceOwnership(null)
+
+    private fun announceOwnership(acceptedLane: String?) {
         if (!MessageSender.outgoingAllowed()) return
         val now = System.currentTimeMillis()
         val autoSwitch = autoSwitchEnabled()
         val heartbeat = if (autoSwitch) AUTO_SWITCH_HEARTBEAT_MS else ANNOUNCE_HEARTBEAT_MS
         // The ownership outbox retries per discovered peer and lane; its serial
         // worker may wait on transport without delaying arbitration.
-        val serials = sensors()
+        val serials = if (acceptedLane == null) sensors() else listOf(acceptedLane)
         val nodes = MessageSender.ownershipTargets()
         val targeted = autoSwitch || nodes.any(WearProtocol::supportsOwnershipLease)
-        if (targeted) ownershipOutbox.retain(nodes, serials.mapTo(HashSet(), ::key))
-        else ownershipOutbox.clear()
+        if (acceptedLane == null) {
+            if (targeted) ownershipOutbox.retain(nodes, serials.mapTo(HashSet(), ::key))
+            else ownershipOutbox.clear()
+        }
         serials.forEach { serial ->
             val id = key(serial)
+            val automatic = autoSwitch && intentFor(serial, companionEnabled = true) == SensorOwnershipPolicy.Intent.TAKE
+            val directNode = if (!targeted) null else if (Applic.isWearable)
+                WearDirectSet.watchNode()?.takeIf { WearDirectSet.watchPrefers(serial) == true }
+            else WearDirectSet.effectiveNodeFor(serial)
+            if (acceptedLane != null && !automatic && directNode == null) return@forEach
             val contact = holdsSensor(serial, now)
             // All driver/identity lookups precede the final receipt snapshot.
             // The lane may have released, lost its radio, or resumed while
             // those lookups ran; neither GATT contact nor an old captured
             // receipt can make that new acquisition proven.
-            val automatic = autoSwitch && intentFor(serial, companionEnabled = true) == SensorOwnershipPolicy.Intent.TAKE
             val established = targeted && hasEstablishedLane(serial)
             val freshness = if (targeted) ownershipCadenceMs(serial) else 0L
             fun currentWord(common: Boolean, autoCapable: Boolean): LocalOwnershipWord = synchronized(receiptLock) {
@@ -1104,17 +1106,25 @@ object SensorOwnershipRuntime {
                 // receipt for a negotiated common peer. Known old peers keep
                 // their earlier contract, and each target gets a fresh snapshot.
                 nodes.forEach { node ->
-                    word = currentWord(WearProtocol.supportsOwnershipLease(node), WearProtocol.supportsAutoReadingLease(node))
-                    ownershipOutbox.offer(node, id, word.wireOwns to (word.sample > 0L), word.payload, heartbeat)
+                    val common = WearProtocol.supportsOwnershipLease(node)
+                    val autoCapable = WearProtocol.supportsAutoReadingLease(node)
+                    val renewsLease = (common && node == directNode) || (automatic && autoCapable)
+                    if (acceptedLane == null || renewsLease) {
+                        word = currentWord(common, autoCapable)
+                        val renewalSample = if (renewsLease && word.wireOwns) word.sample else 0L
+                        ownershipOutbox.offer(node, id, word.wireOwns to (word.sample > 0L), word.payload, heartbeat, renewalSample)
+                    }
                 }
-            } else if (previous != (word.owns to (word.sample > 0L)) || dueForHeartbeat) {
+            } else if (acceptedLane == null && (previous != (word.owns to (word.sample > 0L)) || dueForHeartbeat)) {
                 word = currentWord(common = false, autoCapable = false)
                 MessageSender.sendSyncMessage(WearMessagePath.SYNC2_OWN, word.payload)
             } else return@forEach
             // Observed local state (also the legacy send cache); actual
             // per-node successful-send heartbeat lives solely in its outbox.
-            lastAnnounced[id] = word.owns to (word.sample > 0L)
-            lastAnnouncedAt[id] = now
+            if (acceptedLane == null) {
+                lastAnnounced[id] = word.owns to (word.sample > 0L)
+                lastAnnouncedAt[id] = now
+            }
         }
     }
 
