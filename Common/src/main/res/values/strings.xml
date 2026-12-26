@@ -33,6 +33,15 @@
     <string name="amountsname">Amounts</string>
     <string name="amountshort">@string/amountsname</string>
     <string name="mealsname">Meals</string>
+    <string name="meal_response_before">Before meal</string>
+    <string name="meal_response_after_2h">2 hours after</string>
+    <string name="meal_response_difference">Change</string>
+    <string name="meal_response_peak">Peak</string>
+    <string name="meal_response_missing">No reading</string>
+    <string name="meal_response_not_enough">Not enough data yet — the 2-hour value appears once two hours have passed.</string>
+    <string name="meal_response_collecting">Still collecting — the peak can still change until 3 hours after the meal.</string>
+    <string name="meal_response_missing_note">No reading within 20 minutes of the meal or the 2-hour mark, so the change is not shown.</string>
+    <string name="meal_response_chart_desc">Glucose chart for the 3 hours after the meal</string>
     <string name="closename">Close</string>
     <string name="exporthelp">Saves up to the last value displayed on the screen. The beginning is the number of specified days back in time.</string>
     <string name="detect">Detect</string>

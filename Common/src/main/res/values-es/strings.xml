@@ -33,6 +33,15 @@
     <string name="amountsname">Cantidades</string>
     <string name="amountshort">@string/amountsname</string>
     <string name="mealsname">Comidas</string>
+    <string name="meal_response_before">Antes de la comida</string>
+    <string name="meal_response_after_2h">2 horas después</string>
+    <string name="meal_response_difference">Cambio</string>
+    <string name="meal_response_peak">Pico</string>
+    <string name="meal_response_missing">Sin lectura</string>
+    <string name="meal_response_not_enough">Aún no hay datos suficientes: el valor de las 2 horas aparece cuando han pasado dos horas.</string>
+    <string name="meal_response_collecting">Todavía recogiendo: el pico puede cambiar hasta 3 horas después de la comida.</string>
+    <string name="meal_response_missing_note">No hay lectura en los 20 minutos alrededor de la comida o de la marca de 2 horas, así que el cambio no se muestra.</string>
+    <string name="meal_response_chart_desc">Gráfico de glucosa de las 3 horas tras la comida</string>
     <string name="closename">Cerrar</string>
     <string name="exporthelp">Guarda hasta el último valor mostrado en pantalla. El principio es el número de días especificados hacia atrás.</string>
     <string name="detect">Detectar</string>

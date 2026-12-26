@@ -33,6 +33,15 @@
     <string name="amountsname">Суми</string>
     <string name="amountshort">@string/amountsname</string>
     <string name="mealsname">Їжа</string>
+    <string name="meal_response_before">До їжі</string>
+    <string name="meal_response_after_2h">Через 2 години</string>
+    <string name="meal_response_difference">Зміна</string>
+    <string name="meal_response_peak">Пік</string>
+    <string name="meal_response_missing">Немає вимірювання</string>
+    <string name="meal_response_not_enough">Поки недостатньо даних — значення через 2 години з’явиться, коли мине дві години.</string>
+    <string name="meal_response_collecting">Ще збирається — пік може змінюватися до 3 годин після їжі.</string>
+    <string name="meal_response_missing_note">Немає вимірювання в межах 20 хвилин від їжі або позначки 2 годин, тому зміну не показано.</string>
+    <string name="meal_response_chart_desc">Графік глюкози за 3 години після їжі</string>
     <string name="closename">Закрити</string>
     <string name="exporthelp">Страви, збережені в html\nRest in .tsv (значення, розділені табуляцією)</string>
     <string name="detect">Виявляти</string>

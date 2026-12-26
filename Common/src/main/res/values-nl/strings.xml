@@ -35,6 +35,15 @@
     <string name="amountsname">Hoeveelheden</string>
     <string name="amountshort">Hoeveel</string>
     <string name="mealsname">Maaltijden</string>
+    <string name="meal_response_before">Voor de maaltijd</string>
+    <string name="meal_response_after_2h">2 uur later</string>
+    <string name="meal_response_difference">Verandering</string>
+    <string name="meal_response_peak">Piek</string>
+    <string name="meal_response_missing">Geen meting</string>
+    <string name="meal_response_not_enough">Nog niet genoeg gegevens — de 2-uurs waarde verschijnt zodra twee uur voorbij zijn.</string>
+    <string name="meal_response_collecting">Nog aan het verzamelen — de piek kan tot 3 uur na de maaltijd veranderen.</string>
+    <string name="meal_response_missing_note">Geen meting binnen 20 minuten rond de maaltijd of het 2-uurs punt, dus de verandering wordt niet getoond.</string>
+    <string name="meal_response_chart_desc">Glucosegrafiek van de 3 uur na de maaltijd</string>
     <string name="closename">Sluiten</string>
     <string name="exporthelp">Slaat op tot de laatste waarde die op het scherm wordt weergegeven. Het begin is het aantal opgegeven dagen terug in de tijd.</string>
     <string name="detect">Detecteer</string>

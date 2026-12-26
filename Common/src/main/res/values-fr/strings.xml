@@ -32,6 +32,15 @@
 <string name="bluetoothdisabled">Bluetooth Désactivé</string>
 <string name="amountsname">Quantités</string>
 <string name="mealsname">Repas</string>
+    <string name="meal_response_before">Avant le repas</string>
+    <string name="meal_response_after_2h">2 heures après</string>
+    <string name="meal_response_difference">Variation</string>
+    <string name="meal_response_peak">Pic</string>
+    <string name="meal_response_missing">Aucune mesure</string>
+    <string name="meal_response_not_enough">Pas encore assez de données — la valeur à 2 heures apparaît une fois deux heures écoulées.</string>
+    <string name="meal_response_collecting">Collecte en cours — le pic peut encore changer jusqu’à 3 heures après le repas.</string>
+    <string name="meal_response_missing_note">Aucune mesure dans les 20 minutes autour du repas ou du repère de 2 heures, la variation n’est donc pas affichée.</string>
+    <string name="meal_response_chart_desc">Graphique de glycémie des 3 heures après le repas</string>
 <string name="closename">Fermer</string>
 <string name="exporthelp">Repas sauvés dans html\nRest en .tsv (tab-separated values)</string>
 <string name="detect">Détecter</string>

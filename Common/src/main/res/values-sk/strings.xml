@@ -28,6 +28,15 @@
     <string name="amountsname">Množstvá</string>
     <string name="amountshort">@string/amountsname</string>
     <string name="mealsname">Jedlá</string>
+    <string name="meal_response_before">Pred jedlom</string>
+    <string name="meal_response_after_2h">Po 2 hodinách</string>
+    <string name="meal_response_difference">Rozdiel</string>
+    <string name="meal_response_peak">Vrchol</string>
+    <string name="meal_response_missing">Chýba hodnota</string>
+    <string name="meal_response_not_enough">Zatiaľ málo údajov — hodnota po 2 hodinách sa ukáže, keď uplynú dve hodiny.</string>
+    <string name="meal_response_collecting">Ešte sa zbiera — vrchol sa môže meniť až do 3 hodín po jedle.</string>
+    <string name="meal_response_missing_note">V okne 20 minút okolo jedla alebo značky 2 hodín chýba meranie, preto sa rozdiel neukazuje.</string>
+    <string name="meal_response_chart_desc">Graf glykémie za 3 hodiny po jedle</string>
     <string name="closename">Zavrieť</string>
     <string name="exporthelp">Uloží až po poslednú hodnotu zobrazenú na obrazovke. Začiatok je počet zadaných dní spätne.</string>
     <string name="detect">Zistiť</string>

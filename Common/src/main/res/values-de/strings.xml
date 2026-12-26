@@ -32,6 +32,15 @@
      <string name="bluetoothdisabled">Bluetooth deaktiviert</string>
      <string name="amountsname">Mengen</string>
      <string name="mealsname">Mahlzeiten</string>
+    <string name="meal_response_before">Vor dem Essen</string>
+    <string name="meal_response_after_2h">2 Stunden danach</string>
+    <string name="meal_response_difference">Veränderung</string>
+    <string name="meal_response_peak">Höchstwert</string>
+    <string name="meal_response_missing">Kein Messwert</string>
+    <string name="meal_response_not_enough">Noch nicht genug Daten — der 2-Stunden-Wert erscheint, sobald zwei Stunden vergangen sind.</string>
+    <string name="meal_response_collecting">Wird noch gesammelt — der Höchstwert kann sich bis 3 Stunden nach dem Essen ändern.</string>
+    <string name="meal_response_missing_note">Kein Messwert innerhalb von 20 Minuten um das Essen oder die 2-Stunden-Marke, daher wird die Veränderung nicht gezeigt.</string>
+    <string name="meal_response_chart_desc">Glukosegrafik für die 3 Stunden nach dem Essen</string>
      <string name="closename">Schließen</string>
      <string name="exporthelp">Speichert bis zum letzten auf dem Bildschirm angezeigten Wert. Der Anfang ist die Anzahl der angegebenen Tage zurück in der Zeit.</string>
      <string name="detect">Erkennen</string>

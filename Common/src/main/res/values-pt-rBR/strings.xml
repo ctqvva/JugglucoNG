@@ -34,6 +34,15 @@
 <string name="bluetoothdisabled">Bluetooth desativado</string>
 <string name="amountsname">Valores</string>
 <string name="mealsname">Refeições</string>
+    <string name="meal_response_before">Antes da refeição</string>
+    <string name="meal_response_after_2h">2 horas depois</string>
+    <string name="meal_response_difference">Variação</string>
+    <string name="meal_response_peak">Pico</string>
+    <string name="meal_response_missing">Sem leitura</string>
+    <string name="meal_response_not_enough">Ainda não há dados suficientes — o valor de 2 horas aparece quando passarem duas horas.</string>
+    <string name="meal_response_collecting">Ainda coletando — o pico pode mudar até 3 horas depois da refeição.</string>
+    <string name="meal_response_missing_note">Sem leitura nos 20 minutos em torno da refeição ou da marca de 2 horas, por isso a variação não é mostrada.</string>
+    <string name="meal_response_chart_desc">Gráfico de glicose das 3 horas após a refeição</string>
 <string name="closename">Fechar</string>
 <string name="exporthelp">Salva até o último valor exibido na tela. O início é o número de dias especificado, contado para trás.</string>
 <string name="detect">Detectar</string>

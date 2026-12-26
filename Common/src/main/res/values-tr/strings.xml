@@ -32,6 +32,15 @@
     <string name="bluetoothdisabled">Bluetooth Devre Dışı</string>
     <string name="amountsname">Miktarlar</string>
     <string name="mealsname">Yemekler</string>
+    <string name="meal_response_before">Öğünden önce</string>
+    <string name="meal_response_after_2h">2 saat sonra</string>
+    <string name="meal_response_difference">Değişim</string>
+    <string name="meal_response_peak">Tepe</string>
+    <string name="meal_response_missing">Ölçüm yok</string>
+    <string name="meal_response_not_enough">Henüz yeterli veri yok — 2 saat değeri iki saat geçince görünür.</string>
+    <string name="meal_response_collecting">Hâlâ toplanıyor — tepe, öğünden 3 saat sonrasına kadar değişebilir.</string>
+    <string name="meal_response_missing_note">Öğünün veya 2 saat işaretinin 20 dakikası içinde ölçüm yok, bu yüzden değişim gösterilmiyor.</string>
+    <string name="meal_response_chart_desc">Öğünden sonraki 3 saatin glikoz grafiği</string>
     <string name="closename">Kapat</string>
     <string name="exporthelp">Ekranda görünen son değere kadar kaydeder. Başlangıç, geçmişe doğru belirtilen gün kadardır.</string>
     <string name="detect">Belirle</string>

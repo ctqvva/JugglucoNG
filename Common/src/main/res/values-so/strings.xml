@@ -33,6 +33,15 @@
     <string name="amountsname">Qadarka</string>
     <string name="amountshort">@string/amountsname</string>
     <string name="mealsname">Cuntooyinka</string>
+    <string name="meal_response_before">Cuntada ka hor</string>
+    <string name="meal_response_after_2h">2 saacadood ka dib</string>
+    <string name="meal_response_difference">Isbeddel</string>
+    <string name="meal_response_peak">Meesha ugu sarreysa</string>
+    <string name="meal_response_missing">Akhris ma jiro</string>
+    <string name="meal_response_not_enough">Weli xog ku filan ma jirto — qiimaha 2 saacadood wuxuu soo muuqdaa marka laba saacadood dhaafaan.</string>
+    <string name="meal_response_collecting">Weli waa ururinayaa — meesha ugu sarreysa waxay isbeddeli kartaa ilaa 3 saacadood cuntada ka dib.</string>
+    <string name="meal_response_missing_note">Akhris kuma jiro 20 daqiiqo gudahood cuntada ama calaamadda 2 saacadood, sidaas darteed isbeddelka lama muujiyo.</string>
+    <string name="meal_response_chart_desc">Jaantuska gulukoosta ee 3 saacadood ee cuntada ka dib</string>
     <string name="closename">Xir</string>
     <string name="exporthelp">Waxay kaydisaa ilaa qiimihii ugu dambeeyay ee shaashadda ka muuqday. Bilowgu waa tirada maalmaha dib loogu noqonayo.</string>
     <string name="detect">Soo ogow</string>

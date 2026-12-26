@@ -28,6 +28,15 @@
     <string name="amountsname">Mennyiségek</string>
     <string name="amountshort">@string/amountsname</string>
     <string name="mealsname">Étkezések</string>
+    <string name="meal_response_before">Étkezés előtt</string>
+    <string name="meal_response_after_2h">2 órával később</string>
+    <string name="meal_response_difference">Változás</string>
+    <string name="meal_response_peak">Csúcs</string>
+    <string name="meal_response_missing">Nincs mérés</string>
+    <string name="meal_response_not_enough">Még nincs elég adat — a 2 órás érték két óra elteltével jelenik meg.</string>
+    <string name="meal_response_collecting">Még gyűlik — a csúcs az étkezés utáni 3 óráig változhat.</string>
+    <string name="meal_response_missing_note">Nincs mérés az étkezés vagy a 2 órás jel körüli 20 percben, ezért a változás nem látható.</string>
+    <string name="meal_response_chart_desc">Glükózdiagram az étkezés utáni 3 óráról</string>
     <string name="closename">Bezárás</string>
     <string name="exporthelp">A képernyőn látható utolsó értékig menti az adatokat. A kezdőpont a megadott számú nappal korábbi időpont.</string>
     <string name="detect">Felismerés</string>

@@ -100,6 +100,8 @@ import tk.glucodata.ui.journal.JournalCalculationsSettingsScreen
 import tk.glucodata.ui.journal.JournalEntryTypesSettingsScreen
 import tk.glucodata.ui.journal.JournalScreen
 import tk.glucodata.ui.journal.JournalSettingsScreen
+import tk.glucodata.ui.journal.MealDetailSheet
+import tk.glucodata.ui.journal.MealGlucoseResponses
 import tk.glucodata.ui.viewmodel.DashboardViewModel
 import tk.glucodata.ui.symbols.Symbols
 
@@ -434,8 +436,10 @@ private fun JournalRoute(
     val predictionDoseTargetMgDl by dashboardViewModel.predictionDoseTargetMgDl.collectAsStateWithLifecycle()
     val calibrations by tk.glucodata.data.calibration.CalibrationManager.calibrations.collectAsStateWithLifecycle()
     var journalEditorRequest by remember { mutableStateOf<JournalEditorRequest?>(null) }
+    var mealDetailEntryId by remember { mutableStateOf<Long?>(null) }
     var lastJournalType by rememberSaveable { mutableStateOf(JournalEntryType.INSULIN) }
     val journalGuard = tk.glucodata.ui.restricted.rememberRestrictedJournalGuard()
+    val restricted by RestrictedMode.state.collectAsStateWithLifecycle()
 
     fun openJournalEditor(
         timestamp: Long,
@@ -509,7 +513,13 @@ private fun JournalRoute(
         onJournalEntryClick = { entry ->
             if (entry.type == JournalEntryType.BLOOD_PRESSURE) return@JournalScreen
             lastJournalType = entry.type
-            journalEditorRequest = JournalEditorRequest(entry.type, entry.timestamp, entry)
+            if (entry.type == JournalEntryType.CARBS) {
+                // A meal opens its detail first; editing is one tap further,
+                // and stays behind the same restricted-mode rule as before.
+                mealDetailEntryId = entry.id
+            } else {
+                journalEditorRequest = JournalEditorRequest(entry.type, entry.timestamp, entry)
+            }
         },
         onAddJournalEntry = { timestamp, suggestedType, suggestedDisplayGlucose, suggestedAmountFraction ->
             openJournalEditor(timestamp, suggestedType, suggestedDisplayGlucose, suggestedAmountFraction)
@@ -531,6 +541,50 @@ private fun JournalRoute(
             activityChartHistory?.requestRestingHeartRateRange(startMs, endMs)
         }
     )
+
+    mealDetailEntryId?.let { entryId ->
+        // The entry as it stands now, so an edit made elsewhere is reflected
+        // and a deleted meal closes its own detail.
+        val entry = journalEntries.firstOrNull { it.id == entryId }
+        if (entry == null) {
+            LaunchedEffect(entryId) { mealDetailEntryId = null }
+        } else {
+            val window = remember(entry.timestamp) { MealGlucoseResponses.loadWindow(entry.timestamp) }
+            val mergedMealPoints by remember(window) {
+                dashboardViewModel.mergedWindowFlow(window.first, window.last)
+            }.collectAsStateWithLifecycle(initialValue = null)
+            // The detail must show the values the main chart draws, not the
+            // stored auto lane alone: resolve recorded display values,
+            // calibration and the selected raw lane the same way, and redo
+            // it when calibration or the view mode changes under the sheet.
+            val calibrationRevision by tk.glucodata.data.calibration.CalibrationManager.revision
+                .collectAsStateWithLifecycle()
+            val mealPoints = remember(mergedMealPoints, viewMode, unit, calibrationRevision) {
+                mergedMealPoints?.let { points ->
+                    MealGlucoseResponses.displayedPoints(points, viewMode, unit) { point, isRawMode ->
+                        SealedGlucoseValue.calibratedFor(
+                            point,
+                            isRawMode,
+                            point.sensorSerial?.takeIf { it.isNotBlank() },
+                        )
+                    }
+                }
+            }
+            MealDetailSheet(
+                entry = entry,
+                points = mealPoints,
+                unit = unit,
+                targetLow = targetLow,
+                targetHigh = targetHigh,
+                canEdit = restricted.canEditJournal,
+                onDismiss = { mealDetailEntryId = null },
+                onEdit = {
+                    mealDetailEntryId = null
+                    journalEditorRequest = JournalEditorRequest(entry.type, entry.timestamp, entry)
+                }
+            )
+        }
+    }
 
     journalEditorRequest?.let { request ->
         JournalEntrySheet(

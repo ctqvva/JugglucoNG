@@ -28,6 +28,15 @@
     <string name="amountsname">Хэмжээ</string>
     <string name="amountshort">@string/amountsname</string>
     <string name="mealsname">Хоол</string>
+    <string name="meal_response_before">Хоолны өмнө</string>
+    <string name="meal_response_after_2h">2 цагийн дараа</string>
+    <string name="meal_response_difference">Өөрчлөлт</string>
+    <string name="meal_response_peak">Дээд утга</string>
+    <string name="meal_response_missing">Хэмжилт алга</string>
+    <string name="meal_response_not_enough">Одоогоор хангалттай өгөгдөл алга — 2 цагийн утга хоёр цаг өнгөрсний дараа гарна.</string>
+    <string name="meal_response_collecting">Хуримтлагдаж байна — дээд утга хоолноос хойш 3 цаг хүртэл өөрчлөгдөж болно.</string>
+    <string name="meal_response_missing_note">Хоол эсвэл 2 цагийн тэмдэглэгээнээс 20 минутын дотор хэмжилт алга тул өөрчлөлтийг харуулахгүй.</string>
+    <string name="meal_response_chart_desc">Хоолноос хойших 3 цагийн глюкозын график</string>
     <string name="closename">Хаах</string>
     <string name="exporthelp">Дэлгэц дээр харагдаж буй сүүлийн утга хүртэл хадгална. Эхлэх хугацаа нь заасан хоногийн тоогоор өмнөх үеэс эхэлнэ.</string>
     <string name="detect">Илрүүлэх</string>

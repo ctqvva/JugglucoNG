@@ -33,6 +33,15 @@
     <string name="amountsname">Wartości</string>
     <string name="amountshort">@string/amountsname</string>
     <string name="mealsname">Posiłki</string>
+    <string name="meal_response_before">Przed posiłkiem</string>
+    <string name="meal_response_after_2h">Po 2 godzinach</string>
+    <string name="meal_response_difference">Zmiana</string>
+    <string name="meal_response_peak">Szczyt</string>
+    <string name="meal_response_missing">Brak odczytu</string>
+    <string name="meal_response_not_enough">Za mało danych — wartość po 2 godzinach pojawi się, gdy miną dwie godziny.</string>
+    <string name="meal_response_collecting">Nadal zbieranie — szczyt może się zmieniać do 3 godzin po posiłku.</string>
+    <string name="meal_response_missing_note">Brak odczytu w ciągu 20 minut od posiłku lub znacznika 2 godzin, więc zmiana nie jest pokazywana.</string>
+    <string name="meal_response_chart_desc">Wykres glukozy z 3 godzin po posiłku</string>
     <string name="closename">Zamknij</string>
     <string name="exporthelp">Zapisuje ostatnią wartość wyświetlaną na ekranie. Początek to określona liczba dni wstecz.</string>
     <string name="detect">Wykryj</string>

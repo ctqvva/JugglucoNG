@@ -33,6 +33,15 @@
     <string name="amountsname">标签</string>
     <string name="amountshort">@string/amountsname</string>
     <string name="mealsname">餐</string>
+    <string name="meal_response_before">餐前</string>
+    <string name="meal_response_after_2h">2 小时后</string>
+    <string name="meal_response_difference">变化</string>
+    <string name="meal_response_peak">峰值</string>
+    <string name="meal_response_missing">无读数</string>
+    <string name="meal_response_not_enough">数据尚不足——两小时后将显示 2 小时值。</string>
+    <string name="meal_response_collecting">仍在收集中——峰值在餐后 3 小时内仍可能变化。</string>
+    <string name="meal_response_missing_note">餐食或 2 小时标记前后 20 分钟内无读数，因此不显示变化。</string>
+    <string name="meal_response_chart_desc">餐后 3 小时血糖图</string>
     <string name="closename">关闭</string>
     <string name="exporthelp">保存到屏幕上显示的最后一个值。开始是指定天数回退的数字。</string>
     <string name="detect">检测</string>

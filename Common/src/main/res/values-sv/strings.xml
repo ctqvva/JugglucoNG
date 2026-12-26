@@ -28,6 +28,15 @@
   <string name="amountsname">Värden</string>
   <string name="amountshort">@string/amountsname</string>
   <string name="mealsname">Måltider</string>
+    <string name="meal_response_before">Före måltiden</string>
+    <string name="meal_response_after_2h">2 timmar efter</string>
+    <string name="meal_response_difference">Förändring</string>
+    <string name="meal_response_peak">Topp</string>
+    <string name="meal_response_missing">Ingen mätning</string>
+    <string name="meal_response_not_enough">Inte tillräckligt med data än — 2-timmarsvärdet visas när två timmar har gått.</string>
+    <string name="meal_response_collecting">Samlar fortfarande — toppen kan ändras fram till 3 timmar efter måltiden.</string>
+    <string name="meal_response_missing_note">Ingen mätning inom 20 minuter från måltiden eller 2-timmarsmärket, så förändringen visas inte.</string>
+    <string name="meal_response_chart_desc">Glukosdiagram för de 3 timmarna efter måltiden</string>
   <string name="closename">Stäng</string>
   <string name="exporthelp">Sparar från angivet dagar tillbaka i tiden tills det senaste värdet som visas på skärmen</string>
   <string name="detect">Upptäck</string>
