@@ -7,6 +7,8 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONObject
 import tk.glucodata.Applic
 import tk.glucodata.Log
 import tk.glucodata.Natives
@@ -33,6 +35,8 @@ object SibionicsRegistry {
     private const val PREF_LAST_RAW_MGDL_PREFIX = "sibionics_managed_last_raw_mgdl_"
     private const val PREF_LAST_READING_TIME_PREFIX = "sibionics_managed_last_reading_time_"
     private const val PREF_ALGORITHM_STATE_PREFIX = "sibionics_managed_algorithm_state_"
+    // Receiver-local staging. Deliberately outside ManagedSensorHandoff's export namespaces.
+    private const val PREF_PENDING_HANDOFF_PREFIX = "local_pending_sibionics_handoff_v1_"
     private const val PREF_AUTO_RESET_DAYS_PREFIX = "sibionics_managed_auto_reset_days_"
     private const val PREF_RESET_POSTPONED_UNTIL_PREFIX = "sibionics_managed_reset_postponed_until_"
     private const val PREF_RESET_REMINDER_AT_PREFIX = "sibionics_managed_reset_reminder_at_"
@@ -505,6 +509,7 @@ object SibionicsRegistry {
             // missing index instead of downloading and replacing its whole history.
             // An explicit wipe still removes every piece of resumable state.
             putStringSet(PREF_SENSORS, remainingSet)
+            remove(PREF_PENDING_HANDOFF_PREFIX + id)
             if (!preserveResumeState) {
                 remove(PREF_GS1PRO_USER_ID_PREFIX + id)
                 remove(PREF_GS1PRO_SENS_PREFIX + id)
@@ -695,6 +700,172 @@ object SibionicsRegistry {
         SensorIdentity.invalidateCaches()
     }
 
+    internal data class HandoffSetup(
+        val variant: SibionicsConstants.Variant,
+        val shortCode: String,
+        val probeCode: String?,
+        val sensitivity: Float?,
+        val selection: SibionicsAlgorithmSelection,
+    )
+
+    internal data class HandoffCheckpoint(
+        val startMs: Long,
+        val nextIndex: Int,
+        val state: ByteArray?,
+        val setup: HandoffSetup,
+    ) {
+        // Warm-up provisioning can leave both the live and durable session
+        // unanchored. Only adopt the first anchor if neither has progressed.
+        fun compatibleSession(localStartMs: Long, localNextIndex: Int, persistedStartMs: Long = localStartMs): Boolean =
+            startMs > 0L && ((startMs == localStartMs && startMs == persistedStartMs) ||
+                (localStartMs <= 0L && persistedStartMs <= 0L && localNextIndex <= 1))
+
+        fun advances(localStartMs: Long, localNextIndex: Int, persistedStartMs: Long): Boolean =
+            compatibleSession(localStartMs, localNextIndex, persistedStartMs) && nextIndex > maxOf(1, localNextIndex)
+    }
+
+    // A setup import may materialize a callback before it is eligible to
+    // acquire. Keep only the identity of that incoming checkpoint in memory;
+    // an ordinary process restart of a locally persisted cursor is not a handoff.
+    private val provisionedPeerCheckpoints = ConcurrentHashMap<String, Pair<Long, Int>>()
+
+    internal fun noteProvisionedPeerCheckpoint(sensorId: String, checkpoint: HandoffCheckpoint) {
+        if (checkpoint.state != null && !checkpoint.setup.variant.usesGs1ProProtocol &&
+            !checkpoint.setup.variant.usesGs3Protocol
+        ) provisionedPeerCheckpoints[sensorId] = checkpoint.startMs to checkpoint.nextIndex
+    }
+
+    internal fun consumeProvisionedPeerCheckpoint(sensorId: String, startMs: Long, nextIndex: Int): Boolean =
+        provisionedPeerCheckpoints.remove(sensorId) == (startMs to nextIndex)
+
+    /** The record/configuration and checkpoint form one continuation. An
+     * existing callback owns its local setup and may only import a checkpoint
+     * that agrees with it. Never write these preferences independently. */
+    internal fun handoffCheckpointKeys(sensorId: String): Set<String> = setOf(
+        PREF_START_TIME_PREFIX, PREF_LAST_INDEX_PREFIX, PREF_ALGORITHM_STATE_PREFIX,
+        PREF_VARIANT_PREFIX, PREF_SHORT_CODE_PREFIX, PREF_PROBE_CODE_PREFIX,
+        PREF_ALGORITHM_SENSITIVITY_PREFIX, PREF_ALGORITHM_SELECTION_PREFIX,
+        PREF_CUSTOM_ALGORITHM_PREFIX, PREF_PROTOCOL_PREFIX,
+        PREF_LOCAL_REBUILD_FINGERPRINT_PREFIX,
+    ).mapTo(mutableSetOf()) { it + sensorId }
+
+    internal const val HANDOFF_RECORDS_KEY = PREF_SENSORS
+
+    internal fun isHandoffRecordFor(sensorId: String, raw: String): Boolean =
+        parseRecord(raw)?.sensorId == sensorId
+
+    internal fun localHandoffSetup(context: Context, sensorId: String): HandoffSetup = HandoffSetup(
+        loadVariant(context, sensorId), loadShortCode(context, sensorId), loadProbeCode(context, sensorId),
+        loadAlgorithmSensitivityOverride(context, sensorId), loadAlgorithmSelection(context, sensorId),
+    )
+
+    internal fun incomingCheckpoint(sensorId: String, entries: Map<String, Any>): HandoffCheckpoint? {
+        val start = entries[PREF_START_TIME_PREFIX + sensorId] as? Long ?: return null
+        val index = entries[PREF_LAST_INDEX_PREFIX + sensorId] as? Int ?: return null
+        if (start <= 0L || index <= 1) return null
+        val setup = incomingHandoffSetup(sensorId, entries) ?: return null
+        val encoded = entries[PREF_ALGORITHM_STATE_PREFIX + sensorId] as? String
+        val state = encoded?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
+        return HandoffCheckpoint(start, index, state, setup)
+    }
+
+    /** Warm-up/initial setup may legitimately not yet contain a continuation. */
+    internal fun compatibleInitialHandoff(context: Context, sensorId: String, entries: Map<String, Any>): Boolean {
+        val records = (entries[HANDOFF_RECORDS_KEY] as? Set<*>)?.filterIsInstance<String>()
+        if (records?.any { isHandoffRecordFor(sensorId, it) } != true &&
+            (entries[PREF_VARIANT_PREFIX + sensorId] !is String || entries[PREF_SHORT_CODE_PREFIX + sensorId] !is String)) return false
+        val index = entries[PREF_LAST_INDEX_PREFIX + sensorId] as? Int
+        val start = entries[PREF_START_TIME_PREFIX + sensorId] as? Long ?: 0L
+        val localStart = loadStartTimeMs(context, sensorId)
+        if (index == null && (entries.containsKey(PREF_LAST_INDEX_PREFIX + sensorId) ||
+            entries.containsKey(PREF_ALGORITHM_STATE_PREFIX + sensorId))) return false
+        return (index ?: 0) in 0..1 && (start <= 0L || localStart <= 0L || start == localStart) &&
+            incomingHandoffSetup(sensorId, entries) == localHandoffSetup(context, sensorId)
+    }
+
+    /** A duplicate setup receipt must still name a compatible staged or adopted
+     * continuation, not merely a callback that survived from an older setup. */
+    internal fun handoffPreparationReady(context: Context, sensorId: String, entries: Map<String, Any>): Boolean {
+        val checkpoint = incomingCheckpoint(sensorId, entries) ?: return compatibleInitialHandoff(context, sensorId, entries)
+        val localStart = loadStartTimeMs(context, sensorId)
+        val localIndex = loadLastIndex(context, sensorId)
+        if (!checkpoint.compatibleSession(localStart, localIndex) || checkpoint.setup != localHandoffSetup(context, sensorId)) return false
+        if (localStart == checkpoint.startMs && localIndex >= checkpoint.nextIndex) return true
+        return loadPendingHandoffCheckpoint(context, sensorId)?.let {
+            it.startMs == checkpoint.startMs && it.setup == checkpoint.setup && it.nextIndex >= checkpoint.nextIndex
+        } == true
+    }
+
+    private fun incomingHandoffSetup(sensorId: String, entries: Map<String, Any>): HandoffSetup? {
+        val records = (entries[HANDOFF_RECORDS_KEY] as? Set<*>)?.filterIsInstance<String>()
+            ?.mapNotNull(::parseRecord)?.filter { it.sensorId == sensorId }.orEmpty()
+        if (records.map { it.variant to it.shortCode }.distinct().size > 1) return null
+        val record = records.firstOrNull()
+        val cachedVariant = variantById(entries[PREF_VARIANT_PREFIX + sensorId] as? String)
+        val variant = SibionicsVariantLock.lockedVariant(record?.variant, cachedVariant)
+        val shortCode = (entries[PREF_SHORT_CODE_PREFIX + sensorId] as? String)
+            ?.takeIf { it.isNotBlank() } ?: record?.shortCode ?: SibionicsConstants.Variant.EU.fallbackShortCode
+        val probe = entries[PREF_PROBE_CODE_PREFIX + sensorId] as? String
+        val sensitivity = (entries[PREF_ALGORITHM_SENSITIVITY_PREFIX + sensorId] as? Float)
+            ?.takeIf(SibionicsSensitivity::isSupported)
+        val selection = (entries[PREF_ALGORITHM_SELECTION_PREFIX + sensorId] as? Int)
+            ?.let { SibionicsAlgorithmSelection.fromStorage(it) }
+            ?: when (entries[PREF_CUSTOM_ALGORITHM_PREFIX + sensorId] as? Boolean) {
+                true -> SibionicsAlgorithmSelection.STATE_MODEL_CALIBRATED
+                false -> SibionicsAlgorithmSelection.STOCK_CALIBRATED
+                null -> SibionicsAlgorithmSelection.DEFAULT
+            }
+        return HandoffSetup(variant, shortCode, probe, sensitivity, selection)
+    }
+
+    /** Setup is acknowledged before the actual route can arrive. Keep this
+     * continuation durable but separate from the active cursor and settings. */
+    internal fun savePendingHandoffCheckpoint(context: Context, sensorId: String, checkpoint: HandoffCheckpoint): Boolean {
+        val setup = checkpoint.setup
+        val encoded = JSONObject().put("start", checkpoint.startMs).put("index", checkpoint.nextIndex)
+            .put("state", checkpoint.state?.let { Base64.getEncoder().encodeToString(it) } ?: JSONObject.NULL)
+            .put("variant", setup.variant.id).put("shortCode", setup.shortCode)
+            .put("probeCode", setup.probeCode ?: JSONObject.NULL)
+            .put("sensitivity", setup.sensitivity?.toDouble() ?: JSONObject.NULL)
+            .put("selection", setup.selection.storageId)
+        val prefs = prefs(context)
+        val key = PREF_PENDING_HANDOFF_PREFIX + sensorId
+        val previous = prefs.getString(key, null)
+        if (prefs.edit().putString(key, encoded.toString()).commit()) return true
+        // A failed commit updates SharedPreferences' in-memory map. Restore
+        // the prior value there as well, so no unacknowledged stage is consumed.
+        prefs.edit().putString(key, previous).apply()
+        return false
+    }
+
+    internal fun loadPendingHandoffCheckpoint(context: Context, sensorId: String): HandoffCheckpoint? = runCatching {
+        val raw = prefs(context).getString(PREF_PENDING_HANDOFF_PREFIX + sensorId, null) ?: return null
+        val data = JSONObject(raw)
+        val variant = variantById(data.getString("variant")) ?: return null
+        val selection = SibionicsAlgorithmSelection.entries.firstOrNull { it.storageId == data.getInt("selection") } ?: return null
+        val setup = HandoffSetup(variant, data.getString("shortCode"),
+            if (data.isNull("probeCode")) null else data.getString("probeCode"),
+            if (data.isNull("sensitivity")) null else data.getDouble("sensitivity").toFloat(), selection)
+        HandoffCheckpoint(data.getLong("start"), data.getInt("index"),
+            if (data.isNull("state")) null else Base64.getDecoder().decode(data.getString("state")), setup)
+    }.getOrNull()
+
+    internal fun clearPendingHandoffCheckpoint(context: Context, sensorId: String) {
+        prefs(context).edit().remove(PREF_PENDING_HANDOFF_PREFIX + sensorId).commit()
+    }
+
+    /** One edit publishes the adopted anchor/cursor/state and retires its staged copy.
+     * If persistence fails, the previously committed staged copy is still
+     * recoverable on disk; the caller retains it for an immediate retry too. */
+    internal fun saveHandoffCheckpoint(context: Context, sensorId: String, checkpoint: HandoffCheckpoint): Boolean =
+        prefs(context).edit().apply {
+            putLong(PREF_START_TIME_PREFIX + sensorId, checkpoint.startMs)
+            putInt(PREF_LAST_INDEX_PREFIX + sensorId, checkpoint.nextIndex)
+            if (checkpoint.state == null) remove(PREF_ALGORITHM_STATE_PREFIX + sensorId)
+            else putString(PREF_ALGORITHM_STATE_PREFIX + sensorId, Base64.getEncoder().encodeToString(checkpoint.state))
+            remove(PREF_PENDING_HANDOFF_PREFIX + sensorId)
+        }.commit()
+
     fun loadLastIndex(context: Context, sensorId: String): Int =
         prefs(context).getInt(PREF_LAST_INDEX_PREFIX + sensorId, 0)
 
@@ -732,6 +903,7 @@ object SibionicsRegistry {
                 putString(PREF_ALGORITHM_STATE_PREFIX + sensorId, Base64.getEncoder().encodeToString(state))
             }
             remove(PREF_START_TIME_PREFIX + sensorId)
+            remove(PREF_PENDING_HANDOFF_PREFIX + sensorId)
             remove(PREF_LAST_READING_TIME_PREFIX + sensorId)
             remove(PREF_LAST_GLUCOSE_MGDL_PREFIX + sensorId)
             remove(PREF_LAST_RAW_MGDL_PREFIX + sensorId)

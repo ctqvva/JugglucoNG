@@ -28,6 +28,20 @@ class SibionicsAlgorithmRebuilderTest {
     }
 
     @Test
+    fun rejectedFinalDisplayStillAdvancesProcessedSourceCursor() {
+        val samples = (1..8).map(::sample)
+        val replay = SibionicsAlgorithmRebuilder.rebuild(
+            sensorId = "test", sourceSamples = samples,
+            selection = SibionicsAlgorithmSelection.STOCK_CALIBRATED,
+            variant = SibionicsConstants.Variant.CHINESE, shortCode = "46HU804EBJ4",
+            sensitivity = 1.4f, unitIsMmol = true,
+        ) { values, _ -> FloatArray(values.size) { if (it == values.lastIndex) 1_000f else 5.7f } }
+        assertEquals(7, replay.readings.last().index)
+        assertEquals(9, replay.processedNextIndex)
+        assertTrue(replay.context.hasExactContinuation(9))
+    }
+
+    @Test
     fun aStickBlendsIntoTheHalfHourBeforeItAndNothingEarlier() {
         val minute = 60_000L
         val readings = (0 until 60).map { index ->
