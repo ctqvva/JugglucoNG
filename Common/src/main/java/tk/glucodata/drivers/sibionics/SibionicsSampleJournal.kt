@@ -36,6 +36,9 @@ internal class SibionicsSampleJournal(
     private val file: File,
 ) {
     private val samples = TreeMap<Int, SibionicsSourceSample>()
+    // Lazily indexed on the first Wear sync; live tail lookup is O(requested rows),
+    // not a scan of the full multi-week journal on every reading.
+    private var indexBySecond: HashMap<Long, Int>? = null
     private var loaded = false
     private var recordCount = 0
 
@@ -61,10 +64,41 @@ internal class SibionicsSampleJournal(
                 stream.fd.sync()
             }
         }
-        changed.forEach { samples[it.index] = it }
+        changed.forEach { sample ->
+            val previous = samples.put(sample.index, sample)
+            if (previous == null) indexBySecond?.let { indexSecond(it, sample) }
+            // Source revisions normally keep their first timestamp. If a batch
+            // contains conflicting copies of a new index, rebuild the lookup.
+            else if (previous.timestampMs != sample.timestampMs) indexBySecond = null
+        }
         recordCount += changed.size
         if (recordCount > samples.size * 2 + COMPACT_SLACK_RECORDS) compact()
         return changed.size
+    }
+
+    @Synchronized
+    fun timestampFor(index: Int): Long? = sampleFor(index)?.timestampMs
+
+    @Synchronized
+    fun sampleFor(index: Int): SibionicsSourceSample? {
+        ensureLoaded()
+        return samples[index]
+    }
+
+    @Synchronized
+    fun samplesAtSeconds(seconds: Set<Long>, variantId: Int): List<SibionicsSourceSample> {
+        ensureLoaded()
+        val index = indexBySecond ?: HashMap<Long, Int>(samples.size).also { lookup ->
+            samples.values.forEach { indexSecond(lookup, it) }
+            indexBySecond = lookup
+        }
+        return seconds.mapNotNull { second -> index[second]?.let(samples::get)?.takeIf { it.variantId == variantId } }
+    }
+
+    private fun indexSecond(lookup: MutableMap<Long, Int>, sample: SibionicsSourceSample) {
+        val second = sample.timestampMs / 1000L
+        // The only safe row-to-index annotation is a unique source observation.
+        if (lookup.putIfAbsent(second, sample.index) != null) lookup[second] = -1
     }
 
     @Synchronized
@@ -107,6 +141,7 @@ internal class SibionicsSampleJournal(
     @Synchronized
     fun clear() {
         samples.clear()
+        indexBySecond = null
         recordCount = 0
         loaded = true
         if (file.exists() && !file.delete()) {

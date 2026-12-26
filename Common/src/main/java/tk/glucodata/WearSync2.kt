@@ -12,6 +12,9 @@ import kotlin.math.roundToInt
 import tk.glucodata.drivers.aidex.AiDexManagedSensorIdentityAdapter
 import tk.glucodata.drivers.libre3.Libre3Persistence
 import tk.glucodata.drivers.icanhealth.ICanHealthDriver
+import tk.glucodata.drivers.sibionics.SibionicsBleManager
+import tk.glucodata.drivers.sibionics.SibionicsPeerTimeline
+import tk.glucodata.drivers.sibionics.SibionicsPeerTimes
 import tk.glucodata.Log.doLog
 import tk.glucodata.wear.WearHistoryRepair
 
@@ -534,6 +537,14 @@ object WearSync2 {
         }
         val libre3Grid = Applic.app?.let { runCatching { Libre3Persistence.historyGrid(it, serial) }.getOrDefault(0L) } ?: 0L
         val sourceOrigin = if (Applic.isWearable) 0L else Natives.getWearStreamOrigin(serial)
+        // Annotate only exact source rows known by the BLE driver, not timestamps
+        // inferred from a mirrored chart or the sensor activation date.
+        val canonical = SensorIdentity.canonicalSensorId(serial) ?: serial
+        val sibionicsTimes = if (repair == null && SensorOwnershipRuntime.readsLocally(canonical)) runCatching {
+            SensorBluetooth.mygatts()?.filterIsInstance<SibionicsBleManager>()
+                ?.singleOrNull { it.SerialNumber == canonical }
+                ?.wearSequenceTimes(points.mapTo(HashSet()) { it.timestamp / 1000L })
+        }.getOrNull() else null
         val total = points.size
         var index = 0
         var chunks = 0L
@@ -548,6 +559,7 @@ object WearSync2 {
                     serial, triples, index, count, final, libre3Grid, includeSealedTrailer,
                     freezeEnabled, sealedMgdl10, sealedViewModes, sourceOrigin, repair,
                     iCanLifecycle = iCanLifecycle,
+                    sibionicsTimes = sibionicsTimes,
                     watchLiveEnd = Applic.isWearable && liveTail && final &&
                         SensorOwnershipRuntime.hasRecentLocalReadingAtWireTime(
                             serial, triples[(index + count - 1) * 3], 2 * PUSH_THROTTLE_MS,
@@ -593,6 +605,7 @@ object WearSync2 {
         val sourceOrigin: Long = 0L,
         val repairTicket: Long = 0L,
         val iCanLifecycle: WearICanLifecycle? = null,
+        val sibionicsTimes: SibionicsPeerTimes? = null,
     )
 
     private fun sendChunk(
@@ -610,6 +623,7 @@ object WearSync2 {
         repair: RepairReply?,
         watchLiveEnd: Boolean = false,
         iCanLifecycle: WearICanLifecycle? = null,
+        sibionicsTimes: SibionicsPeerTimes? = null,
     ): Boolean {
         val data = encodeChunk(
             serial, triples, offset, count, final, libre3Grid, includeSealedTrailer, freezeEnabled,
@@ -617,6 +631,7 @@ object WearSync2 {
             advertiseRepair = !Applic.isWearable && repair == null,
             watchLiveEnd = watchLiveEnd,
             iCanLifecycle = iCanLifecycle,
+            sibionicsTimes = sibionicsTimes,
         )
         return if (repair == null) MessageSender.sendSyncMessageAwait(
             WearMessagePath.SYNC2_CHUNK, data, timeoutSeconds = 5L,
@@ -666,6 +681,7 @@ object WearSync2 {
         advertiseRepair: Boolean = false,
         watchLiveEnd: Boolean = false,
         iCanLifecycle: WearICanLifecycle? = null,
+        sibionicsTimes: SibionicsPeerTimes? = null,
     ): ByteArray {
         val canonical = SensorIdentity.canonicalSensorId(serial) ?: serial
         val serialBytes = canonical.toByteArray(Charsets.UTF_8)
@@ -681,7 +697,8 @@ object WearSync2 {
         val originBytes = if (sourceOrigin > 0L) 12 else 0
         val ticketBytes = if (repairTicket != 0L) 12 else 0
         val lifecycleBytes = if (iCanLifecycle != null) 20 else 0
-        val buf = ByteBuffer.allocate(5 + serialBytes.size + count * 16 + libre3TrailerBytes + sealedTrailerBytes + originBytes + ticketBytes + lifecycleBytes)
+        val sequenceTrailer = SibionicsPeerTimeline.encode(sibionicsTimes, triples, offset, count)
+        val buf = ByteBuffer.allocate(5 + serialBytes.size + count * 16 + libre3TrailerBytes + sealedTrailerBytes + originBytes + ticketBytes + lifecycleBytes + sequenceTrailer.size)
         buf.put(VERSION.toByte())
         val flags = (if (final) 1 else 0) or
             (if (repairTicket != 0L) WearHistoryRepair.FLAG_REPAIR else 0) or
@@ -726,6 +743,8 @@ object WearSync2 {
         if (repairTicket != 0L) buf.putInt(REPAIR_TICKET_TRAILER).putLong(repairTicket)
         // Last so existing peers still decode every earlier trailer.
         if (iCanLifecycle != null) buf.putInt(ICAN_LIFECYCLE_TRAILER).putLong(iCanLifecycle.startMs).putLong(iCanLifecycle.expectedEndMs)
+        // New optional trailer remains after all existing fields for older peers.
+        buf.put(sequenceTrailer)
         return buf.array()
     }
 
@@ -738,6 +757,7 @@ object WearSync2 {
         var sourceOrigin = 0L
         var repairTicket = 0L
         var iCanLifecycle: WearICanLifecycle? = null
+        var sibionicsTimes: SibionicsPeerTimes? = null
         while (pos + 4 <= buf.limit()) {
             when (buf.getInt(pos)) {
                 LIBRE3_GRID_TRAILER -> {
@@ -779,6 +799,10 @@ object WearSync2 {
                     iCanLifecycle = WearICanLifecycle.validated(buf.getLong(pos + 4), buf.getLong(pos + 12))
                     pos += 20
                 }
+                SibionicsPeerTimeline.TRAILER -> {
+                    sibionicsTimes = SibionicsPeerTimeline.decode(buf, pos, trailerStart - count * 16, count)
+                    break // this optional trailer is always last
+                }
                 else -> break
             }
         }
@@ -790,6 +814,7 @@ object WearSync2 {
             sourceOrigin = sourceOrigin,
             repairTicket = repairTicket,
             iCanLifecycle = iCanLifecycle,
+            sibionicsTimes = sibionicsTimes,
         )
     }
 
@@ -1202,6 +1227,18 @@ object WearSync2 {
                 values[written] = auto10 / 10f
                 raws[written] = rawMgdl
                 written++
+            }
+            // The peer is the acquisition owner here. Save only session-matched
+            // index/time evidence; do not touch the BLE cursor, algorithm, or readings.
+            if (written > 0 && !localOwner && !repair && context != null) {
+                trailers.sibionicsTimes?.let { times ->
+                    runCatching {
+                        val id = SibionicsPeerTimeline.matchingLocalSession(context, wireSerial, times.sessionStartMs)
+                        if (id != null && id == serial) {
+                            SibionicsPeerTimeline.record(SibionicsPeerTimeline.fileFor(context, id, times.sessionStartMs), times, System.currentTimeMillis())
+                        }
+                    }.onFailure { Log.stack(LOG_ID, "store Sibionics index timestamps", it) }
+                }
             }
             var nativeStored = 0
             if (written > 0 && mirrorNative) {
