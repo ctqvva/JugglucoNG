@@ -45,6 +45,7 @@ enum class WearMessagePath(val wire: String) {
     SYNC2_OWN("/sync2/own"),
     SYNC2_REMOVE("/sync2/remove"),
     SYNC2_REQ("/sync2/req"),
+    SYNC2_RETURN("/sync2/return"),
     TOGGLES("/toggles"),
     TOGGLES_REQ("/toggles/req"),
     TOGGLES_SET("/toggles/set"),

@@ -71,5 +71,7 @@ class ManagedSensorHandoffGuardTests {
         assertFalse(shouldApplyMedtrumHandoff(null, "493008040", reads("493008040")))
         assertTrue(shouldApplyMedtrumHandoff("177195435", "493008040", reads("OTHER")))
         assertTrue(shouldApplyMedtrumHandoff(null, "493008040", reads()))
+        assertFalse(shouldApplyMedtrumHandoff("177195435", "493008040", reads(), standby = true))
+        assertTrue(shouldApplyMedtrumHandoff(null, "493008040", reads(), standby = true))
     }
 }

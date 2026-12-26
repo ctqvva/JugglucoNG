@@ -3,6 +3,8 @@ package tk.glucodata.ui.screens
 import android.text.format.DateUtils
 import tk.glucodata.Applic
 import tk.glucodata.Natives
+import tk.glucodata.Notify
+import tk.glucodata.R
 import tk.glucodata.SensorOwnershipRuntime
 import tk.glucodata.WearICanLifecycle
 import tk.glucodata.WearICanLifecycleStore
@@ -82,6 +84,32 @@ internal fun resolveWearSensorLifecycle(
     return WearSensorLifecycle(startTime, lifecycle.daysText, lifecycle.progress)
 }
 
+internal data class WearSensorReadingStatus(
+    val lastReadingMs: Long,
+    val viaPhone: Boolean,
+    val missingPeerData: Boolean,
+)
+
+internal fun resolveWearSensorReadingStatus(
+    managedMs: Long?,
+    storedMs: Long?,
+    readsLocally: Boolean,
+    peerPhoneCollects: Boolean,
+    nowMs: Long,
+    freshForMs: Long,
+): WearSensorReadingStatus {
+    val managed = managedMs?.takeIf { it > 0L && it <= nowMs + 15_000L } ?: 0L
+    val stored = storedMs?.takeIf { it > 0L && it <= nowMs + 15_000L } ?: 0L
+    // A disconnected driver retains its old lastReading. Once the watch isn't
+    // collecting locally, the newest actually stored sample must win.
+    val latest = if (readsLocally && managed > 0L) managed else maxOf(managed, stored)
+    val viaPhone = !readsLocally && peerPhoneCollects
+    // The phone's ownership announcement establishes a route, not a reading.
+    // Always surface missing/stale local history while that route is in use.
+    val missingPeerData = viaPhone && (stored <= 0L || nowMs - stored !in -15_000L until freshForMs)
+    return WearSensorReadingStatus(latest, viaPhone, missingPeerData)
+}
+
 internal fun loadWearSensorPresentation(sensorId: String, nowMs: Long): WearSensorPresentation {
     val managed = runCatching { ManagedSensorRuntime.resolveUiSnapshot(sensorId, sensorId) }.getOrNull()
     val nativeSnapshot = if (managed == null) {
@@ -89,31 +117,51 @@ internal fun loadWearSensorPresentation(sensorId: String, nowMs: Long): WearSens
     } else null
     // A disconnected local driver can still expose its retained shell; the current
     // phone source is authoritative while the watch is following it.
-    val mirroredICan = if (!SensorOwnershipRuntime.readsLocally(sensorId))
+    val readsLocally = SensorOwnershipRuntime.readsLocally(sensorId)
+    val mirroredICan = if (!readsLocally)
         WearICanLifecycleStore.lookup(Applic.app, sensorId) else null
     val lifecycle = resolveWearSensorLifecycle(managed, nativeSnapshot, nowMs, mirroredICan)
     val managedReading = runCatching {
         ManagedSensorRuntime.resolveCurrentSnapshot(sensorId, Long.MAX_VALUE)?.timeMillis
     }.getOrNull()?.takeIf { it > 0L }
-    val lastReading = managedReading ?: runCatching {
-        NotificationHistorySource.getDisplayHistory(
+    val storedReading = if (!readsLocally || managedReading == null) runCatching {
+        // Search only the history that could displace the retained local
+        // reading, avoiding a full month of native history on each UI tick.
+        val historyStart = maxOf(
             nowMs - 30L * DateUtils.DAY_IN_MILLIS,
-            false,
-            sensorId,
-        ).lastOrNull()?.timestamp
-    }.getOrNull()?.takeIf { it > 0L } ?: 0L
+            managedReading?.coerceAtMost(nowMs)?.minus(Notify.glucosetimeout) ?: 0L,
+        )
+        NotificationHistorySource.getDisplayHistory(historyStart, false, sensorId)
+            .lastOrNull()?.timestamp
+    }.getOrNull()?.takeIf { it > 0L } else null
+    val reading = resolveWearSensorReadingStatus(
+        managedMs = managedReading,
+        storedMs = storedReading,
+        readsLocally = readsLocally,
+        peerPhoneCollects = SensorOwnershipRuntime.peerPhoneCollects(sensorId),
+        nowMs = nowMs,
+        freshForMs = Notify.glucosetimeout,
+    )
+    val connection = if (reading.viaPhone)
+        Applic.app?.getString(R.string.wear_route_via_phone).orEmpty()
+    else managed?.connectionStatus?.trim().orEmpty()
+    val detail = when {
+        reading.missingPeerData -> Applic.app?.getString(R.string.lossofsignal).orEmpty()
+        reading.viaPhone -> ""
+        else -> managed?.recoveryHint?.takeIf { it.isNotBlank() } ?: managed?.detailedStatus?.trim().orEmpty()
+    }
 
     return WearSensorPresentation(
         displayName = SensorDisplayName.resolve(sensorId, managedSnapshot = managed),
-        connectionStatus = managed?.connectionStatus?.trim().orEmpty(),
-        detailedStatus = managed?.recoveryHint?.takeIf { it.isNotBlank() } ?: managed?.detailedStatus?.trim().orEmpty(),
+        connectionStatus = connection,
+        detailedStatus = detail,
         dayValueText = lifecycle.dayValueText,
         lifecycleProgress = lifecycle.progress,
         startTimeMs = lifecycle.startTimeMs,
-        lastReadingMs = lastReading,
+        lastReadingMs = reading.lastReadingMs,
         // 9999 is SuperGattCallback's "no RSSI read yet" sentinel; only a real
         // dBm figure may be shown ("9999 dBm" reached the watch UI).
-        rssi = managed?.rssi?.takeIf { it in -120..0 },
+        rssi = if (reading.viaPhone) null else managed?.rssi?.takeIf { it in -120..0 },
     )
 }
 

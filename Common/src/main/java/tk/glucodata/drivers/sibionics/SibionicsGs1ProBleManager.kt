@@ -288,6 +288,8 @@ class SibionicsGs1ProBleManager(
 
     // ---- ManagedBluetoothSensorDriver ----
 
+    override fun getReadingIntervalMinutes(): Int = (RECORD_INTERVAL_MS / 60_000L).toInt()
+
     override fun getService(): UUID = SibionicsConstants.SERVICE_FF30
 
     override fun canConnectWithoutDataptr(): Boolean = true

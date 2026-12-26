@@ -219,8 +219,7 @@ static public void show(MainActivity context,View parent) {
                 var node=nodeslist.get(nodenumptr[0]);
                 var name=makenodename(node);
                 {if(doLog) {Log.i(LOG_ID,"watch nums  "+name+" "+watchnums);};};
-                byte[] netinfo=Natives.getmynetinfo(name,true,watchdirect?1:-1,isGalaxy(node),watchnums?1:-1);
-                Applic.switchbluetooth(name,netinfo,watchdirect);
+                WearRoutingRequest.applyLegacySettings(name,isGalaxy(node),watchdirect,watchnums);
                 }
             else {
                 {if(doLog) {Log.i(LOG_ID,"nodenumptr[0]="+nodenumptr[0]);};};

@@ -550,7 +550,7 @@ extern "C" JNIEXPORT  jbyteArray  JNICALL   fromjava(getmynetinfo)(JNIEnv *env, 
     return uit;
     }
 
-extern "C" JNIEXPORT jboolean  JNICALL   fromjava(setmynetinfo)(JNIEnv *env, jclass cl,  jstring jident, jbyteArray jar,jboolean galaxy) {
+extern "C" JNIEXPORT jboolean  JNICALL   fromjava(setmynetinfo)(JNIEnv *env, jclass cl,  jstring jident, jbyteArray jar,jboolean galaxy,jboolean preserveBluetooth) {
    if(!jar) return false;
    if(!backup) return false;
     if(!jident) return false;
@@ -660,7 +660,7 @@ extern "C" JNIEXPORT jboolean  JNICALL   fromjava(setmynetinfo)(JNIEnv *env, jcl
         LOGARTAG("is watch");
     
         if(info->watchsensor) {
-            settings->data()->nobluetooth=false;
+            if(!preserveBluetooth) settings->data()->nobluetooth=false;
 //            bool sendnums=false;
             if(!host->isSender()||!getsendto(index).sendstream||getsendto(index).sendnums==info->sendnums) {
 
@@ -687,7 +687,7 @@ extern "C" JNIEXPORT jboolean  JNICALL   fromjava(setmynetinfo)(JNIEnv *env, jcl
                 }
         }
     else {
-        settings->data()->nobluetooth=true;
+        if(!preserveBluetooth) settings->data()->nobluetooth=true;
         const bool sendnums=!info->sendnums;
         if(host->isSender()) {
              const updateone &updat=getsendto(host);
@@ -730,7 +730,7 @@ extern "C" JNIEXPORT jboolean  JNICALL   fromjava(setmynetinfo)(JNIEnv *env, jcl
     else {
         LOGGER("is no watch watchsensor=%d sendstream=%d\n",info->watchsensor,host->isSender()&&getsendto(host).sendstream);
         if(info->watchsensor) {
-            settings->data()->nobluetooth=true;
+            if(!preserveBluetooth) settings->data()->nobluetooth=true;
             if(host->isSender()) {
                 getsendto(host).sendstream=false;
                 getsendto(host).sendnums=!info->sendnums;
@@ -749,7 +749,7 @@ extern "C" JNIEXPORT jboolean  JNICALL   fromjava(setmynetinfo)(JNIEnv *env, jcl
             // killed the watch's subscription to the phone's stream.
             if constexpr(!iswatchapp()) {
                 if(settings->data()->nobluetooth || (host->isSender() && !getsendto(host).sendstream)) {
-                    settings->data()->nobluetooth=false;
+                    if(!preserveBluetooth) settings->data()->nobluetooth=false;
                     if(host->isSender()) {
                         getsendto(host).sendstream=true;
                         }
@@ -932,16 +932,20 @@ bool setBlueWatch(passhost_t *host,int sensor,int nums) {
             }
        const char *name= host->getname();
        struct netinfo2 info;
-       const int len=getmynetinfo(name,false, sensor,true, nums,info);
+       // A legacy remote setting may be on a receive-only host. Keep its
+       // existing stream configuration here; the versioned route is the
+       // request, not proof of watch ownership.
+       const int len=getmynetinfo(name,false, 0,true, nums,info);
        if(len<0) {
             LOGGER("setBlueWatch(%s sensor=%d nums=%d)=false\n",name,sensor,nums);
             return false;
             }
         if(sensor) {
+            info.watchsensor=false;
             auto *env=getenv();
             jbyteArray jinfoAr = env->NewByteArray(len);
             env->SetByteArrayRegion(jinfoAr, 0, len, reinterpret_cast<const jbyte *>(&info));
-            const bool res=env->CallStaticBooleanMethod(JNIApplic,jswitchbluetooth,env->NewStringUTF(name),jinfoAr,true);
+            const bool res=env->CallStaticBooleanMethod(JNIApplic,jswitchbluetooth,env->NewStringUTF(name),jinfoAr,sensor>0);
            LOGGER("setBlueWatch( %s sensor=%d nums=%d)=%d\n",name,sensor,nums,res);
             env->DeleteLocalRef(jinfoAr);
             return res;

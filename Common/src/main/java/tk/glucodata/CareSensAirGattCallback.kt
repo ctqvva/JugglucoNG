@@ -123,6 +123,8 @@ internal class CareSensAirGattCallback(
         return super.connectDevice(delayMillis)
     }
 
+    override fun getReadingIntervalMinutes(): Int = 5
+
     override fun connectsPerReading(): Boolean = true
 
     @Synchronized

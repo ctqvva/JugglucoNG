@@ -14,6 +14,52 @@ class WearSensorLifecycleTests {
     private val start = 1_798_000_000_000L
     private val now = start + 15 * dayMs + 14 * 3_600_000L
 
+    @Test fun failedDirectWatchUsesNewerStoredReadingWhenPhoneCollects() {
+        val oldLocal = now - 36 * 60_000L
+        val receivedFromPhone = now - 20_000L
+        val status = resolveWearSensorReadingStatus(
+            oldLocal, receivedFromPhone, readsLocally = false,
+            peerPhoneCollects = true, nowMs = now, freshForMs = 330_000L,
+        )
+        assertEquals(receivedFromPhone, status.lastReadingMs)
+        assertEquals(true, status.viaPhone)
+        assertEquals(false, status.missingPeerData)
+    }
+
+    @Test fun phoneRouteWithoutFreshStoredSampleStillShowsSignalLoss() {
+        val old = now - 36 * 60_000L
+        for (history in listOf(null, old, now + 60_000L)) {
+            val status = resolveWearSensorReadingStatus(
+                old, history, readsLocally = false,
+                peerPhoneCollects = true, nowMs = now, freshForMs = 330_000L,
+            )
+            assertEquals(true, status.viaPhone)
+            assertEquals(true, status.missingPeerData)
+            assertEquals(old, status.lastReadingMs)
+        }
+    }
+
+    @Test fun actualDirectAcquisitionKeepsItsLocalReadingAndStatus() {
+        val acceptedLocally = now - 15_000L
+        val status = resolveWearSensorReadingStatus(
+            acceptedLocally, now, readsLocally = true,
+            peerPhoneCollects = true, nowMs = now, freshForMs = 330_000L,
+        )
+        assertEquals(acceptedLocally, status.lastReadingMs)
+        assertEquals(false, status.viaPhone)
+        assertEquals(false, status.missingPeerData)
+    }
+
+    @Test fun unknownRouteUsesNewerStoredAgeButDoesNotClaimPhone() {
+        val stale = now - 36 * 60_000L
+        val status = resolveWearSensorReadingStatus(
+            stale, now - 1_000L, readsLocally = false,
+            peerPhoneCollects = false, nowMs = now, freshForMs = 330_000L,
+        )
+        assertEquals(now - 1_000L, status.lastReadingMs)
+        assertEquals(false, status.viaPhone)
+    }
+
     @Test fun iCanKeepsItsKnownLifetimeAfterItStartsFollowingThePhone() {
         val managed = ManagedSensorUiSnapshot(
             serial = "iCan", displayName = "iCan", deviceAddress = "",

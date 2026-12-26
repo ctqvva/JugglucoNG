@@ -72,6 +72,33 @@ class WearProtocolTests {
     }
 
     @Test
+    fun phoneRestartCanRequestCachedWatchCapabilitiesWithoutAReplyLoop() {
+        // The watch already heard this phone before the phone process died.
+        WearProtocol.onPeerVersionReport(WearProtocol.handshake(), "phone")
+        assertTrue(WearProtocol.supportsAutoReturn("phone"))
+        val request = WearProtocol.handshake(requestReply = true)
+        assertTrue(WearProtocol.supportsHistoryRepair(request))
+        assertTrue(WearProtocol.shouldReplyToHandshake(request, isWearable = true))
+        val response = WearProtocol.handshake()
+        assertFalse(WearProtocol.shouldReplyToHandshake(response, isWearable = true))
+        // Phone's process-local capability table is empty after restart.
+        WearProtocol.resetForTest()
+        assertNull(WearProtocol.autoReturnCapability("watch"))
+        assertFalse(WearProtocol.supportsAutoReturn("watch"))
+        WearProtocol.onPeerVersionReport(response, "watch")
+        assertEquals(true, WearProtocol.autoReturnCapability("watch"))
+        assertEquals(true, WearProtocol.directSetupCapability("watch"))
+        assertTrue(WearProtocol.supportsAutoReturn("watch"))
+        // The phone's existing optional repair ACK is an ordinary report.
+        assertFalse(WearProtocol.shouldReplyToHandshake(WearProtocol.handshake(), isWearable = true))
+        WearProtocol.onPeerVersionReport("v:1".toByteArray(), "old-watch")
+        assertEquals(false, WearProtocol.autoReturnCapability("old-watch"))
+        assertEquals(false, WearProtocol.directSetupCapability("old-watch"))
+        assertFalse(WearProtocol.supportsAutoReturn("old-watch"))
+        assertFalse(WearProtocol.shouldReplyToHandshake("request:capabilities".toByteArray(), isWearable = true))
+    }
+
+    @Test
     fun releaseMetadataPreservesRepairAndIsScopedToTheReportingWatch() {
         val wire = WearProtocol.handshake()
         assertTrue(WearProtocol.supportsHistoryRepair(wire))
@@ -80,11 +107,17 @@ class WearProtocolTests {
         assertEquals(WearProtocol.Peer(WearProtocol.VERSION, BuildConfig.BASE_VERSION_NAME),
             WearProtocol.peerReports.value["A"])
         assertEquals(WearProtocol.Peer(2, "other"), WearProtocol.peerReports.value["B"])
+        assertEquals(true, WearProtocol.supportsRouteControl("A"))
+        assertEquals(false, WearProtocol.supportsRouteControl("B"))
+        assertTrue(WearProtocol.supportsAutoReturn("A"))
+        assertFalse(WearProtocol.supportsAutoReturn("B"))
         assertNull(WearProtocol.peerReports.value["C"])
 
         // A legacy handshake after a downgrade must clear the old release.
         WearProtocol.onPeerVersionReport("v:1".toByteArray(), "A")
         assertNull(WearProtocol.peerReports.value.getValue("A").release)
+        assertEquals(false, WearProtocol.supportsRouteControl("A"))
+        assertFalse(WearProtocol.supportsAutoReturn("A"))
         WearProtocol.onPeerVersionReport("v:1\napp:bad value".toByteArray(), "B")
         assertNull(WearProtocol.peerReports.value.getValue("B").release)
     }

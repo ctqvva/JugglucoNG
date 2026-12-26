@@ -61,6 +61,8 @@ import static tk.glucodata.Natives.processTooth;
 
 
 public class Libre2GattCallback extends SuperGattCallback {
+    @Override public int getReadingIntervalMinutes() { return 1; }
+
 	private int conphase = 0;
 	private volatile BluetoothGatt disconnectingGatt;
 	private long reconnectDelayMillis;
