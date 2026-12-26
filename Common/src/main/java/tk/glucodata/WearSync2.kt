@@ -1236,10 +1236,7 @@ object WearSync2 {
             // last local sample back is not a new reading even if Room is still catching up.
             val liveCandidate = !Applic.isWearable && final && !repair && endDecoded &&
                 flags and FLAG_WATCH_LIVE_END != 0 && isFreshWatchEnd(stamps[written - 1]) &&
-                runCatching {
-                    val previous = Natives.lastglucoseForSensor(serial)
-                    previous == null || CurrentGlucoseSource.normalizeTimeMillis(previous.time) / 1000L < nativeSecs[written - 1]
-                }.getOrDefault(false)
+                advancesPhoneNativeLane(serial, nativeSecs[written - 1])
             var nativeStored = 0
             if (written > 0 && mirrorNative) {
                 val sourceOrigin = if (Applic.isWearable) peerShellOrigin(trailers.sourceOrigin, nativeSecs[0]) else 0L
@@ -1299,6 +1296,20 @@ object WearSync2 {
             if (doLog) Log.i(LOG_ID, "ingested $written/$count triples for $serial final=$final")
         }.onFailure { Log.stack(LOG_ID, "onChunk", it) }
     }
+
+    private fun advancesPhoneNativeLane(serial: String, endSec: Long): Boolean = runCatching {
+        val previous = Natives.lastglucoseForSensor(serial) ?: return@runCatching true
+        val latestSec = CurrentGlucoseSource.normalizeTimeMillis(previous.time) / 1000L
+        if (latestSec < endSec) return@runCatching true
+        val nowSec = System.currentTimeMillis() / 1000L
+        if (latestSec <= nowSec) return@runCatching false
+        // Clock correction can leave a retained future tip. Check the actual in-time lane,
+        // including the candidate second (JNI start is exclusive), before accepting a new end.
+        val rows = Natives.getGlucoseHistoryForSensor(serial, endSec - 1L) ?: return@runCatching false
+        if (rows.isEmpty() || rows.size % 3 != 0) return@runCatching false
+        val indices = rows.indices step 3
+        indices.any { rows[it] == latestSec } && indices.none { rows[it] in endSec..nowSec && rows[it + 1] > 0L }
+    }.getOrDefault(false)
 
     private fun isFreshWatchEnd(timeMs: Long): Boolean =
         System.currentTimeMillis() - timeMs in 0L..Notify.glucosetimeout

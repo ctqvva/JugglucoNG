@@ -45,6 +45,9 @@ class WearSyncedExchangeTests {
             var primary: String? = null
             var sensors = emptyArray<String>()
             var nativeHeadSec = 0L // Simulate an unchanged phone cache even after a watch import.
+            var nativeHistory: LongArray? = null
+            @JvmStatic @Implementation fun getGlucoseHistoryForSensor(serial: String, fromSec: Long): LongArray? =
+                nativeHistory?.toList()?.chunked(3)?.filter { it.first() > fromSec }?.flatten()?.toLongArray()
             val imports = mutableListOf<String>()
             val wakes = mutableListOf<Long>()
             @JvmStatic @Implementation fun getSoundType() = 0
@@ -86,7 +89,7 @@ class WearSyncedExchangeTests {
         Notify.pureglucoseformat = "%.1f"
         HistoryRepositoryAccess.register(MobileHistoryRepositoryBridge)
         NativeInputs.primary = a; NativeInputs.sensors = arrayOf(a, b)
-        NativeInputs.nativeHeadSec = 0L; NativeInputs.imports.clear(); NativeInputs.wakes.clear()
+        NativeInputs.nativeHeadSec = 0L; NativeInputs.nativeHistory = null; NativeInputs.imports.clear(); NativeInputs.wakes.clear()
         now = System.currentTimeMillis() / 60_000L * 60L
         ManagedCurrentSensor.invalidate(); SensorIdentity.invalidateCaches()
         app.packageManager.setComponentEnabledSetting(ComponentName(app, "tk.glucodata.MessageReceiver"),
@@ -170,6 +173,34 @@ class WearSyncedExchangeTests {
         assertEquals(listOf(a to t), numdata)
         assertEquals(listOf(113f, 127f, 128f), stored(a).map { it.value })
         assertEquals(null, WearSync2.watchReadingArrivalMs(a, now * 1000L))
+    }
+
+    @Test fun futureHistoryCannotSuppressFreshReadingsAfterClockCorrection() {
+        val future = now + 900L
+        receive(a, future to 1100, marker = false)
+        flush() // The future row survives restart; do not delete or publish it.
+        receive(a, now - 120L to 1120)
+        receive(a, now - 120L to 1120) // The real in-time committed frontier still rejects replay.
+
+        // A subsequent future history submission may still be in the writer queue instead.
+        receive(a, future + 60L to 1140, marker = false)
+        receive(a, now - 60L to 1150)
+        flush()
+        assertEquals(listOf(Triple(a, now - 120L, 112), Triple(a, now - 60L, 115)), events())
+        assertEquals(listOf(a to now - 120L, a to now - 60L), numdata)
+        assertEquals(listOf(112f, 115f, 110f, 114f), stored(a).map { it.value })
+    }
+
+    @Test fun futureNativeHeadDoesNotHideAnOwnEchoOrBlockTheNextFreshReading() {
+        val future = now + 900L
+        NativeInputs.nativeHeadSec = future
+        receive(a, now - 180L to 1110) // Native reported a tip but its rows are unavailable: history only.
+        NativeInputs.nativeHistory = longArrayOf(now - 120L, 1120, 850, future, 1100, 850)
+        receive(a, now - 120L to 1120) // Actual same-second native row, despite the future tip.
+        receive(a, now - 60L to 1150)  // First genuinely newer row in the current timeline.
+        flush()
+        assertEquals(listOf(Triple(a, now - 60L, 115)), events())
+        assertEquals(listOf(a to now - 60L), numdata)
     }
 
     @Test fun newerQueuedHistoryDoesNotLetAnOlderAnnotatedEventOvertakeIt() {

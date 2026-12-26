@@ -196,10 +196,9 @@ internal class HistoryBatchWriter(
     }
 
     /** A history batch already accepted, possibly before restart, is not a new live reading. */
-    fun hasWaitingAtOrAfter(serials: List<String>, timestampMs: Long): Boolean = synchronized(lock) {
+    fun hasWaitingBetween(serials: List<String>, startMs: Long, endMs: Long): Boolean = synchronized(lock) {
         openJournalLocked()
-        val minute = timestampMs / MINUTE_MS
-        serials.any { queues[it]?.entries?.keys?.any { pending -> pending >= minute } == true }
+        serials.any { queues[it]?.entries?.values?.any { pending -> pending.reading.timestamp in startMs..endMs } == true }
     }
 
     /** Tries every waiting reading once, now. Not inside [exclusive]. */

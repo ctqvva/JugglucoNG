@@ -1155,9 +1155,13 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     if (watchEnd != null && collapsedReadings.last() == watchEnd) {
                         val ids = replacedSerials(sensorSerial)
                         val minuteStart = watchEnd.timestamp / bucketDurationMs * bucketDurationMs
-                        advancedWatchEnd = (dao.getLatestReadingForSensors(ids)?.timestamp ?: 0L) < minuteStart &&
-                            dao.countDeletedReadings(ids, minuteStart, minuteStart + bucketDurationMs) == 0 &&
-                            !batchWriter.hasWaitingAtOrAfter(ids, minuteStart)
+                        // A future history bucket is not the current live frontier. Keep it
+                        // as history without letting it suppress new in-time readings.
+                        val minuteEnd = minuteStart + bucketDurationMs
+                        val through = maxOf(System.currentTimeMillis(), minuteEnd - 1L)
+                        advancedWatchEnd = dao.getTimestampsForSensors(ids, minuteStart, through).isEmpty() &&
+                            dao.countDeletedReadings(ids, minuteStart, minuteEnd) == 0 &&
+                            !batchWriter.hasWaitingBetween(ids, minuteStart, through)
                     }
                     if (preserveExistingBuckets) {
                         val serials = (resolveQuerySensorSerials(sensorSerial) + sensorSerial).distinct()
