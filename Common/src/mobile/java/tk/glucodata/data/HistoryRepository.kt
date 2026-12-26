@@ -27,6 +27,7 @@ import tk.glucodata.HistoryWriteOutcome
 import tk.glucodata.Natives
 import tk.glucodata.SensorIdentity
 import tk.glucodata.UiRefreshBus
+import tk.glucodata.WearLiveTimeWindow
 import tk.glucodata.XdripBackfill
 import tk.glucodata.share.DexcomShareBackfillTrend
 import tk.glucodata.share.DexcomShareSettings
@@ -1155,10 +1156,10 @@ class HistoryRepository internal constructor(private val database: HistoryDataba
                     if (watchEnd != null && collapsedReadings.last() == watchEnd) {
                         val ids = replacedSerials(sensorSerial)
                         val minuteStart = watchEnd.timestamp / bucketDurationMs * bucketDurationMs
-                        // A future history bucket is not the current live frontier. Keep it
-                        // as history without letting it suppress new in-time readings.
+                        // Beyond the accepted clock skew, a future history bucket is not the
+                        // current live frontier. Still protect the candidate's whole minute.
                         val minuteEnd = minuteStart + bucketDurationMs
-                        val through = maxOf(System.currentTimeMillis(), minuteEnd - 1L)
+                        val through = maxOf(WearLiveTimeWindow.latestAllowedMs(System.currentTimeMillis()), minuteEnd - 1L)
                         advancedWatchEnd = dao.getTimestampsForSensors(ids, minuteStart, through).isEmpty() &&
                             dao.countDeletedReadings(ids, minuteStart, minuteEnd) == 0 &&
                             !batchWriter.hasWaitingBetween(ids, minuteStart, through)

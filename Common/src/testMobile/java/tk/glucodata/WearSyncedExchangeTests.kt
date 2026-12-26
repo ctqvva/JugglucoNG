@@ -3,6 +3,7 @@ package tk.glucodata
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -17,6 +18,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowSystem
 import tk.glucodata.data.DeletedHistoryReading
 import tk.glucodata.data.HistoryDatabase
 import tk.glucodata.data.HistoryRepository
@@ -201,6 +203,79 @@ class WearSyncedExchangeTests {
         flush()
         assertEquals(listOf(Triple(a, now - 60L, 115)), events())
         assertEquals(listOf(a to now - 60L), numdata)
+    }
+
+    // Put the phone five seconds before the next minute. A watch only a few
+    // seconds ahead can then have an accepted reading in the *next* Room bucket.
+    private fun setClockNearMinuteBoundary() {
+        val wallMs = now * 1000L + 55_000L
+        SystemClock.setCurrentTimeMillis(wallMs)
+        assertEquals(wallMs, ShadowSystem.currentTimeMillis())
+    }
+
+    @Config(instrumentedPackages = ["tk.glucodata.WearSync2", "tk.glucodata.data.HistoryRepository"])
+    @Test fun watchAheadBySecondsPublishesOnlyFreshCommittedPrimaryEnds() {
+        setClockNearMinuteBoundary()
+        receive(a, now + 60L to 1230) // Watch leads by 5s, at the next minute.
+        receive(a, now + 60L to 1230) // Duplicate even though the timestamp remains ahead.
+        receive(b, now + 70L to 1260) // 15s ahead: boundary accepted; secondary transport only.
+        assertEquals(listOf(Triple(a, now + 60L, 123)), events())
+        assertEquals(listOf(a to now + 60L), numdata)
+        assertEquals(listOf((now + 60L) * 1000L), stored(a).map { it.timestamp })
+        assertEquals(listOf((now + 70L) * 1000L), stored(b).map { it.timestamp })
+        assertNotNull(WearSync2.watchReadingArrivalMs(a, (now + 60L) * 1000L))
+        assertNotNull(WearSync2.watchReadingArrivalMs(b, (now + 70L) * 1000L))
+    }
+
+    @Config(instrumentedPackages = ["tk.glucodata.WearSync2", "tk.glucodata.data.HistoryRepository"])
+    @Test fun beyondSkewBoundRemainsHistoryOnly() {
+        setClockNearMinuteBoundary()
+        receive(a, now + 71L to 1230) // 16s ahead, beyond the +15s bound.
+        flush()
+        assertTrue(events().isEmpty()); assertTrue(numdata.isEmpty())
+        assertEquals(listOf((now + 71L) * 1000L), stored(a).map { it.timestamp })
+        assertNull(WearSync2.watchReadingArrivalMs(a, (now + 71L) * 1000L))
+    }
+
+    @Config(instrumentedPackages = ["tk.glucodata.WearSync2", "tk.glucodata.data.HistoryRepository"])
+    @Test fun toleratedAheadNativeTipIsNotIgnoredAsFutureHistory() {
+        setClockNearMinuteBoundary()
+        NativeInputs.nativeHeadSec = now + 65L
+        NativeInputs.nativeHistory = longArrayOf(now + 65L, 1230, 850)
+        receive(a, now + 54L to 1120) // Earlier than the accepted future-skewed tip.
+        flush()
+        assertTrue(events().isEmpty()); assertTrue(numdata.isEmpty())
+        assertEquals(listOf((now + 54L) * 1000L), stored(a).map { it.timestamp })
+    }
+
+    @Config(instrumentedPackages = ["tk.glucodata.WearSync2", "tk.glucodata.data.HistoryRepository"])
+    @Test fun aMateriallyFutureNativeTipDoesNotHideAToleratedAheadIntermediateRow() {
+        setClockNearMinuteBoundary()
+        NativeInputs.nativeHeadSec = now + 900L
+        NativeInputs.nativeHistory = longArrayOf(now + 65L, 1230, 850, now + 900L, 1400, 850)
+        receive(a, now + 54L to 1120)
+        flush()
+        assertTrue(events().isEmpty()); assertTrue(numdata.isEmpty())
+    }
+
+    @Config(instrumentedPackages = ["tk.glucodata.WearSync2", "tk.glucodata.data.HistoryRepository"])
+    @Test fun toleratedAheadRoomTipBlocksAnOlderEndAcrossMinuteBoundary() {
+        setClockNearMinuteBoundary()
+        receive(a, now + 65L to 1230, marker = false)
+        flush() // The newer, in-tolerance history point has already reached Room.
+        receive(a, now + 54L to 1120)
+        assertTrue(events().isEmpty()); assertTrue(numdata.isEmpty())
+        assertEquals(listOf(112f, 123f), stored(a).map { it.value })
+    }
+
+    @Config(instrumentedPackages = ["tk.glucodata.WearSync2", "tk.glucodata.data.HistoryRepository"])
+    @Test fun toleratedAheadQueuedTipBlocksAnOlderEndAcrossMinuteBoundary() {
+        setClockNearMinuteBoundary()
+        receive(a, now + 65L to 1230, marker = false)
+        receive(a, now + 54L to 1120) // Newer history may still be queued.
+        flush()
+        assertTrue(events().isEmpty()); assertTrue(numdata.isEmpty())
+        assertEquals(listOf(112f, 123f), stored(a).map { it.value })
     }
 
     @Test fun newerQueuedHistoryDoesNotLetAnOlderAnnotatedEventOvertakeIt() {

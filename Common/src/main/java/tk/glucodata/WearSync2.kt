@@ -503,7 +503,7 @@ object WearSync2 {
         // remains a display operation and is reproduced from the payload.
         val includeSealedTrailer = !Applic.isWearable
         val freezeEnabled = includeSealedTrailer && CalibrationAccess.shouldFreezeDisplayedValues()
-        val latestTailTimeMs = if (liveTail) System.currentTimeMillis() else Long.MAX_VALUE
+        val latestTailTimeMs = if (liveTail) WearLiveTimeWindow.latestAllowedMs(System.currentTimeMillis()) else Long.MAX_VALUE
         var points = runCatching { NotificationHistorySource.getRawHistory(fromSec * 1000L, serial) }
             .getOrElse { if (repair != null) throw it else emptyList() }
             .filter { it.timestamp in 1L..latestTailTimeMs && GlucoseValuePlausibility.isPlausibleMgdl(it.value) }
@@ -1338,18 +1338,18 @@ object WearSync2 {
         val previous = Natives.lastglucoseForSensor(serial) ?: return@runCatching true
         val latestSec = CurrentGlucoseSource.normalizeTimeMillis(previous.time) / 1000L
         if (latestSec < endSec) return@runCatching true
-        val nowSec = System.currentTimeMillis() / 1000L
-        if (latestSec <= nowSec) return@runCatching false
+        val latestLiveSec = WearLiveTimeWindow.latestAllowedMs(System.currentTimeMillis()) / 1000L
+        if (latestSec <= latestLiveSec) return@runCatching false
         // Clock correction can leave a retained future tip. Check the actual in-time lane,
         // including the candidate second (JNI start is exclusive), before accepting a new end.
         val rows = Natives.getGlucoseHistoryForSensor(serial, endSec - 1L) ?: return@runCatching false
         if (rows.isEmpty() || rows.size % 3 != 0) return@runCatching false
         val indices = rows.indices step 3
-        indices.any { rows[it] == latestSec } && indices.none { rows[it] in endSec..nowSec && rows[it + 1] > 0L }
+        indices.any { rows[it] == latestSec } && indices.none { rows[it] in endSec..latestLiveSec && rows[it + 1] > 0L }
     }.getOrDefault(false)
 
     private fun isFreshWatchEnd(timeMs: Long): Boolean =
-        System.currentTimeMillis() - timeMs in 0L..Notify.glucosetimeout
+        WearLiveTimeWindow.isFresh(timeMs, System.currentTimeMillis(), Notify.glucosetimeout)
 
     private fun peerShellOrigin(sourceOrigin: Long, firstSec: Long): Long {
         // A newly mirrored shell needs room before a tail-first delivery, but
