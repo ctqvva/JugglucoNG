@@ -46,7 +46,7 @@ object WearSync2 {
     private const val MAX_SERVED_SENSORS = WearHistoryRepair.MAX_SENSORS
     private const val VERSION = 1
     // Older v1 receivers ignore this previously unused bit. It annotates
-    // the final accepted watch reading, not the overlapping history before it.
+    // the sender's final accepted local reading, not the overlapping history.
     private const val FLAG_WATCH_LIVE_END = 16
     private const val MAX_TRIPLES_PER_CHUNK = 360 // ~8.6KB; smaller messages survive better
     // After the triples: "L3GZ" and the Libre 3 grid the readings are dated on (Libre3LifeCount).
@@ -588,7 +588,7 @@ object WearSync2 {
                     freezeEnabled, sealedMgdl10, sealedViewModes, sourceOrigin, repair,
                     iCanLifecycle = iCanLifecycle,
                     sibionicsTimes = sibionicsTimes,
-                    watchLiveEnd = Applic.isWearable && liveTail && final &&
+                    watchLiveEnd = liveTail && final &&
                         !SensorOwnershipRuntime.hasStoodDown(serial) &&
                         SensorOwnershipRuntime.hasRecentLocalReadingAtWireTime(
                             serial, triples[(index + count - 1) * 3], 2 * PUSH_THROTTLE_MS,
@@ -1193,6 +1193,18 @@ object WearSync2 {
             if (context != null && !Libre3Persistence.acceptsPeerHistory(context, serial, peerLibre3Grid)) {
                 if (doLog) Log.i(LOG_ID, "ignored chunk for $serial: another Libre 3 timestamp grid")
                 return
+            }
+            // A capable sender marks the exact final row it accepted live.
+            // Observe that proof even while we collect locally, without changing
+            // either the local sample or the durable-publication boundary below.
+            if (final && !repair && nodeId != null && flags and FLAG_WATCH_LIVE_END != 0 &&
+                WearProtocol.supportsAutoReadingLease(nodeId)) {
+                val end = triplesStart + (count - 1) * 16
+                val endSec = buf.getLong(end)
+                if (endSec in 1..Long.MAX_VALUE / 1000L &&
+                    GlucoseValuePlausibility.isPlausibleMgdl(buf.getInt(end + 8) / 10f)) {
+                    SensorOwnershipRuntime.noteAutoPeerLiveEnd(nodeId, serial, endSec * 1000L)
+                }
             }
             // Tail pushes also drive recovery if the normal loss alarm is not
             // running. Run after this chunk has had a chance to reach storage.
