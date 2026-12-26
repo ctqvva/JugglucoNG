@@ -508,6 +508,243 @@ class WearDirectSetTests {
         }
     }
 
+    @Test fun coldPhoneCacheDoesNotCancelPreviouslyAcquiredRoute() {
+        if (Applic.isWearable) return
+        val node = "cadence-watch"
+        val executor = SensorOwnershipRuntime::class.java.getDeclaredField("executor").apply { isAccessible = true }
+            .get(SensorOwnershipRuntime) as java.util.concurrent.ScheduledExecutorService
+        val parked = java.util.concurrent.CountDownLatch(1)
+        val unpark = java.util.concurrent.CountDownLatch(1)
+        executor.execute { parked.countDown(); unpark.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+        assertTrue(parked.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        try {
+            MessageSender.onCompanionEnabledChanged(true)
+            val route = cadenceRoute()
+            assertTrue(WearDirectSet.acknowledge(node, route))
+            pair.forEach { assertTrue(WearDirectSet.acceptActivationProof(node, it, route.generation, 101)) }
+            assertTrue(WearDirectSet.recordActivationProof(node, WearDirectSet.phoneIntent(node)!!))
+            // Simulate process death: disk route/ACK/proof remain, peer cache evaporates.
+            val book = SensorOwnershipRuntime::class.java.getDeclaredField("directPeerProofs").apply { isAccessible = true }
+                .get(SensorOwnershipRuntime) as DirectPeerProofBook
+            book.clear()
+            // Capability discovery also precedes Bluetooth startup. Resume the
+            // real saved route while the process's callback roster is still empty.
+            val callbacks = SensorBluetooth.mygatts()
+            val bluetooth = SensorBluetooth.blueone
+            SensorBluetooth.blueone = null
+            SensorBluetooth.gattcallbacks.clear()
+            try {
+                WearProtocol.onPeerVersionReport(WearProtocol.handshake(), node)
+                WearRoutingRequest.onPeerAvailable(node, reconnected = true)
+                assertEquals(route, WearDirectSet.phoneIntent(node)!!.snapshot)
+            } finally {
+                SensorBluetooth.blueone = bluetooth
+                SensorBluetooth.gattcallbacks.addAll(callbacks)
+            }
+            val reconcile = SensorOwnershipRuntime::class.java.getDeclaredMethod("reconcile").apply { isAccessible = true }
+            reconcile.invoke(SensorOwnershipRuntime)
+            assertEquals(route, WearDirectSet.phoneIntent(node)!!.snapshot)
+            val deadline = WearDirectSet.phoneIntent(node)!!.restoreUntil
+            val ack = WearDirectSet.phoneIntent(node)!!.ackElapsed
+            val request = WearDirectSet.restoreFrame(node, route)!!
+            val nonce = org.json.JSONObject(request.copyOfRange(1, request.size).toString(Charsets.UTF_8)).getString("refresh")
+            val current = pair.associateWith { 101L }
+            advanceSeconds(20)
+            MessageSender.onCompanionEnabledChanged(true)
+            // Delayed ordinary ownership and previous-process/previous-route/other-peer
+            // replies cannot finish recovery, even when their sample is newer.
+            fun ordinary(id: String, owns: Boolean, sample: Long): ByteArray {
+                val serial = id.toByteArray()
+                return java.nio.ByteBuffer.allocate(11 + serial.size).put(1).put(if (owns) 1 else 0)
+                    .put(serial.size.toByte()).put(serial).putLong(sample).array()
+            }
+            SensorOwnershipRuntime.onPeerReport(ordinary(first, true, 102), node)
+            WearSensorClaimStatus.onRemoteStatus(node, WearDirectSet.ack(route, "previous-process", current))
+            WearSensorClaimStatus.onRemoteStatus("other-watch", WearDirectSet.ack(route, nonce, current))
+            val old = route.copy(generation = route.generation - 1, lanes = pair.associateWith { route.generation - 1 })
+            WearSensorClaimStatus.onRemoteStatus(node, WearDirectSet.ack(old, nonce, current))
+            assertEquals(40_000L, WearDirectSet.pendingLaneRemaining(node, first, route.generation))
+            assertEquals(WearDirectSet.STATUS_PENDING, WearDirectSet.status(node))
+            assertFalse(WearDirectSet.acceptActivationProof(node, first, route.generation, 102))
+            // Another cold start cannot buy another 60 seconds.
+            book.clear()
+            assertEquals(40_000L, WearDirectSet.pendingLaneRemaining(node, second, route.generation))
+            assertEquals(deadline, WearDirectSet.phoneIntent(node)!!.restoreUntil)
+            WearSensorClaimStatus.onRemoteStatus(node, WearDirectSet.ack(route, nonce, current))
+            assertEquals(-1L, WearDirectSet.phoneIntent(node)!!.restoreUntil)
+            assertEquals(ack, WearDirectSet.phoneIntent(node)!!.ackElapsed)
+            assertNull(WearDirectSet.pendingLaneRemaining(node, first, route.generation))
+            assertNull(WearDirectSet.pendingLaneRemaining(node, second, route.generation))
+            reconcile.invoke(SensorOwnershipRuntime)
+            assertEquals(route, WearDirectSet.phoneIntent(node)!!.snapshot)
+            // Actual stand-down after a successful refresh is ordinary loss, not
+            // another cold-cache grace window.
+            SensorOwnershipRuntime.onPeerReport(ordinary(first, false, 101), node)
+            assertFalse(book.get(node, first, System.currentTimeMillis())!!.owns)
+            assertNull(WearDirectSet.pendingLaneRemaining(node, first, route.generation))
+            // The existing ordinary stand-down confirmation uses wall time;
+            // exercise its deadline without depending on the JVM wall clock.
+            val confirmedAt = System.currentTimeMillis() + 16_000L
+            val stopped = book.get(node, first, confirmedAt, 15_000L)
+            val read = SensorOwnershipPolicy.shouldReadLocally(true, SensorOwnershipPolicy.Intent.YIELD,
+                false, 0L, stopped, confirmedAt, 11 * 60_000L)
+            assertTrue(read)
+            assertTrue(WearDirectSet.abortOnPhoneFallback(node, first, route.generation, read))
+            assertFalse(WearDirectSet.phoneIntent(node)!!.snapshot.enabled)
+        } finally { unpark.countDown() }
+    }
+
+    @Test fun unresponsiveRestoredLaneReturnsWholeSetAtOriginalRefreshDeadline() {
+        if (Applic.isWearable) return
+        val node = "cadence-watch"
+        val executor = SensorOwnershipRuntime::class.java.getDeclaredField("executor").apply { isAccessible = true }
+            .get(SensorOwnershipRuntime) as java.util.concurrent.ScheduledExecutorService
+        val parked = java.util.concurrent.CountDownLatch(1)
+        val unpark = java.util.concurrent.CountDownLatch(1)
+        executor.execute { parked.countDown(); unpark.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+        assertTrue(parked.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        try {
+            MessageSender.onCompanionEnabledChanged(true)
+            val route = cadenceRoute()
+            assertTrue(WearDirectSet.acknowledge(node, route))
+            pair.forEach { assertTrue(WearDirectSet.acceptActivationProof(node, it, route.generation, 101)) }
+            assertTrue(WearDirectSet.recordActivationProof(node, WearDirectSet.phoneIntent(node)!!))
+            val book = SensorOwnershipRuntime::class.java.getDeclaredField("directPeerProofs").apply { isAccessible = true }
+                .get(SensorOwnershipRuntime) as DirectPeerProofBook
+            book.clear()
+            val reconcile = SensorOwnershipRuntime::class.java.getDeclaredMethod("reconcile").apply { isAccessible = true }
+            reconcile.invoke(SensorOwnershipRuntime)
+            val nonce = org.json.JSONObject(WearDirectSet.restoreFrame(node, route)!!.let { it.copyOfRange(1, it.size) }.toString(Charsets.UTF_8)).getString("refresh")
+            advanceSeconds(40)
+            MessageSender.onCompanionEnabledChanged(true)
+            // One responding lane is not permission to extend the non-responder.
+            WearSensorClaimStatus.onRemoteStatus(node, WearDirectSet.ack(route, nonce, mapOf(first to 101L)))
+            assertEquals(20_000L, WearDirectSet.pendingLaneRemaining(node, second, route.generation))
+            advanceSeconds(20)
+            MessageSender.onCompanionEnabledChanged(true)
+            WearSensorClaimStatus.onRemoteStatus(node, WearDirectSet.ack(route, nonce, mapOf(second to 101L)))
+            assertEquals(0L, WearDirectSet.pendingLaneRemaining(node, second, route.generation))
+            reconcile.invoke(SensorOwnershipRuntime)
+            assertFalse(WearDirectSet.phoneIntent(node)!!.snapshot.enabled)
+            assertEquals(emptySet<String>(), WearDirectSet.effectiveAssigned(node))
+            assertNull(WearDirectSet.restoreFrame(node, route))
+        } finally { unpark.countDown() }
+    }
+
+    @Test fun coldRosterMustMaterializeWithinSameRefreshDeadlineEvenWithLiveWatch() {
+        if (Applic.isWearable) return
+        val node = "cadence-watch"
+        val executor = SensorOwnershipRuntime::class.java.getDeclaredField("executor").apply { isAccessible = true }
+            .get(SensorOwnershipRuntime) as java.util.concurrent.ScheduledExecutorService
+        val parked = java.util.concurrent.CountDownLatch(1)
+        val unpark = java.util.concurrent.CountDownLatch(1)
+        executor.execute { parked.countDown(); unpark.await(10, java.util.concurrent.TimeUnit.SECONDS) }
+        assertTrue(parked.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val bluetooth = SensorBluetooth.blueone
+        try {
+            MessageSender.onCompanionEnabledChanged(true)
+            val route = cadenceRoute()
+            assertTrue(WearDirectSet.acknowledge(node, route))
+            pair.forEach { assertTrue(WearDirectSet.acceptActivationProof(node, it, route.generation, 101)) }
+            assertTrue(WearDirectSet.recordActivationProof(node, WearDirectSet.phoneIntent(node)!!))
+            val book = SensorOwnershipRuntime::class.java.getDeclaredField("directPeerProofs").apply { isAccessible = true }
+                .get(SensorOwnershipRuntime) as DirectPeerProofBook
+            book.clear()
+            SensorBluetooth.blueone = null
+            SensorBluetooth.gattcallbacks.clear()
+            WearProtocol.onPeerVersionReport(WearProtocol.handshake(), node)
+            WearRoutingRequest.onPeerAvailable(node, reconnected = true)
+            val deadline = WearDirectSet.phoneIntent(node)!!.restoreUntil
+            val nonce = org.json.JSONObject(WearDirectSet.restoreFrame(node, route)!!.let { it.copyOfRange(1, it.size) }.toString(Charsets.UTF_8)).getString("refresh")
+            WearSensorClaimStatus.onRemoteStatus(node, WearDirectSet.ack(route, nonce, pair.associateWith { 101L }))
+            assertEquals(deadline, WearDirectSet.phoneIntent(node)!!.restoreUntil)
+            advanceSeconds(30)
+            MessageSender.onCompanionEnabledChanged(true)
+            WearRoutingRequest.onPeerAvailable(node, reconnected = true)
+            assertEquals(route, WearDirectSet.phoneIntent(node)!!.snapshot)
+            assertEquals(deadline, WearDirectSet.phoneIntent(node)!!.restoreUntil)
+            advanceSeconds(30)
+            MessageSender.onCompanionEnabledChanged(true)
+            WearRoutingRequest.onPeerAvailable(node, reconnected = true)
+            assertFalse(WearDirectSet.enabled(node)!!)
+        } finally {
+            SensorBluetooth.blueone = bluetooth
+            unpark.countDown()
+        }
+    }
+
+    @Test fun restoredWatchRepliesOnlyWithActuallyAcceptedLocalReading() {
+        if (!Applic.isWearable) return
+        val watchFirst = "SIBI:RESTORECALLBACK"
+        val watchSecond = "ICAN:RESTORECALLBACK2"
+        val route = WearDirectSet.Snapshot(17, true, setOf(watchFirst, watchSecond).associateWith { 17L })
+        val nonce = "restart-test-process"
+        assertTrue(WearDirectSet.watchApply("phone", WearDirectSet.encode(route, nonce)))
+        fun samples(): org.json.JSONObject {
+            val frame = WearDirectSet.watchAckFrame("phone", route, nonce)!!
+            val body = org.json.JSONObject(frame.copyOfRange(1, frame.size).toString(Charsets.UTF_8))
+            assertEquals(nonce, body.getString("refresh"))
+            return body.getJSONObject("samples")
+        }
+        assertEquals(0, samples().length()) // no radio release before ACK
+        assertTrue(WearDirectSet.activateWatch("phone", route))
+        SensorBluetooth.gattcallbacks.add(DexGattCallback(watchFirst, 0L))
+        SensorBluetooth.gattcallbacks.add(DexGattCallback(watchSecond, 0L))
+        assertEquals(0, samples().length()) // setup/callback existence is not acquisition
+        val now = System.currentTimeMillis()
+        SensorOwnershipRuntime.noteLocalReading(watchFirst, now)
+        assertTrue(SensorOwnershipRuntime.readsLocally(watchFirst))
+        assertEquals(now, SensorOwnershipRuntime.freshLocalReadingSample(watchFirst))
+        assertEquals(now, samples().getLong(watchFirst))
+        assertFalse(samples().has(watchSecond))
+        assertNull(WearDirectSet.watchAckFrame("other-phone", route, nonce))
+        assertTrue(WearDirectSet.watchApply("phone", WearDirectSet.encode(WearDirectSet.Snapshot(18, false, emptyMap()))))
+        assertNull(WearDirectSet.watchAckFrame("phone", route, nonce)) // late reply cannot assert old route
+    }
+
+    @Test fun failedSendRetriesExactLateFiveMinuteProof() = kotlinx.coroutines.runBlocking {
+        val node = "cadence-watch"
+        val route = if (Applic.isWearable) WearDirectSet.Snapshot(17, true, pair.associateWith { 17L }) else cadenceRoute()
+        if (!Applic.isWearable) {
+            MessageSender.onCompanionEnabledChanged(true)
+            assertTrue(WearDirectSet.acknowledge(node, route))
+            assertTrue(WearDirectSet.acceptActivationProof(node, first, route.generation, 101))
+        }
+        val bytes = WearDirectSet.encode(route)
+        val shared = Applic.app.getSharedPreferences("wear_direct_set", Context.MODE_PRIVATE)
+        shared.edit().putString("watch.node", "phone").putString("watch.snapshot",
+            bytes.copyOfRange(1, bytes.size).toString(Charsets.UTF_8)).commit()
+        assertTrue(WearDirectSet.activateWatch("phone", route))
+        advanceSeconds(345)
+        val proof = WearDirectSet.readingProof(second, 100, 101)!!
+        val sent = mutableListOf<ByteArray>()
+        WearDirectSet.deliverProof(proof, { true }, { payload ->
+            sent.add(payload)
+            if (sent.size == 2 && !Applic.isWearable) {
+                MessageSender.onCompanionEnabledChanged(true)
+                WearSensorClaimStatus.onRemoteStatus(node, payload)
+            }
+            sent.size == 2
+        }, { advanceSeconds(5) })
+        assertEquals(2, sent.size)
+        assertArrayEquals(sent[0], sent[1])
+        if (!Applic.isWearable) assertTrue(WearDirectSet.recordActivationProof(node, WearDirectSet.phoneIntent(node)!!))
+
+        // Failed transmissions stop as soon as the sample is superseded.
+        var fresh = true
+        var attempts = 0
+        WearDirectSet.deliverProof(proof, { fresh }, { attempts++; false }, { fresh = false })
+        assertEquals(1, attempts)
+        // And an unchanged sample must never be resent into a replacement route.
+        val next = WearDirectSet.Snapshot(route.generation + 1, false, emptyMap())
+        attempts = 0
+        WearDirectSet.deliverProof(proof, { true }, { attempts++; false }, {
+            val off = WearDirectSet.encode(next)
+            shared.edit().putString("watch.snapshot", off.copyOfRange(1, off.size).toString(Charsets.UTF_8)).commit()
+        })
+        assertEquals(1, attempts)
+    }
+
     @Test fun missingFastLaneCannotWaitForSlowLaneAndLateProofCannotLatch() {
         val node = "cadence-watch"
         val route = cadenceRoute()

@@ -22,6 +22,8 @@ internal object DirectAcquisitionBudget {
     // Watch elapsed starts at ACK send, phone elapsed at ACK receipt. An ACK may
     // arrive late; only the phone decides whether the particular lane timed out.
     const val WATCH_PROOF_MS = ACK_MS + MAX_MS
+    // A cold phone needs a fresh ownership reply, not another sensor acquisition.
+    const val RESTORE_MS = 60_000L
     fun validElapsed(start: Long, now: Long, budget: Long): Boolean = start >= 0L && now - start in 0 until budget
     fun yieldUntil(nowWall: Long, remainingMs: Long?, peerGone: Boolean): Long =
         if (!peerGone && remainingMs != null) nowWall + remainingMs else 0L
@@ -40,12 +42,14 @@ internal object WearDirectSet {
     internal data class Intent(val snapshot: Snapshot, val epoch: Long = snapshot.generation, val firstProofBaselines: Map<String, Long> = emptyMap(),
         val startedElapsed: Long = -1L, val ackElapsed: Long = -1L,
         val boot: String = "", val budgets: Map<String, Long> = emptyMap(),
-        val provedSamples: Map<String, Long> = emptyMap())
+        val provedSamples: Map<String, Long> = emptyMap(),
+        val restoreUntil: Long = -1L, val restoreBoot: String = "")
     internal data class Return(val sensor: String, val token: Long)
     internal data class ReadingProof(val node: String, val generation: Long, val sensor: String, val sample: Long)
     private val worker = ConcurrentHashMap.newKeySet<String>()
     private val retries = ConcurrentHashMap.newKeySet<String>()
     private val returnRetries = ConcurrentHashMap.newKeySet<String>()
+    private val restoreWorkers = ConcurrentHashMap.newKeySet<Pair<String, Long>>()
     private fun prefs() = Applic.app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     // Elapsed time survives process death, but not a device reboot. If BOOT_COUNT
     // is unavailable, an incomplete route can safely survive only this process.
@@ -81,13 +85,17 @@ internal object WearDirectSet {
         JSONObject(data.copyOfRange(1, data.size).toString(Charsets.UTF_8)).takeIf { it.optString("protocol") == MAGIC }
     }.getOrNull()
     fun isFrame(data: ByteArray?) = parse(data) != null
-    internal fun encode(s: Snapshot) = wire(if (s.enabled) 1 else 0, frame(s))
+    internal fun encode(s: Snapshot, refresh: String? = null) =
+        wire(if (s.enabled) 1 else 0, frame(s).apply { if (refresh != null) put("refresh", refresh) })
     internal fun decode(data: ByteArray?): Snapshot? = parse(data)?.let(::decodeFrame)?.takeIf {
         data!![0].toInt() == (if (it.enabled) 1 else 0) &&
             // Empty ON is only a local preparation state, never a route.
             (!it.enabled || (it.lanes.isNotEmpty() && it.lanes.values.all { token -> token == it.generation }))
     }
-    private fun ack(s: Snapshot) = wire(0, JSONObject().put("kind", "ack").put("route", frame(s)))
+    internal fun ack(s: Snapshot, refresh: String? = null, samples: Map<String, Long> = emptyMap()) =
+        wire(0, JSONObject().put("kind", "ack").put("route", frame(s)).apply {
+            if (refresh != null) put("refresh", refresh).put("samples", JSONObject(samples))
+        })
     private fun returnWire(r: Return) = wire(0, JSONObject().put("kind", "return").put("sensor", r.sensor).put("token", r.token))
 
     internal fun phoneIntent(node: String): Intent? = runCatching {
@@ -106,7 +114,8 @@ internal object WearDirectSet {
             proof?.optLong(id, 0L)?.takeIf { it > baselines.getValue(id) }?.let { id to it }
         }.toMap()
         Intent(snapshot, root.optLong("epoch", snapshot.generation), baselines, root.optLong("startedElapsed", -1L),
-            root.optLong("ackElapsed", -1L), root.optString("boot"), budgets, proved)
+            root.optLong("ackElapsed", -1L), root.optString("boot"), budgets, proved,
+            root.optLong("restoreUntil", -1L), root.optString("restoreBoot"))
     }.getOrNull()
     internal fun phoneNodes(): Set<String> = prefs()?.all?.keys.orEmpty().filter { it.startsWith("phone.") }
         .map { it.removePrefix("phone.") }.toSet()
@@ -150,7 +159,8 @@ internal object WearDirectSet {
     private fun phoneFrame(state: Intent): String = frame(state.snapshot).put("epoch", state.epoch)
         .put("startedElapsed", state.startedElapsed).put("ackElapsed", state.ackElapsed).put("boot", state.boot)
         .put("firstProofBaselines", JSONObject(state.firstProofBaselines)).put("budgets", JSONObject(state.budgets))
-        .put("provedSamples", JSONObject(state.provedSamples)).toString()
+        .put("provedSamples", JSONObject(state.provedSamples))
+        .put("restoreUntil", state.restoreUntil).put("restoreBoot", state.restoreBoot).toString()
 
     private fun savePhone(node: String, state: Intent): Boolean = prefs()?.edit()?.putString(phoneKey(node), phoneFrame(state))
         ?.remove("ack.$node")?.remove("ack.snapshot.$node")
@@ -337,14 +347,106 @@ internal object WearDirectSet {
         return ((state.budgets[id] ?: DirectAcquisitionBudget.MAX_MS) - (now - state.ackElapsed)).coerceAtLeast(0L)
     }
 
-    /** null: lane already acquired (ordinary ownership policy). Zero: expired.
-     * Explicit Direct never opens the independent legacy wall-clock yield timer. */
+    /** null: lane already confirmed live in this process (ordinary loss policy).
+     * Zero: expired. A restored proof gets only a short, durable refresh window,
+     * never another acquisition budget. */
     @Synchronized internal fun pendingLaneRemaining(node: String, serial: String, generation: Long): Long? {
         val state = phoneIntent(node)?.takeIf { it.snapshot.generation == generation } ?: return null
-        if (acquisitionCompleted(node, state.snapshot)) return null
         val id = state.snapshot.lanes.keys.firstOrNull { SensorIdentity.matches(it, serial) } ?: return null
-        if (id in state.provedSamples) return null
-        return remaining(state, id, SystemClock.elapsedRealtime())
+        val now = SystemClock.elapsedRealtime()
+        if (!acquisitionCompleted(node, state.snapshot) && id !in state.provedSamples)
+            return remaining(state, id, now)
+        if (SensorOwnershipRuntime.confirmedDirectGeneration(node, id, generation)) return null
+        val restored = beginRestore(node, state, now) ?: return 0L
+        val left = restoreRemaining(restored, now)
+        if (left > 0L) refreshRestored(node, restored.snapshot)
+        return left
+    }
+
+    private fun beginRestore(node: String, state: Intent, now: Long = SystemClock.elapsedRealtime()): Intent? {
+        // Keep the original deadline even across repeated process restarts.
+        if (state.restoreUntil >= 0L) return state
+        val unproved = if (acquisitionCompleted(node, state.snapshot)) emptySet()
+            else state.snapshot.lanes.keys - state.provedSamples.keys
+        val budget = minOf(DirectAcquisitionBudget.RESTORE_MS, unproved.minOfOrNull { remaining(state, it, now) } ?: Long.MAX_VALUE)
+        val next = state.copy(restoreUntil = now + budget, restoreBoot = bootMarker())
+        return next.takeIf { prefs()?.edit()?.putString(phoneKey(node), phoneFrame(it))?.commit() == true }
+    }
+
+    /** Discovery can precede Bluetooth.start(), which only sets bluetoothStarted
+     * after restoring callbacks. Do not equate that cold partial roster with
+     * sensor removal. Use the same non-renewable refresh budget, not another
+     * handover window. Once initialized, actual roster changes still revoke Direct. */
+    @Synchronized private fun waitForColdRoster(node: String, snapshot: Snapshot): Boolean {
+        if (SensorBluetooth.blueone?.bluetoothStarted == true) return false
+        val state = phoneIntent(node)?.takeIf { it.snapshot == snapshot } ?: return false
+        val proven = if (acquisitionCompleted(node, snapshot)) snapshot.lanes.keys else state.provedSamples.keys
+        if (proven.isEmpty() || (state.restoreUntil < 0L && proven.all {
+                SensorOwnershipRuntime.confirmedDirectGeneration(node, it, snapshot.generation)
+            })) return false
+        val restored = beginRestore(node, state) ?: return false
+        if (restoreRemaining(restored) == 0L) return false
+        refreshRestored(node, snapshot)
+        return true
+    }
+
+    private fun restoreRemaining(state: Intent, now: Long = SystemClock.elapsedRealtime()): Long =
+        if (state.restoreBoot == bootMarker()) (state.restoreUntil - now).coerceIn(0L, DirectAcquisitionBudget.RESTORE_MS) else 0L
+
+    internal fun restoreFrame(node: String, snapshot: Snapshot): ByteArray? =
+        phoneIntent(node)?.takeIf { it.snapshot == snapshot && restoreRemaining(it) > 0L }?.let {
+            encode(snapshot, processMarker)
+        }
+
+    private fun refreshRestored(node: String, snapshot: Snapshot) {
+        val key = node to snapshot.generation
+        if (!restoreWorkers.add(key)) return
+        MessageSender.scope.launch(Dispatchers.IO) {
+            try {
+                while (MessageSender.outgoingAllowed()) {
+                    val frame = restoreFrame(node, snapshot) ?: break
+                    MessageSender.getMessageSender()?.sendDirectSetRoute(node, frame)
+                    delay(5_000)
+                }
+            } finally {
+                restoreWorkers.remove(key)
+                val state = phoneIntent(node)?.takeIf { it.snapshot == snapshot }
+                if (state != null && state.restoreUntil >= 0L && restoreRemaining(state) == 0L) {
+                    // There may be no callback yet to schedule reconciliation.
+                    ensurePrepared(node)
+                    SensorOwnershipRuntime.onDirectRouteChangedSet()
+                }
+            }
+        }
+    }
+
+    /** The watch must echo this process's challenge for the exact route. A
+     * heartbeat or a delayed response from before process death cannot confirm
+     * this lease. Refresh never counts toward missing first-acquisition proof. */
+    @Synchronized private fun acceptRestored(node: String, snapshot: Snapshot, reply: JSONObject) {
+        val state = phoneIntent(node)?.takeIf { it.snapshot == snapshot } ?: return
+        if (reply.optString("refresh") != processMarker || restoreRemaining(state) <= 0L) return
+        val samples = reply.optJSONObject("samples") ?: return
+        var restored = state
+        for (id in snapshot.lanes.keys) {
+            if (id !in state.provedSamples && !acquisitionCompleted(node, snapshot)) continue
+            if (SensorOwnershipRuntime.confirmedDirectGeneration(node, id, snapshot.generation)) continue
+            val sample = samples.optLong(id)
+            if (sample <= 0L || sample < (state.provedSamples[id] ?: 0L)) continue
+            SensorOwnershipRuntime.onDirectReadingProof(node, id, sample, snapshot.generation)
+            restored = restored.copy(provedSamples = restored.provedSamples + (id to sample))
+        }
+        clearRestoreIfConfirmed(node, restored)
+
+    }
+
+    private fun clearRestoreIfConfirmed(node: String, state: Intent) {
+        if (state.restoreUntil < 0L) return
+        val proven = if (acquisitionCompleted(node, state.snapshot)) state.snapshot.lanes.keys else state.provedSamples.keys
+        val next = if (state.snapshot.lanes.keys == eligibleLanes().toSet() &&
+            proven.all { SensorOwnershipRuntime.confirmedDirectGeneration(node, it, state.snapshot.generation) })
+            state.copy(restoreUntil = -1L, restoreBoot = "") else state
+        prefs()?.edit()?.putString(phoneKey(node), phoneFrame(next))?.commit()
     }
 
     internal fun acquisitionExpired(state: Intent, now: Long = SystemClock.elapsedRealtime()): Boolean {
@@ -367,6 +469,10 @@ internal object WearDirectSet {
         val now = SystemClock.elapsedRealtime()
         if (state.snapshot.lanes[id] != generation || state.boot != bootMarker() ||
             sample <= (state.firstProofBaselines[id] ?: 0L) || sample <= (state.provedSamples[id] ?: 0L)) return false
+        // A delayed packet from before a phone restart is not a response to
+        // this process. An already-proved lane must refresh its current state.
+        if ((id in state.provedSamples || acquisitionCompleted(node, state.snapshot)) &&
+            !SensorOwnershipRuntime.confirmedDirectGeneration(node, id, generation)) return false
         val timely = if (state.ackElapsed < 0L) DirectAcquisitionBudget.validElapsed(state.startedElapsed, now, DirectAcquisitionBudget.ACK_MS)
             else remaining(state, id, now) > 0L
         if (!timely) return false
@@ -376,7 +482,9 @@ internal object WearDirectSet {
         // A proved lane stays proved; remember its greatest accepted sample so
         // a duplicate or reordered older proof cannot refresh current ownership.
         val next = state.copy(provedSamples = state.provedSamples + (id to sample))
-        return prefs()?.edit()?.putString(phoneKey(node), phoneFrame(next))?.commit() == true
+        if (prefs()?.edit()?.putString(phoneKey(node), phoneFrame(next))?.commit() != true) return false
+        clearRestoreIfConfirmed(node, next)
+        return true
     }
 
     /** Same bounded acquisition window as before, but success is all-or-none.
@@ -386,7 +494,9 @@ internal object WearDirectSet {
         MessageSender.scope.launch(Dispatchers.IO) {
             try {
                 while (phoneIntent(node)?.epoch == epoch && enabled(node) == true) {
-                    if (snapshot.lanes.keys != eligibleLanes().toSet() || !MessageSender.outgoingAllowed()) {
+                    if (!MessageSender.outgoingAllowed()) { abortGlobal(node, epoch); break }
+                    if (snapshot.lanes.keys != eligibleLanes().toSet()) {
+                        if (waitForColdRoster(node, snapshot)) { delay(1_000); continue }
                         abortGlobal(node, epoch); break
                     }
                     if (recordActivationProof(node, intent)) break
@@ -405,9 +515,12 @@ internal object WearDirectSet {
             enabled(node) != true || !worker.add(node)) return
         val intent = phoneIntent(node)
         if (intent == null || intent.snapshot.lanes.keys != eligibleLanes().toSet() || intent.snapshot.lanes.isEmpty()) {
-            intent?.let { abortGlobal(node, it.epoch) }
+            if (intent != null && !waitForColdRoster(node, intent.snapshot)) abortGlobal(node, intent.epoch)
             worker.remove(node)
             return
+        }
+        synchronized(this) {
+            phoneIntent(node)?.takeIf { it.snapshot == intent.snapshot }?.let { clearRestoreIfConfirmed(node, it) }
         }
         if (acquisitionCompleted(node, intent.snapshot)) {
             worker.remove(node)
@@ -428,11 +541,22 @@ internal object WearDirectSet {
     }
     internal fun proofFrame(p: ReadingProof): ByteArray = wire(0, JSONObject().put("kind", "proof")
         .put("generation", p.generation).put("sensor", p.sensor).put("sample", p.sample))
+    internal suspend fun deliverProof(p: ReadingProof, localFresh: () -> Boolean,
+        send: (ByteArray) -> Boolean, wait: suspend () -> Unit) {
+        val payload = proofFrame(p)
+        while (watchNode() == p.node && watchSnapshot()?.let { route ->
+                route.generation == p.generation && watchActivated(route) && p.sensor in route.lanes
+            } == true && prefs()?.getString("watch.boot", "") == bootMarker() &&
+            DirectAcquisitionBudget.validElapsed(prefs()?.getLong("watch.startElapsed", -1L) ?: -1L,
+                SystemClock.elapsedRealtime(), DirectAcquisitionBudget.WATCH_PROOF_MS) && localFresh()) {
+            if (send(payload)) return
+            wait()
+        }
+    }
     fun sendProof(p: ReadingProof) {
         MessageSender.scope.launch(Dispatchers.IO) {
-            if (watchNode() == p.node && watchSnapshot()?.generation == p.generation &&
-                SensorOwnershipRuntime.hasFreshLocalReadingProof(p.sensor))
-                MessageSender.getMessageSender()?.sendDirectSetReply(p.node, proofFrame(p))
+            deliverProof(p, { SensorOwnershipRuntime.freshLocalReadingSample(p.sensor) == p.sample },
+                { MessageSender.getMessageSender()?.sendDirectSetReply(p.node, it) == true }, { delay(5_000) })
         }
     }
 
@@ -453,7 +577,8 @@ internal object WearDirectSet {
         if (!route.enabled) return STATUS_OFF
         return if (route.lanes.keys == eligibleLanes().toSet() && acquisitionCompleted(node, route) &&
             globalAcquired(route, effectiveAssigned(node).orEmpty()) {
-                SensorOwnershipRuntime.hasFreshPeerReadingProof(it, node = node)
+                SensorOwnershipRuntime.confirmedDirectGeneration(node, it, route.generation) &&
+                    SensorOwnershipRuntime.hasFreshPeerReadingProof(it, node = node)
             }) STATUS_WATCH else STATUS_PENDING
     }
 
@@ -552,8 +677,10 @@ internal object WearDirectSet {
         when (root.optString("kind")) {
             "ack" -> {
                 val report = root.optJSONObject("route")?.let(::decodeFrame)
-                if (report != null && acknowledge(node, report))
+                if (report != null && acknowledge(node, report)) {
+                    acceptRestored(node, report, root)
                     SensorOwnershipRuntime.onDirectRouteChangedSet(acceptedOnPhone = report.lanes.keys)
+                }
             }
             "proof" -> {
                 acceptActivationProof(node, root.optString("sensor"), root.optLong("generation"), root.optLong("sample"))
@@ -626,14 +753,23 @@ internal object WearDirectSet {
             AutoSensorSwitch.keepWatchRadioArmed("direct route set off")
             UiRefreshBus.requestStatusRefresh()
         }
-        sendWatchAck(node, incoming, removed)
+        val refresh = parse(data)?.optString("refresh")?.takeIf { it.length in 1..64 }
+        sendWatchAck(node, incoming, removed, refresh)
         retryReturns(node)
         return true
     }
-    private fun sendWatchAck(node: String, incoming: Snapshot, removed: Set<String> = emptySet()) {
+    internal fun watchAckFrame(node: String, incoming: Snapshot, refresh: String?): ByteArray? {
+        if (watchNode() != node || watchSnapshot() != incoming) return null
+        val samples = if (refresh != null && watchActivated(incoming)) incoming.lanes.keys.mapNotNull { id ->
+            SensorOwnershipRuntime.freshLocalReadingSample(id)?.let { id to it }
+        }.toMap() else emptyMap()
+        return ack(incoming, refresh, samples)
+    }
+
+    private fun sendWatchAck(node: String, incoming: Snapshot, removed: Set<String> = emptySet(), refresh: String? = null) {
         MessageSender.scope.launch(Dispatchers.IO) {
-            if (watchNode() != node || watchSnapshot() != incoming) return@launch
-            if (MessageSender.getMessageSender()?.sendDirectSetReply(node, ack(incoming)) != true || !incoming.enabled) return@launch
+            val reply = watchAckFrame(node, incoming, refresh) ?: return@launch
+            if (MessageSender.getMessageSender()?.sendDirectSetReply(node, reply) != true || !incoming.enabled) return@launch
             MessageReceiver.runNativeOp("activate global Direct set") {
                 // The native slot is serialized with route messages. A later
                 // OFF/replacement supersedes this exact pending activation.
