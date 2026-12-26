@@ -552,18 +552,23 @@ class SibionicsBleManager(
     internal fun stageHandoffCheckpoint(checkpoint: SibionicsRegistry.HandoffCheckpoint): Boolean {
         val context = Applic.app ?: return false
         synchronized(algorithmLock) {
-            if (checkpoint.nextIndex <= 1 || checkpoint.startMs <= 0L || checkpoint.startMs != startTimeMs ||
-                checkpoint.startMs != SibionicsRegistry.loadStartTimeMs(context, SerialNumber) ||
+            val persistedStart = SibionicsRegistry.loadStartTimeMs(context, SerialNumber)
+            val persistedIndex = SibionicsRegistry.loadLastIndex(context, SerialNumber)
+            val localIndex = maxOf(lastIndex, startupRecoveryIndex, rehydrationTargetIndex, persistedIndex)
+            if (checkpoint.nextIndex <= 1 || !checkpoint.compatibleSession(startTimeMs, localIndex, persistedStart) ||
                 checkpoint.setup != handoffSetup() ||
                 checkpoint.setup != SibionicsRegistry.localHandoffSetup(context, SerialNumber)) return false
             // Only already-persisted continuation can make staging a no-op.
             // A newer but not yet saved local cursor may be lost on restart;
             // preserve the peer checkpoint then, without rewinding the live one.
-            if (checkpoint.nextIndex <= maxOf(1, SibionicsRegistry.loadLastIndex(context, SerialNumber))) {
+            if (checkpoint.nextIndex <= maxOf(1, persistedIndex)) {
                 // Commit waits for any earlier async write of the existing pair.
                 return SibionicsRegistry.prefs(context).edit().commit()
             }
             val previous = SibionicsRegistry.loadPendingHandoffCheckpoint(context, SerialNumber)
+            // Until the anchor is adopted, the acknowledged stage is the only
+            // durable session identity. A contradictory anchor cannot replace it.
+            if (startTimeMs <= 0L && previous != null && previous.startMs != checkpoint.startMs) return false
             val pending = previous?.takeIf { it.startMs == checkpoint.startMs && it.setup == checkpoint.setup &&
                 it.nextIndex >= checkpoint.nextIndex } ?: checkpoint
             // Still commit a repeat: SharedPreferences can expose an earlier
@@ -583,8 +588,10 @@ class SibionicsBleManager(
             val checkpoint = SibionicsRegistry.loadPendingHandoffCheckpoint(context, SerialNumber) ?: return
             // The rebuild commits its cursor under this same lock. Recheck
             // monotonicity here, then invalidate and replace the pair atomically.
-            if (!checkpoint.advances(startTimeMs, maxOf(lastIndex, startupRecoveryIndex, rehydrationTargetIndex,
-                    SibionicsRegistry.loadLastIndex(context, SerialNumber))) || checkpoint.setup != handoffSetup() ||
+            val persistedStart = SibionicsRegistry.loadStartTimeMs(context, SerialNumber)
+            val localIndex = maxOf(lastIndex, startupRecoveryIndex, rehydrationTargetIndex,
+                SibionicsRegistry.loadLastIndex(context, SerialNumber))
+            if (!checkpoint.advances(startTimeMs, localIndex, persistedStart) || checkpoint.setup != handoffSetup() ||
                 checkpoint.setup != SibionicsRegistry.localHandoffSetup(context, SerialNumber)) {
                 SibionicsRegistry.clearPendingHandoffCheckpoint(context, SerialNumber)
                 return
@@ -601,6 +608,8 @@ class SibionicsBleManager(
             rehydrationExpectedIndex = -1
             rehydrationTargetIndex = 0
             historyTransferActive = false
+            val firstAnchor = startTimeMs <= 0L
+            startTimeMs = checkpoint.startMs
             lastIndex = checkpoint.nextIndex
             lastLiveAlgorithmIndexSeen = if (exact) lastIndex - 1 else -1
             startupRecoveryIndex = if (exact) 0 else lastIndex
@@ -623,6 +632,7 @@ class SibionicsBleManager(
                 SibionicsRegistry.savePendingHandoffCheckpoint(context, SerialNumber, checkpoint)
                 Log.w(SibionicsConstants.TAG, "handoff checkpoint persistence failed; retained stage")
             }
+            if (firstAnchor) scheduleResetMaintenanceCheck()
             forceInitialLocalRebuild = algorithmSelection != SibionicsAlgorithmSelection.STOCK
             rebuildAfterNextSourceSample = forceInitialLocalRebuild
         }
