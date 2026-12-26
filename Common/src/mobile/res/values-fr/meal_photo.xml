@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Estimer les glucides sur photo</string>
+    <string name="meal_photo_camera">Prendre une photo</string>
+    <string name="meal_photo_nano">Gemini Nano sur cet appareil</string>
+    <string name="meal_photo_download">Télécharger Gemini Nano et analyser</string>
+    <string name="meal_photo_cloud">ChatGPT utilise votre forfait. À l’envoi, OpenAI reçoit uniquement la photo affichée et une demande d’identification des aliments.</string>
+    <string name="meal_photo_login">Continuer avec ChatGPT</string>
+    <string name="meal_photo_send">Envoyer la photo à ChatGPT</string>
+    <string name="meal_photo_privacy">Confidentialité chez OpenAI</string>
+    <string name="meal_photo_warning">L’estimation peut être erronée. Vérifiez les portions et les glucides avant de saisir le total. Ne calculez pas de dose à partir de cette estimation.</string>
+    <string name="meal_photo_total">Glucides vérifiés (g)</string>
+    <string name="meal_photo_failed">Estimation impossible. Essayez une autre photo ou saisissez les glucides manuellement.</string>
+    <string name="meal_photo_unavailable">Gemini Nano est indisponible sur cet appareil.</string>
+    <string name="meal_photo_read_error">Impossible d’ouvrir la photo. Vérifiez les autorisations ou choisissez une autre image.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g de glucides</string>
+    <string name="meal_photo_range">Glucides estimés %1$d–%2$d g</string>
+    <string name="meal_photo_return">Revenir à JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT a refusé la connexion (HTTP 403). Vérifiez l’accès au compte et si l’application et le navigateur utilisent le même réseau.</string>
+    <string name="meal_photo_login_limited">ChatGPT a limité les tentatives de connexion (HTTP 429). Réessayez plus tard.</string>
+    <string name="meal_hold">Restez immobile pour obtenir une estimation</string>
+    <string name="meal_check_items">Vérifier les ingrédients</string>
+    <string name="meal_hint">Ajouter une précision</string>
+    <string name="meal_hint_example">60 g de pâtes crues</string>
+    <string name="meal_speak">Parler</string>
+    <string name="meal_hint_failed">Impossible d’appliquer la précision. Modifiez directement les ingrédients.</string>
+    <string name="meal_catalog_carbs">Les glucides du catalogue excluent les fibres.</string>
+    <string name="meal_photo_heading">Photo du repas</string>
+    <string name="meal_review_heading">Vérifier le repas</string>
+    <string name="meal_local">Sur cet appareil</string>
+    <string name="meal_analyze">Analyser la photo</string>
+    <string name="meal_revoke_failed">Déconnexion locale. Vérifiez les accès dans les paramètres de ChatGPT.</string>
+    <string name="meal_gpu_timeout">Gemma a mis trop de temps. Essayez un autre modèle.</string>
+    <string name="meal_ingredients">Ingrédients</string>
+</resources>

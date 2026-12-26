@@ -1118,6 +1118,8 @@ public class Applic extends Application implements androidx.work.Configuration.P
     @Override
     public void onCreate() {
         super.onCreate();
+        // The bound meal inference process must never start a second CGM runtime.
+        if (Build.VERSION.SDK_INT >= 28 && Application.getProcessName().equals(getPackageName() + ":ml")) return;
         // Before anything else: Application.onCreate precedes every component
         // (boot receiver, restarted service, activity), so this is the only
         // place that guarantees the trend/alert bridges exist before the first

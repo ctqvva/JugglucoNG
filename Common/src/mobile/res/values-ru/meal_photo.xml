@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Оценить углеводы по фото</string>
+    <string name="meal_photo_camera">Сделать фото</string>
+    <string name="meal_photo_nano">Gemini Nano на устройстве</string>
+    <string name="meal_photo_download">Скачать Gemini Nano и распознать еду</string>
+    <string name="meal_photo_cloud">Используется ваш тариф ChatGPT. При отправке OpenAI получит только показанное фото и запрос на распознавание еды.</string>
+    <string name="meal_photo_login">Продолжить с ChatGPT</string>
+    <string name="meal_photo_send">Отправить фото в ChatGPT</string>
+    <string name="meal_photo_privacy">Политика конфиденциальности OpenAI</string>
+    <string name="meal_photo_warning">Оценка может быть ошибочной. Проверьте порции и углеводы перед вводом суммы. Не рассчитывайте дозу по этой оценке.</string>
+    <string name="meal_photo_total">Проверенные углеводы (г)</string>
+    <string name="meal_photo_failed">Не удалось оценить. Попробуйте другое фото или введите углеводы вручную.</string>
+    <string name="meal_photo_unavailable">Gemini Nano недоступна на этом устройстве.</string>
+    <string name="meal_photo_read_error">Не удалось открыть фото. Проверьте разрешения или выберите другое изображение.</string>
+    <string name="meal_photo_item">%1$s · %2$d г · %3$d–%4$d г углеводов</string>
+    <string name="meal_photo_range">Оценка углеводов %1$d–%2$d г</string>
+    <string name="meal_photo_return">Вернитесь в JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT отклонил вход (HTTP 403). Проверьте доступ к аккаунту и убедитесь, что приложение и браузер используют одну сеть.</string>
+    <string name="meal_photo_login_limited">ChatGPT ограничил число попыток входа (HTTP 429). Попробуйте позже.</string>
+    <string name="meal_hold">Держите телефон неподвижно для оценки</string>
+    <string name="meal_check_items">Проверьте ингредиенты</string>
+    <string name="meal_hint">Уточнить состав</string>
+    <string name="meal_hint_example">60 г сухих макарон</string>
+    <string name="meal_speak">Сказать</string>
+    <string name="meal_hint_failed">Не удалось применить уточнение. Измените ингредиенты вручную.</string>
+    <string name="meal_catalog_carbs">В справочнике углеводы указаны без клетчатки.</string>
+    <string name="meal_photo_heading">Фото еды</string>
+    <string name="meal_review_heading">Проверка блюда</string>
+    <string name="meal_local">На устройстве</string>
+    <string name="meal_analyze">Распознать еду</string>
+    <string name="meal_revoke_failed">Выполнен выход на этом устройстве. Проверьте доступ в настройках ChatGPT.</string>
+    <string name="meal_gpu_timeout">Gemma не ответила вовремя. Попробуйте другую модель.</string>
+    <string name="meal_ingredients">Ингредиенты</string>
+</resources>

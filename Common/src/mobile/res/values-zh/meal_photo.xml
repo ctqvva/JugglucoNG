@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">从照片估算碳水化合物</string>
+    <string name="meal_photo_camera">拍照</string>
+    <string name="meal_photo_nano">在本机使用 Gemini Nano</string>
+    <string name="meal_photo_download">下载 Gemini Nano 并分析</string>
+    <string name="meal_photo_cloud">ChatGPT 使用你的套餐额度。点击发送后，只会将所示照片和识别食物的提示词发送给 OpenAI。</string>
+    <string name="meal_photo_login">使用 ChatGPT 继续</string>
+    <string name="meal_photo_send">将照片发送给 ChatGPT</string>
+    <string name="meal_photo_privacy">OpenAI 隐私政策</string>
+    <string name="meal_photo_warning">估算可能有误。请自行核实份量和碳水化合物含量后再输入总量。请勿根据估算值决定用药剂量。</string>
+    <string name="meal_photo_total">已核实的碳水化合物（克）</string>
+    <string name="meal_photo_failed">无法估算。请换一张照片或手动输入碳水化合物。</string>
+    <string name="meal_photo_unavailable">此设备无法使用 Gemini Nano。</string>
+    <string name="meal_photo_read_error">无法打开照片。请检查权限或选择其他照片。</string>
+    <string name="meal_photo_item">%1$s · %2$d 克 · 碳水化合物 %3$d–%4$d 克</string>
+    <string name="meal_photo_range">估算碳水化合物 %1$d–%2$d 克</string>
+    <string name="meal_photo_return">请返回 JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT 拒绝了登录请求（HTTP 403）。请检查账号访问权限，并确认应用和浏览器是否使用同一网络。</string>
+    <string name="meal_photo_login_limited">ChatGPT 限制了登录尝试次数（HTTP 429）。请稍后再试。</string>
+    <string name="meal_hold">保持手机稳定以进行估算</string>
+    <string name="meal_check_items">核对食材</string>
+    <string name="meal_hint">补充信息</string>
+    <string name="meal_hint_example">60 克干意面</string>
+    <string name="meal_speak">说话</string>
+    <string name="meal_hint_failed">无法应用补充信息。请直接编辑食材。</string>
+    <string name="meal_catalog_carbs">食物库中的碳水化合物不含膳食纤维。</string>
+    <string name="meal_photo_heading">餐食照片</string>
+    <string name="meal_review_heading">核对餐食</string>
+    <string name="meal_local">设备端</string>
+    <string name="meal_analyze">分析照片</string>
+    <string name="meal_revoke_failed">已在本机退出。请在 ChatGPT 设置中检查访问权限。</string>
+    <string name="meal_gpu_timeout">Gemma 响应超时。请尝试其他模型。</string>
+    <string name="meal_ingredients">食材</string>
+</resources>

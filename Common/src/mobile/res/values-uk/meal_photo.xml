@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Оцінити вуглеводи за фото</string>
+    <string name="meal_photo_camera">Зробити фото</string>
+    <string name="meal_photo_nano">Gemini Nano на пристрої</string>
+    <string name="meal_photo_download">Завантажити Gemini Nano й проаналізувати</string>
+    <string name="meal_photo_cloud">ChatGPT використовує ваш тариф. Під час надсилання OpenAI отримає лише показане фото й запит на розпізнавання їжі.</string>
+    <string name="meal_photo_login">Продовжити з ChatGPT</string>
+    <string name="meal_photo_send">Надіслати фото до ChatGPT</string>
+    <string name="meal_photo_privacy">Політика конфіденційності OpenAI</string>
+    <string name="meal_photo_warning">Оцінка може бути хибною. Перевірте порції та вуглеводи, перш ніж вводити суму. Не визначайте дозу за цією оцінкою.</string>
+    <string name="meal_photo_total">Перевірені вуглеводи (г)</string>
+    <string name="meal_photo_failed">Немає придатної оцінки. Спробуйте інше фото або введіть вуглеводи вручну.</string>
+    <string name="meal_photo_unavailable">Gemini Nano недоступна на цьому пристрої.</string>
+    <string name="meal_photo_read_error">Не вдалося відкрити фото. Перевірте дозволи або виберіть інше.</string>
+    <string name="meal_photo_item">%1$s · %2$d г · %3$d–%4$d г вуглеводів</string>
+    <string name="meal_photo_range">Оцінка вуглеводів %1$d–%2$d г</string>
+    <string name="meal_photo_return">Поверніться до JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT відхилив вхід (HTTP 403). Перевірте доступ до облікового запису й чи використовують застосунок і браузер одну мережу.</string>
+    <string name="meal_photo_login_limited">ChatGPT обмежив кількість спроб входу (HTTP 429). Спробуйте пізніше.</string>
+    <string name="meal_hold">Тримайте телефон нерухомо для оцінки</string>
+    <string name="meal_check_items">Перевірте інгредієнти</string>
+    <string name="meal_hint">Уточнити склад</string>
+    <string name="meal_hint_example">60 г сухих макаронів</string>
+    <string name="meal_speak">Говорити</string>
+    <string name="meal_hint_failed">Не вдалося застосувати уточнення. Змініть інгредієнти вручну.</string>
+    <string name="meal_catalog_carbs">У довіднику вуглеводи вказано без клітковини.</string>
+    <string name="meal_photo_heading">Фото їжі</string>
+    <string name="meal_review_heading">Перевірка страви</string>
+    <string name="meal_local">На пристрої</string>
+    <string name="meal_analyze">Розпізнати їжу</string>
+    <string name="meal_revoke_failed">Ви вийшли на цьому пристрої. Перевірте доступ у налаштуваннях ChatGPT.</string>
+    <string name="meal_gpu_timeout">Gemma не відповіла вчасно. Спробуйте іншу модель.</string>
+    <string name="meal_ingredients">Інгредієнти</string>
+</resources>

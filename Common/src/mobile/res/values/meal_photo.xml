@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Estimate carbs from a photo</string>
+    <string name="meal_photo_camera">Take a photo</string>
+    <string name="meal_photo_nano">Gemini Nano on this device</string>
+    <string name="meal_photo_download">Download Gemini Nano and analyze</string>
+    <string name="meal_photo_cloud">ChatGPT uses your plan. Only the displayed photo and a food identification prompt go to OpenAI when you tap Send.</string>
+    <string name="meal_photo_login">Continue with ChatGPT</string>
+    <string name="meal_photo_send">Send photo to ChatGPT</string>
+    <string name="meal_photo_privacy">OpenAI privacy policy</string>
+    <string name="meal_photo_warning">Estimates can be wrong. Check portions and carbs independently before entering your total. Do not dose from this estimate.</string>
+    <string name="meal_photo_total">Verified carbs (g)</string>
+    <string name="meal_photo_failed">No usable estimate. Try another photo or enter carbs manually.</string>
+    <string name="meal_photo_unavailable">Gemini Nano is unavailable on this device.</string>
+    <string name="meal_photo_read_error">Cannot open the photo. Check permissions or choose another image.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g carbs</string>
+    <string name="meal_photo_range">Estimated carbs %1$d–%2$d g</string>
+    <string name="meal_photo_return">Return to JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT denied sign-in (HTTP 403). Check account access and whether the app and browser use the same network.</string>
+    <string name="meal_photo_login_limited">ChatGPT limited sign-in attempts (HTTP 429). Try again later.</string>
+    <string name="meal_hold">Hold still for an estimate</string>
+    <string name="meal_check_items">Check ingredients</string>
+    <string name="meal_hint">Add a detail</string>
+    <string name="meal_hint_example">60 g uncooked pasta</string>
+    <string name="meal_speak">Speak</string>
+    <string name="meal_hint_failed">Couldn’t apply the detail. Edit the ingredients directly.</string>
+    <string name="meal_catalog_carbs">Catalog carbs exclude fibre.</string>
+    <string name="meal_photo_heading">Meal photo</string>
+    <string name="meal_review_heading">Review meal</string>
+    <string name="meal_local">On device</string>
+    <string name="meal_analyze">Analyze photo</string>
+    <string name="meal_revoke_failed">Signed out here. Check access in ChatGPT settings.</string>
+    <string name="meal_gpu_timeout">Gemma timed out. Try another model.</string>
+    <string name="meal_ingredients">Ingredients</string>
+</resources>

@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Koolhydraten schatten met een foto</string>
+    <string name="meal_photo_camera">Foto maken</string>
+    <string name="meal_photo_nano">Gemini Nano op dit apparaat</string>
+    <string name="meal_photo_download">Gemini Nano downloaden en analyseren</string>
+    <string name="meal_photo_cloud">ChatGPT gebruikt je abonnement. Bij verzenden krijgt OpenAI alleen de getoonde foto en een verzoek om het eten te herkennen.</string>
+    <string name="meal_photo_login">Doorgaan met ChatGPT</string>
+    <string name="meal_photo_send">Foto naar ChatGPT sturen</string>
+    <string name="meal_photo_privacy">Privacybeleid van OpenAI</string>
+    <string name="meal_photo_warning">De schatting kan onjuist zijn. Controleer porties en koolhydraten zelf voordat je het totaal invoert. Baseer geen dosis op deze schatting.</string>
+    <string name="meal_photo_total">Gecontroleerde koolhydraten (g)</string>
+    <string name="meal_photo_failed">Geen bruikbare schatting. Probeer een andere foto of voer koolhydraten handmatig in.</string>
+    <string name="meal_photo_unavailable">Gemini Nano is niet beschikbaar op dit apparaat.</string>
+    <string name="meal_photo_read_error">Kan foto niet openen. Controleer de rechten of kies een andere foto.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g koolhydraten</string>
+    <string name="meal_photo_range">Geschatte koolhydraten %1$d–%2$d g</string>
+    <string name="meal_photo_return">Terug naar JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT heeft het inloggen geweigerd (HTTP 403). Controleer de toegang tot je account en of de app en de browser hetzelfde netwerk gebruiken.</string>
+    <string name="meal_photo_login_limited">ChatGPT heeft het aantal inlogpogingen beperkt (HTTP 429). Probeer het later opnieuw.</string>
+    <string name="meal_hold">Houd de telefoon stil voor een schatting</string>
+    <string name="meal_check_items">Ingrediënten controleren</string>
+    <string name="meal_hint">Detail toevoegen</string>
+    <string name="meal_hint_example">60 g ongekookte pasta</string>
+    <string name="meal_speak">Spreken</string>
+    <string name="meal_hint_failed">Het detail kon niet worden toegepast. Pas de ingrediënten zelf aan.</string>
+    <string name="meal_catalog_carbs">Koolhydraten in de catalogus zijn exclusief vezels.</string>
+    <string name="meal_photo_heading">Maaltijdfoto</string>
+    <string name="meal_review_heading">Maaltijd controleren</string>
+    <string name="meal_local">Op het apparaat</string>
+    <string name="meal_analyze">Foto analyseren</string>
+    <string name="meal_revoke_failed">Lokaal afgemeld. Controleer de toegang in de ChatGPT-instellingen.</string>
+    <string name="meal_gpu_timeout">Gemma reageerde te laat. Probeer een ander model.</string>
+    <string name="meal_ingredients">Ingrediënten</string>
+</resources>

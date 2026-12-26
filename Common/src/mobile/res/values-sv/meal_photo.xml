@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Uppskatta kolhydrater från ett foto</string>
+    <string name="meal_photo_camera">Ta foto</string>
+    <string name="meal_photo_nano">Gemini Nano på enheten</string>
+    <string name="meal_photo_download">Hämta Gemini Nano och analysera</string>
+    <string name="meal_photo_cloud">ChatGPT använder ditt abonnemang. När du skickar får OpenAI endast fotot som visas och en begäran om att identifiera maten.</string>
+    <string name="meal_photo_login">Fortsätt med ChatGPT</string>
+    <string name="meal_photo_send">Skicka foto till ChatGPT</string>
+    <string name="meal_photo_privacy">OpenAI:s integritetspolicy</string>
+    <string name="meal_photo_warning">Uppskattningen kan vara fel. Kontrollera portioner och kolhydrater själv innan du anger summan. Dosera inte utifrån uppskattningen.</string>
+    <string name="meal_photo_total">Kontrollerade kolhydrater (g)</string>
+    <string name="meal_photo_failed">Ingen användbar uppskattning. Prova ett annat foto eller ange kolhydrater manuellt.</string>
+    <string name="meal_photo_unavailable">Gemini Nano är inte tillgängligt på enheten.</string>
+    <string name="meal_photo_read_error">Kan inte öppna fotot. Kontrollera behörigheterna eller välj ett annat foto.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g kolhydrater</string>
+    <string name="meal_photo_range">Uppskattade kolhydrater %1$d–%2$d g</string>
+    <string name="meal_photo_return">Gå tillbaka till JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT nekade inloggningen (HTTP 403). Kontrollera åtkomsten till kontot och att appen och webbläsaren använder samma nätverk.</string>
+    <string name="meal_photo_login_limited">ChatGPT har begränsat antalet inloggningsförsök (HTTP 429). Försök igen senare.</string>
+    <string name="meal_hold">Håll telefonen stilla för en uppskattning</string>
+    <string name="meal_check_items">Kontrollera ingredienserna</string>
+    <string name="meal_hint">Lägg till en detalj</string>
+    <string name="meal_hint_example">60 g okokt pasta</string>
+    <string name="meal_speak">Tala</string>
+    <string name="meal_hint_failed">Det gick inte att använda uppgiften. Redigera ingredienserna direkt.</string>
+    <string name="meal_catalog_carbs">Kolhydrater i katalogen anges utan fibrer.</string>
+    <string name="meal_photo_heading">Matfoto</string>
+    <string name="meal_review_heading">Granska måltid</string>
+    <string name="meal_local">På enheten</string>
+    <string name="meal_analyze">Analysera foto</string>
+    <string name="meal_revoke_failed">Utloggad här. Kontrollera åtkomsten i inställningarna för ChatGPT.</string>
+    <string name="meal_gpu_timeout">Tidsgränsen för Gemma överskreds. Prova en annan modell.</string>
+    <string name="meal_ingredients">Ingredienser</string>
+</resources>

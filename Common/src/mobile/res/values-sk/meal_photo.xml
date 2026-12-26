@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Odhadnúť sacharidy z fotky</string>
+    <string name="meal_photo_camera">Odfotiť</string>
+    <string name="meal_photo_nano">Gemini Nano v zariadení</string>
+    <string name="meal_photo_download">Stiahnuť Gemini Nano a analyzovať</string>
+    <string name="meal_photo_cloud">ChatGPT využíva váš program. Po odoslaní dostane OpenAI iba zobrazenú fotku a žiadosť o rozpoznanie jedla.</string>
+    <string name="meal_photo_login">Pokračovať s ChatGPT</string>
+    <string name="meal_photo_send">Odoslať fotku do ChatGPT</string>
+    <string name="meal_photo_privacy">Ochrana súkromia OpenAI</string>
+    <string name="meal_photo_warning">Odhad môže byť nesprávny. Pred zadaním súčtu si nezávisle overte porcie a sacharidy. Podľa odhadu neurčujte dávku.</string>
+    <string name="meal_photo_total">Overené sacharidy (g)</string>
+    <string name="meal_photo_failed">Bez použiteľného odhadu. Skúste inú fotku alebo zadajte sacharidy ručne.</string>
+    <string name="meal_photo_unavailable">Gemini Nano nie je na tomto zariadení k dispozícii.</string>
+    <string name="meal_photo_read_error">Fotka sa nedá otvoriť. Skontrolujte povolenia alebo vyberte inú.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g sacharidov</string>
+    <string name="meal_photo_range">Odhad sacharidov %1$d–%2$d g</string>
+    <string name="meal_photo_return">Vráťte sa do aplikácie JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT zamietol prihlásenie (HTTP 403). Skontrolujte prístup k účtu a či aplikácia a prehliadač používajú rovnakú sieť.</string>
+    <string name="meal_photo_login_limited">ChatGPT obmedzil počet pokusov o prihlásenie (HTTP 429). Skúste to neskôr.</string>
+    <string name="meal_hold">Na získanie odhadu držte telefón nehybne</string>
+    <string name="meal_check_items">Skontrolujte prísady</string>
+    <string name="meal_hint">Pridať podrobnosť</string>
+    <string name="meal_hint_example">60 g suchých cestovín</string>
+    <string name="meal_speak">Hovoriť</string>
+    <string name="meal_hint_failed">Podrobnosť sa nepodarilo použiť. Upravte prísady priamo.</string>
+    <string name="meal_catalog_carbs">Sacharidy v katalógu nezahŕňajú vlákninu.</string>
+    <string name="meal_photo_heading">Fotka jedla</string>
+    <string name="meal_review_heading">Skontrolovať jedlo</string>
+    <string name="meal_local">V zariadení</string>
+    <string name="meal_analyze">Analyzovať fotku</string>
+    <string name="meal_revoke_failed">Odhlásenie na tomto zariadení. Skontrolujte prístup v nastaveniach ChatGPT.</string>
+    <string name="meal_gpu_timeout">Čas pre Gemmu vypršal. Skúste iný model.</string>
+    <string name="meal_ingredients">Zložky</string>
+</resources>

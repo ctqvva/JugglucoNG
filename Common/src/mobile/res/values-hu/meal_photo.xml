@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Szénhidrátbecslés fotóról</string>
+    <string name="meal_photo_camera">Fotó készítése</string>
+    <string name="meal_photo_nano">Gemini Nano ezen az eszközön</string>
+    <string name="meal_photo_download">Gemini Nano letöltése és elemzés</string>
+    <string name="meal_photo_cloud">A ChatGPT a csomagodat használja. Küldéskor az OpenAI csak a látható fotót és az ételek azonosítására vonatkozó kérést kapja meg.</string>
+    <string name="meal_photo_login">Folytatás a ChatGPT-vel</string>
+    <string name="meal_photo_send">Fotó küldése a ChatGPT-nek</string>
+    <string name="meal_photo_privacy">Az OpenAI adatvédelmi szabályzata</string>
+    <string name="meal_photo_warning">A becslés téves lehet. Az összeg megadása előtt ellenőrizd az adagokat és a szénhidrátot. Ne határozz meg adagot a becslés alapján.</string>
+    <string name="meal_photo_total">Ellenőrzött szénhidrát (g)</string>
+    <string name="meal_photo_failed">Nincs használható becslés. Próbálj másik fotót, vagy add meg kézzel a szénhidrátot.</string>
+    <string name="meal_photo_unavailable">A Gemini Nano ezen az eszközön nem érhető el.</string>
+    <string name="meal_photo_read_error">A fotó nem nyitható meg. Ellenőrizd az engedélyeket, vagy válassz másik képet.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g szénhidrát</string>
+    <string name="meal_photo_range">Becsült szénhidrát %1$d–%2$d g</string>
+    <string name="meal_photo_return">Vissza a JugglucoNG alkalmazásba</string>
+    <string name="meal_photo_login_denied">A ChatGPT megtagadta a bejelentkezést (HTTP 403). Ellenőrizze a fiókhoz való hozzáférést és azt, hogy az alkalmazás és a böngésző ugyanazt a hálózatot használja-e.</string>
+    <string name="meal_photo_login_limited">A ChatGPT korlátozta a bejelentkezési kísérleteket (HTTP 429). Próbálja újra később.</string>
+    <string name="meal_hold">Tartsa mozdulatlanul a telefont a becsléshez</string>
+    <string name="meal_check_items">Összetevők ellenőrzése</string>
+    <string name="meal_hint">Részlet hozzáadása</string>
+    <string name="meal_hint_example">60 g száraz tészta</string>
+    <string name="meal_speak">Beszéd</string>
+    <string name="meal_hint_failed">A részletet nem sikerült alkalmazni. Szerkessze közvetlenül az összetevőket.</string>
+    <string name="meal_catalog_carbs">A katalógus szénhidrátadatai nem tartalmazzák a rostokat.</string>
+    <string name="meal_photo_heading">Ételfotó</string>
+    <string name="meal_review_heading">Étkezés ellenőrzése</string>
+    <string name="meal_local">Az eszközön</string>
+    <string name="meal_analyze">Fotó elemzése</string>
+    <string name="meal_revoke_failed">Helyileg kijelentkezett. Ellenőrizze a hozzáférést a ChatGPT beállításaiban.</string>
+    <string name="meal_gpu_timeout">A Gemma időtúllépés miatt leállt. Próbáljon másik modellt.</string>
+    <string name="meal_ingredients">Összetevők</string>
+</resources>

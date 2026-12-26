@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Oszacuj węglowodany ze zdjęcia</string>
+    <string name="meal_photo_camera">Zrób zdjęcie</string>
+    <string name="meal_photo_nano">Gemini Nano na urządzeniu</string>
+    <string name="meal_photo_download">Pobierz Gemini Nano i przeanalizuj</string>
+    <string name="meal_photo_cloud">ChatGPT korzysta z Twojego planu. Po wysłaniu OpenAI otrzyma tylko widoczne zdjęcie i prośbę o rozpoznanie jedzenia.</string>
+    <string name="meal_photo_login">Kontynuuj z ChatGPT</string>
+    <string name="meal_photo_send">Wyślij zdjęcie do ChatGPT</string>
+    <string name="meal_photo_privacy">Polityka prywatności OpenAI</string>
+    <string name="meal_photo_warning">Szacunek może być błędny. Sprawdź porcje i węglowodany przed wpisaniem sumy. Nie ustalaj dawki na podstawie tego szacunku.</string>
+    <string name="meal_photo_total">Sprawdzone węglowodany (g)</string>
+    <string name="meal_photo_failed">Brak użytecznego wyniku. Spróbuj innego zdjęcia lub wpisz węglowodany ręcznie.</string>
+    <string name="meal_photo_unavailable">Gemini Nano jest niedostępny na tym urządzeniu.</string>
+    <string name="meal_photo_read_error">Nie można otworzyć zdjęcia. Sprawdź uprawnienia lub wybierz inne.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g węglowodanów</string>
+    <string name="meal_photo_range">Szacowane węglowodany %1$d–%2$d g</string>
+    <string name="meal_photo_return">Wróć do JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT odmówił logowania (HTTP 403). Sprawdź dostęp do konta oraz czy aplikacja i przeglądarka używają tej samej sieci.</string>
+    <string name="meal_photo_login_limited">ChatGPT ograniczył liczbę prób logowania (HTTP 429). Spróbuj ponownie później.</string>
+    <string name="meal_hold">Trzymaj telefon nieruchomo, aby uzyskać oszacowanie</string>
+    <string name="meal_check_items">Sprawdź składniki</string>
+    <string name="meal_hint">Dodaj szczegół</string>
+    <string name="meal_hint_example">60 g suchego makaronu</string>
+    <string name="meal_speak">Mów</string>
+    <string name="meal_hint_failed">Nie udało się zastosować szczegółu. Edytuj składniki ręcznie.</string>
+    <string name="meal_catalog_carbs">Wartości węglowodanów w katalogu nie obejmują błonnika.</string>
+    <string name="meal_photo_heading">Zdjęcie posiłku</string>
+    <string name="meal_review_heading">Sprawdź posiłek</string>
+    <string name="meal_local">Na urządzeniu</string>
+    <string name="meal_analyze">Analizuj zdjęcie</string>
+    <string name="meal_revoke_failed">Wylogowano lokalnie. Sprawdź dostęp w ustawieniach ChatGPT.</string>
+    <string name="meal_gpu_timeout">Przekroczono czas oczekiwania na Gemma. Wypróbuj inny model.</string>
+    <string name="meal_ingredients">Składniki</string>
+</resources>

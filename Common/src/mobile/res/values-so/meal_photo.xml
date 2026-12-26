@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Ka qiyaas karbohaydraytka sawir</string>
+    <string name="meal_photo_camera">Sawir qaad</string>
+    <string name="meal_photo_nano">Gemini Nano ee qalabkan</string>
+    <string name="meal_photo_download">Soo dejiso Gemini Nano oo falanqee</string>
+    <string name="meal_photo_cloud">ChatGPT waxa uu adeegsadaa qorshahaaga. Markaad dirto, OpenAI waxay helaysaa oo keliya sawirka muuqda iyo codsiga aqoonsiga cuntada.</string>
+    <string name="meal_photo_login">Ku sii wad ChatGPT</string>
+    <string name="meal_photo_send">Sawirka u dir ChatGPT</string>
+    <string name="meal_photo_privacy">Siyaasadda asturnaanta OpenAI</string>
+    <string name="meal_photo_warning">Qiyaastu way khaldami kartaa. Hubi qaybaha iyo karbohaydraytka ka hor intaadan gelin wadarta. Ha ku salayn qiyaasta daawada natiijadan.</string>
+    <string name="meal_photo_total">Karbohaydrayt la hubiyey (g)</string>
+    <string name="meal_photo_failed">Qiyaas lama helin. Isku day sawir kale ama gacanta ku geli karbohaydraytka.</string>
+    <string name="meal_photo_unavailable">Gemini Nano lagama heli karo qalabkan.</string>
+    <string name="meal_photo_read_error">Sawirka lama furi karo. Hubi oggolaanshaha ama dooro sawir kale.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g karbohaydrayt</string>
+    <string name="meal_photo_range">Karbohaydraytka la qiyaasay %1$d–%2$d g</string>
+    <string name="meal_photo_return">Ku noqo JugglucoNG</string>
+    <string name="meal_photo_login_denied">ChatGPT ayaa diiday gelitaanka (HTTP 403). Hubi gelitaanka akoonka iyo in abka iyo biraawsarku isticmaalaan isku shabakad.</string>
+    <string name="meal_photo_login_limited">ChatGPT ayaa xaddiday isku dayada gelitaanka (HTTP 429). Mar kale isku day hadhow.</string>
+    <string name="meal_hold">Telefoonka ha dhaqaajin si qiyaas loo helo</string>
+    <string name="meal_check_items">Hubi maaddooyinka</string>
+    <string name="meal_hint">Ku dar faahfaahin</string>
+    <string name="meal_hint_example">60 g oo baasto aan la karin</string>
+    <string name="meal_speak">Hadal</string>
+    <string name="meal_hint_failed">Faahfaahinta lama adeegsan karin. Si toos ah u beddel maaddooyinka.</string>
+    <string name="meal_catalog_carbs">Kaarbohaydraytyada ku jira liiska kuma jirto faybarku.</string>
+    <string name="meal_photo_heading">Sawirka cuntada</string>
+    <string name="meal_review_heading">Hubi cuntada</string>
+    <string name="meal_local">Qalabkan</string>
+    <string name="meal_analyze">Falanqee sawirka</string>
+    <string name="meal_revoke_failed">Halkan waad ka baxday. Ka hubi gelitaanka dejimaha ChatGPT.</string>
+    <string name="meal_gpu_timeout">Waqtigii Gemma wuu dhammaaday. Isku day moodeel kale.</string>
+    <string name="meal_ingredients">Waxyaabaha cuntada ku jira</string>
+</resources>

@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Зургаас нүүрс усны хэмжээг тооцоолох</string>
+    <string name="meal_photo_camera">Зураг авах</string>
+    <string name="meal_photo_nano">Төхөөрөмж дээрх Gemini Nano</string>
+    <string name="meal_photo_download">Gemini Nano татаж аваад шинжлэх</string>
+    <string name="meal_photo_cloud">ChatGPT таны багцыг ашиглана. Илгээхэд зөвхөн харагдаж буй зураг болон хоол таних хүсэлтийг OpenAI хүлээн авна.</string>
+    <string name="meal_photo_login">ChatGPT ашиглан үргэлжлүүлэх</string>
+    <string name="meal_photo_send">Зургийг ChatGPT руу илгээх</string>
+    <string name="meal_photo_privacy">OpenAI нууцлалын бодлого</string>
+    <string name="meal_photo_warning">Тооцоолол алдаатай байж болно. Нийт дүнг оруулахын өмнө порц болон нүүрс усыг өөрөө шалгана уу. Энэ тооцоонд үндэслэн тун бүү тогтоо.</string>
+    <string name="meal_photo_total">Шалгасан нүүрс ус (г)</string>
+    <string name="meal_photo_failed">Тооцоолж чадсангүй. Өөр зураг сонгох эсвэл нүүрс усыг гараар оруулна уу.</string>
+    <string name="meal_photo_unavailable">Энэ төхөөрөмж дээр Gemini Nano ашиглах боломжгүй.</string>
+    <string name="meal_photo_read_error">Зургийг нээж чадсангүй. Зөвшөөрлөө шалгах эсвэл өөр зураг сонгоно уу.</string>
+    <string name="meal_photo_item">%1$s · %2$d г · %3$d–%4$d г нүүрс ус</string>
+    <string name="meal_photo_range">Тооцоолсон нүүрс ус %1$d–%2$d г</string>
+    <string name="meal_photo_return">JugglucoNG руу буцна уу</string>
+    <string name="meal_photo_login_denied">ChatGPT нэвтрэх хүсэлтийг хүлээн авсангүй (HTTP 403). Бүртгэлийн хандалтын эрх болон апп, хөтөч хоёр ижил сүлжээ ашиглаж байгаа эсэхийг шалгана уу.</string>
+    <string name="meal_photo_login_limited">ChatGPT нэвтрэх оролдлогыг хязгаарлалаа (HTTP 429). Дараа дахин оролдоно уу.</string>
+    <string name="meal_hold">Тооцоолохын тулд утсаа хөдөлгөөнгүй барина уу</string>
+    <string name="meal_check_items">Орцыг шалгах</string>
+    <string name="meal_hint">Нэмэлт мэдээлэл оруулах</string>
+    <string name="meal_hint_example">60 г хуурай гоймон</string>
+    <string name="meal_speak">Ярих</string>
+    <string name="meal_hint_failed">Нэмэлт мэдээллийг ашиглаж чадсангүй. Орцыг шууд засна уу.</string>
+    <string name="meal_catalog_carbs">Сан дахь нүүрс усны хэмжээнд эслэг ороогүй.</string>
+    <string name="meal_photo_heading">Хоолны зураг</string>
+    <string name="meal_review_heading">Хоолоо шалгах</string>
+    <string name="meal_local">Төхөөрөмж дээр</string>
+    <string name="meal_analyze">Зураг шинжлэх</string>
+    <string name="meal_revoke_failed">Энэ төхөөрөмжөөс гарлаа. ChatGPT тохиргооноос хандалтыг шалгана уу.</string>
+    <string name="meal_gpu_timeout">Gemma хүлээх хугацаа дууслаа. Өөр загвар туршина уу.</string>
+    <string name="meal_ingredients">Орц</string>
+</resources>

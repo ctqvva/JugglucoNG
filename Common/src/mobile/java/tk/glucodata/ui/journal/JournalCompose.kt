@@ -783,8 +783,22 @@ fun JournalEntrySheet(
                 }
 
                 JournalEntryType.CARBS -> {
+                    val photo: (@Composable () -> Unit)? = if (existingEntry == null &&
+                        draft.foodItems.isEmpty() && !draft.pairWithDose &&
+                        (draft.amountText.isBlank() || draft.amountSuggested)
+                    ) {
+                        {
+                            MealPhotoAction { confirmedGrams ->
+                                draft = draft.copy(amountText = confirmedGrams, amountSuggested = false)
+                            }
+                        }
+                    } else null
+                    if (!foodLibraryEnabled && photo != null) {
+                        journalSheetItem(formFocus, key = "meal_photo", content = photo)
+                    }
                     if (foodLibraryEnabled) {
                         journalFoodRows(
+                            photo = photo,
                             row = { key, content -> journalSheetItem(formFocus, key, content) },
                             state = foodPicker,
                             suggestions = foodSuggestions,
@@ -1990,7 +2004,7 @@ private fun JournalTypeSelector(
 
 /** Free text follows the same rounded, tonal treatment as the sheet's other inputs. */
 @Composable
-private fun JournalTextField(
+internal fun JournalTextField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,

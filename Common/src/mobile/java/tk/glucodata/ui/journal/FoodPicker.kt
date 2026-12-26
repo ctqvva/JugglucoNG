@@ -280,6 +280,7 @@ internal fun customFood(name: String, barcode: String? = null): FoodItem = FoodI
  * @param row adds one keyed row to the sheet.
  */
 internal fun LazyListScope.journalFoodRows(
+    photo: (@Composable () -> Unit)? = null,
     row: (key: String, content: @Composable () -> Unit) -> Unit,
     state: FoodPickerState,
     suggestions: FoodCatalog.Suggestions,
@@ -309,6 +310,7 @@ internal fun LazyListScope.journalFoodRows(
     row("food_search") {
         val focusManager = LocalFocusManager.current
         FoodSearchField(
+            photo = photo,
             query = state.query,
             onQueryChange = state::onQueryChange,
             active = state.searching,
@@ -421,7 +423,8 @@ internal fun FoodSearchField(
     enabled: Boolean = true,
     /** The keyboard's search key, when it has something to do. */
     onSearch: (() -> Unit)? = null,
-    scanning: Boolean = false
+    scanning: Boolean = false,
+    photo: (@Composable () -> Unit)? = null
 ) {
     val haptics = LocalHapticFeedback.current
     Surface(
@@ -469,6 +472,7 @@ internal fun FoodSearchField(
                     }
                 }
             )
+            if (!active && !scanning && query.isEmpty()) photo?.invoke()
             if (query.isNotEmpty() && !scanning) {
                 IconButtonTooltip(stringResource(R.string.clear)) {
                     IconButton(

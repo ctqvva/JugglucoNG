@@ -1,0 +1,34 @@
+<resources>
+    <string name="meal_photo_title">Estimar hidratos de carbono por foto</string>
+    <string name="meal_photo_camera">Tirar foto</string>
+    <string name="meal_photo_nano">Gemini Nano neste dispositivo</string>
+    <string name="meal_photo_download">Transferir o Gemini Nano e analisar</string>
+    <string name="meal_photo_cloud">O ChatGPT usa o seu plano. Ao enviar, a OpenAI recebe apenas a foto apresentada e um pedido de identificação dos alimentos.</string>
+    <string name="meal_photo_login">Continuar com o ChatGPT</string>
+    <string name="meal_photo_send">Enviar foto ao ChatGPT</string>
+    <string name="meal_photo_privacy">Privacidade da OpenAI</string>
+    <string name="meal_photo_warning">A estimativa pode estar errada. Confirme as porções e os hidratos antes de introduzir o total. Não use a estimativa para calcular doses.</string>
+    <string name="meal_photo_total">Hidratos verificados (g)</string>
+    <string name="meal_photo_failed">Sem estimativa útil. Tente outra foto ou introduza os hidratos manualmente.</string>
+    <string name="meal_photo_unavailable">O Gemini Nano não está disponível neste dispositivo.</string>
+    <string name="meal_photo_read_error">Não foi possível abrir a foto. Verifique as permissões ou escolha outra.</string>
+    <string name="meal_photo_item">%1$s · %2$d g · %3$d–%4$d g de hidratos</string>
+    <string name="meal_photo_range">Hidratos estimados %1$d–%2$d g</string>
+    <string name="meal_photo_return">Voltar ao JugglucoNG</string>
+    <string name="meal_photo_login_denied">O ChatGPT recusou o início de sessão (HTTP 403). Verifique o acesso à conta e se a aplicação e o navegador usam a mesma rede.</string>
+    <string name="meal_photo_login_limited">O ChatGPT limitou as tentativas de início de sessão (HTTP 429). Tente novamente mais tarde.</string>
+    <string name="meal_hold">Mantenha o telemóvel imóvel para obter uma estimativa</string>
+    <string name="meal_check_items">Verificar ingredientes</string>
+    <string name="meal_hint">Adicionar um detalhe</string>
+    <string name="meal_hint_example">60 g de massa crua</string>
+    <string name="meal_speak">Falar</string>
+    <string name="meal_hint_failed">Não foi possível aplicar o detalhe. Edite os ingredientes diretamente.</string>
+    <string name="meal_catalog_carbs">Os hidratos de carbono do catálogo não incluem a fibra.</string>
+    <string name="meal_photo_heading">Foto da refeição</string>
+    <string name="meal_review_heading">Verificar refeição</string>
+    <string name="meal_local">No dispositivo</string>
+    <string name="meal_analyze">Analisar foto</string>
+    <string name="meal_revoke_failed">Sessão terminada neste dispositivo. Verifique o acesso nas definições do ChatGPT.</string>
+    <string name="meal_gpu_timeout">Gemma excedeu o tempo limite. Experimente outro modelo.</string>
+    <string name="meal_ingredients">Ingredientes</string>
+</resources>
