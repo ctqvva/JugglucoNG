@@ -45,7 +45,8 @@ internal object WearDirectSet {
         val provedSamples: Map<String, Long> = emptyMap(),
         val restoreUntil: Long = -1L, val restoreBoot: String = "")
     internal data class Return(val sensor: String, val token: Long)
-    internal data class ReadingProof(val node: String, val generation: Long, val sensor: String, val sample: Long)
+    internal data class ReadingProof(val node: String, val generation: Long, val sensor: String, val sample: Long,
+        val watchBoot: String = "")
     private val worker = ConcurrentHashMap.newKeySet<String>()
     private val retries = ConcurrentHashMap.newKeySet<String>()
     private val returnRetries = ConcurrentHashMap.newKeySet<String>()
@@ -532,12 +533,14 @@ internal object WearDirectSet {
      * A retained sample, ordinary heartbeat, or delayed previous-generation report is not proof. */
     @Synchronized internal fun readingProof(serial: String, previous: Long, sample: Long): ReadingProof? {
         val shared = prefs() ?: return null
-        if (sample <= previous || shared.getString("watch.boot", "") != bootMarker() ||
-            !DirectAcquisitionBudget.validElapsed(shared.getLong("watch.startElapsed", -1L), SystemClock.elapsedRealtime(), DirectAcquisitionBudget.WATCH_PROOF_MS)) return null
+        if (sample <= previous) return null
         val node = watchNode() ?: return null
         val route = watchSnapshot()?.takeIf(::watchActivated) ?: return null
         val lane = route.lanes.keys.firstOrNull { SensorIdentity.matches(it, serial) } ?: return null
-        return ReadingProof(node, route.generation, lane, sample)
+        val boot = refreshWatchProofClock(node, route) ?: return null
+        if (!DirectAcquisitionBudget.validElapsed(shared.getLong("watch.startElapsed", -1L),
+                SystemClock.elapsedRealtime(), DirectAcquisitionBudget.WATCH_PROOF_MS)) return null
+        return ReadingProof(node, route.generation, lane, sample, boot)
     }
     internal fun proofFrame(p: ReadingProof): ByteArray = wire(0, JSONObject().put("kind", "proof")
         .put("generation", p.generation).put("sensor", p.sensor).put("sample", p.sample))
@@ -546,7 +549,7 @@ internal object WearDirectSet {
         val payload = proofFrame(p)
         while (watchNode() == p.node && watchSnapshot()?.let { route ->
                 route.generation == p.generation && watchActivated(route) && p.sensor in route.lanes
-            } == true && prefs()?.getString("watch.boot", "") == bootMarker() &&
+            } == true && p.watchBoot == bootMarker() && prefs()?.getString("watch.boot", "") == p.watchBoot &&
             DirectAcquisitionBudget.validElapsed(prefs()?.getLong("watch.startElapsed", -1L) ?: -1L,
                 SystemClock.elapsedRealtime(), DirectAcquisitionBudget.WATCH_PROOF_MS) && localFresh()) {
             if (send(payload)) return
@@ -619,7 +622,10 @@ internal object WearDirectSet {
     fun onPeerAvailable(node: String) {
         if (Applic.isWearable) {
             if (watchNode() == node) {
-                watchSnapshot()?.takeIf { it.enabled && !watchActivated(it) }?.let { sendWatchAck(node, it) }
+                watchSnapshot()?.takeIf { it.enabled }?.let { route ->
+                    if (watchActivated(route)) refreshWatchProofClock(node, route)
+                    else sendWatchAck(node, route)
+                }
                 retryReturns(node)
             }
         } else if (WearProtocol.directSetCapability(node) == true) {
@@ -715,8 +721,24 @@ internal object WearDirectSet {
      * acknowledgement send succeeded. A retry or reconnect can activate it. */
     internal fun watchActivated(snapshot: Snapshot): Boolean = snapshot.enabled && watchSnapshot() == snapshot &&
         prefs()?.getLong("watch.active", 0L) == snapshot.generation
+    /** The persisted, delivered ACK remains authorization across reboot, even
+     * when the phone is unavailable. Rebase only the watch-local emission
+     * window, never the phone's acquisition deadline or the route revision. */
+    @Synchronized private fun refreshWatchProofClock(node: String, snapshot: Snapshot): String? {
+        val shared = prefs() ?: return null
+        if (watchNode() != node || !watchActivated(snapshot)) return null
+        val boot = bootMarker()
+        if (shared.getString("watch.boot", "") != boot &&
+            !shared.edit().putString("watch.boot", boot).putLong("watch.startElapsed", SystemClock.elapsedRealtime()).commit()) return null
+        return boot
+    }
+
     @Synchronized internal fun activateWatch(node: String, snapshot: Snapshot): Boolean {
-        if (!snapshot.enabled || watchNode() != node || watchSnapshot() != snapshot || watchActivated(snapshot)) return false
+        if (!snapshot.enabled || watchNode() != node || watchSnapshot() != snapshot) return false
+        if (watchActivated(snapshot)) {
+            refreshWatchProofClock(node, snapshot)
+            return false // same ACK does not activate again or reopen the window within this boot
+        }
         return prefs()?.edit()?.putLong("watch.active", snapshot.generation)
             ?.putLong("watch.startElapsed", SystemClock.elapsedRealtime())?.putString("watch.boot", bootMarker())?.commit() == true
     }
