@@ -40,7 +40,7 @@ object WatchInterop {
     ) {
         /** True while the request is outstanding: asked for, not yet claimed. */
         val directPending: Boolean
-            get() = if (globalDirectStatus != WearDirectSet.STATUS_LEGACY) globalDirectStatus == WearDirectSet.STATUS_PENDING
+            get() = if (globalDirectStatus != WearDirectSet.STATUS_LEGACY) globalDirectStatus == WearDirectSet.STATUS_PENDING && !directFallbackOnPhone
                 else directRequested && !directFallbackOnPhone && claimState != WearSensorClaimState.CONNECTED
     }
 
