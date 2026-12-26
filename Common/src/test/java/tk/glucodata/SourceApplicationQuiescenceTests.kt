@@ -20,6 +20,7 @@ import org.junit.rules.TestName
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -95,14 +96,25 @@ class SourceApplicationQuiescenceTests {
         try { work() } finally { unblock.countDown() }
     }
     private fun idle() = executor.submit {}.get(5, TimeUnit.SECONDS)
+    private fun idleNative() {
+        val done = CountDownLatch(1)
+        MessageReceiver.runNativeOp("quiescence fixture barrier") { done.countDown() }
+        assertTrue("native ownership work did not finish", done.await(5, TimeUnit.SECONDS))
+    }
 
     @Before fun init() {
         Applic.app = RuntimeEnvironment.getApplication() as NativeHistoryTestApplication
+        idle()
+        idleNative()
         for (name in listOf("wear_direct_set", "wear_direct_setup", "wear_routing_request", "wear_auto_return", "tk.glucodata_preferences"))
             Applic.app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         SensorBluetooth.gattcallbacks.clear()
         oldHolder = SensorBluetooth.blueone
         SensorBluetooth.blueone = SensorBluetooth().apply { bluetoothStarted = true }
+        // A records-only or disarmed radio from an earlier Wear test invalidates
+        // local acquisition proof even if the holder now says it has started.
+        shadowOf(BluetoothAdapter.getDefaultAdapter()).setEnabled(true)
+        SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
         SensorIdentity.invalidateCaches()
         Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
             .edit().putBoolean(AutoSensorSwitch.PREF_KEY, true).commit()
@@ -117,6 +129,10 @@ class SourceApplicationQuiescenceTests {
     }
 
     @After fun finish() {
+        idle()
+        // Reconcile enqueues keepWatchRadioArmed on a separate native slot.
+        // Finish that work before restoring the old holder.
+        idleNative()
         idle()
         park {
             val forget = SensorOwnershipRuntime::class.java.getDeclaredMethod("forgetPeerReport", String::class.java)
@@ -211,7 +227,11 @@ class SourceApplicationQuiescenceTests {
 
     @Test fun actualPeriodicDexIdleReleasesEvenWithFreshAcceptedReading() = park {
         val cb = PeriodicDex(id).also { SensorBluetooth.gattcallbacks.add(it) }
-        cb.accepted(System.currentTimeMillis() - 60_000L)
+        assertTrue("requires an actual per-reading driver", cb.connectsPerReading())
+        val sample = System.currentTimeMillis() - 60_000L
+        cb.accepted(sample)
+        assertTrue("fresh accepted periodic reading must establish an exact local receipt",
+            SensorOwnershipRuntime.hasRecentLocalReadingAtWireTime(id, sample / 1000L, 90_000L))
         assertTrue(SensorOwnershipRuntime.readsLocally(id))
         peerReading()
         assertTrue(cb.pauseRequested())
