@@ -3,6 +3,12 @@ package tk.glucodata
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import java.time.Duration
+import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.annotation.Implements
+import org.robolectric.annotation.Implementation
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ScheduledExecutorService
@@ -21,8 +27,13 @@ import org.robolectric.shadow.api.Shadow
 
 /** Exercise the real ownership announcement/receive/reconcile paths, not a second policy simulator. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = NativeHistoryTestApplication::class, shadows = [NativeHistoryNames::class])
+@Config(sdk = [34], application = NativeHistoryTestApplication::class, shadows = [NativeHistoryNames::class, AutoAcquisitionOwnershipTests.CompanionOn::class])
 class AutoAcquisitionOwnershipTests {
+    @Implements(value = GoogleServices::class, callThroughByDefault = true)
+    class CompanionOn {
+        companion object { @JvmStatic @Implementation fun isPlayServicesAvailable(context: Context?) = true }
+    }
+
     private var oldHolder: SensorBluetooth? = null
     private val source = "coupled-peer"
     @get:Rule val testName = TestName()
@@ -57,11 +68,11 @@ class AutoAcquisitionOwnershipTests {
         .apply { isAccessible = true }.invoke(SensorOwnershipRuntime)
     private fun announce() = SensorOwnershipRuntime::class.java.getDeclaredMethod("announce")
         .apply { isAccessible = true }.invoke(SensorOwnershipRuntime)
-    private fun report(serial: String, owns: Boolean, sample: Long) {
+    private fun report(serial: String, owns: Boolean, sample: Long, node: String = source) {
         val bytes = serial.toByteArray()
         val payload = ByteBuffer.allocate(11 + bytes.size).put(1).put(if (owns) 1 else 0)
             .put(bytes.size.toByte()).put(bytes).putLong(sample).array()
-        SensorOwnershipRuntime.onPeerReport(payload, source)
+        SensorOwnershipRuntime.onPeerReport(payload, node)
     }
     private fun lastAnnounced(serial: String): Pair<Boolean, Boolean>? {
         @Suppress("UNCHECKED_CAST")
@@ -92,7 +103,12 @@ class AutoAcquisitionOwnershipTests {
         // Mirror delivered setting; avoid starting a real watch radio in a JVM test.
         Applic.app.getSharedPreferences("tk.glucodata_preferences", Context.MODE_PRIVATE)
             .edit().putBoolean(AutoSensorSwitch.PREF_KEY, true).commit()
-        if (!Applic.isWearable) MessageSender.onCompanionEnabledChanged(true)
+        WearProtocol.resetForTest()
+        if (!Applic.isWearable) {
+            Applic.app.packageManager.setComponentEnabledSetting(ComponentName(Applic.app, "tk.glucodata.MessageReceiver"),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            MessageSender.onCompanionEnabledChanged(true)
+        }
         idle()
     }
 
@@ -110,6 +126,103 @@ class AutoAcquisitionOwnershipTests {
             SensorBluetooth.gattcallbacks.clear()
             SensorBluetooth.blueone = oldHolder
             SensorIdentity.invalidateCaches()
+        }
+    }
+
+    private fun capable(node: String = source) {
+        WearProtocol.onPeerVersionReport("v:1\nauto-reading-lease-1".toByteArray(), node)
+    }
+
+    private fun advance(seconds: Long) = ShadowSystemClock.advanceBy(Duration.ofSeconds(seconds))
+
+    @Test fun noAdvancingReportExpiresOnlyEachDeclaredCadenceWhilePeerRemainsReachable() {
+        park {
+            capable()
+            val one = add(lane, 1)
+            val three = add(sibling, 3)
+            val sample = System.currentTimeMillis()
+            report(lane, true, sample); report(sibling, true, sample)
+            reconcile()
+            assertTrue(one.pauseRequested()); assertTrue(three.pauseRequested())
+            @Suppress("UNCHECKED_CAST")
+            val deadlines = SensorOwnershipRuntime::class.java.getDeclaredField("scheduledReconcileDeadlines")
+                .apply { isAccessible = true }.get(SensorOwnershipRuntime) as Map<String, Long>
+            val threeKey = "auto:" + sibling.lowercase()
+            val threeDeadline = deadlines[threeKey]
+            assertEquals(android.os.SystemClock.elapsedRealtime() + 240_000L, threeDeadline)
+            // Advertised peer still reachable but no actual later reading. A
+            // repeated old ownership heartbeat must not extend either lease.
+            advance(121)
+            report(lane, true, sample); report(sibling, true, sample)
+            reconcile()
+            assertFalse("one-minute peer proof cannot hide a missing reading for 11 minutes", one.pauseRequested())
+            assertTrue("three-minute sensor's next reading is not even due yet", three.pauseRequested())
+            assertEquals("duplicate status cannot reschedule the advancing deadline", threeDeadline, deadlines[threeKey])
+            advance(120); reconcile()
+            assertFalse("three-minute lane must eventually be released too", three.pauseRequested())
+        }
+    }
+
+    @Test fun markedAdvancingTailRenewsLeaseButReplayAndOrdinaryHistoryDoNot() {
+        park {
+            capable()
+            // Intentionally use the real decoder and its local-owner guard; a
+            // transport ownership proof does not authorize rewriting local rows.
+            val cb = add(lane, 1)
+            // Advance monotonic lease time independently of wall clock.
+            // Every wire sample below remains inside real receiver freshness.
+            val sample = System.currentTimeMillis() / 1000L * 1000L - 120_000L
+            report(lane, true, sample); reconcile()
+            assertTrue(cb.pauseRequested())
+            advance(60)
+            fun tail(timeMs: Long, marked: Boolean, final: Boolean = true): ByteArray = WearSync2.encodeChunk(
+                serial = lane, triples = longArrayOf(timeMs / 1000L, 1000L, 0L), offset = 0, count = 1,
+                final = final, libre3Grid = 0L, includeSealedTrailer = false, freezeEnabled = false,
+                sealedMgdl10 = null, sealedViewModes = null, watchLiveEnd = marked,
+            )
+            val newest = sample + 60_000L
+            WearSync2.handleChunkNow(tail(newest, true), readsLocallyOverride = true, nodeId = source)
+            advance(61); reconcile()
+            assertTrue("actual fresh final marked source sample must renew peer lease", cb.pauseRequested())
+            // Same sample retransmitted and an unannotated newer history row.
+            WearSync2.handleChunkNow(tail(newest, true), readsLocallyOverride = true, nodeId = source)
+            WearSync2.handleChunkNow(tail(sample + 120_000L, false), readsLocallyOverride = true, nodeId = source)
+            WearSync2.handleChunkNow(tail(sample + 120_000L, true, final = false), readsLocallyOverride = true, nodeId = source)
+            advance(61); reconcile()
+            assertFalse("history or replay cannot renew the current source lease", cb.pauseRequested())
+        }
+    }
+
+    @Test fun secondPeerNegativeCannotEraseFirstPeersSourceProofAndLegacyKeepsOldTimeout() {
+        park {
+            capable(); capable("another-peer")
+            val cb = add(lane)
+            val legacy = add(sibling)
+            val sample = System.currentTimeMillis()
+            report(lane, true, sample)
+            report(lane, false, 0, "another-peer")
+            report(sibling, true, sample, "legacy-peer")
+            advance(16); reconcile()
+            assertTrue("unrelated peer must not overwrite live source", cb.pauseRequested())
+            assertTrue(legacy.pauseRequested())
+            advance(110); reconcile()
+            assertFalse(cb.pauseRequested())
+            assertTrue("old peer's sparse ownership heartbeat cannot be treated as per-reading proof", legacy.pauseRequested())
+        }
+    }
+
+    @Test fun olderDuplicatePositiveCannotUndoExplicitSourceStandDown() {
+        park {
+            capable()
+            val cb = add(lane)
+            val sample = System.currentTimeMillis()
+            report(lane, true, sample); reconcile()
+            assertTrue(cb.pauseRequested())
+            report(lane, false, sample)
+            advance(16); reconcile()
+            assertFalse(cb.pauseRequested())
+            report(lane, true, sample); reconcile()
+            assertFalse("old same-sample positive must not reclaim released lane", cb.pauseRequested())
         }
     }
 

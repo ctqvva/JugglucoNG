@@ -40,13 +40,17 @@ object WearProtocol {
     private val directSet = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     internal fun directSetCapability(nodeId: String): Boolean? = directSet[nodeId]
 
+    private const val AUTO_READING_LEASE_CAPABILITY = "auto-reading-lease-1"
+    private val autoReadingLease = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    internal fun supportsAutoReadingLease(nodeId: String): Boolean = autoReadingLease[nodeId] == true
+
     internal val peerReports = reports.asStateFlow()
     private val releasePattern = Regex("[A-Za-z0-9._+-]{1,64}")
 
     private const val REQUEST_CAPABILITIES = "request:capabilities"
 
     fun handshake(requestReply: Boolean = false): ByteArray =
-        ("${versionLine()}\n${tk.glucodata.wear.WearHistoryRepair.CAPABILITY}\napp:${BuildConfig.BASE_VERSION_NAME}\n${WearRouteProtocol.CAPABILITY}\n${WearRouteProtocol.AUTO_RETURN_CAPABILITY}\n${WearDirectSetup.CAPABILITY}\n${WearDirectSet.CAPABILITY}" +
+        ("${versionLine()}\n${tk.glucodata.wear.WearHistoryRepair.CAPABILITY}\napp:${BuildConfig.BASE_VERSION_NAME}\n${WearRouteProtocol.CAPABILITY}\n${WearRouteProtocol.AUTO_RETURN_CAPABILITY}\n${WearDirectSetup.CAPABILITY}\n${WearDirectSet.CAPABILITY}\n$AUTO_READING_LEASE_CAPABILITY" +
             if (requestReply) "\n$REQUEST_CAPABILITIES" else "").toByteArray(Charsets.UTF_8)
 
     /** Old parsers ignore extra lines. Only requests carry the marker; a reply
@@ -127,6 +131,8 @@ object WearProtocol {
             autoReturn[nodeId] = text.lineSequence().any { it == WearRouteProtocol.AUTO_RETURN_CAPABILITY }
             directSetupAck[nodeId] = text.lineSequence().any { it == WearDirectSetup.CAPABILITY }
             directSet[nodeId] = text.lineSequence().any { it == WearDirectSet.CAPABILITY }
+            autoReadingLease[nodeId] = version == VERSION &&
+                text.lineSequence().any { it == AUTO_READING_LEASE_CAPABILITY }
         }
         peerVersion = version
         if (version != VERSION) {
@@ -142,6 +148,7 @@ object WearProtocol {
         autoReturn.clear()
         directSetupAck.clear()
         directSet.clear()
+        autoReadingLease.clear()
         peerVersion = null
     }
 }

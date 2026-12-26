@@ -19,7 +19,8 @@ import org.robolectric.annotation.Implements
 /** Keep actual ownership announcement entrypoint under test, replacing only the Wear send. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = NativeHistoryTestApplication::class,
-    shadows = [NativeHistoryNames::class, AutoOwnershipTransportTests.Transport::class])
+    shadows = [NativeHistoryNames::class, AutoOwnershipTransportTests.Transport::class,
+        AutoAcquisitionOwnershipTests.CompanionOn::class])
 class AutoOwnershipTransportTests {
     private val lane = "SIBI:AXPORTONE"
     private val sibling = "ICAN:AXPORTTWO"
@@ -33,11 +34,14 @@ class AutoOwnershipTransportTests {
     class Transport {
         companion object {
             val attempts = ConcurrentHashMap<Pair<String, String>, Int>()
+            val reports = ConcurrentHashMap<Pair<String, String>, Triple<String, Boolean, Long>>()
+            val chunks = java.util.Collections.synchronizedList(mutableListOf<ByteArray>())
             @Volatile var ready = CountDownLatch(4)
             @Volatile var peers = setOf("test-watch")
             @Volatile var failures = true
             fun capture(node: String, data: ByteArray): Boolean {
                 val report = SensorOwnershipRuntime.decode(data) ?: return false
+                reports[node to report.first] = report
                 val count = attempts.merge(node to report.first, 1, Int::plus)!!
                 ready.countDown()
                 return !failures || count > 1
@@ -45,7 +49,10 @@ class AutoOwnershipTransportTests {
         }
         // Both actual legacy entrypoints: the unfixed implementation sends only once.
         @Implementation fun sendSyncMessageAwait(path: WearMessagePath, data: ByteArray, timeoutSeconds: Long): Boolean =
-            if (path == WearMessagePath.SYNC2_OWN) capture("test-watch", data) else true
+            if (path == WearMessagePath.SYNC2_OWN) capture("test-watch", data) else {
+                if (path == WearMessagePath.SYNC2_CHUNK) chunks.add(data)
+                true
+            }
         @Implementation fun sendSyncMessage(path: WearMessagePath, data: ByteArray): Boolean =
             if (path == WearMessagePath.SYNC2_OWN) capture("test-watch", data) else true
         // The isolated per-node transport endpoints introduced by the fix.
@@ -64,10 +71,21 @@ class AutoOwnershipTransportTests {
         SensorBluetooth.blueone = SensorBluetooth().apply { bluetoothStarted = true }
         SensorIdentity.invalidateCaches()
         Transport.attempts.clear()
+        Transport.reports.clear()
+        WearProtocol.resetForTest()
         Transport.ready = CountDownLatch(4)
         Transport.peers = setOf("test-watch")
         Transport.failures = true
-        if (!Applic.isWearable) MessageSender.onCompanionEnabledChanged(true)
+        if (!Applic.isWearable) {
+            // The real phone gate rechecks Play Services and the enabled receiver
+            // after its short cache TTL. Keep both enabled, not just its cache.
+            Applic.app.packageManager.setComponentEnabledSetting(
+                android.content.ComponentName(Applic.app, "tk.glucodata.MessageReceiver"),
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP,
+            )
+            MessageSender.onCompanionEnabledChanged(true)
+        }
         executor.submit {}.get(5, TimeUnit.SECONDS)
     }
     @After fun finish() {
@@ -75,6 +93,7 @@ class AutoOwnershipTransportTests {
         SensorBluetooth.blueone = oldHolder
         SensorIdentity.invalidateCaches()
         Transport.failures = false
+        WearProtocol.resetForTest()
         SensorOwnershipRuntime.onOwnershipPeersChanged(Transport.peers, emptySet())
     }
     @Test fun failedAutomaticStandDownRetriesEachLaneWithoutHeartbeatWait() {
@@ -115,4 +134,52 @@ class AutoOwnershipTransportTests {
             assertEquals(2, Transport.attempts["second-watch" to sibling])
         } finally { started.setBoolean(SensorOwnershipRuntime, old) }
     }
+    @Test fun capableColdReceiverDoesNotGetPositiveRetainedReceiptAfterItsCadence() {
+        val serial = "SIBI:AXPORTLIVE"
+        val capable = "test-watch"
+        val legacy = "second-watch"
+        Transport.peers = setOf(capable, legacy)
+        Transport.failures = false
+        Transport.ready = CountDownLatch(2)
+        WearProtocol.onPeerVersionReport("v:1\nauto-reading-lease-1".toByteArray(), capable)
+        class Driver : SuperGattCallback(serial, 0L, 0) {
+            override fun getReadingIntervalMinutes() = 1
+            fun connectForTest() {
+                val gatt = org.robolectric.shadow.api.Shadow.newInstanceOf(android.bluetooth.BluetoothGatt::class.java)
+                mBluetoothGatt = gatt
+                onConnectionStateChange(gatt, 0, android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+            }
+            fun accept(sample: Long) = markLocalReadingAccepted(sample)
+        }
+        val driver = Driver()
+        SensorBluetooth.gattcallbacks.add(driver)
+        val sample = System.currentTimeMillis()
+        executor.submit {
+            driver.connectForTest()
+            driver.accept(sample)
+            announce()
+        }.get(5, TimeUnit.SECONDS)
+        assertTrue(Transport.ready.await(4, TimeUnit.SECONDS))
+        assertEquals(true, Transport.reports[capable to serial]?.second)
+        assertEquals(true, Transport.reports[legacy to serial]?.second)
+        // Sender still has the same accepted timestamp and connected GATT;
+        // elapsed time, not its retained data/clock, invalidates the lease.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(121))
+        Transport.ready = CountDownLatch(1)
+        executor.submit {
+            assertTrue("the real companion gate must remain enabled past its cache TTL", MessageSender.outgoingAllowed())
+            announce()
+        }.get(5, TimeUnit.SECONDS)
+        assertTrue("new-capability peer must receive a negative transition", Transport.ready.await(4, TimeUnit.SECONDS))
+        assertEquals(false, Transport.reports[capable to serial]?.second)
+        assertEquals(sample, Transport.reports[capable to serial]?.third)
+        assertEquals("older peer retains its ordinary status contract", true, Transport.reports[legacy to serial]?.second)
+        assertEquals(1, Transport.attempts[legacy to serial])
+        Transport.ready = CountDownLatch(1)
+        executor.submit { driver.accept(sample + 1000L) }.get(5, TimeUnit.SECONDS)
+        assertTrue("genuinely advancing acceptance must immediately restore the claim", Transport.ready.await(4, TimeUnit.SECONDS))
+        assertEquals(true, Transport.reports[capable to serial]?.second)
+        assertEquals(sample + 1000L, Transport.reports[capable to serial]?.third)
+    }
+
 }
