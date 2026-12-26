@@ -609,12 +609,22 @@ class SibionicsExportModeTests {
         synchronized(lock) {
             // Hold the exact lock used by a rebuild commit while adoption
             // reaches the same boundary. A completed newer rebuild must win.
+            val threads = java.lang.management.ManagementFactory.getThreadMXBean()
+            val owner = Thread.currentThread().id
+            val monitor = System.identityHashCode(lock)
+            fun waitingForRebuildLock(): Boolean {
+                val info = threads.getThreadInfo(worker.id) ?: return false
+                return info.threadState == Thread.State.BLOCKED && info.lockOwnerId == owner &&
+                    info.lockInfo?.identityHashCode == monitor
+            }
             worker.start()
             val until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
-            while (worker.state != Thread.State.BLOCKED && finished.count != 0L && System.nanoTime() < until) {
-                Thread.yield()
+            while (!waitingForRebuildLock() && finished.count != 0L && System.nanoTime() < until) {
+                Thread.sleep(1)
             }
-            assertEquals(Thread.State.BLOCKED, worker.state)
+            // A transient block on any unrelated monitor does not prove that
+            // adoption reached the concurrent rebuild's commit boundary.
+            assertTrue("adoption waits on the rebuild's exact monitor", waitingForRebuildLock())
             assertEquals(10, cursor.getInt(callback))
             cursor.setInt(callback, 20)
         }
