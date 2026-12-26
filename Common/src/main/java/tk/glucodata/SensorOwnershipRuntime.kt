@@ -1130,21 +1130,30 @@ object SensorOwnershipRuntime {
                 WearDirectSet.abortOnPhoneFallback(explicitNode, serial, globalGeneration, true)
                 return@forEach
             }
+            // A generation proof publishes current peer ownership before it
+            // commits the durable first-proof bit under the route monitor.
+            // Re-read that peer AFTER pendingLaneRemaining: reconciliation may
+            // have captured a pre-proof null above and then observed a newly
+            // proved lane, which would otherwise return a successful Direct set.
+            val globalYield = !Applic.isWearable && explicitNode != null && globalGeneration != null &&
+                intent == SensorOwnershipPolicy.Intent.YIELD
+            val decisionNow = if (globalYield) System.currentTimeMillis() else now
+            val decisionPeer = if (globalYield && companionEnabled && !peerGone)
+                directPeerProofs.get(explicitNode!!, serial, decisionNow, PEER_STOOD_DOWN_CONFIRM_MS) else peer
             // A pending global lane uses the route's elapsed budget, not the
             // legacy wall-clock yield timer. A proven lane resumes ordinary
             // ownership-loss arbitration and never reopens initial acquisition.
-            val effectiveYield = if (!Applic.isWearable && explicitNode != null && globalGeneration != null &&
-                intent == SensorOwnershipPolicy.Intent.YIELD) {
+            val effectiveYield = if (globalYield) {
                 yieldWindows.remove(id)
-                DirectAcquisitionBudget.yieldUntil(now, globalPending, peerGone)
+                DirectAcquisitionBudget.yieldUntil(decisionNow, globalPending, peerGone)
             } else returnUntil ?: yieldDeadline(id, intent, peer, now, peerGone)
             val shouldRead = SensorOwnershipPolicy.shouldReadLocally(
                 isPhone = !Applic.isWearable,
                 intent = intent,
                 localHasConnection = holds,
                 localLastReadingMs = localReadings[id] ?: 0L,
-                peer = peer,
-                nowMs = now,
+                peer = decisionPeer,
+                nowMs = decisionNow,
                 peerSilentAfterMs = peerSilentAfterMs,
                 yieldUntilMs = effectiveYield,
             )

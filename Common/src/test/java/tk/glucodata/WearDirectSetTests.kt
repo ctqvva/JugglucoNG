@@ -455,6 +455,59 @@ class WearDirectSetTests {
         assertEquals(emptySet<String>(), WearDirectSet.effectiveAssigned(node))
     }
 
+    @Test fun reconcileCannotReturnARouteWhenProofArrivesDuringItsOwnershipDecision() {
+        if (Applic.isWearable) return
+        val node = "cadence-watch"
+        val route = cadenceRoute()
+        assertTrue(WearDirectSet.acknowledge(node, route))
+        val executor = SensorOwnershipRuntime::class.java.getDeclaredField("executor").apply { isAccessible = true }
+            .get(SensorOwnershipRuntime) as java.util.concurrent.ScheduledExecutorService
+        val parked = java.util.concurrent.CountDownLatch(1)
+        val unpark = java.util.concurrent.CountDownLatch(1)
+        executor.execute {
+            parked.countDown()
+            unpark.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        assertTrue(parked.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        try {
+            // Keep the normal ownership worker parked so only this one actual
+            // reconciliation can run across the route/proof commit boundary.
+            MessageSender.onCompanionEnabledChanged(true)
+            val reconcile = SensorOwnershipRuntime::class.java.getDeclaredMethod("reconcile").apply { isAccessible = true }
+            val error = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+            val deciding = Thread {
+                try { reconcile.invoke(SensorOwnershipRuntime) }
+                catch (t: Throwable) { error.set(t) }
+            }.apply { isDaemon = true }
+            synchronized(WearDirectSet) {
+                deciding.start()
+                // The old implementation has already read its peer report by
+                // this monitor boundary, but not the durable first-proof state.
+                val until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+                while (System.nanoTime() < until && !(deciding.state == Thread.State.BLOCKED &&
+                        deciding.stackTrace.any { it.methodName.startsWith("pendingLaneRemaining") })) {
+                    if (!deciding.isAlive) break
+                    Thread.yield()
+                }
+                assertTrue("reconcile did not reach route proof boundary: ${deciding.stackTrace.toList()}",
+                    deciding.state == Thread.State.BLOCKED && deciding.stackTrace.any { it.methodName.startsWith("pendingLaneRemaining") })
+                // A proof arrives before the pending-state read completes.
+                assertTrue(WearDirectSet.acceptActivationProof(node, first, route.generation, 101))
+                assertTrue(WearDirectSet.acceptActivationProof(node, second, route.generation, 101))
+                assertTrue(WearDirectSet.recordActivationProof(node, WearDirectSet.phoneIntent(node)!!))
+                assertEquals(pair, WearDirectSet.effectiveAssigned(node))
+            }
+            deciding.join(5_000L)
+            assertFalse(deciding.isAlive)
+            assertNull(error.get())
+            val observed = WearDirectSet.phoneIntent(node)!!.snapshot
+            assertEquals("freshly proven generation was replaced during reconcile", route, observed)
+            assertEquals(pair, WearDirectSet.effectiveAssigned(node))
+        } finally {
+            unpark.countDown()
+        }
+    }
+
     @Test fun missingFastLaneCannotWaitForSlowLaneAndLateProofCannotLatch() {
         val node = "cadence-watch"
         val route = cadenceRoute()
