@@ -248,11 +248,160 @@ class WearDirectSetTests {
         assertEquals(first, WearRoutingRequest.legacySingleTarget(listOf(first), first))
     }
 
+    @Test fun capablePeerUpgradePreservesLegacyUntilAllScopedReceiptsAreReady() {
+        val legacy = WearRoutingRequest.record("watch", true, true, first)!!
+        WearProtocol.onPeerVersionReport(WearProtocol.handshake(), "watch")
+        WearDirectSet.resumePhoneRoute("watch") { current ->
+            assertEquals(legacy, current)
+            val one = prepare("watch", first, current.generation)
+            // On startup the callback for the working legacy sensor may not exist yet.
+            assertNull(WearDirectSet.commitPreparedAll("watch", current.generation,
+                listOf(prepare("watch", second, current.generation)), migrating = current) { setOf(second) })
+            val failed = prepare("watch", second, current.generation, false)
+            assertNull(WearDirectSet.commitPreparedAll("watch", current.generation, listOf(one, failed),
+                migrating = current) { pair })
+            assertNull(WearDirectSet.phoneIntent("watch"))
+            assertTrue(WearRoutingRequest.directRequested("watch"))
+            assertEquals(setOf(first), WearRoutingRequest.effectiveAssignedSensors("watch"))
+        }
+        // Retry on a subsequent discovery, then a single full route replaces the legacy one.
+        WearDirectSet.resumePhoneRoute("watch") { current ->
+            val route = WearDirectSet.commitPreparedAll("watch", current.generation,
+                pair.map { prepare("watch", it, current.generation) }, migrating = current) { pair }!!
+            assertTrue(route.generation > current.generation)
+            assertTrue(WearDirectSet.acknowledge("watch", route))
+            assertEquals(pair, WearRoutingRequest.effectiveAssignedSensors("watch"))
+            assertTrue(WearRoutingRequest.enterRequested("watch"))
+        }
+    }
+
+    @Test fun delayedUpgradeReceiptsCannotOverrideUserTurningDirectOff() {
+        val legacy = WearRoutingRequest.record("watch", true, false, first)!!
+        WearDirectSet.resumePhoneRoute("watch") { current ->
+            val receipts = pair.map { prepare("watch", it, current.generation) }
+            val off = WearDirectSet.begin("watch", false)!!
+            assertNull(WearDirectSet.commitPreparedAll("watch", legacy.generation, receipts, migrating = current) { pair })
+            assertEquals(off, WearDirectSet.phoneIntent("watch"))
+        }
+    }
+
+    @Test fun orphanedReturnGetsDurableNewerOffEvenIfWatchCounterIsAheadOfResetPhoneClock() {
+        val token = System.currentTimeMillis() + 86_400_000L
+        if (Applic.isWearable) {
+            assertTrue(WearDirectSet.acceptReturn("watch", first, token))
+        } else {
+            // Actual phone receiver, as if app data were reset while the watch retained Direct.
+            MessageSender.onCompanionEnabledChanged(true)
+            val payload = org.json.JSONObject().put("protocol", "directSet1").put("kind", "return")
+                .put("sensor", first).put("token", token).toString().toByteArray()
+            WearSensorClaimStatus.onRemoteStatus("watch", byteArrayOf(0) + payload)
+        }
+        val stop = WearDirectSet.phoneIntent("watch")!!.snapshot
+        assertFalse(stop.enabled)
+        assertTrue(stop.generation > token)
+        assertEquals(stop, WearDirectSet.decode(WearDirectSet.encode(stop)))
+        assertTrue(WearDirectSet.newer(WearDirectSet.Snapshot(token, true, pair.associateWith { token }), stop, token))
+        assertFalse(WearDirectSet.acceptReturn("watch", second, token))
+        assertEquals(stop, WearDirectSet.phoneIntent("watch")!!.snapshot)
+        val next = WearDirectSet.begin("watch", true)!!
+        assertFalse(WearDirectSet.acceptReturn("watch", first, token))
+        assertEquals(next, WearDirectSet.phoneIntent("watch"))
+        assertFalse(WearDirectSet.acceptReturn("other", first, Long.MAX_VALUE))
+        WearRoutingRequest.record("legacy", true, false, first)
+        assertFalse(WearDirectSet.acceptReturn("legacy", first, token))
+        assertNull(WearDirectSet.phoneIntent("legacy"))
+    }
+
+    @Test fun futureRevisionAndBackwardWallClockDoNotRejectNewProofOrAdmitOldProof() {
+        val future = System.currentTimeMillis() + 86_400_000L
+        assertTrue(WearDirectSet.acceptReturn("watch", first, future))
+        val intent = WearDirectSet.begin("watch", true)!!
+        val baseline = 11L
+        val route = WearDirectSet.commitPreparedAll("watch", intent.epoch, pair.map { prepare("watch", it, intent.epoch) },
+            pair.associateWith { baseline }) { pair }!!
+        val boundary = WearDirectSet.phoneIntent("watch")!!.startedElapsed
+        assertTrue(route.generation > future)
+        assertTrue(boundary in 0 until future)
+        assertTrue(WearDirectSet.acknowledge("watch", route))
+        val book = DirectPeerProofBook()
+        fun proof() = WearDirectSet.recordAcquired("watch", route) {
+            book.fresh("watch", it, boundary, baseline, 1000L, boundary + 20)
+        }
+        book.note("watch", first, SensorOwnershipPolicy.PeerReport(true, 12, future), boundary - 1)
+        book.note("other", second, SensorOwnershipPolicy.PeerReport(true, 13, future), boundary + 1)
+        assertFalse(proof())
+        book.note("watch", second, SensorOwnershipPolicy.PeerReport(true, 11, 1000), boundary + 2)
+        assertFalse(proof()) // repeated baseline, even after the route ACK
+        book.note("watch", second, SensorOwnershipPolicy.PeerReport(true, 12, 900), boundary + 3)
+        assertFalse(proof()) // first receipt is still from before activation
+        book.note("watch", first, SensorOwnershipPolicy.PeerReport(true, 13, 800), boundary + 4)
+        assertTrue(proof())
+        assertTrue(WearDirectSet.acquisitionCompleted("watch", route))
+
+        // Exercise the same source-bound check via an actual ownership wire report.
+        MessageSender.onCompanionEnabledChanged(true)
+        val serial = second.toByteArray()
+        val wire = java.nio.ByteBuffer.allocate(11 + serial.size).put(1).put(1).put(serial.size.toByte())
+            .put(serial).putLong(14L).array()
+        SensorOwnershipRuntime.onPeerReport(wire, "clock-other")
+        assertFalse(SensorOwnershipRuntime.hasFreshPeerReadingProof(second, "clock-watch", boundary, baseline))
+        SensorOwnershipRuntime.onPeerReport(wire, "clock-watch")
+        assertTrue(SensorOwnershipRuntime.hasFreshPeerReadingProof(second, "clock-watch", boundary, baseline))
+    }
+
+    @Test fun delayedUntaggedOwnershipCannotCompleteANewerGlobalGeneration() {
+        MessageSender.onCompanionEnabledChanged(true)
+        val pending = WearDirectSet.begin("watch", true)!!
+        val route = WearDirectSet.commitPreparedAll("watch", pending.epoch, pair.map { prepare("watch", it, pending.epoch) },
+            pair.associateWith { 100L }) { pair }!!
+        assertTrue(WearDirectSet.acknowledge("watch", route))
+        val intent = WearDirectSet.phoneIntent("watch")!!
+        for (id in pair) {
+            val serial = id.toByteArray()
+            val delayed = java.nio.ByteBuffer.allocate(11 + serial.size).put(1).put(1).put(serial.size.toByte())
+                .put(serial).putLong(101L).array()
+            SensorOwnershipRuntime.onPeerReport(delayed, "watch")
+        }
+        assertFalse(WearDirectSet.recordActivationProof("watch", intent))
+        if (!Applic.isWearable) {
+            assertEquals(WearSensorClaimState.REQUESTING, WearSensorClaimStatus.remoteState("watch"))
+            fun proof(id: String, gen: Long, sample: Long = 101L, from: String = "watch") {
+                val frame = WearDirectSet.proofFrame(WearDirectSet.ReadingProof("phone", gen, id, sample))
+                WearSensorClaimStatus.onRemoteStatus(from, frame)
+            }
+            proof(first, route.generation - 1)
+            proof(first, route.generation, from = "other-watch")
+            proof(first, route.generation, sample = 100L)
+            proof(second, route.generation)
+            assertFalse(WearDirectSet.recordActivationProof("watch", intent))
+            proof(first, route.generation)
+            assertTrue(WearDirectSet.recordActivationProof("watch", intent))
+        }
+    }
+
+    @Test fun alreadyReadingWatchReportsAdvancesOnlyForActiveSetAndOnlyDuringAcquisition() {
+        val route = WearDirectSet.Snapshot(17, true, pair.associateWith { 17L })
+        val bytes = WearDirectSet.encode(route)
+        val shared = Applic.app.getSharedPreferences("wear_direct_set", Context.MODE_PRIVATE)
+        shared.edit().putString("watch.node", "phone").putString("watch.snapshot",
+            bytes.copyOfRange(1, bytes.size).toString(Charsets.UTF_8)).commit()
+        assertNull(WearDirectSet.readingProof(first, 5, 6)) // no delivered ACK
+        assertTrue(WearDirectSet.activateWatch("phone", route))
+        assertNull(WearDirectSet.readingProof(first, 5, 5)) // refresh/replay
+        assertEquals(WearDirectSet.ReadingProof("phone", 17, first, 6), WearDirectSet.readingProof(first, 5, 6))
+        assertNull(WearDirectSet.readingProof(third, 5, 6))
+        assertNotNull(WearDirectSet.readingProof(second, 5, 6))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(211))
+        assertNull(WearDirectSet.readingProof(second, 6, 7)) // ordinary heartbeat resumes
+    }
+
     @Test fun newCapabilityIsNotAssumedForOldOrUnknownPeers() {
         WearProtocol.resetForTest()
         assertNull(WearProtocol.directSetCapability("watch"))
         WearProtocol.onPeerVersionReport("v:${WearProtocol.VERSION}\n${WearRouteProtocol.CAPABILITY}".toByteArray(), "watch")
         assertEquals(false, WearProtocol.directSetCapability("watch"))
+        WearProtocol.onPeerVersionReport("v:${WearProtocol.VERSION}\ndirect-route-set-1".toByteArray(), "watch")
+        assertEquals(false, WearProtocol.directSetCapability("watch")) // unbound global-proof draft
         WearProtocol.onPeerVersionReport(WearProtocol.handshake(), "watch")
         assertEquals(true, WearProtocol.directSetCapability("watch"))
         WearProtocol.resetForTest()

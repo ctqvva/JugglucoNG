@@ -44,19 +44,34 @@ internal fun resolveSensorHandoffUiState(
 /** Source-bound proof for explicit Direct sets; the legacy/Auto report
  * aggregation remains unchanged. A different watch cannot satisfy a route. */
 internal class DirectPeerProofBook {
-    private data class Entry(val serial: String, val report: SensorOwnershipPolicy.PeerReport, val falseSince: Long?)
+    private data class Bound(val generation: Long, val sample: Long, val elapsed: Long)
+    private data class Entry(val serial: String, val report: SensorOwnershipPolicy.PeerReport, val falseSince: Long?, val receivedElapsed: Long, val bound: Bound?)
     private val byNode = ConcurrentHashMap<String, ConcurrentHashMap<String, Entry>>()
-    fun note(node: String, serial: String, report: SensorOwnershipPolicy.PeerReport) {
+    fun note(node: String, serial: String, report: SensorOwnershipPolicy.PeerReport, elapsed: Long = android.os.SystemClock.elapsedRealtime(), generation: Long? = null) {
         if (node.isBlank()) return
         val rows = byNode.computeIfAbsent(node) { ConcurrentHashMap() }
         synchronized(rows) {
-            val previous = rows.values.filter { SensorIdentity.matches(it.serial, serial) }.maxByOrNull { it.report.receivedAtMs }
+            val previous = rows.values.filter { SensorIdentity.matches(it.serial, serial) }.maxByOrNull { it.receivedElapsed }
             val since = resolvePeerStandDownStart(previous?.report?.owns, report.owns, previous?.falseSince, report.receivedAtMs)
-            rows[serial] = Entry(serial, report, since)
+            val bound = when {
+                !report.hasReadingProof -> null
+                generation != null -> Bound(generation, report.lastReadingMs, elapsed)
+                else -> previous?.bound
+            }
+            rows[serial] = Entry(serial, report, since, elapsed, bound)
         }
     }
+    private fun latest(node: String, serial: String) =
+        byNode[node]?.values?.filter { SensorIdentity.matches(it.serial, serial) }?.maxByOrNull { it.receivedElapsed }
+    fun fresh(node: String, serial: String, afterElapsed: Long, baseline: Long, timeout: Long, nowElapsed: Long, generation: Long? = null): Boolean {
+        val entry = latest(node, serial)?.takeIf { it.report.hasReadingProof } ?: return false
+        fun valid(sample: Long, elapsed: Long) = sample > baseline && elapsed >= afterElapsed && nowElapsed - elapsed in 0L..timeout
+        if (generation == null) return valid(entry.report.lastReadingMs, entry.receivedElapsed)
+        return entry.bound?.let { it.generation == generation && valid(it.sample, it.elapsed) } == true
+    }
+
     fun get(node: String, serial: String, now: Long, graceMs: Long = 0L): SensorOwnershipPolicy.PeerReport? {
-        val entry = byNode[node]?.values?.filter { SensorIdentity.matches(it.serial, serial) }?.maxByOrNull { it.report.receivedAtMs } ?: return null
+        val entry = latest(node, serial) ?: return null
         if (!entry.report.owns && graceMs > 0 && !resolvePeerStandDownConfirmed(entry.falseSince, now, graceMs))
             return entry.report.copy(owns = true)
         return entry.report
@@ -530,10 +545,11 @@ object SensorOwnershipRuntime {
         traceLocalRoute("local-live", target, owns = true)
         val id = key(target)
         localReadings[id] = stamp
-        val previousSeenAt = localReadingSeenAt.put(id, LocalReadingReceipt(stamp, now))?.arrivalTimeMs
+        val previous = localReadingSeenAt.put(id, LocalReadingReceipt(stamp, now))
         // First reading since a release, or after the proof had gone stale,
         // changes what we would announce, so say so now rather than at the tick.
-        val wasStale = previousSeenAt == null || now - previousSeenAt > PER_READING_OWNERSHIP_FRESH_MS
+        val wasStale = previous == null || now - previous.arrivalTimeMs > PER_READING_OWNERSHIP_FRESH_MS
+        if (Applic.isWearable) WearDirectSet.readingProof(target, previous?.sampleTimeMs ?: 0L, timestampMs)?.let(WearDirectSet::sendProof)
         if (wasStale) executor.execute { runCatching { announceAndReconcile() } }
     }
 
@@ -738,11 +754,9 @@ object SensorOwnershipRuntime {
 
     /** Strict source-bound proof for complete Direct acquisition; bare GATT
      * and old peer samples do not establish a successful activation. */
-    internal fun hasFreshPeerReadingProof(serial: String, after: Long = 0L, baseline: Long = 0L, node: String? = null): Boolean {
-        val peer = (if (node == null) peerReportFor(serial) else directPeerProofs.get(node, serial, System.currentTimeMillis())) ?: return false
+    internal fun hasFreshPeerReadingProof(serial: String, node: String, afterElapsed: Long = 0L, baseline: Long = 0L, generation: Long? = null): Boolean {
         val timeout = if (autoSwitchEnabled()) AUTO_SWITCH_PEER_SILENT_AFTER_MS else PEER_SILENT_AFTER_MS
-        return peer.hasReadingProof && peer.receivedAtMs >= after && peer.lastReadingMs > baseline &&
-            System.currentTimeMillis() - peer.receivedAtMs in 0L..timeout
+        return directPeerProofs.fresh(node, serial, afterElapsed, baseline, timeout, android.os.SystemClock.elapsedRealtime(), generation)
     }
     internal fun peerReadingProofSample(serial: String, node: String? = null): Long =
         (if (node == null) peerReportFor(serial) else directPeerProofs.get(node, serial, System.currentTimeMillis()))?.lastReadingMs ?: 0L
@@ -780,8 +794,15 @@ object SensorOwnershipRuntime {
     /** The peer told us what it is holding. */
     @JvmStatic @JvmOverloads
     fun onPeerReport(data: ByteArray?, sourceNode: String? = null) {
-        if (!Applic.isWearable && !MessageSender.outgoingAllowed()) return
         val report = decode(data) ?: return
+        acceptPeerReport(report, sourceNode, null)
+    }
+
+    internal fun onDirectReadingProof(node: String, serial: String, sample: Long, generation: Long) =
+        acceptPeerReport(Triple(serial, true, sample), node, generation)
+
+    private fun acceptPeerReport(report: Triple<String, Boolean, Long>, sourceNode: String?, generation: Long?) {
+        if (!Applic.isWearable && !MessageSender.outgoingAllowed()) return
         // Hearing from the peer is proof it is there, whatever the last send said.
         peerDeliverable = true
         val now = System.currentTimeMillis()
@@ -798,7 +819,7 @@ object SensorOwnershipRuntime {
         peerSerials[id] = report.first
         val proof = SensorOwnershipPolicy.PeerReport(owns = report.second, lastReadingMs = report.third, receivedAtMs = now)
         peerReports[id] = proof
-        sourceNode?.let { directPeerProofs.note(it, report.first, proof) }
+        sourceNode?.let { directPeerProofs.note(it, report.first, proof, generation = generation) }
         if (Log.doLog) {
             Log.i(LOG_ID, "peer holds ${report.first}=${report.second} newest=${report.third}")
         }

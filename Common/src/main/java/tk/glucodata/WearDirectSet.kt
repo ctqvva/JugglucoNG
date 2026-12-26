@@ -11,15 +11,18 @@ import java.util.concurrent.ConcurrentHashMap
 /** Direct is one global request. Every eligible lane must complete scoped setup
  * before the single atomic route snapshot can authorize the entire handover. */
 internal object WearDirectSet {
-    const val CAPABILITY = "direct-route-set-1"
+    // Revision 1 (unreleased draft) cannot prove that a reading belongs to this activation.
+    const val CAPABILITY = "direct-route-set-2"
     private const val PREFS = "wear_direct_set"
     private const val MAGIC = "directSet1"
     private const val MAX_LANES = 16
     private const val RETRY_MS = 60_000L
     private const val ACQUIRE_WINDOW_MS = 210_000L
     internal data class Snapshot(val generation: Long, val enabled: Boolean, val lanes: Map<String, Long>)
-    internal data class Intent(val snapshot: Snapshot, val epoch: Long = snapshot.generation, val firstProofBaselines: Map<String, Long> = emptyMap())
+    internal data class Intent(val snapshot: Snapshot, val epoch: Long = snapshot.generation, val firstProofBaselines: Map<String, Long> = emptyMap(),
+        val startedElapsed: Long = -1L)
     internal data class Return(val sensor: String, val token: Long)
+    internal data class ReadingProof(val node: String, val generation: Long, val sensor: String, val sample: Long)
     private val worker = ConcurrentHashMap.newKeySet<String>()
     private val retries = ConcurrentHashMap.newKeySet<String>()
     private val returnRetries = ConcurrentHashMap.newKeySet<String>()
@@ -66,7 +69,7 @@ internal object WearDirectSet {
         val snapshot = decodeFrame(root) ?: return null
         val values = root.optJSONObject("firstProofBaselines")
         val baselines = snapshot.lanes.keys.associateWith { values?.optLong(it, 0L)?.coerceAtLeast(0L) ?: 0L }
-        Intent(snapshot, root.optLong("epoch", snapshot.generation), baselines)
+        Intent(snapshot, root.optLong("epoch", snapshot.generation), baselines, root.optLong("startedElapsed", -1L))
     }.getOrNull()
     internal fun phoneNodes(): Set<String> = prefs()?.all?.keys.orEmpty().filter { it.startsWith("phone.") }
         .map { it.removePrefix("phone.") }.toSet()
@@ -90,7 +93,7 @@ internal object WearDirectSet {
     }
 
     private fun savePhone(node: String, state: Intent): Boolean = prefs()?.edit()?.putString(phoneKey(node),
-        frame(state.snapshot).put("epoch", state.epoch).put("firstProofBaselines", JSONObject(state.firstProofBaselines)).toString())
+        frame(state.snapshot).put("epoch", state.epoch).put("startedElapsed", state.startedElapsed).put("firstProofBaselines", JSONObject(state.firstProofBaselines)).toString())
         ?.remove("ack.$node")?.remove("ack.snapshot.$node")
         ?.remove("acquired.$node")?.commit() == true
     private fun next(s: Snapshot?, now: Long = System.currentTimeMillis()) = WearRouteProtocol.nextGeneration(s?.generation ?: 0L, now)
@@ -115,10 +118,10 @@ internal object WearDirectSet {
         return known
     }
     fun apply(sender: MessageSender, node: String, on: Boolean, enter: Boolean, mayApply: () -> Boolean,
-              netInfo: () -> ByteArray?): Boolean {
+              netInfo: () -> ByteArray?, migrating: WearRouteProtocol.Command? = null): Boolean {
         if (!mayApply()) return false
         val info = netInfo()
-        if (on && info == null) return false
+        if (on && info == null && migrating == null) return false
         if (!mayApply()) return false
         val previous = phoneIntent(node)
         val legacy = WearRoutingRequest.legacyAssignedIfDirect(node)
@@ -136,45 +139,50 @@ internal object WearDirectSet {
         var monitorStarted = false
         var attemptEpoch: Long? = null
         try {
-            val intent = begin(node, true) ?: return false
+            // Preserve the legacy route until the entire replacement batch is ready.
+            val intent = (if (migrating != null) migrationIntent(node, migrating) else begin(node, true)) ?: return false
             val epoch = intent.epoch
-            attemptEpoch = epoch
-            WearRoutingRequest.recordEnterOnly(node, enter)
+            if (migrating == null) attemptEpoch = epoch
+            fun current() = mayApply() && (if (migrating != null) migrationIntent(node, migrating) != null else phoneIntent(node)?.epoch == epoch)
+            fun fail(): Boolean { attemptEpoch?.let { abortGlobal(node, it) }; return false }
+            if (migrating == null) WearRoutingRequest.recordEnterOnly(node, enter)
             info?.let { sender.sendnetinfo(node, it) }
-            if (!mayApply() || phoneIntent(node)?.epoch != epoch) { abortGlobal(node, epoch); return false }
+            if (!current()) return fail()
             val existing = intent.snapshot
             val required = eligibleLanes().toSet()
             if (!validBatch(required) || required.any { WearRoutingRequest.assignedElsewhere(node, it) }) {
-                abortGlobal(node, epoch); return false
+                return fail()
             }
             // An amounts-only settings action must not restart a working global route.
             if (existing.lanes.isNotEmpty()) {
-                if (existing.lanes.keys != required) { abortGlobal(node, epoch); return false }
+                if (existing.lanes.keys != required) return fail()
                 val sent = sender.sendDirectSetRoute(node, encode(existing))
                 scheduleRetry(node)
                 return sent
             }
-            val context = Applic.app ?: run { abortGlobal(node, epoch); return false }
+            val context = Applic.app ?: return fail()
             val prepared = ArrayList<WearDirectSetup.Pending>()
             for (id in required) {
-                if (!mayApply() || phoneIntent(node)?.epoch != epoch) { abortGlobal(node, epoch); return false }
-                val request = WearDirectSetup.begin(node, id, epoch) ?: run { abortGlobal(node, epoch); return false }
+                if (!current()) return fail()
+                val request = WearDirectSetup.begin(node, id, epoch) ?: return fail()
                 try {
                     val payload = ManagedSensorHandoff.forSelectedSensor(context, id)
                     if (!WearDirectSetup.awaitApplication(sender, request, payload, allowNativeLegacy = false)) {
-                        abortGlobal(node, epoch); return false
+                        return fail()
                     }
                     prepared += request
                 } finally { WearDirectSetup.finish(request) }
             }
-            if (!mayApply()) { abortGlobal(node, epoch); return false }
+            if (!current()) return fail()
             val baselines = required.associateWith { SensorOwnershipRuntime.peerReadingProofSample(it, node) }
-            val snapshot = commitPreparedAll(node, epoch, prepared, baselines) ?: run { abortGlobal(node, epoch); return false }
+            val snapshot = commitPreparedAll(node, epoch, prepared, baselines, migrating) ?: return fail()
+            attemptEpoch = epoch
             if (!sender.sendDirectSetRoute(node, encode(snapshot))) { abortGlobal(node, epoch); return false }
             scheduleRetry(node)
             SensorOwnershipRuntime.onDirectRouteChangedSet()
+            val committed = phoneIntent(node)?.takeIf { it.snapshot == snapshot } ?: return false
             monitorStarted = true
-            monitorGlobal(node, epoch, snapshot, baselines)
+            monitorGlobal(node, committed)
             return true
         } catch (th: Throwable) {
             attemptEpoch?.let { abortGlobal(node, it) }
@@ -183,25 +191,31 @@ internal object WearDirectSet {
         } finally { if (!monitorStarted) worker.remove(node) }
     }
 
+    private fun migrationIntent(node: String, command: WearRouteProtocol.Command): Intent? =
+        if (command.direct && phoneIntent(node) == null && WearRoutingRequest.currentCommand(node) == command)
+            Intent(Snapshot(command.generation, true, emptyMap())) else null
+
     private fun validBatch(ids: Set<String>) = ids.isNotEmpty() && ids.size <= MAX_LANES && ids.all(::valid)
 
     /** Exact scoped application receipts are bound to this intent epoch. The
      * actual current eligible set is rechecked after preparation, so no partial
      * roster can become Direct even if sensors change during setup. */
     internal fun commitPreparedAll(node: String, epoch: Long, prepared: List<WearDirectSetup.Pending>,
-        baselines: Map<String, Long> = emptyMap(), eligible: () -> Set<String> = { eligibleLanes().toSet() }): Snapshot? = synchronized(WearRoutingRequest) { synchronized(this) {
-        val state = phoneIntent(node) ?: return null
+        baselines: Map<String, Long> = emptyMap(), migrating: WearRouteProtocol.Command? = null,
+        eligible: () -> Set<String> = { eligibleLanes().toSet() }): Snapshot? = synchronized(WearRoutingRequest) { synchronized(this) {
+        val state = (if (migrating == null) phoneIntent(node) else migrationIntent(node, migrating)) ?: return null
         val required = eligible()
         val supplied = prepared.map { it.ticket.sensor }.toSet()
         if (!state.snapshot.enabled || state.epoch != epoch || state.snapshot.lanes.isNotEmpty() ||
             !validBatch(required) || supplied != required || prepared.size != required.size ||
+            (migrating != null && required.none { SensorIdentity.matches(it, migrating.serial) }) ||
             prepared.any { it.nodeId != node || it.routeEpoch != epoch || it.result.get() != true } ||
             required.any { WearRoutingRequest.assignedElsewhere(node, it) }) return null
         val generation = next(state.snapshot)
         val snapshot = Snapshot(generation, true, required.associateWith { generation })
         // Preserve the pre-activation proof boundary across process death.
         // This is local comparison metadata only, never part of the wire route.
-        state.copy(snapshot = snapshot, firstProofBaselines = required.associateWith { baselines[it]?.coerceAtLeast(0L) ?: 0L })
+        state.copy(snapshot = snapshot, startedElapsed = SystemClock.elapsedRealtime(), firstProofBaselines = required.associateWith { baselines[it]?.coerceAtLeast(0L) ?: 0L })
             .takeIf { savePhone(node, it) }?.snapshot
     } }
 
@@ -246,21 +260,22 @@ internal object WearDirectSet {
             prefs()?.getLong("acquired.$node", 0L) == snapshot.generation &&
             effectiveAssigned(node) == snapshot.lanes.keys
 
+    internal fun recordActivationProof(node: String, intent: Intent): Boolean = recordAcquired(node, intent.snapshot) { id ->
+        intent.startedElapsed >= 0L && SensorOwnershipRuntime.hasFreshPeerReadingProof(id, node, intent.startedElapsed, intent.firstProofBaselines[id] ?: 0L, intent.snapshot.generation)
+    }
+
     /** Same bounded acquisition window as before, but success is all-or-none.
      * A stale receipt from before this attempt cannot establish ownership. */
-    private fun monitorGlobal(node: String, epoch: Long, snapshot: Snapshot, baselines: Map<String, Long>) {
+    private fun monitorGlobal(node: String, intent: Intent) {
+        val (snapshot, epoch, _, startedElapsed) = intent
         MessageSender.scope.launch(Dispatchers.IO) {
             try {
-                val elapsed = (System.currentTimeMillis() - snapshot.generation).coerceIn(0L, ACQUIRE_WINDOW_MS)
-                val until = SystemClock.elapsedRealtime() + ACQUIRE_WINDOW_MS - elapsed
                 while (phoneIntent(node)?.epoch == epoch && enabled(node) == true) {
                     if (snapshot.lanes.keys != eligibleLanes().toSet() || !MessageSender.outgoingAllowed()) {
                         abortGlobal(node, epoch); break
                     }
-                    if (recordAcquired(node, snapshot) { id ->
-                            SensorOwnershipRuntime.hasFreshPeerReadingProof(id, snapshot.generation, baselines[id] ?: 0L, node)
-                        }) break
-                    if (SystemClock.elapsedRealtime() >= until) { abortGlobal(node, epoch); break }
+                    if (recordActivationProof(node, intent)) break
+                    if (!acquiring(startedElapsed)) { abortGlobal(node, epoch); break }
                     delay(1_000)
                 }
             } finally { worker.remove(node) }
@@ -282,8 +297,31 @@ internal object WearDirectSet {
             worker.remove(node)
             return
         }
-        monitorGlobal(node, intent.epoch, intent.snapshot, intent.firstProofBaselines)
+        monitorGlobal(node, intent)
     }
+    /** Revisions order commands. Only local elapsed time bounds a pending activation. */
+    private fun acquiring(start: Long): Boolean =
+        start >= 0L && SystemClock.elapsedRealtime() - start in 0 until ACQUIRE_WINDOW_MS
+
+    /** Capture the watch route at local acceptance, never later when the IO task runs.
+     * A retained sample, ordinary heartbeat, or delayed previous-generation report is not proof. */
+    @Synchronized internal fun readingProof(serial: String, previous: Long, sample: Long): ReadingProof? {
+        if (sample <= previous || !acquiring(prefs()?.getLong("watch.startElapsed", -1L) ?: -1L)) return null
+        val node = watchNode() ?: return null
+        val route = watchSnapshot()?.takeIf(::watchActivated) ?: return null
+        val lane = route.lanes.keys.firstOrNull { SensorIdentity.matches(it, serial) } ?: return null
+        return ReadingProof(node, route.generation, lane, sample)
+    }
+    internal fun proofFrame(p: ReadingProof): ByteArray = wire(0, JSONObject().put("kind", "proof")
+        .put("generation", p.generation).put("sensor", p.sensor).put("sample", p.sample))
+    fun sendProof(p: ReadingProof) {
+        MessageSender.scope.launch(Dispatchers.IO) {
+            if (watchNode() == p.node && watchSnapshot()?.generation == p.generation &&
+                SensorOwnershipRuntime.hasFreshLocalReadingProof(p.sensor))
+                MessageSender.getMessageSender()?.sendDirectSetReply(p.node, proofFrame(p))
+        }
+    }
+
     internal fun eligibleLanes(): List<String> {
         val primary = canonical(SensorIdentity.resolveMainSensor())
         return SensorBluetooth.mygatts().asSequence().filter { cb ->
@@ -346,16 +384,29 @@ internal object WearDirectSet {
                 retryReturns(node)
             }
         } else if (WearProtocol.directSetCapability(node) == true) {
-            if (phoneIntent(node) == null && WearRoutingRequest.legacyAssignedIfDirect(node) != null) begin(node, true)
-            if (phoneIntent(node) != null) { sendCurrent(node); ensurePrepared(node) }
+            resumePhoneRoute(node) { command ->
+                WearRoutingRequest.sendCurrent(node)
+                MessageSender.scope.launch(Dispatchers.IO) {
+                    MessageSender.getMessageSender()?.let { sender ->
+                        apply(sender, node, true, WearRoutingRequest.enterRequested(node),
+                            mayApply = { WearProtocol.directSetCapability(node) == true && MessageSender.outgoingAllowed() },
+                            netInfo = { null }, migrating = command)
+                    }
+                }
+            }
         }
     }
-    fun sendCurrent(node: String) {
+    internal fun resumePhoneRoute(node: String, prepareLegacy: (WearRouteProtocol.Command) -> Unit) {
+        if (phoneIntent(node) != null) { sendCurrent(node); ensurePrepared(node) }
+        else WearRoutingRequest.currentCommand(node)?.takeIf { it.direct }?.let(prepareLegacy)
+    }
+    fun sendCurrent(node: String, replyingToSetReturn: Boolean = false) {
         val snapshot = phoneIntent(node)?.snapshot ?: return
         // The global ON intent may be pending locally during scoped setup;
         // never send an empty ON before the complete batch commits.
         if (snapshot.enabled && snapshot.lanes.isEmpty()) return
-        if (WearProtocol.directSetCapability(node) != true) return
+        // An incoming framed Return proves even a pre-upgrade peer can decode OFF.
+        if (WearProtocol.directSetCapability(node) != true && !(replyingToSetReturn && !snapshot.enabled)) return
         MessageSender.scope.launch(Dispatchers.IO) {
             if (phoneIntent(node)?.snapshot == snapshot) MessageSender.getMessageSender()?.sendDirectSetRoute(node, encode(snapshot))
         }
@@ -390,14 +441,34 @@ internal object WearDirectSet {
                 if (report != null && acknowledge(node, report))
                     SensorOwnershipRuntime.onDirectRouteChangedSet(acceptedOnPhone = report.lanes.keys)
             }
+            "proof" -> {
+                val state = phoneIntent(node) ?: return true
+                val id = root.optString("sensor")
+                val generation = root.optLong("generation")
+                val sample = root.optLong("sample")
+                if (state.snapshot.lanes[id] == generation && acquiring(state.startedElapsed) &&
+                    sample > (state.firstProofBaselines[id] ?: 0L))
+                    SensorOwnershipRuntime.onDirectReadingProof(node, id, sample, generation)
+            }
             "return" -> {
                 val id = root.optString("sensor")
                 val token = root.optLong("token", 0)
-                if (valid(id) && token > 0) returnGlobalForSensor(node, id, token)
-                sendCurrent(node)
+                acceptReturn(node, id, token)
+                sendCurrent(node, replyingToSetReturn = valid(id) && token in 1 until Long.MAX_VALUE)
             }
         }
         return true
+    }
+
+    /** A reset phone has no route to revoke, but an orphaned watch needs a strictly newer
+     * OFF tombstone. Never replace a live legacy route or a newer/pending global activation. */
+    internal fun acceptReturn(node: String, id: String, token: Long): Boolean = synchronized(WearRoutingRequest) {
+        if (!valid(id) || token !in 1 until Long.MAX_VALUE) return false
+        val current = phoneIntent(node)?.snapshot
+        if (current?.enabled == true) return returnGlobalForSensor(node, id, token)
+        if ((current == null && WearRoutingRequest.directRequested(node)) ||
+            (current != null && current.generation > token)) return false
+        savePhone(node, Intent(Snapshot(WearRouteProtocol.nextGeneration(token, System.currentTimeMillis()), false, emptyMap())))
     }
 
     fun watchNode(): String? = prefs()?.getString("watch.node", null)
@@ -411,7 +482,8 @@ internal object WearDirectSet {
         prefs()?.getLong("watch.active", 0L) == snapshot.generation
     @Synchronized internal fun activateWatch(node: String, snapshot: Snapshot): Boolean {
         if (!snapshot.enabled || watchNode() != node || watchSnapshot() != snapshot || watchActivated(snapshot)) return false
-        return prefs()?.edit()?.putLong("watch.active", snapshot.generation)?.commit() == true
+        return prefs()?.edit()?.putLong("watch.active", snapshot.generation)
+            ?.putLong("watch.startElapsed", SystemClock.elapsedRealtime())?.commit() == true
     }
     internal fun watchPrefers(serial: String): Boolean? = watchSnapshot()?.let { snapshot ->
         watchActivated(snapshot) && snapshot.lanes.keys.any { SensorIdentity.matches(it, serial) }

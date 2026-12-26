@@ -67,10 +67,10 @@ object WearSensorClaimStatus {
     @JvmStatic
     fun remoteState(nodeId: String?): WearSensorClaimState? {
         if (nodeId.isNullOrBlank()) return null
-        WearDirectSet.phoneIntent(nodeId)?.snapshot?.let { route ->
-            if (!route.enabled) return WearSensorClaimState.PHONE_OWNS
-            if (route.lanes.isNotEmpty() && route.lanes.keys.all { SensorOwnershipRuntime.hasFreshPeerReadingProof(it, node = nodeId) }) return WearSensorClaimState.CONNECTED
-            return WearSensorClaimState.REQUESTING
+        when (WearDirectSet.status(nodeId)) {
+            WearDirectSet.STATUS_OFF -> return WearSensorClaimState.PHONE_OWNS
+            WearDirectSet.STATUS_WATCH -> return WearSensorClaimState.CONNECTED
+            WearDirectSet.STATUS_PENDING -> return WearSensorClaimState.REQUESTING
         }
         val status = remoteByNode[nodeId] ?: return null
         if (System.currentTimeMillis() - status.receivedAtMs <= REMOTE_STATUS_MAX_AGE_MS) {
