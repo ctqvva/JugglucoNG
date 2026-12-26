@@ -38,6 +38,7 @@ object WearRoutingRequest {
         node != nodeId && assignedSensors(node).any { SensorIdentity.matches(it, serial) }
     }
     internal fun recordEnterOnly(nodeId: String, enter: Boolean) { prefs()?.edit()?.putBoolean(KEY_ENTER + nodeId, enter)?.apply() }
+    internal fun legacyGeneration(nodeId: String): Long = prefs()?.getLong(KEY_GENERATION + nodeId, 0L) ?: 0L
     internal fun legacyAssignedIfDirect(nodeId: String): String? = if (prefs()?.getBoolean(KEY_DIRECT + nodeId, false) == true)
         prefs()?.getString(KEY_SENSOR + nodeId, null) ?: SensorIdentity.resolveMainSensor() else null
     internal fun directNodes(): Set<String> = prefs()?.all.orEmpty().filter { (key, value) -> key.startsWith(KEY_DIRECT) && value == true }
@@ -52,10 +53,11 @@ object WearRoutingRequest {
         val direct = directRequested(nodeId)
         val target = if (direct) assignedSensor(nodeId)?.let(SensorIdentity::canonicalSensorId) else shared.getString(KEY_COMMAND_SENSOR + nodeId, null)
         if (direct && !SensorIdentity.isUsableSensorId(target)) return null
-        if (generation <= 0L && !direct) return null
+        val modernOff = WearDirectSet.modernOffFloor(nodeId)
+        if (generation <= 0L && !direct && modernOff <= 0L) return null
         val storedDirect = shared.getBoolean(KEY_COMMAND_DIRECT + nodeId, false)
         val storedTarget = shared.getString(KEY_COMMAND_SENSOR + nodeId, null)
-        if (generation > 0L && storedDirect == direct && (!direct || storedTarget == target)) {
+        if (generation > modernOff && generation > 0L && storedDirect == direct && (!direct || storedTarget == target)) {
             return WearRouteProtocol.Command(generation, direct, storedTarget)
         }
         // Also notices a preference changed by a downgraded legacy phone; do not
@@ -85,7 +87,7 @@ object WearRoutingRequest {
 
     private fun writeRoute(nodeId: String, direct: Boolean, enter: Boolean, target: String?, previous: Long): WearRouteProtocol.Command? {
         val shared = prefs() ?: return null
-        val generation = WearRouteProtocol.nextGeneration(previous, System.currentTimeMillis())
+        val generation = WearRouteProtocol.nextGeneration(maxOf(previous, WearDirectSet.modernOffFloor(nodeId)), System.currentTimeMillis())
         val editor = shared.edit().putBoolean(KEY_DIRECT + nodeId, direct).putBoolean(KEY_ENTER + nodeId, enter)
             .putLong(KEY_GENERATION + nodeId, generation).putBoolean(KEY_COMMAND_DIRECT + nodeId, direct)
             .putString(KEY_COMMAND_SENSOR + nodeId, target).remove(KEY_ACK + nodeId)
@@ -215,14 +217,28 @@ object WearRoutingRequest {
         }
     }
 
-    /** Retain the Java/JNI entry ABI used by native setBlueWatch. */
+    /** Retain the Java/JNI entry ABI used by native setBlueWatch. The native
+     * sender persists and retries its unversioned ON across disconnects. Once
+     * a modern OFF exists, that ON is indistinguishable from an obsolete retry.
+     * Acknowledge consumption (retire native blueWatch), never create a new
+     * assignment; an explicit newer phone/versioned command remains possible. */
     @JvmStatic
     fun applyNativeLegacyRouting(nodeId: String, netInfo: ByteArray?, direct: Boolean): Boolean {
         if (Applic.isWearable || netInfo == null || !MessageSender.outgoingAllowed()) return false
+        fun fenced() = direct && WearDirectSet.modernOffFloor(nodeId) > 0L
+        fun consumeIfFenced(): Boolean {
+            if (!fenced()) return false
+            if (WearDirectSet.phoneIntent(nodeId) != null) WearDirectSet.sendCurrent(nodeId)
+            else sendCurrent(nodeId, force = true)
+            return true
+        }
+        if (consumeIfFenced()) return true
         val sender = MessageSender.getMessageSender() ?: return false
-        return runCatching {
-            applySetupAndRoute(sender, nodeId, direct, enterRequested(nodeId), forceSend = true, netInfo = { netInfo })
+        val applied = runCatching {
+            applySetupAndRoute(sender, nodeId, direct, enterRequested(nodeId), forceSend = true,
+                mayApply = { !fenced() }, netInfo = { netInfo })
         }.getOrDefault(false)
+        return consumeIfFenced() || applied
     }
 
     /** A return must name the exact current assignment, not just the same sensor. */

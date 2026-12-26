@@ -86,7 +86,13 @@ internal object WearDirectSet {
         else uncertainSourceFences.computeIfAbsent(Triple(node, generation, boot)) { now + DirectAcquisitionBudget.MAX_MS }
 
     private fun phoneKey(node: String) = "phone.$node"
+    // Transport may be retired for a known older peer. Preserve the modern
+    // OFF revision independently: a native legacy command carries no revision.
+    private fun offKey(node: String) = "off.floor.$node"
+    internal fun modernOffFloor(node: String): Long = maxOf(prefs()?.getLong(offKey(node), 0L) ?: 0L,
+        phoneIntent(node)?.snapshot?.takeUnless { it.enabled }?.generation ?: 0L)
     private fun seenKey(node: String) = "seen.$node"
+    internal fun watchModernSeen(node: String): Long = prefs()?.getLong(seenKey(node), 0L) ?: 0L
     private fun pendingKey(node: String) = "returns.$node"
     private fun canonical(id: String?) = SensorIdentity.canonicalSensorId(id)?.takeIf(SensorIdentity::isUsableSensorId)
     private fun valid(id: String) = SensorIdentity.isUsableSensorId(id) && id.toByteArray().size <= 242
@@ -340,13 +346,17 @@ internal object WearDirectSet {
 
     private fun savePhone(node: String, state: Intent, hold: String? = null): Boolean = prefs()?.edit()?.putString(phoneKey(node), phoneFrame(state))
         ?.remove("ack.$node")?.remove("ack.snapshot.$node")
-        ?.remove("acquired.$node")?.apply { if (hold != null) putString("grant.hold.$node", hold) }?.commit() == true
-    private fun next(s: Snapshot?, now: Long = System.currentTimeMillis()) = WearRouteProtocol.nextGeneration(s?.generation ?: 0L, now)
+        ?.remove("acquired.$node")?.apply {
+            if (hold != null) putString("grant.hold.$node", hold)
+            if (!state.snapshot.enabled) putLong(offKey(node), maxOf(modernOffFloor(node), state.snapshot.generation))
+        }?.commit() == true
+    private fun next(node: String, s: Snapshot?, now: Long = System.currentTimeMillis()) = WearRouteProtocol.nextGeneration(
+        maxOf(s?.generation ?: 0L, modernOffFloor(node), WearRoutingRequest.legacyGeneration(node)), now)
     internal fun begin(node: String, enabled: Boolean): Intent? = synchronized(WearRoutingRequest) { synchronized(this) {
         val previous = phoneIntent(node)
         if (previous?.snapshot?.enabled == enabled) return previous
         if (enabled && grantHoldUntil(node) > 0L) return null
-        val state = Intent(Snapshot(next(previous?.snapshot), enabled, emptyMap()))
+        val state = Intent(Snapshot(next(node, previous?.snapshot), enabled, emptyMap()))
         WearDirectSetup.cancel(node)
         state.takeIf { savePhone(node, it, if (!enabled && previous != null) grantHoldFrame(node, previous, state.snapshot.generation) else null) }
     } }
@@ -386,7 +396,12 @@ internal object WearDirectSet {
         var attemptEpoch: Long? = null
         try {
             // Preserve the legacy route until the entire replacement batch is ready.
-            val intent = (if (migrating != null) migrationIntent(node, migrating) else begin(node, true)) ?: return false
+            val intent = synchronized(WearRoutingRequest) {
+                // The native legacy request has no generation: recheck its
+                // authorization in the same transaction that writes a new ON.
+                if (!mayApply()) return false
+                if (migrating != null) migrationIntent(node, migrating) else begin(node, true)
+            } ?: return false
             val epoch = intent.epoch
             if (migrating == null) attemptEpoch = epoch
             fun current() = mayApply() && (if (migrating != null) migrationIntent(node, migrating) != null else phoneIntent(node)?.epoch == epoch)
@@ -462,7 +477,7 @@ internal object WearDirectSet {
             (migrating != null && required.none { SensorIdentity.matches(it, migrating.serial) }) ||
             prepared.any { it.nodeId != node || it.routeEpoch != epoch || it.result.get() != true } ||
             required.any { WearRoutingRequest.assignedElsewhere(node, it) || phoneGrantHoldUntil(it) > 0L }) return null
-        val generation = next(state.snapshot)
+        val generation = next(node, state.snapshot)
         val snapshot = Snapshot(generation, true, required.associateWith { generation }, WearProtocol.supportsCooperativeRelease(node))
         // Preserve the pre-activation proof boundary across process death.
         // This is local comparison metadata only, never part of the wire route.
@@ -926,7 +941,9 @@ internal object WearDirectSet {
         if (WearProtocol.directSetCapability(node) != false) return
         val previous = phoneIntent(node) ?: return
         WearDirectSetup.cancel(node)
+        val offFloor = if (previous.snapshot.enabled) next(node, previous.snapshot) else modernOffFloor(node)
         if (prefs()?.edit()?.remove(phoneKey(node))?.remove("ack.$node")?.remove("ack.snapshot.$node")?.remove("acquired.$node")
+                ?.putLong(offKey(node), offFloor)
                 ?.apply { grantHoldFrame(node, previous, 0L)?.let { putString("grant.hold.$node", it) } }?.commit() != true) return
         // The older wire cannot express the global route. Return all lanes;
         // a new deliberate legacy request uses the existing legacy path.
@@ -1063,7 +1080,8 @@ internal object WearDirectSet {
         if (current?.enabled == true) return returnGlobalForSensor(node, id, token)
         if ((current == null && WearRoutingRequest.directRequested(node)) ||
             (current != null && current.generation > token)) return false
-        savePhone(node, Intent(Snapshot(WearRouteProtocol.nextGeneration(token, System.currentTimeMillis()), false, emptyMap())))
+        savePhone(node, Intent(Snapshot(WearRouteProtocol.nextGeneration(
+            maxOf(token, modernOffFloor(node), WearRoutingRequest.legacyGeneration(node)), System.currentTimeMillis()), false, emptyMap())))
     }
 
     fun watchNode(): String? = prefs()?.getString("watch.node", null)

@@ -80,9 +80,15 @@ class CooperativeReleaseGrantTests {
         companion object {
             val sent = LinkedBlockingQueue<Triple<String, WearMessagePath, ByteArray>>()
             @Volatile var transportSucceeds = true
+            @Volatile var acceptScopedSetup = false
         }
         @Implementation fun nameSendMessageResult(name: String, path: WearMessagePath, data: ByteArray, timeoutSeconds: Long): Boolean {
             sent.add(Triple(name, path, data.copyOf()))
+            if (acceptScopedSetup && path == WearMessagePath.SENSOR_HANDOFF) {
+                val request = JSONObject(data.toString(Charsets.UTF_8)).optJSONObject("directSetupRequest")
+                if (request != null) WearDirectSetup.acceptReceipt(name, WearDirectSetup.Receipt(
+                    WearDirectSetup.Ticket(request.getLong("generation"), request.getString("sensor")), true))
+            }
             return transportSucceeds
         }
     }
@@ -92,7 +98,7 @@ class CooperativeReleaseGrantTests {
         for (name in listOf("wear_direct_set", "wear_direct_setup", "wear_routing_request", "tk.glucodata_preferences"))
             Applic.app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
         WearProtocol.resetForTest()
-        Wire.sent.clear(); Wire.transportSucceeds = true
+        Wire.sent.clear(); Wire.transportSucceeds = true; Wire.acceptScopedSetup = false
         oldHolder = SensorBluetooth.blueone
         SensorBluetooth.gattcallbacks.clear()
         SensorBluetooth.blueone = SensorBluetooth().apply { bluetoothStarted = true }
@@ -152,6 +158,66 @@ class CooperativeReleaseGrantTests {
     private fun waitForReply() = waitForFrame(WearMessagePath.SENSOR_CLAIM_STATUS)
     private fun noGrantSent() = Wire.sent.none { (node, path, data) -> node == source && path == WearMessagePath.BLUETOOTH &&
         data.size >= 3 && data[1] == '{'.code.toByte() && JSONObject(data.copyOfRange(1, data.size).toString(Charsets.UTF_8)).has("releaseGrant") }
+
+    @Test fun nativeQueuedOnCannotSupersedeDurableModernOff() {
+        if (Applic.isWearable) return
+        WearProtocol.onPeerVersionReport(("v:1\n${WearDirectSet.CAPABILITY}\n${WearDirectSetup.CAPABILITY}\ncooperative-release-1").toByteArray(), source)
+        park {
+            driver()
+            phoneRoute()
+            assertTrue(WearDirectSet.abortGlobal(source, WearDirectSet.phoneIntent(source)!!.epoch))
+            val off = WearDirectSet.phoneIntent(source)!!.snapshot
+            assertFalse(off.enabled)
+            Wire.acceptScopedSetup = true
+            assertTrue("consume a stale native command so its transport queue can retire", Applic.switchbluetooth(source, byteArrayOf(1), true))
+            assertEquals("unversioned JNI command must not create another generation", off, WearDirectSet.phoneIntent(source)!!.snapshot)
+            assertFalse(WearRoutingRequest.directRequested(source))
+        }
+    }
+
+    @Test fun nativeQueuedOnAfterKnownDowngradeCannotEraseModernOffButOldPeerStillWorks() {
+        if (Applic.isWearable) return
+        negotiate()
+        park {
+            driver()
+            phoneRoute()
+            assertTrue(WearDirectSet.abortGlobal(source, WearDirectSet.phoneIntent(source)!!.epoch))
+            val oldReport = ("v:1\n${WearRouteProtocol.CAPABILITY}").toByteArray()
+            WearProtocol.onPeerVersionReport(oldReport, source)
+            WearRoutingRequest.onPeerAvailable(source, reconnected = true)
+            assertNull("older transport legitimately drops the modern route record", WearDirectSet.phoneIntent(source))
+            assertFalse(WearRoutingRequest.directRequested(source))
+            assertTrue(Applic.switchbluetooth(source, byteArrayOf(1), true))
+            assertFalse("downgrade must preserve the modern OFF authority", WearRoutingRequest.directRequested(source))
+            val genuinelyLegacy = "legacy-native-$suffix"
+            WearProtocol.onPeerVersionReport(oldReport, genuinelyLegacy)
+            assertTrue("old peer's actual native setup/route remains supported", Applic.switchbluetooth(genuinelyLegacy, byteArrayOf(1), true))
+            assertTrue(WearRoutingRequest.directRequested(genuinelyLegacy))
+            assertNotNull(WearRoutingRequest.currentCommand(genuinelyLegacy))
+        }
+    }
+
+    @Test fun staleLegacyOnCannotClearWatchModernOffDuringCapabilityDowngrade() {
+        if (!Applic.isWearable) return
+        val oldReport = ("v:1\n${WearRouteProtocol.CAPABILITY}").toByteArray()
+        WearProtocol.onPeerVersionReport(oldReport, source)
+        val claim = Applic.app.getSharedPreferences("wear_sensor_claim", Context.MODE_PRIVATE)
+        claim.edit().clear().commit()
+        val legacy = WearRouteProtocol.Command(generation - 10L, true, serial)
+        assertEquals(true, WearSensorClaim.onRouteMessage(source, WearRouteProtocol.encode(legacy)))
+        assertTrue(WearSensorClaim.isDirectRequested())
+        negotiate()
+        val off = WearDirectSet.Snapshot(generation, false, emptyMap())
+        assertTrue(WearDirectSet.watchApply(source, WearDirectSet.encode(off)))
+        assertFalse(WearSensorClaim.isDirectRequested())
+        WearProtocol.onPeerVersionReport(oldReport, source)
+        WearSensorClaim.onRouteMessage(source, WearRouteProtocol.encode(legacy))
+        assertFalse("old legacy ON cannot resurrect a canceled modern route", WearSensorClaim.isDirectRequested())
+        assertEquals(off, WearDirectSet.watchSnapshot())
+        val intentional = WearRouteProtocol.Command(generation + 1L, true, serial)
+        assertEquals(true, WearSensorClaim.onRouteMessage(source, WearRouteProtocol.encode(intentional)))
+        assertTrue("a genuinely newer versioned legacy command remains eligible", WearSensorClaim.isDirectRequested())
+    }
 
     @Test fun deliveredReadyTransportCannotActivateTargetBeforeSourceApplicationGrant() {
         if (!Applic.isWearable) return
