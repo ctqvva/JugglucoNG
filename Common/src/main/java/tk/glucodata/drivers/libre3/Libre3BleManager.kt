@@ -375,6 +375,8 @@ class Libre3BleManager(sensorId: String) :
 
     // ---- identity / scanning ----
 
+    override fun getReadingIntervalMinutes(): Int = 1
+
     override fun getService(): UUID = Libre3Gatt.DATA_SERVICE
 
     override fun matchDeviceName(deviceName: String?, address: String?): Boolean {

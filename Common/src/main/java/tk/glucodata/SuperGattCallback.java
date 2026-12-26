@@ -272,6 +272,9 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
         return false;
     }
 
+    /** Declared interval of accepted live samples, not history rows or BLE polling. Zero is unknown. */
+    public int getReadingIntervalMinutes() { return 0; }
+
     public synchronized void setPause(boolean pause) {
         if (!pause && retired) return;
         this.stop = pause;

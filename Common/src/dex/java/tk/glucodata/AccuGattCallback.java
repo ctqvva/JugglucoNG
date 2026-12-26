@@ -71,6 +71,8 @@ import java.util.concurrent.TimeUnit;
 import static tk.glucodata.util.sleep;
 
 public class AccuGattCallback extends SuperGattCallback {
+    @Override public int getReadingIntervalMinutes() { return 5; }
+
 static private final String LOG_ID="AccuGattCallback";
 //See: https://gist.github.com/sam016/4abe921b5a9ee27f67b3686910293026
 //https://blog.naver.com/leevisual/222198512058

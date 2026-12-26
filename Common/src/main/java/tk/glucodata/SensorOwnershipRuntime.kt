@@ -696,10 +696,12 @@ object SensorOwnershipRuntime {
         val target = serial?.trim()?.takeIf { SensorIdentity.isUsableSensorId(it) } ?: return
         executor.execute {
             runCatching {
-                forgetPeerReport(target)
-                yieldWindows.remove(key(target))
-                if (preferTemporarily) phoneReturnUntil[key(target)] = System.currentTimeMillis() + YIELD_WINDOW_MS
-                else phoneReturnUntil.remove(key(target))
+                if (!WearDirectSet.runIfNoCommittedLane(target) {
+                    forgetPeerReport(target)
+                    yieldWindows.remove(key(target))
+                    if (preferTemporarily) phoneReturnUntil[key(target)] = System.currentTimeMillis() + YIELD_WINDOW_MS
+                    else phoneReturnUntil.remove(key(target))
+                }) return@runCatching
                 if (releaseState.isReleased(target)) {
                     resume(target, "requested on phone")
                 } else if (!holdsSensor(target)) {
@@ -1120,6 +1122,22 @@ object SensorOwnershipRuntime {
                              WearSensorClaim.onAcquisitionDeferred(serial, deferred)
                              if (deferred) SensorOwnershipPolicy.Intent.NEVER else ordinaryIntent
                          } else ordinaryIntent
+            val globalPending = if (!Applic.isWearable && explicitNode != null && globalGeneration != null &&
+                intent == SensorOwnershipPolicy.Intent.YIELD) WearDirectSet.pendingLaneRemaining(explicitNode, serial, globalGeneration) else null
+            if (globalPending == 0L && explicitNode != null && globalGeneration != null) {
+                // Even a retained pre-route peer report cannot pass the initial
+                // deadline. The phone returns the entire assignment atomically.
+                WearDirectSet.abortOnPhoneFallback(explicitNode, serial, globalGeneration, true)
+                return@forEach
+            }
+            // A pending global lane uses the route's elapsed budget, not the
+            // legacy wall-clock yield timer. A proven lane resumes ordinary
+            // ownership-loss arbitration and never reopens initial acquisition.
+            val effectiveYield = if (!Applic.isWearable && explicitNode != null && globalGeneration != null &&
+                intent == SensorOwnershipPolicy.Intent.YIELD) {
+                yieldWindows.remove(id)
+                DirectAcquisitionBudget.yieldUntil(now, globalPending, peerGone)
+            } else returnUntil ?: yieldDeadline(id, intent, peer, now, peerGone)
             val shouldRead = SensorOwnershipPolicy.shouldReadLocally(
                 isPhone = !Applic.isWearable,
                 intent = intent,
@@ -1128,7 +1146,7 @@ object SensorOwnershipRuntime {
                 peer = peer,
                 nowMs = now,
                 peerSilentAfterMs = peerSilentAfterMs,
-                yieldUntilMs = returnUntil ?: yieldDeadline(id, intent, peer, now, peerGone),
+                yieldUntilMs = effectiveYield,
             )
             if (!Applic.isWearable && intent == SensorOwnershipPolicy.Intent.YIELD && explicitNode != null &&
                 globalGeneration != null && shouldRead) {

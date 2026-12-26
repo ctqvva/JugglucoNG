@@ -108,6 +108,8 @@ private int authSlot;
         showtime=6*60*1000L;
     }
 
+    @Override public int getReadingIntervalMinutes() { return 5; }
+
     /** A G7/ONE+ connects for a few seconds per 5-minute reading, then hangs up. */
     @Override
     public boolean connectsPerReading() {
