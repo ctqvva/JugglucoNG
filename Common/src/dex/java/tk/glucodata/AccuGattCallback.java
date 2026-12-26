@@ -291,6 +291,7 @@ private boolean activeLink(BluetoothGatt gatt) {
 @SuppressLint("MissingPermission")
 @Override
 public synchronized void onConnectionStateChange(BluetoothGatt bluetoothGatt, int status, int newState) {
+    observeApplicationTransportState(bluetoothGatt, newState);
     if (!acceptConnectionAttemptCallback(bluetoothGatt, newState)) return;
     noteFirstGattCallback("onConnectionStateChange", bluetoothGatt);
     long tim = System.currentTimeMillis();
@@ -316,7 +317,7 @@ public synchronized void onConnectionStateChange(BluetoothGatt bluetoothGatt, in
         constatchange[1] = tim;
         connectedGatt = null;
         if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-            if (autoconnect && bluetoothGatt.connect()) {
+            if (autoconnect && reconnectCurrentGatt(bluetoothGatt)) {
                 // Reusing a GATT bypasses the shared connectGatt() entry point.
                 watchConnectionAttempt(bluetoothGatt);
             } else {

@@ -445,6 +445,11 @@ object SensorOwnershipRuntime {
     private val lastAcceptedLocalSamples = HashMap<String, Long>()
     @Volatile private var localBluetoothUnavailable = false
     private val releaseState = SensorOwnershipReleaseState(::key)
+    // Keep the exact callback cohort even if a roster rebuild retires it while
+    // the release is pending. Removing a callback reference does not prove its
+    // transport was detached. This remains separate from the logical gate.
+    private class SourceLaneRelease(val callbacks: List<SuperGattCallback>)
+    private val sourceLaneReleases = ConcurrentHashMap<String, SourceLaneRelease>()
     private val yieldWindows = ConcurrentHashMap<String, SensorYieldWindow>()
     // One explicit hand-back to the phone. Auto still takes over if the phone cannot collect.
     private data class ReturnWindow(val sensor: String, val startMs: Long, val peerSampleMs: Long?, val failed: Boolean = false)
@@ -1534,8 +1539,12 @@ object SensorOwnershipRuntime {
         yieldWindows.clear()
         assignedSensors.forEach { serial ->
             val id = key(serial)
-            synchronized(receiptLock) { releaseState.resumeKey(id) }
+            synchronized(receiptLock) {
+                releaseState.resumeKey(id)
+                sourceLaneReleases.remove(id)
+            }
             findGatt(serial)?.let { gatt ->
+                gatt.finishApplicationRelease()
                 gatt.setPause(false)
             }
         }
@@ -1559,11 +1568,49 @@ object SensorOwnershipRuntime {
             localReadings.remove(id)
         }
         Log.i(LOG_ID, "standing down from $serial: the other device is reading it")
-        val gatt = findGatt(serial) ?: return
-        runCatching {
-            gatt.setPause(true)
-            gatt.disconnect()
-        }.onFailure { Log.stack(LOG_ID, "release($serial)", it) }
+        val callbacks = matchingPhysicalCallbacks(serial)
+        if (callbacks.isNullOrEmpty()) {
+            // Legacy nonphysical/absent drivers retain their old pause path;
+            // they cannot certify a physical source release for handoff.
+            findGatt(serial)?.let { gatt ->
+                runCatching { gatt.setPause(true); gatt.disconnect() }
+                    .onFailure { Log.stack(LOG_ID, "release($serial)", it) }
+            }
+            return
+        }
+        // Don't expose the cohort until each release attempt has run. A
+        // terminal callback during one attempt cannot authorize another.
+        sourceLaneReleases.remove(id)
+        callbacks.forEach { gatt ->
+            runCatching { gatt.beginApplicationRelease() }
+                .onFailure { Log.stack(LOG_ID, "release($serial)", it) }
+        }
+        sourceLaneReleases[id] = SourceLaneRelease(callbacks)
+    }
+
+    private fun matchingPhysicalCallbacks(serial: String): List<SuperGattCallback>? = runCatching {
+        SensorBluetooth.mygatts().filter { it.usesBluetoothDiscovery() && SensorIdentity.matches(it.SerialNumber, serial) }
+    }.getOrNull()
+
+    /** Scoped source application release, not evidence that the remote radio
+     * or another app has dropped its connection. A later roster/route change
+     * must not make an earlier transport release appear to authorize it. */
+    internal fun sourceLaneQuiescedForHandoff(serial: String): Boolean {
+        val id = key(serial)
+        if (!releaseState.isReleasedKey(id)) return false
+        val release = sourceLaneReleases[id] ?: return false
+        val current = matchingPhysicalCallbacks(serial) ?: return false
+        if (current.any { callback -> release.callbacks.none { it === callback } }) return false
+        return release.callbacks.isNotEmpty() && release.callbacks.all { it.applicationReleaseComplete() } &&
+            sourceLaneReleases[id] === release && releaseState.isReleasedKey(id)
+    }
+
+    /** Called under a driver monitor; never acquire a route/registry lock here. */
+    @JvmStatic
+    fun onSourceTransportQuiescenceChanged(serial: String) {
+        if (started) executor.execute { runCatching {
+            if (hasStoodDown(serial)) reconcile()
+        }.onFailure { Log.stack(LOG_ID, "source quiescence", it) } }
     }
 
     private fun resume(serial: String, reason: String = "the other device is no longer reading it") {
@@ -1575,7 +1622,10 @@ object SensorOwnershipRuntime {
                 return
             }
         }
-        synchronized(receiptLock) { releaseState.resumeKey(id) }
+        val sourceRelease = synchronized(receiptLock) {
+            releaseState.resumeKey(id)
+            sourceLaneReleases.remove(id)
+        }
         if (!Applic.isWearable && autoSwitchEnabled() && assignedToWatch(serial) &&
             !runCatching { Natives.getusebluetooth() }.getOrDefault(true)
         ) {
@@ -1586,8 +1636,9 @@ object SensorOwnershipRuntime {
                     !releaseState.isReleased(serial)) Applic.app?.let { Applic.setbluetooth(it, true) }
             }
         }
-        val gatt = findGatt(serial)
-        if (gatt == null) {
+        val callbacks = if (sourceRelease != null) matchingPhysicalCallbacks(serial).orEmpty()
+            else listOfNotNull(findGatt(serial))
+        if (callbacks.isEmpty()) {
             // Nothing to reconnect: this device has no driver for the sensor, so
             // arbitration handing it over here achieves nothing. On a watch that
             // means Bluetooth was never brought up, or the sensor's record never
@@ -1596,10 +1647,16 @@ object SensorOwnershipRuntime {
             return
         }
         Log.i(LOG_ID, "taking $serial back: $reason")
-        runCatching {
-            gatt.setPause(false)
-            gatt.connectDevice(RESUME_DELAY_MS)
-        }.onFailure { Log.stack(LOG_ID, "resume($serial)", it) }
+        callbacks.forEach { gatt ->
+            runCatching {
+                val ownsPause = if (sourceRelease != null) gatt.finishApplicationRelease() else true
+                // Don't undo a manual pause on another callback with the same identity.
+                if (ownsPause || !gatt.pauseRequested()) {
+                    gatt.setPause(false)
+                    gatt.connectDevice(RESUME_DELAY_MS)
+                }
+            }.onFailure { Log.stack(LOG_ID, "resume($serial)", it) }
+        }
     }
 
     /**

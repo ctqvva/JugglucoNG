@@ -493,6 +493,7 @@ class Libre3BleManager(sensorId: String) :
     }
 
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        observeApplicationTransportState(gatt, newState)
         noteFirstGattCallback("onConnectionStateChange", gatt)
         if (!acceptConnectionAttemptCallback(gatt, newState)) {
             // A retired GATT, or this one while paused (an ownership release, the user's pause,

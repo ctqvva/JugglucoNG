@@ -397,6 +397,7 @@ private boolean connected=false;
     @SuppressLint("MissingPermission")
     @Override
     public synchronized void onConnectionStateChange(BluetoothGatt bluetoothGatt, int status, int newState) {
+        observeApplicationTransportState(bluetoothGatt, newState);
         noteFirstGattCallback("onConnectionStateChange", bluetoothGatt);
         if (bluetoothGatt != mBluetoothGatt) return;
         if (stop) {

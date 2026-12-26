@@ -195,6 +195,7 @@ internal class CareSensAirGattCallback(
     }
 
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        observeApplicationTransportState(gatt, newState)
         noteFirstGattCallback("onConnectionStateChange", gatt)
         if (!acceptConnectionAttemptCallback(gatt, newState)) return
         super.onConnectionStateChange(gatt, status, newState)

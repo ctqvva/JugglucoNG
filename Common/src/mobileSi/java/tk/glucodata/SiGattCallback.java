@@ -144,6 +144,7 @@ public class SiGattCallback extends SuperGattCallback {
    @SuppressLint("MissingPermission")
    @Override
    public void onConnectionStateChange(BluetoothGatt bluetoothGatt, int status, int newState) {
+       observeApplicationTransportState(bluetoothGatt, newState);
       noteFirstGattCallback("onConnectionStateChange", bluetoothGatt);
       if (bluetoothGatt == mBluetoothGatt) {
          rssiConnectedGatt = newState == BluetoothProfile.STATE_CONNECTED ? bluetoothGatt : null;
@@ -195,7 +196,7 @@ public class SiGattCallback extends SuperGattCallback {
                }
             } else {
                if (!stop) {
-                  bluetoothGatt.connect();
+                  reconnectCurrentGatt(bluetoothGatt);
                } else {
                   bluetoothGatt.close();
                   mBluetoothGatt = null;

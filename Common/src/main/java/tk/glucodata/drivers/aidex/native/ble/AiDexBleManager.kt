@@ -40,6 +40,7 @@ import tk.glucodata.logi
 import tk.glucodata.Natives
 import tk.glucodata.R
 import tk.glucodata.SuperGattCallback
+import tk.glucodata.SensorOwnershipRuntime
 import tk.glucodata.UiRefreshBus
 import tk.glucodata.drivers.ManagedSensorViewModeStore
 import tk.glucodata.drivers.aidex.AiDexScanReceiver
@@ -2171,6 +2172,7 @@ class AiDexBleManager(
     }
 
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        observeApplicationTransportState(gatt, newState)
         if (!gattCallbacks.runIfCurrent(gatt) { handleConnectionStateChange(gatt, status, newState) }) {
             Log.w(TAG, "onConnectionStateChange: stale callback, ignoring")
         }
@@ -6465,6 +6467,14 @@ class AiDexBleManager(
         AiDexDriver.deviceListDirty = true
     }
 
+    /** This driver's passive scan is separate from the shared GATT scanner.
+     * Handing the lane over cancels only its private acquisition scheduling;
+     * do not perform a full soft disconnect or discard its sensor session. */
+    override fun quiesceAuxiliaryAcquisition() {
+        handler.removeCallbacks(broadcastAssistRunnable)
+        check(cancelBroadcastScan()) { "Could not retire the private acquisition scan" }
+    }
+
     override fun softDisconnect() {
         Log.i(TAG, "softDisconnect: pausing sensor $SerialNumber")
         consecutiveSetupDisconnects = 0
@@ -6924,8 +6934,9 @@ class AiDexBleManager(
         }
     }
 
+    @Synchronized
     private fun startBroadcastScan(reason: String, continuous: Boolean = shouldContinueBroadcastScanning()) {
-        if (postUnpairBroadcastScanSuppressed) return
+        if (stop || SensorOwnershipRuntime.blocksLocalConnection(SerialNumber) || postUnpairBroadcastScanSuppressed) return
         if (broadcastScanActive && !recoverAlarmScanIfStale("start-$reason")) return
 
         val adapter = BluetoothAdapter.getDefaultAdapter() ?: return
@@ -6937,6 +6948,7 @@ class AiDexBleManager(
         if (broadcastScanCallback == null) {
             broadcastScanCallback = object : ScanCallback() {
                 override fun onScanResult(callbackType: Int, result: ScanResult) {
+                    if (stop || SensorOwnershipRuntime.blocksLocalConnection(SerialNumber)) return
                     val device = result.device ?: return
                     val address = device.address
                     val scanRecord = result.scanRecord?.bytes ?: return
@@ -7077,19 +7089,24 @@ class AiDexBleManager(
     /**
      * Cancel all broadcast scan scheduling.
      */
-    private fun cancelBroadcastScan() {
+    @Synchronized
+    private fun cancelBroadcastScan(): Boolean {
         handler.removeCallbacks(broadcastScanRunnable)
         handler.removeCallbacks(broadcastScanStopRunnable)
         cancelBroadcastScanAlarm()
+        var stopped = true
         if (broadcastScanActive) {
             try {
-                broadcastScanner?.stopScan(broadcastScanCallback)
-            } catch (_: Throwable) {}
-            broadcastScanActive = false
+                val scanner = checkNotNull(broadcastScanner)
+                scanner.stopScan(broadcastScanCallback)
+            } catch (_: Throwable) { stopped = false }
+            // Keep a failed live registration visible to a later cancellation.
+            if (stopped) broadcastScanActive = false
         }
         broadcastScanStartedAtElapsed = 0L
         releaseBroadcastWakeLock()
         broadcastScanContinuousMode = false
+        return stopped
     }
 
     /**

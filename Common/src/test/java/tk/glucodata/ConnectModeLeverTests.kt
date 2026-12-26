@@ -145,6 +145,21 @@ class ConnectModeLeverTests {
     }
 
     @Test
+    fun everyGattDriverObservesApplicationTransportBeforeItsOwnGuards() {
+        val declaration = Regex("(?:override fun|public(?: synchronized)? void) onConnectionStateChange\\([^\\n]*\\)\\s*\\{")
+        val missing = sources("Common/src")
+            .filterNot { it.path.replace('\\', '/').contains("/Common/src/test/") }
+            .filter { it.name != "SuperGattCallback.java" }
+            .filter { file ->
+                val source = file.readText()
+                val callback = declaration.find(source) ?: return@filter false
+                (source.contains("extends SuperGattCallback") || source.contains(": SuperGattCallback(")) &&
+                    !source.substring(callback.range.last + 1).trimStart().startsWith("observeApplicationTransportState(")
+            }.map { it.name }
+        assertTrue("GATT release observer must precede paused/stale driver checks: $missing", missing.isEmpty())
+    }
+
+    @Test
     fun everyGattDriverRecordsItsFirstCallbackLatency() {
         // The base class cannot funnel this: onConnectionStateChange is in practice the first
         // callback of an attempt and no driver except AiDex chains to super, so a driver that

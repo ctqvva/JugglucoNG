@@ -1816,6 +1816,7 @@ class ICanHealthBleManager(
 
     @Synchronized
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+        observeApplicationTransportState(gatt, newState)
         if (!acceptConnectionAttemptCallback(gatt, newState)) {
             if (newState == BluetoothProfile.STATE_CONNECTED) runCatching { gatt.disconnect() }
             runCatching { gatt.close() }
