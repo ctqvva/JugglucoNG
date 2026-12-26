@@ -964,6 +964,10 @@ class WearDirectSetTests {
         }
         assertEquals(0, samples().length()) // no radio release before ACK
         assertTrue(WearDirectSet.activateWatch("phone", route))
+        // Direct's production ACK path arms the watch transport after persisting
+        // activation. This fixture supplies fake physical callbacks instead of
+        // starting Android Bluetooth; model that same radio-ready boundary.
+        SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
         SensorBluetooth.gattcallbacks.add(DexGattCallback(watchFirst, 0L))
         SensorBluetooth.gattcallbacks.add(DexGattCallback(watchSecond, 0L))
         assertEquals(0, samples().length()) // setup/callback existence is not acquisition
@@ -985,6 +989,8 @@ class WearDirectSetTests {
         val nonce = "cadence-recovery"
         assertTrue(WearDirectSet.watchApply("phone", WearDirectSet.encode(route, nonce)))
         assertTrue(WearDirectSet.activateWatch("phone", route))
+        // Simulate the transport that the real Direct ACK activation arms.
+        SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
         SensorBluetooth.gattcallbacks.add(DexGattCallback(id, 0L))
         val sample = System.currentTimeMillis() - 6 * 60_000L
         SensorOwnershipRuntime.noteLocalReading(id, sample)
@@ -1010,6 +1016,8 @@ class WearDirectSetTests {
         val route = WearDirectSet.Snapshot(74, true, mapOf(id to 74L))
         assertTrue(WearDirectSet.watchApply("phone", WearDirectSet.encode(route)))
         assertTrue(WearDirectSet.activateWatch("phone", route))
+        // The fake GATT below is already on an armed physical transport.
+        SensorOwnershipRuntime.onLocalBluetoothStateChanged(true)
         val callback = object : SuperGattCallback(id, 0L, 0) {
             fun accepted(sample: Long) = markLocalReadingAccepted(sample)
             override fun getReadingIntervalMinutes() = 1

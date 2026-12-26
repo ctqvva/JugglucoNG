@@ -102,9 +102,15 @@ class AiDexAlgorithmRuntimeTests {
 
     @Implements(SuperGattCallback::class)
     class PublicationSink {
+        @org.robolectric.annotation.RealObject private lateinit var actual: SuperGattCallback
         @Implementation fun completeManagedLiveReading(time: Long) = Unit
-        @Implementation fun markLocalReadingAccepted(time: Long) = Unit
+        @Implementation fun markLocalReadingAccepted(time: Long) {
+            if (admitReceipts) org.robolectric.shadow.api.Shadow.directlyOn<Any?, SuperGattCallback>(
+                actual, SuperGattCallback::class.java, "markLocalReadingAccepted",
+                org.robolectric.util.ReflectionHelpers.ClassParameter.from(Long::class.javaPrimitiveType!!, time))
+        }
         companion object {
+            var admitReceipts = false
             var rate = Float.NaN
             var startMs = 0L
             var current: CurrentGlucoseSource.Snapshot? = null
@@ -1998,6 +2004,36 @@ class AiDexAlgorithmRuntimeTests {
             assertEquals(sample.timestampMs, current.timeMillis)
             assertEquals(sample.factoryMgDl, current.numericValue, 0f)
         }
+    }
+
+    @Test fun acceptedBroadcastPacketCanStillCreateReceiptWithoutGattTransport() {
+        // Exercise the real manufacturer-data parser and broadcast worker, not
+        // a synthetic ownership report. Other publication side effects stay
+        // shadowed, but the shared accepted-receipt call runs unshadowed.
+        PublicationSink.admitReceipts = true
+        try {
+            val now = System.currentTimeMillis()
+            NativeInputs.start = now - 180_000L
+            SuperGattCallback::class.java.getDeclaredField("sensorstartmsec")
+                .apply { isAccessible = true }.setLong(driver, NativeInputs.start)
+            driver.reconnect.isBroadcastOnlyMode = true
+            assertFalse(driver.hasLocallyConnectedGatt())
+            // AD structure: length, manufacturer type+company, 3-minute
+            // offset, trend and packed synthetic glucose, no GATT session.
+            val scan = byteArrayOf(10, 0xFF.toByte(), 0, 0, 3, 0, 0, 0, 0, 110, 0)
+            AiDexBleManager::class.java.getDeclaredMethod("parseScanRecord", ByteArray::class.java, Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(driver, scan, -65)
+            executor.runNext()
+            @Suppress("UNCHECKED_CAST")
+            val receipts = SensorOwnershipRuntime::class.java.getDeclaredField("localReadingSeenAt")
+                .apply { isAccessible = true }.get(SensorOwnershipRuntime) as Map<String, SensorOwnershipRuntime.LocalReadingReceipt>
+            val accepted = requireNotNull(receipts.entries.singleOrNull { SensorIdentity.matches(it.key, serial) }?.value)
+            assertTrue(SensorOwnershipRuntime.canRetryLocalReadingProof(serial, accepted.sampleTimeMs))
+            driver.closeGattTransport() // normal transport close, not adapter OFF/ownership release
+            assertFalse(driver.hasLocallyConnectedGatt())
+            assertEquals(accepted, receipts.entries.singleOrNull { SensorIdentity.matches(it.key, serial) }?.value)
+            assertTrue(SensorOwnershipRuntime.canRetryLocalReadingProof(serial, accepted.sampleTimeMs))
+        } finally { PublicationSink.admitReceipts = false }
     }
 
     @Test fun firstBroadcastRateStaysMgdlPerMinuteInBothDisplayUnits() {

@@ -34,6 +34,10 @@ internal class PeerOwnershipBook {
     )
 
     private val entries = mutableListOf<Entry>()
+    // The peer can negotiate before setup/ACK produces any lane receipt.
+    // Losing discovery during that interval must not make its first delayed
+    // generation proof use the old heartbeat contract.
+    private val commonSources = mutableSetOf<String>()
     private fun find(node: String?, serial: String) = entries.indexOfFirst {
         it.node == node && SensorIdentity.matches(it.serial, serial)
     }
@@ -47,10 +51,11 @@ internal class PeerOwnershipBook {
      * downgrade a lane; removing a peer must never lengthen its reading lease. */
     @Synchronized
     fun usesCommon(node: String, serial: String): Boolean =
-        latest(node, serial)?.commonEvidence ?: entries.any { it.node == node && it.commonEvidence }
+        latest(node, serial)?.commonEvidence ?: (node in commonSources)
 
     @Synchronized
     fun establishCommon(node: String) {
+        commonSources.add(node)
         entries.replaceAll { if (it.node == node && (!it.commonEvidence || it.legacyStatusCurrent))
             it.copy(commonEvidence = true, legacyStatusCurrent = false) else it }
     }
@@ -137,6 +142,11 @@ internal class PeerOwnershipBook {
             available = current.available || !commonEvidence || advancing || generation != null ||
                 (!report.owns && !olderNegative) || next.provisional,
         ))
+        // Downgrade only from actual post-handshake old status, not from an
+        // absent capability. Other established common lanes retain their own
+        // evidence until they too receive such a status.
+        if (node != null && legacyWord && entries.none { it.node == node && it.commonEvidence })
+            commonSources.remove(node)
         return true
     }
 
@@ -268,7 +278,10 @@ internal class PeerOwnershipBook {
         }
     }
 
-    @Synchronized fun clear() { entries.clear() }
+    @Synchronized fun clear() {
+        entries.clear()
+        commonSources.clear()
+    }
 
     companion object {
         fun durationMs(minutes: Int) =

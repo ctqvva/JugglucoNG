@@ -207,8 +207,12 @@ public abstract class SuperGattCallback extends BluetoothGattCallback {
      * left flagged as a Clone stops looking like the local sensor it is.
      */
     protected final void markLocalReadingAccepted(long sampleTimeMs) {
+        // The shared receipt gate rejects invalid/duplicate samples and work
+        // arriving while the lane is released or the physical adapter is off.
+        // Only a new accepted measurement renews acquisition/loss evidence;
+        // callers still own their independent storage and display handling.
+        if (stop || retired || !SensorOwnershipRuntime.noteLocalReading(SerialNumber, sampleTimeMs)) return;
         WearSensorClaim.onLocalReadingAccepted(SerialNumber, sampleTimeMs);
-        SensorOwnershipRuntime.noteLocalReading(SerialNumber, sampleTimeMs);
         // charcha[0] is the shared "last successful glucose" slot, read by
         // shouldreconnect() and by connectionStatusOutdated() to tell a stale "Loss of
         // signal" label from a current one. The classic drivers set it from their own
