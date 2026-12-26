@@ -958,10 +958,10 @@ Marka la cadaadiyo OK waxay dhalin doontaa xidhiidh teleefankan oo waxa ay soo b
     <string name="transmitter_id_supporting">8-12 xaraf oo ka soo jeeda calaamadda gudbiyaha</string>
 
     <string name="scan_sensor_title">Sawir code-ka QR</string>
-    <string name="scan_sensor_instruction">Ka sawir koodka QR ee sanduuqa dareenka guud ee Sibionics.</string>
-    <string name="scan_sensor_instruction_sibionics2">Sawir koodhka isku xirka ee ku yaal gudbiyaha Sibionics 2, ama hoos kaga dooro gudbiyaha Bluetooth-ka.</string>
-    <string name="scan_sensor_instruction_gs1procn">Skan gareyso koodhka summada GS1 Pro ama ka dooro dareemaha Bluetoothka hoose.</string>
-    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Shiinaha) waxaa lagu xiriiriyaa Bluetooth. Dareemaha u dhowee oo hoos kaga dooro liiska.</string>
+    <string name="scan_sensor_instruction">Skan gareyso koodhka QR ee baakadda dareenka</string>
+    <string name="scan_sensor_instruction_sibionics2">Sawir koodhka isku xirka ee ku yaal gudbiyaha Sibionics 2, ama hoos kaga dooro Bluetooth-ka</string>
+    <string name="scan_sensor_instruction_gs1procn">Skan gareyso koodhka QR ee baakadda GS1 Pro si aad u hawlgeliso dareen cusub\nBluetooth iyo gelinta gacanta waxay kaliya u shaqeeyaan dareenka horey u hawlgelanaa</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Shiinaha) waxaa lagu xiriiriyaa Bluetooth — dareenka u dhowee oo hoos kaga dooro liiska</string>
     <string name="scan_qr_button">Sawir code-ka QR</string>
     <string name="select_gallery_button">Ka dooro Gallery</string>
     <string name="skip_fake_sensor">Ka bood (Isticmaal sensor been abuur ah)</string>

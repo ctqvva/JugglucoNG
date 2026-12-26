@@ -378,10 +378,10 @@
     <string name="transmitter_id_label">ID Перадатчыка</string>
     <string name="transmitter_id_supporting">8-12 сімвалаў з этыкеткі перадатчыка</string>
     <string name="scan_sensor_title">Сканаваць QR-код</string>
-    <string name="scan_sensor_instruction">Скайнуйце QR-код на скрынцы вашага сэнсара Sibionics.</string>
-    <string name="scan_sensor_instruction_sibionics2">Адсканіруйце код падлучэння на перадатчыку Sibionics 2 або выберыце перадатчык праз Bluetooth ніжэй.</string>
-    <string name="scan_sensor_instruction_gs1procn">Адсканіруйце код этыкеткі GS1 Pro або абярыце датчык па Bluetooth ніжэй.</string>
-    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Кітай) спалучаецца праз Bluetooth. Трымайце датчык побач і выберыце яго са спісу ніжэй.</string>
+    <string name="scan_sensor_instruction">Скануйце QR-код на ўпакоўцы сэнсара</string>
+    <string name="scan_sensor_instruction_sibionics2">Адсканіруйце код падлучэння на перадатчыку Sibionics 2 або выберыце яго праз Bluetooth ніжэй</string>
+    <string name="scan_sensor_instruction_gs1procn">Адсканіруйце QR-код з упакоўкі GS1 Pro, каб актываваць новы сэнсар\nBluetooth і ручны ўвод працуюць толькі для ўжо актываванага сэнсара</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (Кітай) спалучаецца праз Bluetooth — трымайце сэнсар побач і выберыце яго са спісу ніжэй</string>
     <string name="scan_qr_button">Сканаваць QR</string>
     <string name="select_gallery_button">Выбраць з Галерэі</string>
     <string name="skip_fake_sensor">Прапусціць (Вык. фіктыўны сэнсар)</string>

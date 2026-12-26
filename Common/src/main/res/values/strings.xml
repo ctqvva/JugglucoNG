@@ -1035,10 +1035,10 @@ Pressing OK will generate a connection on this phone and display a QR code that 
     <string name="transmitter_id_supporting">8-12 characters from transmitter label</string>
 
     <string name="scan_sensor_title">Scan QR Code</string>
-    <string name="scan_sensor_instruction">Scan the QR code on your generic Sibionics sensor box.</string>
-    <string name="scan_sensor_instruction_sibionics2">Scan the connection code on the Sibionics 2 transmitter, or pick the transmitter from Bluetooth below.</string>
-    <string name="scan_sensor_instruction_gs1procn">Scan the GS1 Pro label code or pick the sensor from Bluetooth below.</string>
-    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (China) pairs over Bluetooth. Keep the sensor close and pick it from the list below.</string>
+    <string name="scan_sensor_instruction">Scan the QR code on the sensor packaging</string>
+    <string name="scan_sensor_instruction_sibionics2">Scan the connection code on the Sibionics 2 transmitter, or pick it from Bluetooth below</string>
+    <string name="scan_sensor_instruction_gs1procn">Scan the GS1 Pro packaging QR code to activate a new sensor\nBluetooth or manual entry only works if already activated</string>
+    <string name="scan_sensor_instruction_gs3cn">Sibionics GS3 (China) pairs over Bluetooth — keep the sensor close and pick it from the list below</string>
     <string name="scan_qr_button">Scan QR code</string>
     <string name="select_gallery_button">Select from Gallery</string>
     <string name="skip_fake_sensor">Skip (Use Fake Sensor)</string>
