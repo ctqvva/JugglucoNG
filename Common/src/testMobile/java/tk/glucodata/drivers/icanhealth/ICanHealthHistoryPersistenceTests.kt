@@ -295,24 +295,67 @@ class ICanHealthHistoryPersistenceTests {
 
     @Test fun alternatePhaseStoredOrDeletedEdgeClearsPendingCoverage() {
         val timestamp = seedFrozenEdge()
-        val alternate = timestamp - 40_000L
-        assertTrue(timestamp / 60_000L != alternate / 60_000L)
         @Suppress("UNCHECKED_CAST")
         val missing = get("missingHistory") as MutableMap<Int, Long>
-        for (deleted in listOf(false, true)) {
-            rows.clear()
-            deletedMinutes.clear()
-            if (deleted) deletedMinutes += alternate else rows[alternate] = 100f
-            missing[runningSequence] = timestamp
-            queryCoverageOnly()
-            assertTrue(runningSequence in (get("coveredHistorySequences") as Set<*>))
-            assertNull(get("missingHistoryEdge"))
-            assertFalse(missing.containsKey(runningSequence))
+        for (alternate in listOf(timestamp - 40_000L, timestamp - 68_000L, timestamp + 68_000L)) {
+            set("sessionStartEpochMs", alternate - runningSequence * 60_000L)
+            assertTrue(timestamp / 60_000L != alternate / 60_000L)
+            for (deleted in listOf(false, true)) {
+                rows.clear()
+                deletedMinutes.clear()
+                if (deleted) deletedMinutes += alternate else rows[alternate] = 100f
+                missing[runningSequence] = timestamp
+                queryCoverageOnly()
+                assertTrue(runningSequence in (get("coveredHistorySequences") as Set<*>))
+                assertNull(get("missingHistoryEdge"))
+                assertFalse(missing.containsKey(runningSequence))
+            }
         }
         // A genuinely absent slot must still be requested.
         rows.clear()
         deletedMinutes.clear()
         assertEquals(runningSequence, queryCoverageOnly())
+    }
+
+    @Test fun reacquiredPhoneKeepsPeerPhaseAndImportsOnlyTheMissingReading() {
+        roomFails = false
+        val edge = installEdge(runningSequence, 9)
+        // The watch has synced two later records while the phone's own covered
+        // sequence is still older. One came from the other timestamp phase.
+        val peerPhase = edge + 180_000L + 68_000L
+        val missing = edge + 360_000L
+        val peerTail = edge + 540_000L
+        rows[edge] = 110f
+        rows[peerPhase] = 120f
+        rows[peerTail] = 130f
+        set("sessionStartEpochMs", edge - runningSequence * 60_000L + 68_000L)
+
+        requestHistory()
+        assertEquals(listOf(runningSequence + 6), radio().historyStarts())
+        deliverSnHistory(runningSequence + 6, 678, 789)
+        assertEquals(1, (get("historyImport") as ICanHealthHistoryImport).incomingCount)
+        complete()
+        assertEquals(listOf(edge, peerPhase, missing, peerTail), rows.keys.toList())
+        assertEquals(120f, rows[peerPhase])
+        assertEquals(130f, rows[peerTail])
+        assertNull(queryCoverageOnly())
+
+        // The driver must not date a genuine new reading into the future.
+        // Its receipt advances with the real three-minute cadence.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMinutes(3))
+        val now = System.currentTimeMillis()
+        val futureHistory = manager.javaClass.getDeclaredMethod("resolveHistoryTimestampMs", Int::class.java, Long::class.java)
+            .apply { isAccessible = true }
+        assertNull(futureHistory.invoke(manager, runningSequence + 15, now))
+        deliverMeasurement(runningSequence + 12)
+        // The helper parses and encrypts the packet before the manager samples
+        // its receipt clock; Robolectric can advance that clock by a millisecond.
+        val receipt = get("lastGlucoseReceiptRealtimeMs") as Long
+        assertTrue(receipt >= now)
+        val projected = peerTail + 180_000L
+        val expected = minOf(projected, receipt)
+        assertEquals(expected, get("latestDriverReadingTimestampMs"))
+        assertEquals(expected, get("persistedCoveredTimestampMs"))
     }
 
     @Test fun aStoredDeletedOrUnreadableFrozenEdgeDoesNotReopenCoverage() {
