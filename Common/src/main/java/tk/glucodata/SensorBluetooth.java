@@ -76,9 +76,10 @@ public class SensorBluetooth {
     public static SensorBluetooth blueone = null;
 
     /**
-     * True once {@link #start} brought this instance up with Bluetooth on.
-     * {@link #syncNativeDevicesNoBluetooth} also creates or reuses an instance, as a
-     * holder for sensor records only, and it never connects anything.
+     * True when the app has initialized the Bluetooth manager/adapter and
+     * registered this holder's receivers. Independent of whether the system
+     * adapter is currently ON or a scan/connection is needed. A records-only
+     * holder, or an initialization waiting for permission, is not ready.
      */
     public volatile boolean bluetoothStarted = false;
 
@@ -93,7 +94,7 @@ public class SensorBluetooth {
 
     // public Applic Applic.app;
     static private BluetoothAdapter mBluetoothAdapter;
-    private BroadcastReceiver mBluetoothAdapterReceiver = null;;
+    private BroadcastReceiver mBluetoothAdapterReceiver = null;
     static private BluetoothManager mBluetoothManager = null;
 
     @SuppressLint("MissingPermission")
@@ -135,6 +136,10 @@ public class SensorBluetooth {
     }
 
     private boolean connectToAllActiveDevices(long delayMillis) {
+        return connectToAllActiveDevices(delayMillis, false);
+    }
+
+    private boolean connectToAllActiveDevices(long delayMillis, boolean arming) {
         if (doLog) {
             Log.i(LOG_ID, "connectToAllActiveDevices(" + delayMillis + ")");
         }
@@ -145,7 +150,7 @@ public class SensorBluetooth {
         }
         boolean scan = false;
         for (var cb : gattcallbacks) {
-            if (mirroredOverClone(cb, "connectToAllActiveDevices")) {
+            if ((arming && skipConnectionOnArm(cb)) || mirroredOverClone(cb, "connectToAllActiveDevices")) {
                 continue;
             }
             if (!cb.connectDevice(delayMillis)) {
@@ -1287,6 +1292,7 @@ public class SensorBluetooth {
     }
 
     private void destruct() {
+        bluetoothStarted = false;
         removeReceivers();
         if (mBluetoothManager != null) {
             stopScan(false);
@@ -1421,7 +1427,12 @@ public class SensorBluetooth {
             if (dataptr != 0L || canRunWithoutNativeData) {
                 adoptCurrentSensorIfBlank(sensorId);
             }
-            if (canRunWithoutNativeData) {
+            // Materializing a stored identity must not itself arm a physical
+            // transmitter. On startup initializeBluetooth connects the roster
+            // after registering the adapter receiver; on a records-only holder
+            // only non-Bluetooth followers can start.
+            if (canRunWithoutNativeData && (!cb.usesBluetoothDiscovery() ||
+                    (bluetoothStarted && bluetoothIsEnabled()))) {
                 cb.connectDevice(0);
             }
         }
@@ -1608,16 +1619,13 @@ public class SensorBluetooth {
                 blueone = new tk.glucodata.SensorBluetooth();
             }
             blueone.bluetoothStarted = false;
-            if (blueone.mBluetoothManager != null) {
-                blueone.stopScan(false);
-            }
+            blueone.removeReceivers();
+            blueone.stopScan(false);
             blueone.removeDevices();
-            String[] active = Natives.activeSensors();
-            if (active != null && active.length > 0) {
-                blueone.setDevices(active);
-            }
-            // With no native sensors setDevices() is skipped, and with it the managed
-            // callbacks removeDevices() just freed; a Nightscout follower would stay gone.
+            // Persisted managed identities are also part of a records-only
+            // roster when there are no native sensors. Network followers are
+            // independent of Bluetooth and continue to run.
+            blueone.setDevices(Natives.activeSensors());
             tk.glucodata.drivers.nightscout.NightscoutFollowerRegistry.INSTANCE
                     .ensureFollowerRunning(Applic.app);
             return true;
@@ -1786,6 +1794,13 @@ public class SensorBluetooth {
         }
     }
 
+    // A repeated arm/roster update is not a request to tear down a healthy
+    // GATT or to override a user/Clone/handoff pause.
+    private boolean skipConnectionOnArm(SuperGattCallback cb) {
+        return cb.pauseRequested() || (cb.usesBluetoothDiscovery() &&
+                (cb.hasLocallyConnectedGatt() || !needsBluetoothDiscovery(cb)));
+    }
+
     public boolean connectDevices(long delayMillis) {
         Log.i(LOG_ID, "connectDevices " + delayMillis);
         if (!bluetoothIsEnabled()) {
@@ -1794,7 +1809,7 @@ public class SensorBluetooth {
         }
         boolean scan = false;
         for (var cb : gattcallbacks) {
-            if (checkandconnect(cb, delayMillis))
+            if (!skipConnectionOnArm(cb) && checkandconnect(cb, delayMillis))
                 scan = true;
         }
         if (scan) {
@@ -1931,10 +1946,9 @@ public class SensorBluetooth {
 
         // nullKAuth=false;
         // Natives.setmaxsensors(gattcallbacks.size());
-        if (mBluetoothManager == null || mBluetoothAdapter == null) {
+        if (!bluetoothStarted) {
             return initializeBluetooth();
         } else {
-            addReceivers();
             return connectDevices(0);
         }
         // scanStarter(0);
@@ -2143,10 +2157,9 @@ public class SensorBluetooth {
             adoptCurrentSensorIfBlank(str);
             Natives.setmaxsensors(gattcallbacks.size());
             increasedwait = startincreasedwait;
-            if (mBluetoothManager == null) {
+            if (!bluetoothStarted) {
                 return initializeBluetooth();
             } else {
-                addReceivers();
                 return checkandconnect(cb, 0);
             }
         } else {
@@ -2273,24 +2286,22 @@ public class SensorBluetooth {
         }
         ;
         if (usebluetooth) {
-            if (SensorBluetooth.blueone == null) {
-                blueone = new tk.glucodata.SensorBluetooth();
-                if (blueone != null) {
-                    if (hasSensors) {
-                        blueone.startDevices(sensors);
-                    } else {
-                        // No native BT sensors, but managed sensors (e.g. NightscoutFollower) still need initialization.
-                        blueone.addPersistedManagedCallbacks();
-                    }
-                }
+            if (blueone == null) {
+                blueone = new SensorBluetooth();
+            }
+            final SensorBluetooth one = blueone;
+            if (!one.bluetoothStarted || !Applic.canBluetooth()) {
+                one.bluetoothStarted = false;
+                // A records-only holder and a holder whose first initialization
+                // lacked permission both need full transport initialization,
+                // even if there are no active native sensors.
+                one.startDevices(sensors);
             } else {
+                one.addPersistedManagedCallbacks();
                 if (hasSensors) {
-                    blueone.connectDevices(0);
-                } else {
-                    blueone.addPersistedManagedCallbacks();
+                    one.connectDevices(0);
                 }
             }
-            if (blueone != null) blueone.bluetoothStarted = true;
         }
     }
 
@@ -2310,12 +2321,15 @@ public class SensorBluetooth {
 
     private void addBluetoothStateReceiver() {
         if (mBluetoothAdapterReceiver == null) {
-            mBluetoothAdapterReceiver = new BroadcastReceiver() {
+            final BroadcastReceiver receiver = new BroadcastReceiver() {
                 // private boolean wasScanning=false;
                 @SuppressLint("MissingPermission")
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    if ("android.bluetooth.adapter.action.STATE_CHANGED".equals(intent.getAction())) {
+                    if (mBluetoothAdapterReceiver != this || !bluetoothStarted || blueone != SensorBluetooth.this) {
+                        return;
+                    }
+                    if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(intent.getAction())) {
                         int intExtra = intent.getIntExtra("android.bluetooth.adapter.extra.STATE", -1);
                         if (intExtra == BluetoothAdapter.STATE_OFF) {
                             {
@@ -2328,6 +2342,7 @@ public class SensorBluetooth {
                             // wasScanning=mScanning;
                             SensorBluetooth.this.stopScan(false);
                             for (var cb : gattcallbacks) {
+                                if (!cb.usesBluetoothDiscovery()) continue;
                                 if (cb.constatchange[1] < cb.constatchange[0]) {
                                     cb.constatchange[1] = System.currentTimeMillis();
                                     cb.constatstatusstr = Applic.app != null ? Applic.app.getString(R.string.status_bluetooth_off) : "Bluetooth off";
@@ -2361,22 +2376,22 @@ public class SensorBluetooth {
                                 Applic.app.numdata.startall();
                             }
                             // if(wasScanning) { SensorBluetooth.this.scanStarter(250L); }
-                            SensorBluetooth.this.connectToAllActiveDevices(500);
+                            SensorBluetooth.this.connectToAllActiveDevices(500, true);
                         }
                     }
                 }
             };
-            Applic.app.registerReceiver(mBluetoothAdapterReceiver,
-                    new IntentFilter("android.bluetooth.adapter.action.STATE_CHANGED"));
+            Applic.app.registerReceiver(receiver, new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
+            mBluetoothAdapterReceiver = receiver;
         }
     }
 
     private BroadcastReceiver pairingRequestReceiver = null;
 
     private void addPairingRequestReceiver() {
-        removePairingRequestReceiver();
+        if (pairingRequestReceiver != null) return;
         try {
-            pairingRequestReceiver = new BroadcastReceiver() {
+            final BroadcastReceiver receiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
                     try {
@@ -2403,8 +2418,8 @@ public class SensorBluetooth {
             };
             // Protected system broadcasts are exempt from Android 14's export-flag
             // requirement. NOT_EXPORTED would also reject the Bluetooth process.
-            Applic.app.registerReceiver(pairingRequestReceiver,
-                    new IntentFilter(BluetoothDevice.ACTION_PAIRING_REQUEST));
+            Applic.app.registerReceiver(receiver, new IntentFilter(BluetoothDevice.ACTION_PAIRING_REQUEST));
+            pairingRequestReceiver = receiver;
         } catch (Throwable e) {
             Log.stack(LOG_ID, "registerReceiver ACTION_PAIRING_REQUEST", e);
         }
@@ -2429,7 +2444,8 @@ public class SensorBluetooth {
         addPairingRequestReceiver();
     }
 
-    private void removeReceivers() {
+    private synchronized void removeReceivers() {
+        bluetoothStarted = false;
         removeBluetoothStateReceiver();
         removeBondStateReceiver();
         removePairingRequestReceiver();
@@ -2438,7 +2454,8 @@ public class SensorBluetooth {
     private BroadcastReceiver bondStateReceiver = null;
 
     private void addBondStateReceiver() {
-        bondStateReceiver = new BroadcastReceiver() {
+        if (bondStateReceiver != null) return;
+        final BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
                 final BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
@@ -2530,7 +2547,8 @@ public class SensorBluetooth {
                 ;
             }
         };
-        Applic.app.registerReceiver(bondStateReceiver, new IntentFilter(ACTION_BOND_STATE_CHANGED));
+        Applic.app.registerReceiver(receiver, new IntentFilter(ACTION_BOND_STATE_CHANGED));
+        bondStateReceiver = receiver;
     }
 
     private void removeBondStateReceiver() {
@@ -2545,63 +2563,51 @@ public class SensorBluetooth {
         }
     }
 
-    private boolean initializeBluetooth() {
-        {
-            if (doLog) {
-                Log.v(LOG_ID, "initializeBluetooth");
-            }
-            ;
-        }
-        ;
+    /** Establish the process transport; the old initializeBluetooth return
+     * value is the scan result, not a radio-readiness signal. */
+    private synchronized boolean ensureBluetoothTransport() {
         if (!Applic.canBluetooth()) {
+            removeReceivers();
             Applic.missingScanPermission();
-            Log.e(LOG_ID, "No Blueotooth permission");
+            Log.e(LOG_ID, "No Bluetooth permission");
             return false;
         }
-        // mBluetoothManager = (BluetoothManager)
-        // Applic.app.getSystemService("bluetooth");
-        mBluetoothManager = (BluetoothManager) Applic.app.getSystemService(Context.BLUETOOTH_SERVICE);
-        if (mBluetoothManager == null) {
-            {
-                if (doLog) {
-                    Log.i(LOG_ID, "getSystemService(\"BLUETOOTH_SERVICE\")==null");
-                }
-                ;
-            }
-            ;
-        } else {
-            mBluetoothAdapter = mBluetoothManager.getAdapter();
+        try {
+            mBluetoothManager = (BluetoothManager) Applic.app.getSystemService(Context.BLUETOOTH_SERVICE);
+            mBluetoothAdapter = mBluetoothManager != null ? mBluetoothManager.getAdapter() : null;
             if (mBluetoothAdapter == null) {
-                if (doLog) {
-                    Log.i(LOG_ID, "bluetoothManager.getAdapter()==null");
+                removeReceivers();
+                Log.w(LOG_ID, "Bluetooth manager or adapter unavailable");
+                return false;
+            }
+            // The first setup record may arrive long after Auto arms an empty
+            // watch. Receive system state changes even with an empty roster.
+            addReceivers();
+            bluetoothStarted = mBluetoothAdapterReceiver != null && bondStateReceiver != null &&
+                    pairingRequestReceiver != null;
+            if (!bluetoothStarted) removeReceivers();
+            return bluetoothStarted;
+        } catch (Throwable th) {
+            removeReceivers();
+            Log.stack(LOG_ID, "initialize Bluetooth transport", th);
+            return false;
+        }
+    }
+
+    private boolean initializeBluetooth() {
+        if (doLog) Log.v(LOG_ID, "initializeBluetooth");
+        if (!ensureBluetoothTransport() || gattcallbacks.isEmpty()) return false;
+        for (SuperGattCallback cb : gattcallbacks) {
+            if (cb.mActiveDeviceAddress != null) {
+                if (BluetoothAdapter.checkBluetoothAddress(cb.mActiveDeviceAddress)) {
+                    Log.i(LOG_ID, "checkBluetoothAddress(" + cb.mActiveDeviceAddress + ") succeeded");
+                    cb.mActiveBluetoothDevice = mBluetoothAdapter.getRemoteDevice(cb.mActiveDeviceAddress);
+                } else {
+                    Log.i(LOG_ID, "checkBluetoothAddress(" + cb.mActiveDeviceAddress + ") failed");
+                    cb.setDeviceAddress(null);
                 }
-                ;
-            } else {
-                if (gattcallbacks.size() != 0) {
-                    if (doLog) {
-                        Log.i(LOG_ID, "initializeBluetooth gattcallbacks");
-                    }
-                    ;
-                    for (SuperGattCallback cb : gattcallbacks) {
-                        if (cb.mActiveDeviceAddress != null) {
-                            if (BluetoothAdapter.checkBluetoothAddress(cb.mActiveDeviceAddress)) {
-                                Log.i(LOG_ID, "checkBluetoothAddress(" + cb.mActiveDeviceAddress + ") succeeded");
-                                cb.mActiveBluetoothDevice = mBluetoothAdapter.getRemoteDevice(cb.mActiveDeviceAddress);
-                            } else {
-                                Log.i(LOG_ID, "checkBluetoothAddress(" + cb.mActiveDeviceAddress + ") failed");
-                                cb.setDeviceAddress(null);
-                            }
-                        }
-                    }
-                    addReceivers();
-                    return connectToAllActiveDevices(0);
-                } else if (doLog) {
-                    Log.i(LOG_ID, "initializeBluetooth no gattcallbacks");
-                }
-                ;
             }
         }
-
-        return false;
+        return connectToAllActiveDevices(0, true);
     }
 }
