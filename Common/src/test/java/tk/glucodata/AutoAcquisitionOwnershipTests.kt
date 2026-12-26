@@ -45,7 +45,9 @@ class AutoAcquisitionOwnershipTests {
     private class Driver(serial: String, private val cadence: Int = 1) : SuperGattCallback(serial, 0L, 0) {
         var starts = 0
         var disconnects = 0
+        var beforeContactProof: (() -> Unit)? = null
         override fun getReadingIntervalMinutes() = cadence
+        override fun connectsPerReading(): Boolean { beforeContactProof?.invoke(); return false }
         override fun connectDevice(delay: Long): Boolean { starts++; return true }
         override fun reconnect(now: Long): Boolean { starts++; return true }
         override fun disconnect() {
@@ -224,6 +226,32 @@ class AutoAcquisitionOwnershipTests {
                     assertNull("released lane cannot retain a racing receipt", localReceipt(lane))
                 }
             } finally { workers.shutdownNow() }
+        }
+    }
+
+    @Test fun announceCannotReuseReceiptCapturedBeforeReleaseAndResume() {
+        park {
+            val cb = add(lane)
+            cb.connected()
+            cb.accepted(System.currentTimeMillis())
+            announce()
+            assertEquals(true to true, lastAnnounced(lane))
+            val release = SensorOwnershipRuntime::class.java.getDeclaredMethod("release", String::class.java)
+                .apply { isAccessible = true }
+            val resume = SensorOwnershipRuntime::class.java.getDeclaredMethod("resume", String::class.java, String::class.java)
+                .apply { isAccessible = true }
+            // Trigger a real release/resume precisely inside announce's contact
+            // query, after its former early receipt read. The new GATT is not
+            // yet proven by an accepted measurement.
+            cb.beforeContactProof = {
+                cb.beforeContactProof = null
+                release.invoke(SensorOwnershipRuntime, lane)
+                resume.invoke(SensorOwnershipRuntime, lane, "test return during announce")
+                cb.connected()
+            }
+            announce()
+            assertNull(localReceipt(lane))
+            assertEquals("no stale positive receipt may survive the transition", false to false, lastAnnounced(lane))
         }
     }
 

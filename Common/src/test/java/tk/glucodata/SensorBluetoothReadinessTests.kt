@@ -205,6 +205,43 @@ class SensorBluetoothReadinessTests {
         } finally { adapterState(true) }
     }
 
+    @Test fun logicalBluetoothDisableClearsPeriodicProofEvenWhenSystemAdapterStaysOn() {
+        val first = Driver("BLE-PERIODIC-DISARM", bluetooth = true, periodic = true)
+        val serial = first.SerialNumber
+        RadioReadinessRegistry.drivers[serial] = first
+        SensorBluetooth.start(true)
+        val gatt = Shadow.newInstanceOf(BluetoothGatt::class.java)
+        first.mBluetoothGatt = gatt
+        first.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_CONNECTED)
+        val sample = System.currentTimeMillis()
+        first.accepted(sample)
+        first.onConnectionStateChange(gatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        first.mBluetoothGatt = null
+        assertTrue(SensorOwnershipRuntime.readsLocally(serial))
+        // The real records-only transition removes and rematerializes the
+        // roster. Keeping the same persisted lane must not keep an old proof.
+        val replacement = Driver(serial, bluetooth = true, periodic = true)
+        RadioReadinessRegistry.drivers[serial] = replacement
+        assertTrue(adapter.isEnabled)
+        assertTrue(SensorBluetooth.syncNativeDevicesNoBluetooth())
+        assertTrue(adapter.isEnabled)
+        assertFalse(SensorBluetooth.blueone.bluetoothStarted)
+        assertSame(replacement, SensorBluetooth.gattcallbacks.single())
+        assertNull(SensorOwnershipRuntime.freshLocalReadingSample(serial))
+        assertFalse(SensorOwnershipRuntime.canRetryLocalReadingProof(serial, sample))
+        replacement.accepted(sample + 1L)
+        assertFalse("records-only holder cannot renew a local proof", SensorOwnershipRuntime.readsLocally(serial))
+        SensorBluetooth.start(true)
+        assertTrue(SensorBluetooth.blueone.bluetoothStarted)
+        assertSame(replacement, SensorBluetooth.gattcallbacks.single())
+        assertNull(SensorOwnershipRuntime.freshLocalReadingSample(serial))
+        val next = Shadow.newInstanceOf(BluetoothGatt::class.java)
+        replacement.mBluetoothGatt = next
+        replacement.onConnectionStateChange(next, 0, BluetoothProfile.STATE_CONNECTED)
+        replacement.accepted(sample + 2L)
+        assertEquals(sample + 2L, SensorOwnershipRuntime.freshLocalReadingSample(serial))
+    }
+
     @Test fun repeatedNativeStartDoesNotRestartAnAlreadyConnectedDriver() {
         val driver = Driver("BLE-CONNECTED", bluetooth = true)
         RadioReadinessNatives.active = arrayOf(driver.SerialNumber)

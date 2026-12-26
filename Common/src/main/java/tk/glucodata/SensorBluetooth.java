@@ -2453,6 +2453,10 @@ public class SensorBluetooth {
 
     private synchronized void removeReceivers() {
         bluetoothStarted = false;
+        // Records-only/disarmed BLE is also a transport loss even if the
+        // system adapter stays ON. Do not retain a per-reading proof across
+        // rematerialization of the callback roster. Ignore a retired holder.
+        if (blueone == this) SensorOwnershipRuntime.onLocalBluetoothStateChanged(false);
         removeBluetoothStateReceiver();
         removeBondStateReceiver();
         removePairingRequestReceiver();

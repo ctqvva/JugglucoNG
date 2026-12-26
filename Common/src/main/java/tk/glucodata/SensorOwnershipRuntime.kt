@@ -618,8 +618,9 @@ object SensorOwnershipRuntime {
         return true
     }
 
-    /** Adapter OFF is not a routine per-reading disconnect. Invalidate receipts
-     * before transport teardown; ON re-arms the radio, never its old proof. */
+    /** Physical adapter OFF or a logically disarmed BLE transport is not a
+     * routine per-reading disconnect. Invalidate receipts before teardown;
+     * rearming collecting transport never restores its old proof. */
     @JvmStatic
     fun onLocalBluetoothStateChanged(enabled: Boolean) {
         val changed = synchronized(receiptLock) {
@@ -1091,44 +1092,52 @@ object SensorOwnershipRuntime {
         if (autoSwitch) autoOwnershipOutbox.retain(nodes, serials.mapTo(HashSet(), ::key))
         else autoOwnershipOutbox.clear()
         serials.forEach { serial ->
-            val receipt = localReadingSeenAt[key(serial)]
-            val newest = receipt?.sampleTimeMs ?: 0L
-            val contact = holdsSensor(serial, now)
-            // A linked Auto target with no accepted reading cannot monopolize an
-            // already-streaming lane. Keep the lower-level contact/ingest gate
-            // and genuine new-sensor warm-up semantics unchanged.
-            val automatic = autoSwitch && intentFor(serial, companionEnabled = true) == SensorOwnershipPolicy.Intent.TAKE
-            val owns = contact && !(automatic && newest <= 0L && hasEstablishedLane(serial))
-            traceLocalRoute("status", serial, owns)
             val id = key(serial)
-            // The reading time changes every minute by nature, so it is not part
-            // of what counts as a change; only ownership is.
-            // The first accepted reading after a GATT-only report changes
-            // what the peer can show, even when ownership itself is unchanged.
-            val announced = owns to (newest > 0L)
+            val contact = holdsSensor(serial, now)
+            // All driver/identity lookups precede the final receipt snapshot.
+            // The lane may have released, lost its radio, or resumed while
+            // those lookups ran; neither GATT contact nor an old captured
+            // receipt can make that new acquisition proven.
+            val automatic = autoSwitch && intentFor(serial, companionEnabled = true) == SensorOwnershipPolicy.Intent.TAKE
+            val established = automatic && hasEstablishedLane(serial)
+            val freshness = if (autoSwitch) autoCadenceMs(serial) else 0L
+            fun currentWord(capable: Boolean): LocalOwnershipWord = synchronized(receiptLock) {
+                val available = !localBluetoothUnavailable && !releaseState.isReleasedKey(id)
+                val receipt = localReadingSeenAt[id].takeIf { available }
+                val newest = receipt?.sampleTimeMs ?: 0L
+                // A GATT-only established Auto lane is contact, not acquisition.
+                val owns = contact && available && !(automatic && newest <= 0L && established)
+                val freshAutoReceipt = receipt != null &&
+                    android.os.SystemClock.elapsedRealtime() - receipt.arrivalElapsedMs in 0L until freshness
+                val wireOwns = owns && (!automatic || newest <= 0L || !capable || freshAutoReceipt)
+                // Form the immutable wire snapshot while validity is held, but
+                // never block the receipt lock with delivery/transport work.
+                LocalOwnershipWord(owns, wireOwns, newest, encode(serial, wireOwns, newest))
+            }
+            var word = currentWord(capable = false)
+            traceLocalRoute("status", serial, word.owns)
             val previous = lastAnnounced[id]
             val dueForHeartbeat = now - (lastAnnouncedAt[id] ?: 0L) >= heartbeat
             if (autoSwitch) {
-                // A returning/cold receiver must not believe the first retained
-                // but stale positive from a connected driver for another cadence.
-                // Keep old-peer and Direct wire semantics unchanged.
-                val freshAutoReceipt = receipt != null &&
-                    android.os.SystemClock.elapsedRealtime() - receipt.arrivalElapsedMs in 0L until autoCadenceMs(serial)
+                // Each node gets a current formation, not a proof carried
+                // across a release while checking peer capabilities.
                 nodes.forEach { node ->
-                    val nodeOwns = owns && (!automatic || newest <= 0L ||
-                        !WearProtocol.supportsAutoReadingLease(node) || freshAutoReceipt)
-                    autoOwnershipOutbox.offer(node, id, nodeOwns to (newest > 0L),
-                        encode(serial, nodeOwns, newest), heartbeat)
+                    word = currentWord(WearProtocol.supportsAutoReadingLease(node))
+                    autoOwnershipOutbox.offer(node, id, word.wireOwns to (word.sample > 0L), word.payload, heartbeat)
                 }
-            } else if (previous != announced || dueForHeartbeat) {
-                MessageSender.sendSyncMessage(WearMessagePath.SYNC2_OWN, encode(serial, owns, newest))
+            } else if (previous != (word.owns to (word.sample > 0L)) || dueForHeartbeat) {
+                word = currentWord(capable = false)
+                MessageSender.sendSyncMessage(WearMessagePath.SYNC2_OWN, word.payload)
             } else return@forEach
             // Observed local state (also the legacy send cache); Auto's actual
             // per-node successful-send heartbeat lives solely in its outbox.
-            lastAnnounced[id] = announced
+            lastAnnounced[id] = word.owns to (word.sample > 0L)
             lastAnnouncedAt[id] = now
         }
     }
+
+    private data class LocalOwnershipWord(val owns: Boolean, val wireOwns: Boolean,
+        val sample: Long, val payload: ByteArray)
 
     private fun autoSwitchEnabled(): Boolean =
         runCatching { AutoSensorSwitch.isEnabled() }.getOrDefault(false)
